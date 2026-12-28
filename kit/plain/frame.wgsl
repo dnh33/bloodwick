@@ -34,7 +34,7 @@ struct Frame {
   steady: mat4x4f,
   // how far the eye moved since, and the number of the picture (0: there is none before it)
   moved: vec4f,
-  // how far this picture is shifted, in clip space; z: pixels of a shadow cube's side
+  // how far this picture is shifted, in clip space; z: pixels of a shadow cube's side, w: how much the sun's shafts count
   shake: vec4f,
   // the room: its two corners and where its mirror stands; low.w: whether there is one, mid.w: 1 while the mirror itself is drawn
   room_low: vec4f,
@@ -42,6 +42,8 @@ struct Frame {
   room_mid: vec4f,
   // the eye of this view: the camera, or the mirror's middle
   eye: vec4f,
+  // the air in the room: how thick, how much it throws light on ahead, how uneven, looks along a ray
+  air: vec4f,
   // looks into a shadow, rays for the light that walls give back, steps of each, steps of a mirror ray
   work: vec4f,
   // width and height of the screen, and one divided by each

@@ -248,6 +248,8 @@ fn passes(cube: u32, v: vec3f, slack: f32) -> f32 {
   let c = cube_side(v);
   return textureSampleCompareLevel(lamp_depths, lamp_sampler, c.xy * vec2f(0.5, -0.5) + 0.5, cube * 6u + u32(c.z), frame.cubes[cube].w / (c.w * (1.0 - slack)));
 }
+// One look, for the air.
+fn lamp_open(cube: u32, place: vec3f) -> f32 { return passes(cube, place - frame.cubes[cube].xyz, 0.004); }
 
 // How much of the flame a point sees. The flame has a size: what stands near a wall has a sharp shadow there, and what stands near
 // the flame a wide soft one.
@@ -332,6 +334,140 @@ fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4))
   let lit = textureSampleLevel(light, smooth_, s.uv, 0.0).rgb + textureSampleLevel(glow, smooth_, s.uv, 0.0).rgb * frame.tone.y;
   let shown = on_screen(clamp(tone(clamp(lit * frame.tone.x * (1.0 - 0.45 * out), vec3f(0.0), vec3f(60000.0))), vec3f(0.0), vec3f(1.0)));
   return vec4f(shown, dot(shown, vec3f(0.299, 0.587, 0.114)));
+}
+"#
+
+pub const DUST_WGSL: str = r#"// The air of the room in the light: along each ray, how much light the smoke and dust there throw into the eye. The lamps' and the
+// sun's shadows cut it into shafts. Half the size. Behind frame.wgsl, the sun's functions, cube.wgsl and room.wgsl. After a change: node kit/plain/make-shader.mjs
+
+@group(2) @binding(0) var depth_seen: texture_depth_2d;
+@group(2) @binding(1) var lamp_depths: texture_depth_2d_array;
+@group(2) @binding(2) var lamp_sampler: sampler_comparison;
+@group(2) @binding(3) var around: texture_2d<f32>;
+@group(2) @binding(4) var light_before: texture_2d<f32>;
+@group(2) @binding(5) var soft_: sampler;
+
+struct Spot {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
+  // one triangle over the whole picture; uv from the top left
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
+}
+
+fn chance(c: vec3i) -> f32 {
+  var h = u32(c.x) * 0x8da6b343u + u32(c.y) * 0xd8163841u + u32(c.z) * 0xcb1ab31fu;
+  h = (h ^ (h >> 13u)) * 0x9e3779b1u;
+  return f32((h ^ (h >> 16u)) >> 8u) / 16777216.0;
+}
+fn cloudy(p: vec3f) -> f32 {
+  let c = vec3i(floor(p));
+  let f = fract(p);
+  let k = f * f * (3.0 - 2.0 * f);
+  var sum = 0.0;
+  for (var i = 0; i < 8; i++) {
+    let o = vec3i(i & 1, (i >> 1) & 1, i >> 2);
+    let w = mix(1.0 - k, k, vec3f(o));
+    sum += chance(c + o) * w.x * w.y * w.z;
+  }
+  return sum;
+}
+// How much goes on in nearly the same way (Henyey and Greenstein), and a part to all sides.
+fn onward(c: f32) -> f32 {
+  let g = frame.air.y;
+  let d = max(1.0 + g * g - 2.0 * g * c, 0.01);
+  return ((1.0 - g * g) / (d * sqrt(d)) * 0.7 + 0.3) / (4.0 * PI);
+}
+@fragment fn fs(s: Spot) -> @location(0) vec4f {
+  let z = far_at(s.uv);
+  let p = s.uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
+  let ray = frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y;
+  let long = length(ray);
+  let way = ray / long;
+  let far = min(z * long, 9.0);
+  let steps = i32(frame.air.w);
+  let start = grain_at(s.at.xy);
+  var left = 1.0;
+  var sum = vec3f(0.0);
+  // what comes from all sides is the same nearly everywhere
+  let all = room_light(vec3f(0.0), vec3f(0.0, 1.0, 0.0), 1.0) * 0.5 + room_light(vec3f(0.0), way, 1.0) * 0.5;
+  var before = 0.0;
+  for (var i = 0; i < steps; i++) {
+    // nearer steps are closer together
+    let k = (f32(i) + start) / f32(steps);
+    let next = far * pow((f32(i) + 1.0) / f32(steps), 1.35);
+    let t = far * pow(k, 1.35);
+    let at = way * t;
+    let world = at + sun.eye.xyz;
+    let drift = vec3f(0.05, -0.035, 0.03) * frame.more.w;
+    let cloud = cloudy(world * 1.7 + drift) * 0.65 + cloudy(world * 4.9 - drift * 2.3) * 0.35;
+    let thick = frame.air.x * mix(1.0, smoothstep(0.25, 0.78, cloud) * 2.0, frame.air.z);
+    var light = all * 0.25;
+    for (var j = 0u; j < u32(frame.nebula.w); j++) {
+      let lamp = frame.lamps[j * 2u];
+      let to = lamp.xyz - at;
+      let d = length(to);
+      let reach = clamp(1.0 - pow(d / lamp.w, 4.0), 0.0, 1.0);
+      if (reach <= 0.0) { continue; }
+      let more = frame.lamp_more[j];
+      var open = 1.0;
+      if (more.x >= 0.0) { open = lamp_open(u32(more.x), at); }
+      light += frame.lamps[j * 2u + 1u].rgb * (reach * reach / (d * d + 0.02) * open * onward(dot(way, to / max(d, 0.001))));
+    }
+    if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), s.at.xy, 1) * onward(dot(way, sun.to_sun.xyz)) * frame.shake.w); }
+    let gone = exp(-thick * (next - before));
+    sum += light * (left * (1.0 - gone));
+    left *= gone;
+    before = next;
+  }
+  return vec4f(min(sum, vec3f(60.0)), left);
+}
+"#
+
+pub const DUSTY_WGSL: str = r#"// Lays the air of dust.wgsl over the picture, without letting it run over edges. Behind frame.wgsl. After a change: node kit/plain/make-shader.mjs
+
+@group(1) @binding(0) var depth_seen: texture_depth_2d;
+@group(1) @binding(1) var air: texture_2d<f32>;
+
+struct Spot {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
+  // one triangle over the whole picture; uv from the top left
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
+}
+
+fn deep_at(uv: vec2f) -> f32 {
+  let size = vec2f(textureDimensions(depth_seen));
+  let d = textureLoad(depth_seen, vec2i(clamp(uv * size, vec2f(0.0), size - 1.0)), 0);
+  return min(select(1e6, frame.matrix[3].z / d, d > 0.0), 50.0);
+}
+@fragment fn fs(s: Spot) -> @location(0) vec4f {
+  let size = vec2f(textureDimensions(air));
+  let z = deep_at(s.uv);
+  let at = s.uv * size - 0.5;
+  let base = floor(at);
+  let f = at - base;
+  var sum = vec4f(0.0);
+  var all = 0.0;
+  // each point of the small picture took its steps a little shifted: over four by four of them the shifts even out
+  for (var i = 0; i < 16; i++) {
+    let o = vec2f(f32(i & 3), f32(i >> 2)) - 1.0;
+    let q = clamp(base + o, vec2f(0.0), size - 1.0);
+    let e = (o - f) * 0.5;
+    let w = max(1.0 - e.x * e.x, 0.0) * max(1.0 - e.y * e.y, 0.0) / (0.02 + abs(deep_at((q + 0.5) / size) - z) / z) + 1e-4;
+    sum += textureLoad(air, vec2i(q), 0) * w;
+    all += w;
+  }
+  let c = sum / all;
+  let cover = max(1.0 - c.a, 0.0005);
+  return vec4f(c.rgb / cover, cover);
 }
 "#
 
@@ -660,7 +796,7 @@ struct Frame {
   steady: mat4x4f,
   // how far the eye moved since, and the number of the picture (0: there is none before it)
   moved: vec4f,
-  // how far this picture is shifted, in clip space; z: pixels of a shadow cube's side
+  // how far this picture is shifted, in clip space; z: pixels of a shadow cube's side, w: how much the sun's shafts count
   shake: vec4f,
   // the room: its two corners and where its mirror stands; low.w: whether there is one, mid.w: 1 while the mirror itself is drawn
   room_low: vec4f,
@@ -668,6 +804,8 @@ struct Frame {
   room_mid: vec4f,
   // the eye of this view: the camera, or the mirror's middle
   eye: vec4f,
+  // the air in the room: how thick, how much it throws light on ahead, how uneven, looks along a ray
+  air: vec4f,
   // looks into a shadow, rays for the light that walls give back, steps of each, steps of a mirror ray
   work: vec4f,
   // width and height of the screen, and one divided by each

@@ -105,6 +105,19 @@ pub struct Room {
     pub middle: Vec3
 }
 
+/// Smoke and dust in the air: light shows in it.
+@derive(Copy, Eq, Show)
+pub struct Air {
+    /// The share of light that a metre of it takes: 0.02 a clean room, 0.1 smoke.
+    pub thick: f32 = 0.0
+    /// How much light goes on in nearly the same way, 0 to 0.9: more makes a glow around what one looks into.
+    pub ahead: f32 = 0.55
+    /// 0 alike everywhere, 1 in clouds.
+    pub uneven: f32 = 0.5
+    /// The sun's and the moon's shafts, times this.
+    pub shafts: f32 = 1.0
+}
+
 /// Water without an end, up to the horizon. What stands in it gets a shore.
 @derive(Copy, Eq, Show)
 pub struct Sea {
@@ -172,6 +185,7 @@ pub struct Picture {
     pub words: Words
     /// With a room the picture is painted for indoors: see `Room`.
     pub room: Option<Room> = .None
+    pub air: Air = Air {}
     /// The joints of all skeletons, 1365 at most: `Thing.bones` says where one begins.
     pub bones: Vec<Bone>
     /// How much work goes into a picture: 0 little, 1 middle, 2 much, 3 all there is. As it begins, and with any number above

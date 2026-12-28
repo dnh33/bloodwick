@@ -20,6 +20,8 @@ fn passes(cube: u32, v: vec3f, slack: f32) -> f32 {
   let c = cube_side(v);
   return textureSampleCompareLevel(lamp_depths, lamp_sampler, c.xy * vec2f(0.5, -0.5) + 0.5, cube * 6u + u32(c.z), frame.cubes[cube].w / (c.w * (1.0 - slack)));
 }
+// One look, for the air.
+fn lamp_open(cube: u32, place: vec3f) -> f32 { return passes(cube, place - frame.cubes[cube].xyz, 0.004); }
 
 // How much of the flame a point sees. The flame has a size: what stands near a wall has a sharp shadow there, and what stands near
 // the flame a wide soft one.

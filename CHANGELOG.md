@@ -25,6 +25,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `p.flame(at, color, reach, bright, size)`, or `flame` of a `kit.Lamp`, is a lamp that throws shadows. The ones that count most do: one on low, two on medium, three on high. Figures throw none, and `p.lamp` is as it was.
 - `p.room = .Some(kit.Room { low, high, middle })` says that this is a closed room: what is smooth in it mirrors the room and not the sky.
 - In a room, from effort 1 on (the medium level), walls give light back to what is near them, and smooth things mirror what stands in the picture.
+- `p.air = kit.Air { thick: 0.02 }` is air that light shows in, around lamps and as shafts of the sun.
 
 ### Mended
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.

@@ -151,4 +151,6 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 
+**Smoke and dust:** `p.air = kit.Air { thick: 0.02 }` is air that light shows in, around lamps and as shafts of the sun. `thick` is the share of light that a metre takes: 0.02 a clean room, 0.1 smoke. `ahead`, `uneven` and `shafts` are in `picture.blood`.
+
 **Light and air:** `sun` (where it stands), `sun_color`, `sky` (straight up), `horizon`, `shade` (how much light comes from everywhere: 0.15 in space, 0.45 on a clear day, 0.8 under clouds), `haze`, `clouds`, `exposure`, `bloom`. In space: `stars: 1.0`, `nebula: 0.7` with `nebula_color`, dark `sky` and `horizon`. A night on the ground: `shade: 0.3`, `sun_color` 0x4A5F8C as the moon, `sky` 0x060A18, `horizon` 0x141D33, `stars: 0.7`, and lamps for what matters.
