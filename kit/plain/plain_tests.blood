@@ -638,6 +638,24 @@ test "a closeup gives the strongest flames a shadow picture of their own, by the
     let _ = painted(mut p, q, 64, 64)
     assert p.wrong.contains("closeup")
 }
+/// The first close look on a place beside a flame that stands so far aside.
+fn look_beside(mut p: Painter, aside: f32) -> Vec<f32> {
+    let q = a_rich_picture()
+    q.flame(kit.vec3(0.5, aside, 0.0), kit.rgb(0xFFC080), 8.0, 2.0, 0.01)
+    q.closeup = .Some(kit.Closeup { at: kit.Vec3 {}, radius: 0.1 })
+    closes_in(painted(mut p, q, 64, 64))
+}
+test "a closeup looks from where the shadows of its flame are measured, also while they wait for it to move further" {
+    let p = ready([])
+    let first = look_beside(mut p, 0.0)
+    assert first[3] >= 0.0 && first[0] == -1.0
+    // a millimetre: the cube stays where it was, and so does the look, or a face would throw shadows on itself
+    let near = look_beside(mut p, 0.001)
+    for i in 0..8u64 { assert (i, near[i]) == (i, first[i]) }
+    // a centimetre: both follow
+    let far = look_beside(mut p, 0.01)
+    assert far[3] == first[3] && (far[1] + 0.02).abs() < 0.0001
+}
 test "the first model that bends makes room for its poses" {
     let p = ready([])
     let m = a_model()

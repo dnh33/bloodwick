@@ -57,6 +57,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- With `p.closeup`, a false shadow could flash for one picture on a face or a hand beside a flame that moves a little: its fine shadows were drawn from the flame's new place and read from the old one. Nothing to change in `game/`.
 - On a graphics card that can't keep up, three or four pictures waited in a row, so the view followed the mouse that much later. Now two at most are on their way. The readout under P gives the card's own time for one picture, without the waiting, and the size of the light goes by that number too.
 - When the size of the light changed to keep the speed, all pictures of the screen's size were made anew as well, and what was seen before was lost: a hitch, then rough edges for a moment. Now only the light's own pictures are made anew.
 - With `shutter`, a quick turn blurred the whole screen with 28 looks for each dot. Now it takes as many as the blur is long, 9 at least.

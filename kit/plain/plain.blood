@@ -787,7 +787,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let turn = p.turn
 
     let (more, cubes, sides) = p.shadows_of(lamps, flames, c, e)
-    let closes = closes_of(picture, lamps, more, c, e)
+    let closes = closes_of(picture, lamps, more, cubes, c, e)
     let v = View { lamps: lamps.clone(), more, cubes, closes: told(closes), moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
         before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows_for(film),
         cube: cube_size(level).to_f32(), side: side_size(level).to_f32() }
@@ -1133,8 +1133,9 @@ fn Look.sees(l: Look, b: Ball) -> bool {
 @derive(Copy)
 priv struct Side { layer: u32, side: u32, at: kit.Vec3, reach: f32 }
 priv struct Close { cube: f32, look: Look }
-/// The flames that light the closeup most, and how each looks at it.
-priv fn closes_of(p: kit.Picture, lamps: [f32], more: [f32], c: kit.Camera, e: Ease) -> Vec<Close> {
+/// The flames that light the closeup most, and how each looks at it: from where its cube is, because the shader measures from
+/// there. A flame that has hardly moved keeps the cube it had, and from its new place things would throw shadows on themselves.
+priv fn closes_of(p: kit.Picture, lamps: [f32], more: [f32], cubes: [f32], c: kit.Camera, e: Ease) -> Vec<Close> {
     let out: Vec<Close> = []
     let .Some(o) = p.closeup else { return out }
     if !(o.at.is_finite() && o.radius.is_finite() && o.radius > 0.0) { return out }
@@ -1143,15 +1144,15 @@ priv fn closes_of(p: kit.Picture, lamps: [f32], more: [f32], c: kit.Camera, e: E
     while out.len() < e.closes {
         let (best, most) = (0u64, 0.0f32)
         for i in 0..more.len() / 4 {
-            let way = at.minus(kit.vec3(lamps[i * 8], lamps[i * 8 + 1], lamps[i * 8 + 2]))
-            let far = way.length()
-            if more[i * 4] < 0.0 || far < o.radius * 1.25 || far > lamps[i * 8 + 3] { continue }
+            if more[i * 4] < 0.0 { continue }
+            let far = at.minus(cube_at(cubes, more[i * 4])).length()
+            if far < o.radius * 1.25 || far > lamps[i * 8 + 3] { continue }
             let much = (lamps[i * 8 + 4] + lamps[i * 8 + 5] + lamps[i * 8 + 6]) / (far * far)
             if much > most && much < last { best = i ; most = much }
         }
         if most <= 0.0 { break }
         last = most
-        let from = kit.vec3(lamps[best * 8], lamps[best * 8 + 1], lamps[best * 8 + 2])
+        let from = cube_at(cubes, more[best * 4])
         let far = at.minus(from).length()
         let ahead = at.minus(from).times(1.0 / far)
         let right = ahead.cross(if ahead.y.abs() > 0.9 { kit.RIGHT } else { kit.UP }).unit()
@@ -1160,6 +1161,7 @@ priv fn closes_of(p: kit.Picture, lamps: [f32], more: [f32], c: kit.Camera, e: E
     }
     out
 }
+priv fn cube_at(cubes: [f32], which: f32) -> kit.Vec3 { let i = which.to_u64() * 4 ; kit.vec3(cubes[i], cubes[i + 1], cubes[i + 2]) }
 priv fn told(closes: [Close]) -> Vec<f32> {
     let out: Vec<f32> = []
     for k in closes { for f in [k.look.ahead.x, k.look.ahead.y, k.look.ahead.z, k.cube, k.look.right.x, k.look.right.y, k.look.right.z, k.look.wide] { out.push(f) } }
