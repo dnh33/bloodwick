@@ -73,7 +73,7 @@ priv const SEA: u32 = 13
 
 // --- What the indoor painter adds. Numbers 120 to 420 are its own.
 priv const POSES: u32 = 121
-/// Room for poses: 2.4 million corners of them.
+/// Room for poses, from the first model on that bends: 2.4 million corners of them.
 priv const POSE_BYTES: u64 = 75497472
 /// Its end holds the joints of this picture, three rows each, and before them those of the picture before.
 priv const BONE_BYTES: u64 = 65536
@@ -201,6 +201,10 @@ struct Painter {
     begins: Vec<u64>
     poses: Vec<(u32, u32, u32)>
     pose_next: u64 = 0
+    /// How large their buffer is: at first only the joints have room in it.
+    pose_bytes: u64 = 0
+    /// What the card has been given room for so far.
+    uses: Uses = Uses {}
     /// Which of the two kept pictures is the one before, how many there have been since the last cut, and which cut that was.
     turn: u32 = 0
     number: u32 = 0
@@ -238,12 +242,12 @@ struct PictureSet { pictures: [u32; 4], group: u32 }
 fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     let level = p.level
     p.out.layout(FRAME_LAYOUT, [.Uniform, .Storage])
-    p.out.buffer(POSES, POSE_BYTES, render.STORAGE)
     p.out.layout(ONE_LAYOUT, [.Texture, .Sampler])
     p.out.layout(FINISH_LAYOUT, [.Texture, .Texture, .Sampler])
     p.out.sampler(SMOOTH, true, false, .None, 1)
     p.out.buffer(FRAME, FRAME_BYTES, render.UNIFORM)
-    p.out.group(FRAME_GROUP, FRAME_LAYOUT, [(.Uniform, FRAME), (.Storage, POSES)])
+    for i in 0..6u32 { p.out.buffer(SIDE_FRAMES + i, FRAME_BYTES, render.UNIFORM) }
+    p.room_for_poses(2 * BONE_BYTES)
     p.out.layout(SURFACE_LAYOUT, [.Texture, .Texture, .Texture, .Texture, .Sampler])
     p.out.sampler(REPEAT, true, true, .None, if level == 0 { 2 } else { 8 })
     for (id, color) in [(WHITE, [255u8, 255, 255, 255]), (STRAIGHT, [128u8, 128, 255, 255])] {
@@ -251,21 +255,14 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.write_texture(id, 0, 0, 1, 1, 4, color)
     }
     p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture, .Texture, .DepthArray, .CompareSampler, .Texture, .DepthTexture])
-    p.out.texture(CUBES, cube_size(level), cube_size(level), 6 * MOST_CUBES.to_u32(), 1, .Depth32, render.SAMPLED | render.TARGET)
+    p.cube_pictures(p.uses)
     p.out.sampler(NEARER, true, false, .Some(.GreaterEqual), 1)
     p.out.layout(CUBE_LAYOUT, [.Uniform])
     for i in 0..6 * MOST_CUBES.to_u32() {
         p.out.buffer(CUBE_SIDES + i, 64, render.UNIFORM)
         p.out.group(CUBE_GROUPS + i, CUBE_LAYOUT, [(.Uniform, CUBE_SIDES + i)])
     }
-    p.out.texture(SIDES, side_size(level), side_size(level), 6, 1, .Rgba16Float, render.SAMPLED | render.TARGET)
-    p.out.texture(SIDES_DEPTH, side_size(level), side_size(level), 1, 1, .Depth32, render.TARGET)
     p.out.layout(SIDES_LAYOUT, [.TextureArray, .Sampler])
-    p.out.group(SIDES_GROUP, SIDES_LAYOUT, [(.TextureArray, SIDES), (.Sampler, SMOOTH)])
-    for i in 0..6u32 {
-        p.out.buffer(SIDE_FRAMES + i, FRAME_BYTES, render.UNIFORM)
-        p.out.group(SIDE_FRAME_GROUPS + i, FRAME_LAYOUT, [(.Uniform, SIDE_FRAMES + i), (.Storage, POSES)])
-    }
     p.out.layout(BOUNCE_LAYOUT, [.DepthTexture, .Texture, .Texture, .Texture, .Texture, .Sampler])
     p.out.layout(CALM_LAYOUT, [.Texture, .Texture, .Sampler])
     p.out.layout(DUST_LAYOUT, [.DepthTexture, .DepthArray, .CompareSampler, .Texture, .Texture, .Sampler])
@@ -316,6 +313,13 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     for m in [kit.box_mesh(), kit.ball_mesh(sides), kit.cylinder_mesh(sides), kit.plane_mesh()] { let _ = p.shape(m) }
     for m in own { let _ = p.shape(m) }
     p.own = own.len().to_u32()
+}
+/// The buffer of the poses and joints in this size, and the groups that hold it. What was in it is gone.
+priv fn Painter.room_for_poses(mut p: Painter, bytes: u64) {
+    p.pose_bytes = bytes
+    p.out.buffer(POSES, bytes, render.STORAGE)
+    p.out.group(FRAME_GROUP, FRAME_LAYOUT, [(.Uniform, FRAME), (.Storage, POSES)])
+    for i in 0..6u32 { p.out.group(SIDE_FRAME_GROUPS + i, FRAME_LAYOUT, [(.Uniform, SIDE_FRAMES + i), (.Storage, POSES)]) }
 }
 /// A shape without a surface of its own.
 priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
@@ -421,24 +425,84 @@ fn Painter.light_size(p: Painter, part: f32, wide: u32, high: u32) -> (u32, u32)
     (std.num.clamp((wide.to_f32() * share).to_u32(), 1, 8192), std.num.clamp((high.to_f32() * share).to_u32(), 1, 8192))
 }
 
+/// What pictures have asked for so far that takes much of the card's memory. A game that never lights a flame, has no room and
+/// looks through no lens never pays for them; what was used once keeps its place, for it may well come again.
+@derive(Copy, Eq, Show)
+struct Uses {
+    /// Lamps that throw shadows.
+    flames: bool = false
+    /// The mirror in the middle of a room, and the light that its walls give back.
+    room: bool = false
+    bounce: bool = false
+    air: bool = false
+    /// The film's lens and shutter.
+    lens: bool = false
+}
+priv fn Uses.and(a: Uses, b: Uses) -> Uses {
+    Uses { flames: a.flames || b.flames, room: a.room || b.room, bounce: a.bounce || b.bounce, air: a.air || b.air, lens: a.lens || b.lens }
+}
+/// The shadow pictures of the lamps. Until there is a flame a dot stands in for them, for the groups need one.
+priv fn Painter.cube_pictures(mut p: Painter, u: Uses) {
+    let (size, layers) = if u.flames { (cube_size(p.level), 6 * MOST_CUBES.to_u32()) } else { (1u32, 2u32) }
+    p.out.texture(CUBES, size, size, layers, 1, .Depth32, render.SAMPLED | render.TARGET)
+    // nothing is in them yet
+    p.cubes.clear()
+}
+/// Gives back the groups that go by the size of the picture. They go before what is in them.
+priv fn Painter.let_groups_go(mut p: Painter) {
+    for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS, SETTLE_GROUPS, KEPT_GROUPS, DEVELOP_GROUPS] { p.out.free(id + n) } }
+    for id in [DEPTH_GROUP, COLORS_GROUP] { p.out.free(id) }
+    if p.uses.bounce { for id in [BOUNCE_GROUPS, BOUNCE_GROUPS + 1, CALM_GROUPS, CALM_GROUPS + 1, CALM_LAST] { p.out.free(id) } }
+    if p.uses.air { for id in [DUST_GROUPS, DUST_GROUPS + 1, DUSTY_GROUP] { p.out.free(id) } }
+    if p.uses.lens { for id in [FILM_GROUPS, FILM_GROUPS + 1, LENSED_GROUP, DEVELOP_LAST] { p.out.free(id) } }
+}
+/// The pictures of `Uses` that go by the size of the picture: given back, and made.
+priv fn Painter.let_uses_go(mut p: Painter) {
+    p.out.free(BOUNCED)
+    if p.uses.bounce { for id in [RAW, RAW + 1, CALMER] { p.out.free(id) } }
+    if p.uses.air { p.out.free(DUSTS) }
+    if p.uses.lens { p.out.free(LENSED) }
+}
+priv fn Painter.make_uses(mut p: Painter) {
+    let use = render.SAMPLED | render.TARGET
+    let (w, h) = (std.num.max(p.inner.0 / 2, 1), std.num.max(p.inner.1 / 2, 1))
+    if p.uses.bounce { for id in [RAW, RAW + 1, CALMER, BOUNCED] { p.out.texture(id, w, h, 1, 1, .Rgba16Float, use) } } else { p.out.texture(BOUNCED, 1, 1, 1, 1, .Rgba16Float, use) }
+    if p.uses.air { p.out.texture(DUSTS, w, h, 1, 1, .Rgba16Float, use) }
+    if p.uses.lens { p.out.texture(LENSED, p.wide, p.high, 1, 1, .Rgba16Float, use) }
+}
+/// From now on there is room for these as well. What was kept of the picture before stays.
+priv fn Painter.take_on(mut p: Painter, u: Uses) {
+    let sized = p.wide > 0
+    if sized { p.let_groups_go() ; p.let_uses_go() }
+    if u.flames != p.uses.flames { p.out.free(CUBES) ; p.cube_pictures(u) }
+    if u.room && !p.uses.room {
+        let size = side_size(p.level)
+        p.out.texture(SIDES, size, size, 6, 1, .Rgba16Float, render.SAMPLED | render.TARGET)
+        p.out.texture(SIDES_DEPTH, size, size, 1, 1, .Depth32, render.TARGET)
+        p.out.group(SIDES_GROUP, SIDES_LAYOUT, [(.TextureArray, SIDES), (.Sampler, SMOOTH)])
+    }
+    p.uses = u
+    if sized { p.make_uses() ; p.make_groups() }
+}
+
 /// What depends on the size of the picture.
 priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) {
     let level = p.level
     if p.wide > 0 {
         // groups before what is in them, views before their textures
-        for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS, BOUNCE_GROUPS, CALM_GROUPS, DUST_GROUPS, SETTLE_GROUPS, FILM_GROUPS, KEPT_GROUPS, DEVELOP_GROUPS] { p.out.free(id + n) } }
-        for id in [CALM_LAST, DUSTY_GROUP, LENSED_GROUP, DEVELOP_LAST, DEPTH_GROUP, COLORS_GROUP] { p.out.free(id) }
+        p.let_groups_go()
         for n in 0..p.glows { p.out.free(GLOW_GROUPS + n) }
         for n in 0..p.glows { p.out.free(GLOW_VIEWS + n) }
         if p.seen is .Some(o) { let gone = o ; gone.let_go(mut p.out) ; p.seen = .Some(gone) ; p.out.free(NORMALS) }
-        for id in [GLOW, COLORS, LIGHT, DEPTH, RAW, RAW + 1, CALMER, BOUNCED, KEPT, KEPT + 1, DUSTS, LENSED] { p.out.free(id) }
+        for id in [GLOW, COLORS, LIGHT, DEPTH, KEPT, KEPT + 1] { p.out.free(id) }
+        p.let_uses_go()
     }
     p.wide = wide
     p.high = high
     p.inner = inner
     let use = render.SAMPLED | render.TARGET
     p.out.texture(COLORS, wide, high, 1, 1, .Rgba8, use)
-    for id in [KEPT, KEPT + 1, LENSED] { p.out.texture(id, wide, high, 1, 1, .Rgba16Float, use) }
+    for id in [KEPT, KEPT + 1] { p.out.texture(id, wide, high, 1, 1, .Rgba16Float, use) }
     let (w, h) = (std.num.max(wide / 2, 1), std.num.max(high / 2, 1))
     // each size reaches twice as far; the last is still a few pixels high
     let most = if level == 0 { 5u32 } else { 7 }
@@ -453,34 +517,40 @@ priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) 
     let (wide, high) = inner
     p.out.texture(DEPTH, wide, high, 1, 1, .Depth32, use)
     p.out.texture(LIGHT, wide, high, 1, 1, .Rgba16Float, use)
-    let (w, h) = (std.num.max(wide / 2, 1), std.num.max(high / 2, 1))
-    for id in [RAW, RAW + 1, CALMER, BOUNCED, DUSTS] { p.out.texture(id, w, h, 1, 1, .Rgba16Float, use) }
-    let sky: u32 = WHITE
     p.out.texture(NORMALS, wide, high, 1, 1, .Rgba16Float, use)
     if p.seen is .Some(o) {
         let fitted = o
         fitted.fit(DEPTH, NORMALS, wide, high, mut p.out)
-        sky = fitted.picture()
         p.seen = .Some(fitted)
     }
+    p.make_uses()
+    p.make_groups()
+}
+/// The groups that go by the size of the picture, without those of what isn't used.
+priv fn Painter.make_groups(mut p: Painter) {
+    let sky: u32 = if p.seen is .Some(o) { o.picture() } else { WHITE }
     for n in 0..2u32 {
         // the picture before is in the other one
         let old = 1 - n
         for (id, shade) in [(SEEN_GROUPS, sky), (OPEN_GROUPS, WHITE)] {
             p.out.group(id + n, SEEN_LAYOUT, [(.Texture, shade), (.Sampler, SMOOTH), (.Texture, AROUND), (.Texture, BOUNCED), (.DepthArray, CUBES), (.CompareSampler, NEARER), (.Texture, KEPT + old), (.DepthTexture, DEPTH)])
         }
-        p.out.group(BOUNCE_GROUPS + n, BOUNCE_LAYOUT, [(.DepthTexture, DEPTH), (.Texture, NORMALS), (.Texture, KEPT + old), (.Texture, AROUND), (.Texture, RAW + old), (.Sampler, SMOOTH)])
-        p.out.group(CALM_GROUPS + n, CALM_LAYOUT, [(.Texture, RAW + n), (.Texture, NORMALS), (.Sampler, SMOOTH)])
-        p.out.group(DUST_GROUPS + n, DUST_LAYOUT, [(.DepthTexture, DEPTH), (.DepthArray, CUBES), (.CompareSampler, NEARER), (.Texture, AROUND), (.Texture, KEPT + old), (.Sampler, SMOOTH)])
         p.out.group(SETTLE_GROUPS + n, SETTLE_LAYOUT, [(.Texture, LIGHT), (.Texture, NORMALS), (.DepthTexture, DEPTH), (.Texture, KEPT + old), (.Sampler, SMOOTH)])
-        p.out.group(FILM_GROUPS + n, FILM_LAYOUT, [(.Texture, KEPT + n), (.Texture, NORMALS), (.DepthTexture, DEPTH), (.Sampler, SMOOTH)])
         p.out.group(KEPT_GROUPS + n, ONE_LAYOUT, [(.Texture, KEPT + n), (.Sampler, SMOOTH)])
         p.out.group(DEVELOP_GROUPS + n, FINISH_LAYOUT, [(.Texture, KEPT + n), (.Texture, GLOW_VIEWS), (.Sampler, SMOOTH)])
+        if p.uses.bounce {
+            p.out.group(BOUNCE_GROUPS + n, BOUNCE_LAYOUT, [(.DepthTexture, DEPTH), (.Texture, NORMALS), (.Texture, KEPT + old), (.Texture, AROUND), (.Texture, RAW + old), (.Sampler, SMOOTH)])
+            p.out.group(CALM_GROUPS + n, CALM_LAYOUT, [(.Texture, RAW + n), (.Texture, NORMALS), (.Sampler, SMOOTH)])
+        }
+        if p.uses.air { p.out.group(DUST_GROUPS + n, DUST_LAYOUT, [(.DepthTexture, DEPTH), (.DepthArray, CUBES), (.CompareSampler, NEARER), (.Texture, AROUND), (.Texture, KEPT + old), (.Sampler, SMOOTH)]) }
+        if p.uses.lens { p.out.group(FILM_GROUPS + n, FILM_LAYOUT, [(.Texture, KEPT + n), (.Texture, NORMALS), (.DepthTexture, DEPTH), (.Sampler, SMOOTH)]) }
     }
-    p.out.group(CALM_LAST, CALM_LAYOUT, [(.Texture, CALMER), (.Texture, NORMALS), (.Sampler, SMOOTH)])
-    p.out.group(DUSTY_GROUP, DUSTY_LAYOUT, [(.DepthTexture, DEPTH), (.Texture, DUSTS)])
-    p.out.group(LENSED_GROUP, ONE_LAYOUT, [(.Texture, LENSED), (.Sampler, SMOOTH)])
-    p.out.group(DEVELOP_LAST, FINISH_LAYOUT, [(.Texture, LENSED), (.Texture, GLOW_VIEWS), (.Sampler, SMOOTH)])
+    if p.uses.bounce { p.out.group(CALM_LAST, CALM_LAYOUT, [(.Texture, CALMER), (.Texture, NORMALS), (.Sampler, SMOOTH)]) }
+    if p.uses.air { p.out.group(DUSTY_GROUP, DUSTY_LAYOUT, [(.DepthTexture, DEPTH), (.Texture, DUSTS)]) }
+    if p.uses.lens {
+        p.out.group(LENSED_GROUP, ONE_LAYOUT, [(.Texture, LENSED), (.Sampler, SMOOTH)])
+        p.out.group(DEVELOP_LAST, FINISH_LAYOUT, [(.Texture, LENSED), (.Texture, GLOW_VIEWS), (.Sampler, SMOOTH)])
+    }
     p.out.group(DEPTH_GROUP, DEPTH_LAYOUT, [(.DepthTexture, DEPTH)])
     p.out.group(COLORS_GROUP, ONE_LAYOUT, [(.Texture, COLORS), (.Sampler, SMOOTH)])
 }
@@ -512,6 +582,13 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
             let bytes = std.bytes.Bytes.with_capacity(piece.poses.len() * piece.count.to_u64() * 32 + piece.skin.len() * 4)
             for pose in piece.poses { for v in pose { bytes.push_u32_le(v.to_bits()) } }
             for v in piece.skin { bytes.push_u32_le(v.to_bits()) }
+            if p.pose_bytes < POSE_BYTES {
+                // the joints come anew with each picture, so nothing in the small one is missed
+                for i in 0..6u32 { p.out.free(SIDE_FRAME_GROUPS + i) }
+                p.out.free(FRAME_GROUP)
+                p.out.free(POSES)
+                p.room_for_poses(POSE_BYTES)
+            }
             if p.pose_next + bytes.len() > POSE_BYTES - 2 * BONE_BYTES { p.says("The poses of all models together are too large: ${POSE_BYTES / 1048576} MiB is the most.") } else {
                 p.out.write_buffer(POSES, p.pose_next.to_u32(), bytes.view_of())
                 p.poses[mesh.to_u64()] = ((p.pose_next / 16).to_u32(), piece.count, piece.poses.len().to_u32())
@@ -635,6 +712,12 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let aspect = width.to_f32() / height.to_f32()
     // nothing is kept of a picture from another place or moment: the game plays at most a tenth of a second between two
     let fresh = p.number == 0 || p.cut != picture.cut || c.at.minus(p.eye).length() > 2.0 || (picture.time - p.moment).abs() > 0.15
+    let flames: Vec<f32> = []
+    let lamps = lamps_of(picture, p.shines, others.lights(), e.lamps, mut flames)
+    let through = film && (picture.film.open > 0.0 || picture.film.shutter > 0.0) && e.film
+    let uses = p.uses.and(Uses { flames: flames.view_of().find_index({ f => f > 0.0 }).is_some(), room: picture.room.is_some(), bounce: picture.room.is_some() && e.rays > 0,
+        air: picture.air.thick > 0.0 && e.air > 0, lens: through })
+    if uses != p.uses { p.take_on(uses) }
     if width != p.wide || height != p.high || inner != p.inner {
         p.resize(width, height, inner)
         fresh = true
@@ -644,8 +727,6 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.turn = 1 - p.turn
     let turn = p.turn
 
-    let flames: Vec<f32> = []
-    let lamps = lamps_of(picture, p.shines, others.lights(), e.lamps, mut flames)
     let (more, cubes, sides) = p.shadows_of(lamps, flames, c, e)
     let v = View { lamps: lamps.clone(), more, cubes, moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
         before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows_for(film),
@@ -732,8 +813,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         }
         // another number of joints is another scene: then they count as standing still
         let old = if !fresh && p.bones_were.len() == b.len() { p.bones_were.view_of() } else { b.view_of() }
-        p.out.write_buffer(POSES, (POSE_BYTES - 2 * BONE_BYTES).to_u32(), old)
-        p.out.write_buffer(POSES, (POSE_BYTES - BONE_BYTES).to_u32(), b.view_of())
+        p.out.write_buffer(POSES, (p.pose_bytes - 2 * BONE_BYTES).to_u32(), old)
+        p.out.write_buffer(POSES, (p.pose_bytes - BONE_BYTES).to_u32(), b.view_of())
         p.bones_were = b
     }
     p.eye = c.at
@@ -903,7 +984,6 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
 
     p.layer(SETTLE, KEPT + turn, [FRAME_GROUP, SETTLE_GROUPS + turn], black)
-    let through = film && (picture.film.open > 0.0 || picture.film.shutter > 0.0) && e.film
     if through { p.layer(FILM, LENSED, [FRAME_GROUP, FILM_GROUPS + turn], black) }
 
     // without glow one empty step is enough, so that there is nothing left of the picture before

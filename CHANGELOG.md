@@ -49,6 +49,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc check` says it when Git changed the ends of the lines in `engine/`, once for all files, and no longer calls each of them changed by hand.
 - `orc publish` also finds the folder of somebody whose name has letters beyond a to z.
 - `orc new` takes a `.GITIGNORE` in capitals for what it is on Windows and most Macs, the same file as `.gitignore`, and doesn't write over it.
+- The effects of rooms, flames, smoky air and a film's lens, and the shapes of models that bend, took about 200 MB of the graphics card's memory on `high` in a window of 1920 x 1080, also in a game that uses none of them. Now each takes its place when a picture first uses it.
 
 ## 0.1.0 (2026-12-27)
 

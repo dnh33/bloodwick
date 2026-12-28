@@ -30,6 +30,16 @@ fn a_picture() -> kit.Picture {
     p.box(kit.vec3(1.0, 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x0000FF))
     p
 }
+/// The same in a closed room with a flame, smoky air and a lens: with all that takes much of the card's memory.
+fn a_rich_picture() -> kit.Picture {
+    let p = a_picture()
+    p.effort = 2
+    p.room = .Some(kit.Room { low: kit.vec3(-9.0, -9.0, -9.0), high: kit.vec3(9.0, 9.0, 9.0), middle: kit.vec3(0.0, 4.0, 0.0) })
+    p.flame(kit.vec3(0.0, 3.0, 2.0), kit.rgb(0xFFC080), 8.0, 2.0, 0.01)
+    p.air = kit.Air { thick: 0.02 }
+    p.film = kit.Film { open: 0.01 }
+    p
+}
 fn ready(own: [kit.Mesh]) -> Painter { let p = Painter.new(0) ; p.prepare(own) ; p }
 /// What painting it once more says.
 fn painted(mut p: Painter, picture: kit.Picture, wide: u32, high: u32) -> Vec<Command> {
@@ -43,8 +53,8 @@ test "every object is made once, before it is used, and given back only if it is
     p.prepare([])
     let made = Set.new<u32>()
     // three sizes, so that everything that depends on it is made anew twice
-    for (w, h) in [(640u32, 360u32), (640, 360), (300, 900), (8, 8)] {
-        p.paint(a_picture(), w, h)
+    for (w, h, rich) in [(640u32, 360u32, false), (640, 360, true), (640, 360, false), (300, 900, true), (8, 8, false)] {
+        p.paint(if rich { a_rich_picture() } else { a_picture() }, w, h)
         for c in read(p.out.bytes()) {
             if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
             if c.code == OP_FREE { assert made.remove(c.words[0]) }
@@ -529,8 +539,8 @@ test "what is given back is given back in order: groups before what is in them" 
         p.prepare([])
         // which objects each group and each view holds
         let holds = Map.new<u32, Vec<u32>>()
-        for (w, h) in [(640u32, 360u32), (300, 200)] {
-            p.paint(a_picture(), w, h)
+        for (w, h, rich) in [(640u32, 360u32, false), (640, 360, true), (300, 200, true)] {
+            p.paint(if rich { a_rich_picture() } else { a_picture() }, w, h)
             for c in read(p.out.bytes()) {
                 if c.code == 10 { holds.insert(c.words[0], [c.words[3 + k * 2] for k in 0..(c.words.len() - 2) / 2]) }
                 if c.code == 20 { holds.insert(c.words[0], [c.words[1]]) }
@@ -542,6 +552,51 @@ test "what is given back is given back in order: groups before what is in them" 
             p.out.clear()
         }
     }
+}
+/// Bytes on the card of a stream's buffers and textures, without the smaller sizes of a texture. `held` has them by their numbers.
+fn reserved(all: [Command], mut held: Map<u32, u64>) -> u64 {
+    for c in all {
+        if c.code == OP_FREE { let _ = held.remove(c.words[0]) }
+        if c.code == OP_BUFFER { held.insert(c.words[0], c.words[1].to_u64()) }
+        // eight bytes for each dot are more than most have
+        if c.code == 4 { held.insert(c.words[0], c.words[1].to_u64() * c.words[2].to_u64() * c.words[3].to_u64() * 8) }
+    }
+    let sum: u64 = 0
+    for id in held.keys() { if held.lookup(id) is .Some(n) { sum += n } }
+    sum
+}
+test "what takes much of the card's memory is reserved when a picture first uses it, and only once" {
+    let p = Painter.new(2)
+    p.prepare([])
+    let held = Map.new<u32, u64>()
+    let _ = reserved(read(p.out.bytes()), mut held)
+    let _ = reserved(painted(mut p, a_picture(), 64, 64), mut held)
+    for id in [SIDES, RAW, CALMER, DUSTS, LENSED] { assert held.lookup(id).is_none() }
+    assert held.lookup(CUBES) == .Some(16) && held.lookup(POSES) == .Some(2 * BONE_BYTES)
+    let _ = reserved(painted(mut p, a_rich_picture(), 64, 64), mut held)
+    for id in [SIDES, RAW, CALMER, DUSTS, LENSED] { assert held.lookup(id).is_some() }
+    assert held.lookup(CUBES) == .Some(1024 * 1024 * 24 * 8)
+    // it stays, also while a picture does without
+    for q in [a_picture(), a_rich_picture()] { assert of(painted(mut p, q, 64, 64), 4).is_empty() }
+}
+test "a flame that is lit later has all its shadows at once" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let sides: fn([Command]) -> u64 = { all => [w.clone() for w in of(all, OP_PASS) if w[w.len() - 4] == CUBES].len() }
+    assert sides(painted(mut p, a_picture(), 64, 64)) == 0
+    assert sides(painted(mut p, a_rich_picture(), 64, 64)) == 6
+}
+test "the first model that bends makes room for its poses" {
+    let p = ready([])
+    let m = a_model()
+    m.meshes[0].skin = Vec.filled(6 * 12, 0u8)
+    p.out.clear()
+    p.model(0, m)
+    let all = read(p.out.bytes())
+    assert [w[0] for w in of(all, OP_BUFFER) if w[1].to_u64() == POSE_BYTES] == [POSES]
+    p.out.clear()
+    p.model(1, a_model())
+    assert [w[0] for w in of(read(p.out.bytes()), OP_BUFFER) if w[0] == POSES].is_empty()
 }
 test "a result that isn't whole is refused and draws nothing" {
     let p = ready([])
