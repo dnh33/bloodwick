@@ -45,6 +45,8 @@ const FIXES = {
 
 // Seconds for one answer: drawing in software on a busy computer takes its time.
 const PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
+// A picture is drawn several times over, until light and edges have come together. Asking for it may take so many answers' time.
+const WARM = Math.max(1, Math.floor(Number(process.env.ORC_WARM)) || 12), LONGER = Math.max(1, Math.ceil(WARM / 3));
 export class Stage {
   static async open(game, wasm, { width, height, seed = 1n, level = 'medium', files, ownEnd }) {
     const s = new Stage();
@@ -57,7 +59,7 @@ export class Stage {
       s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
       s.page.on('pageerror', (e) => s.found.push({ kind: 'page', text: e.message }));
-      await s.page.goto(`${s.address}/?tool&seed=${seed}&level=${level}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
+      await s.page.goto(`${s.address}/?tool&seed=${seed}&level=${level}&warm=${WARM}${process.env.ORC_MOVING ? '&moving' : ''}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
       const o = await s.ask(() => window.orc.then((x) => ({ ok: x.ok, wrong: x.wrong, about: x.about })));
       s.stands = o.ok;
       s.about = o.about;
@@ -73,16 +75,16 @@ export class Stage {
   }
   get address() { return `http://127.0.0.1:${this.server.address().port}`; }
   /** Runs something in the page. A step that never ends would hold it for ever. */
-  async ask(work, given) {
+  async ask(work, given, seconds = PATIENCE) {
     if (this.hangs) throw Object.assign(new Error('the page doesn\'t answer any more'), { late: true });
     let late;
-    const patience = new Promise((_, fail) => { late = setTimeout(() => { this.hangs = true; fail(Object.assign(new Error(`the page gave no answer for ${PATIENCE} seconds`), { late: true })); }, PATIENCE * 1000); });
+    const patience = new Promise((_, fail) => { late = setTimeout(() => { this.hangs = true; fail(Object.assign(new Error(`the page gave no answer for ${seconds} seconds`), { late: true })); }, seconds * 1000); });
     try { return await Promise.race([this.page.evaluate(work, given), patience]); } finally { clearTimeout(late); }
   }
   /** `what`: start, go, draw or look of the page's `window.orc`. Null when the game failed; `problems()` says why. */
   async do(what, ...given) {
     try {
-      const r = await this.ask(async ([name, args]) => (await window.orc)[name](...args), [what, given]);
+      const r = await this.ask(async ([name, args]) => (await window.orc)[name](...args), [what, given], what === 'draw' ? PATIENCE * LONGER : PATIENCE);
       if (r.wrong) { this.found.push(r.wrong); this.stands = false; return null; }
       return r.ok ?? true;
     } catch (e) {

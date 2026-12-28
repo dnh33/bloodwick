@@ -13,5 +13,8 @@
   var out: Point;
   out.at = frame.matrix * vec4f(place, 1.0);
   out.normal = figure_normal(r, c.normal);
+  // its own movement isn't known: only the camera's
+  out.now = (frame.steady * vec4f(place, 1.0)).xyw;
+  out.was = (frame.before * vec4f(place + frame.moved.xyz, 1.0)).xyw;
   return out;
 }

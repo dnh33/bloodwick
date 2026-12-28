@@ -11,6 +11,8 @@ Parts of ORC BLOOD are taken over from works by others and written anew in Blood
 | Barlow Semi Condensed SemiBold, a font | `cli/web/letters.ttf` | SIL Open Font License 1.1 |
 | Hash without Sine by David Hoskins | only in the git history of `kit/plain/sky.wgsl` | MIT |
 | Blood 0.0.23 (`blood guide effects`, earlier example in git history) | `docs/blood.md` | MIT |
+| AMD FidelityFX CAS (contrast adaptive sharpening), in a short form | `fs` in `kit/plain/print.wgsl` | MIT |
+| MJP (TheRealMJP): Catmull-Rom weights for reading a picture with a few looks | `old_at` in `kit/plain/settle.wgsl` | MIT |
 
 Not in this repo, but inside every game: Blood's standard library and its package `image` (MIT, Anomaly; the notices come with the compiler). The compiler fetches `image`, and `package.lock` pins it.
 
@@ -362,4 +364,58 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+## AMD FidelityFX CAS
+
+The sharpening in `kit/plain/print.wgsl`, and in its copy in `kit/plain/shader.blood`, follows the CAS of AMD (https://github.com/GPUOpen-Effects/FidelityFX-CAS), written anew and shorter.
+
+```text
+Copyright (c) 2017-2019 Advanced Micro Devices, Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Catmull-Rom weights
+
+The four weights in `old_at` of `kit/plain/settle.wgsl`, and of its copy in `kit/plain/shader.blood`, are those of MJP's gist "Tex2DCatmullRom" (https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1).
+
+```text
+MIT License
+
+Copyright (c) 2019 MJP
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```

@@ -136,6 +136,8 @@ pub struct Picture {
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
     pub words: Words
+    /// Another moment or place: nothing of the picture before is kept.
+    pub cut: u32 = 0
 }
 
 pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], borne: [], lamps: [], sprites: [], words: Words.new() } }

@@ -24,6 +24,16 @@ struct Frame {
   sea_at: vec4f,
   // two for each lamp: its place and reach, its light and how big it is
   lamps: array<vec4f, 32>,
+  // --- the indoor painter
+  // the camera of the picture before, for places relative to its own eye, and this one, both without the shake
+  before: mat4x4f,
+  steady: mat4x4f,
+  // how far the eye moved since, and the number of the picture (0: there is none before it)
+  moved: vec4f,
+  // how far this picture is shifted, in clip space
+  shake: vec4f,
+  // width and height of the screen, and one divided by each
+  screen: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

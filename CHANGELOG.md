@@ -8,8 +8,13 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+- Each picture had its edges smoothed by itself. Now it settles over the pictures before it and is then sharpened, so the same game looks a little different. Nothing to change in `game/`. Only if the picture jumps to another place while the camera and the clock don't, give `p.cut` another number there, or the old picture shows through for a moment.
+- Every picture that `orc` takes was one drawing of its moment. Now it is 12 drawings, so that it has come together as it does for a player, and pictures take much longer without a graphics card. Nothing to change in `game/`; `ORC_WARM` sets another number.
+
 ### New
 - `ORC_STEP_PATIENCE` lets one step of a play take more than 15 seconds, for a game with large models on a computer without a graphics card, and `ORC_SIDE` says how many plays `orc check` runs side by side (`cli/README.md`, "A slow computer").
+- `p.cut` says that this is another place. `ORC_MOVING=1` lets the game play on between the drawings of one picture, which shows what smears.
 
 ## 0.1.0 (2026-12-27)
 

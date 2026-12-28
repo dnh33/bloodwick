@@ -26,16 +26,11 @@ priv const PIPELINES: u32 = 30
 // These are made anew for another size of the picture.
 priv const DEPTH: u32 = 50
 priv const LIGHT: u32 = 51
-priv const LIGHT_GROUP: u32 = 52
 priv const COLORS: u32 = 53
 priv const COLORS_GROUP: u32 = 54
 priv const GLOW: u32 = 55
 priv const DEPTH_GROUP: u32 = 57
 priv const NORMALS: u32 = 58
-priv const SEEN_GROUP: u32 = 59
-/// The same where nothing gets darker in corners.
-priv const OPEN_GROUP: u32 = 49
-priv const FINISH_GROUP: u32 = 56
 /// One for each size of the glow.
 priv const GLOW_VIEWS: u32 = 60
 priv const GLOW_GROUPS: u32 = 70
@@ -65,8 +60,6 @@ priv const SKY: u32 = 1
 priv const BRIGHT: u32 = 2
 priv const SHRINK: u32 = 3
 priv const GROW: u32 = 4
-priv const FINISH: u32 = 5
-priv const EDGES: u32 = 6
 priv const SHADE: u32 = 7
 priv const SMOKE: u32 = 8
 priv const SPARK: u32 = 9
@@ -75,10 +68,27 @@ priv const MIRROR: u32 = 11
 priv const GLASS: u32 = 12
 priv const SEA: u32 = 13
 
-priv const FRAME_BYTES: u64 = 784
+// --- What the indoor painter adds. Numbers 120 to 420 are its own.
+// These go by the size of the picture.
+priv const KEPT: u32 = 224
+/// Two of each, for the picture before is now in the one and now in the other.
+priv const SEEN_GROUP: u32 = 59
+/// The same where nothing gets darker in corners.
+priv const OPEN_GROUP: u32 = 49
+priv const SETTLE_GROUPS: u32 = 250
+priv const KEPT_GROUPS: u32 = 254
+priv const DEVELOP_GROUPS: u32 = 256
+priv const SETTLE_LAYOUT: u32 = 274
+// Shaders from here, and pipelines a hundred further on.
+priv const MORE: u32 = 300
+priv const SETTLE: u32 = 7
+priv const DEVELOP: u32 = 9
+priv const PRINT: u32 = 10
+
+priv const FRAME_BYTES: u64 = 960
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
-priv const THING_BYTES: u32 = 80
+priv const THING_BYTES: u32 = 128
 priv const CORNER_BYTES: u32 = 64
 priv const SPRITE_BYTES: u32 = 64
 /// More than this many sprites are left out, the last ones first.
@@ -125,12 +135,22 @@ struct Painter {
     seen: Option<lens.Occlusion> = .None
     /// Why the picture can't be painted. Empty while it can.
     wrong: str = ""
+    /// Which of the two kept pictures is the one before, how many there have been since the last cut, and which cut that was.
+    turn: u32 = 0
+    number: u32 = 0
+    cut: u32 = 0
+    /// The moment of the picture before, seconds of the game.
+    moment: f32 = 0.0
+    /// Where the things stood in the picture before, for each mesh in the order they were drawn, seen from the eye of then.
+    were: Vec<Vec<[f32; 12]>>
+    eye: kit.Vec3 = kit.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    matrix: [f32; 16] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 }
 fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
-    let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
-    Painter { out, level, light, seen, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
+    let seen: Option<lens.Occlusion> = .Some(lens.Occlusion.new(LENS, mut out))
+    Painter { out, level, light, seen, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], were: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -152,17 +172,21 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.write_texture(id, 0, 0, 1, 1, 4, color)
     }
     p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture])
+    p.out.layout(SETTLE_LAYOUT, [.Texture, .Texture, .DepthTexture, .Texture, .Sampler])
     p.out.texture(AROUND, around_size(level), around_size(level), 1, around_sizes(level), .Rgba16Float, render.SAMPLED | render.TARGET)
     for n in 0..around_sizes(level) {
         p.out.view(AROUND_VIEWS + n, AROUND, n, 0)
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL${lens.SHARPEN_WGSL}$TONE_WGSL$FINISH_WGSL"), (EDGES, EDGES_WGSL.replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
+    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL)] {
         p.out.shader(SHADERS + n, wgsl)
     }
+    for (n, wgsl) in [(SETTLE, "$FRAME_WGSL$SETTLE_WGSL"), (DEVELOP, "$FRAME_WGSL$TONE_WGSL$DEVELOP_WGSL"), (PRINT, "$FRAME_WGSL$PRINT_WGSL")] {
+        p.out.shader(MORE + n, wgsl)
+    }
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
-    let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4)] }
+    let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4), (10, 80, .F32x4), (11, 96, .F32x4), (12, 112, .F32x4)] }
     // where a pass before it has made the depth, only what is really seen is lit
     let before = p.seen.is_some()
     p.out.pipeline(PIPELINES + THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
@@ -180,8 +204,9 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(PIPELINES + BRIGHT, render.Pipeline { shader: SHADERS + BRIGHT, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + SHRINK, render.Pipeline { shader: SHADERS + SHRINK, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + GROW, render.Pipeline { shader: SHADERS + GROW, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 2 })
-    p.out.pipeline(PIPELINES + FINISH, render.Pipeline { shader: SHADERS + FINISH, layouts: [FRAME_LAYOUT, FINISH_LAYOUT], targets: [.Rgba8], cull: 0 })
-    p.out.pipeline(PIPELINES + EDGES, render.Pipeline { shader: SHADERS + EDGES, layouts: [ONE_LAYOUT], targets: [.Screen], cull: 0 })
+    for (n, layouts, target, blend) in [(SETTLE, [FRAME_LAYOUT, SETTLE_LAYOUT].to_vec(), render.Format.Rgba16Float, 0u32), (DEVELOP, [FRAME_LAYOUT, FINISH_LAYOUT].to_vec(), .Rgba8, 0), (PRINT, [FRAME_LAYOUT, ONE_LAYOUT].to_vec(), .Screen, 0)] {
+        p.out.pipeline(MORE + 100 + n, render.Pipeline { shader: MORE + n, layouts: layouts.clone(), targets: [target], cull: 0, blend })
+    }
     let sides = if level == 0 { 16u32 } else if level == 1 { 32 } else { 48 }
     for m in [kit.box_mesh(), kit.ball_mesh(sides), kit.cylinder_mesh(sides), kit.plane_mesh()] { let _ = p.shape(m) }
     for m in own { let _ = p.shape(m) }
@@ -207,6 +232,7 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     p.counts.push(indices.len().to_u32())
     p.sets_of.push(.None)
     p.glassy.push(false)
+    p.were.push([])
     if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; return n }
     let b = std.bytes.Bytes.with_capacity(indices.len() * 4)
     for i in indices { b.push_u32_le(i) }
@@ -276,21 +302,19 @@ priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) 
     let level = p.level
     if p.wide > 0 {
         // groups before what is in them, views before their textures
-        for id in [SEEN_GROUP, OPEN_GROUP, DEPTH_GROUP, FINISH_GROUP, COLORS_GROUP, LIGHT_GROUP] { p.out.free(id) }
+        for n in 0..2u32 { for id in [SETTLE_GROUPS, KEPT_GROUPS, DEVELOP_GROUPS] { p.out.free(id + n) } }
+        for id in [SEEN_GROUP, OPEN_GROUP, DEPTH_GROUP, COLORS_GROUP] { p.out.free(id) }
         for n in 0..p.glows { p.out.free(GLOW_GROUPS + n) }
         for n in 0..p.glows { p.out.free(GLOW_VIEWS + n) }
         if p.seen is .Some(o) { let gone = o ; gone.let_go(mut p.out) ; p.seen = .Some(gone) ; p.out.free(NORMALS) }
-        for id in [GLOW, COLORS, LIGHT, DEPTH] { p.out.free(id) }
+        for id in [GLOW, COLORS, LIGHT, DEPTH, KEPT, KEPT + 1] { p.out.free(id) }
     }
     p.wide = wide
     p.high = high
     p.inner = inner
     let use = render.SAMPLED | render.TARGET
     p.out.texture(COLORS, wide, high, 1, 1, .Rgba8, use)
-    // from here on the size of the light
-    let (wide, high) = inner
-    p.out.texture(DEPTH, wide, high, 1, 1, .Depth32, use)
-    p.out.texture(LIGHT, wide, high, 1, 1, .Rgba16Float, use)
+    for id in [KEPT, KEPT + 1] { p.out.texture(id, wide, high, 1, 1, .Rgba16Float, use) }
     let (w, h) = (std.num.max(wide / 2, 1), std.num.max(high / 2, 1))
     // each size reaches twice as far; the last is still a few pixels high
     let most = if level == 0 { 4u32 } else { 6 }
@@ -301,20 +325,29 @@ priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) 
         p.out.view(GLOW_VIEWS + n, GLOW, n, 0)
         p.out.group(GLOW_GROUPS + n, ONE_LAYOUT, [(.Texture, GLOW_VIEWS + n), (.Sampler, SMOOTH)])
     }
+    // from here on the size of the light
+    let (wide, high) = inner
+    p.out.texture(DEPTH, wide, high, 1, 1, .Depth32, use)
+    p.out.texture(LIGHT, wide, high, 1, 1, .Rgba16Float, use)
     let sky: u32 = WHITE
+    p.out.texture(NORMALS, wide, high, 1, 1, .Rgba16Float, use)
     if p.seen is .Some(o) {
-        p.out.texture(NORMALS, wide, high, 1, 1, .Rgba16Float, use)
         let fitted = o
         fitted.fit(DEPTH, NORMALS, wide, high, mut p.out)
         sky = fitted.picture()
         p.seen = .Some(fitted)
     }
+    for n in 0..2u32 {
+        // the picture before is in the other one
+        let old = 1 - n
+        p.out.group(SETTLE_GROUPS + n, SETTLE_LAYOUT, [(.Texture, LIGHT), (.Texture, NORMALS), (.DepthTexture, DEPTH), (.Texture, KEPT + old), (.Sampler, SMOOTH)])
+        p.out.group(KEPT_GROUPS + n, ONE_LAYOUT, [(.Texture, KEPT + n), (.Sampler, SMOOTH)])
+        p.out.group(DEVELOP_GROUPS + n, FINISH_LAYOUT, [(.Texture, KEPT + n), (.Texture, GLOW_VIEWS), (.Sampler, SMOOTH)])
+    }
     p.out.group(OPEN_GROUP, SEEN_LAYOUT, [(.Texture, WHITE), (.Sampler, SMOOTH), (.Texture, AROUND)])
     p.out.group(SEEN_GROUP, SEEN_LAYOUT, [(.Texture, sky), (.Sampler, SMOOTH), (.Texture, AROUND)])
     p.out.group(DEPTH_GROUP, DEPTH_LAYOUT, [(.DepthTexture, DEPTH)])
-    p.out.group(LIGHT_GROUP, ONE_LAYOUT, [(.Texture, LIGHT), (.Sampler, SMOOTH)])
     p.out.group(COLORS_GROUP, ONE_LAYOUT, [(.Texture, COLORS), (.Sampler, SMOOTH)])
-    p.out.group(FINISH_GROUP, FINISH_LAYOUT, [(.Texture, LIGHT), (.Texture, GLOW_VIEWS), (.Sampler, SMOOTH)])
 }
 
 /// Which meshes a shape is. Nothing: there is no such shape, or its file hasn't come yet.
@@ -425,26 +458,37 @@ fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) 
 fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Picture, width: u32, height: u32) {
     let level = p.level
     if width == 0 || height == 0 { return }
-    let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    let c = picture.camera
     for i in 0..picture.lamps.len() {
         let l = picture.lamps[i]
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite()) { p.says("Lamp number $i of the picture has a place, reach or brightness that is infinite or none at all (NaN). Something was divided by 0.") }
     }
-    let lamps = lamps_of(picture, p.shines, others.lights(), p.ease.lamps)
     let inner = p.ease.size(width, height)
     if p.pace.is_none() {
         // a level that somebody chose is never less than the screen
         inner = (std.num.max(inner.0, std.num.min(width, 8192)), std.num.max(inner.1, std.num.min(height, 8192)))
     }
-    let (detail, aspect) = (p.ease.detail, width.to_f32() / height.to_f32())
-    if !frame_bytes(mut frame, picture, detail, p.glows, lamps, aspect, inner.0.to_f32(), inner.1.to_f32()) {
-        p.says("The camera, the light or a setting of the picture is infinite or none at all (NaN). Something was divided by 0 in `draw` or in what it reads.")
-        return
-    }
+    let e = p.ease
+    let darkens = e.corners
+    let aspect = width.to_f32() / height.to_f32()
+    // nothing is kept of a picture from another place or moment: the game plays at most a tenth of a second between two
+    let fresh = p.number == 0 || p.cut != picture.cut || c.at.minus(p.eye).length() > 2.0 || (picture.time - p.moment).abs() > 0.15
     if width != p.wide || height != p.high || inner != p.inner {
         p.resize(width, height, inner)
-        frame.clear()
-        let _ = frame_bytes(mut frame, picture, detail, p.glows, lamps, aspect, inner.0.to_f32(), inner.1.to_f32())
+        fresh = true
+    }
+    let number = if fresh { 0u32 } else { p.number }
+    p.cut = picture.cut
+    p.turn = 1 - p.turn
+    let turn = p.turn
+
+    let lamps = lamps_of(picture, p.shines, others.lights(), e.lamps)
+    let v = View { lamps: lamps.clone(), moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
+        before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows }
+    let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    if !frame_bytes(mut frame, picture, e, v) {
+        p.says("The camera, the light or a setting of the picture is infinite or none at all (NaN). Something was divided by 0 in `draw` or in what it reads.")
+        return
     }
 
     // things of one shape stand together, so each shape is one draw
@@ -459,16 +503,34 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let first: u32 = 0
     for m in 0..sorted.len() {
         let (count, casting) = (0u32, 0u32)
+        let now: Vec<[f32; 12]> = []
         // those that throw a shadow first, so that they are one draw as well
         for casts in [true, false] {
             for i in sorted[m] {
-                if picture.things[i].casts != casts { continue }
-                if thing_bytes(mut bytes, picture.things[i], picture.camera.at) { count += 1 } else {
+                let t = picture.things[i]
+                if t.casts != casts { continue }
+                if thing_bytes(mut bytes, t, c.at) is .Some(rows) {
+                    // where it was: the one at the same place in the row, if that can be it
+                    let was = rows
+                    was[3] += v.moved.x
+                    was[7] += v.moved.y
+                    was[11] += v.moved.z
+                    let k = now.len()
+                    if !fresh && k < p.were[m].len() {
+                        let o = p.were[m][k]
+                        let (x, y, z) = (o[3] - was[3], o[7] - was[7], o[11] - was[11])
+                        if x * x + y * y + z * z < 0.16 { was = o }
+                    }
+                    let _ = put(mut bytes, was)
+                    now.push(rows)
+                    count += 1
+                } else {
                     p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
                 }
             }
             if casts { casting = count }
         }
+        p.were[m] = now
         if count > 0 {
             let d = Draw { mesh: m.to_u32(), count, casting, first }
             if p.glassy[m] { panes.push(d) } else { draws.push(d) }
@@ -482,14 +544,18 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     if first > 0 { p.out.write_buffer(THINGS, 0, bytes.view_of()) }
     p.out.write_buffer(FRAME, 0, frame.view_of())
+    p.eye = c.at
+    p.moment = picture.time
+    p.matrix = c.matrix(aspect)
+    p.number = number + 1
 
     let (smoke, sparks) = p.sprites(picture)
     others.send(mut p)
 
     // where the sun doesn't come
     p.light.reach_to(reaches(p.level, reach_of(picture, others.stand())))
-    p.light.samples = p.ease.looks
-    let throws = p.light.step(day(picture), r3(picture.camera.at), r3(picture.camera.ahead), picture.time, 0, 0, mut p.out)
+    p.light.samples = e.looks
+    let throws = p.light.step(day(picture), r3(c.at), r3(c.ahead), picture.time, 0, 0, mut p.out)
     for t in throws {
         p.light.begin(t, mut p.out)
         p.out.use_group(0, FRAME_GROUP)
@@ -501,19 +567,19 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
 
     let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
+    let edge = (c.lens * 0.5).tan()
+    p.out.pass(1, [render.ColorTarget { texture: NORMALS, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: .Some(0.0) }))
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_pipeline(PIPELINES + FORM)
+    if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
+    for d in draws { p.mesh_draw(d.mesh, d.count, d.first) }
+    others.form(mut p)
+    p.out.end_pass()
     if p.seen is .Some(o) {
-        p.out.pass(1, [render.ColorTarget { texture: NORMALS, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: .Some(0.0) }))
-        p.out.use_group(0, FRAME_GROUP)
-        p.out.use_pipeline(PIPELINES + FORM)
-        if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
-        for d in draws { p.mesh_draw(d.mesh, d.count, d.first) }
-        others.form(mut p)
-        p.out.end_pass()
-        let c = picture.camera
-        let edge = (c.lens * 0.5).tan()
-        let looks = lens.View { right: r3(c.right().times(edge * width.to_f32() / height.to_f32())), up: r3(c.up.times(edge)), ahead: r3(c.ahead), near: c.near }
-        if p.ease.corners { o.draw(looks, mut p.out) }
+        let looks = lens.View { right: r3(c.right().times(edge * aspect)), up: r3(c.up.times(edge)), ahead: r3(c.ahead), near: c.near }
+        if darkens { o.draw(looks, mut p.out) }
     }
+
     // the sky as a mirror sees it, and blurred for what is rough
     p.out.pass(2, [render.ColorTarget { texture: AROUND, clear: black }], .None)
     p.out.use_pipeline(PIPELINES + MIRROR)
@@ -523,12 +589,12 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.end_pass()
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
-    p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: if p.seen.is_some() { .None } else { .Some(0.0) } }))
+    p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_group(1, p.light.group())
     if !draws.is_empty() {
         p.out.use_pipeline(PIPELINES + THING)
-        p.out.use_group(3, if p.ease.corners { SEEN_GROUP } else { OPEN_GROUP })
+        p.out.use_group(3, if darkens { SEEN_GROUP } else { OPEN_GROUP })
         p.out.vertices(1, THINGS, 0)
     }
     for d in draws { p.surface_draw(d) }
@@ -538,7 +604,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.draw(3, 1, 0, 0)
     p.out.end_pass()
 
-    if picture.sea is .Some(s) && s.level < picture.camera.at.y {
+    if picture.sea is .Some(s) && s.level < c.at.y {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_pipeline(PIPELINES + SEA)
         p.out.use_group(0, FRAME_GROUP)
@@ -550,7 +616,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     if !panes.is_empty() {
         // glass after all that is solid and after the water, for one sees them through it
-        p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH }))
+        p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
         p.out.use_pipeline(PIPELINES + GLASS)
         p.out.use_group(0, FRAME_GROUP)
         p.out.use_group(1, p.light.group())
@@ -570,22 +636,40 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.end_pass()
     }
 
+    p.layer(SETTLE, KEPT + turn, [FRAME_GROUP, SETTLE_GROUPS + turn], black)
+
     // without glow one empty step is enough, so that there is nothing left of the picture before
     let glows = if picture.bloom > 0.0 { p.glows } else { 1 }
-    p.over(BRIGHT, GLOW, 0, LIGHT_GROUP, black)
+    p.over(BRIGHT, GLOW, 0, KEPT_GROUPS + turn, black)
     for n in 1..glows { p.over(SHRINK, GLOW, n, GLOW_GROUPS + n - 1, black) }
     for k in 1..glows { p.over(GROW, GLOW, glows - 1 - k, GLOW_GROUPS + glows - k, .None) }
 
-    p.out.pass(3, [render.ColorTarget { texture: COLORS, clear: black }], .None)
-    p.out.use_pipeline(PIPELINES + FINISH)
-    p.out.use_group(0, FRAME_GROUP)
-    p.out.use_group(1, FINISH_GROUP)
-    p.out.draw(3, 1, 0, 0)
-    p.out.end_pass()
-    p.over(EDGES, 0, 0, COLORS_GROUP, black)
+    p.layer(DEVELOP, COLORS, [FRAME_GROUP, DEVELOP_GROUPS + turn], black)
+    p.layer(PRINT, 0, [FRAME_GROUP, COLORS_GROUP], black)
+}
+
+/// What the shaders are told beside the picture itself.
+struct View {
+    lamps: Vec<f32>
+    moved: kit.Vec3
+    number: u32
+    before: [f32; 16]
+    aspect: f32
+    wide: f32
+    high: f32
+    screen: (f32, f32)
+    glows: u32
 }
 @derive(Copy)
 priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32 }
+/// One step over a whole picture with one of the indoor shaders.
+priv fn Painter.layer(mut p: Painter, n: u32, to: u32, groups: [u32], clear: Option<[f32; 4]>) {
+    p.out.pass(if n >= SETTLE && n <= PRINT { 3 } else { 2 }, [render.ColorTarget { texture: to, clear }], .None)
+    p.out.use_pipeline(MORE + 100 + n)
+    for i in 0..groups.len() { p.out.use_group(i.to_u32(), groups[i]) }
+    p.out.draw(3, 1, 0, 0)
+    p.out.end_pass()
+}
 /// With its pictures, in the light.
 priv fn Painter.surface_draw(mut p: Painter, d: Draw) {
     p.out.use_group(2, if p.sets_of[d.mesh.to_u64()] is .Some(set) { p.sets[set].group } else { NO_PICTURES })
@@ -688,8 +772,9 @@ fn sprite_bytes(mut b: std.bytes.Bytes, s: kit.Sprite, eye: kit.Vec3) -> bool {
         match s.look { .Spark => 0.0, .Smoke => 1.0, .Dust => 2.0 }, s.fade.clamp(0.0, 1.0), s.kind.clamp(0.0, 1.0), s.size])
 }
 /// The struct `Frame` of the shaders.
-fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: u32, lamps: [f32], aspect: f32, wide: f32, high: f32) -> bool {
+fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View) -> bool {
     let c = p.camera
+    let (detail, glows, aspect, wide, high) = (e.detail, v.glows, v.aspect, v.wide, v.high)
     // what follows would hide some of these
     if !(c.at.is_finite() && c.lens.is_finite() && p.sun.is_finite() && p.haze.is_finite() && p.bloom.is_finite() && p.stars.is_finite() && p.time.is_finite()) { return false }
     let edge = (c.lens * 0.5).tan()
@@ -703,15 +788,35 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: u32, 
     let haze = if p.haze > 0.0 { 1.7320508 / p.haze } else { 0.0 }
     // each size of the glow adds its own; together they count the same on every level
     let glow = 0.30 * p.bloom.clamp(0.0, 4.0) / glows.to_f32().max(1.0)
-    put(mut b, c.matrix(aspect)) && put(mut b, [
+    let steady = c.matrix(aspect)
+    // each picture is shifted by another part of a pixel
+    let (sx, sy) = ((halton(v.number % 16 + 1, 2) - 0.5) * 2.0 / wide, (halton(v.number % 16 + 1, 3) - 0.5) * 2.0 / high)
+    let shaken = steady
+    for i in 0..4u64 {
+        shaken[i * 4] += sx * steady[i * 4 + 3]
+        shaken[i * 4 + 1] += sy * steady[i * 4 + 3]
+    }
+    put(mut b, shaken) && put(mut b, [
         r.x, r.y, r.z, detail, u.x, u.y, u.z, 0.0, c.ahead.x, c.ahead.y, c.ahead.z, 0.0,
         sun.x, sun.y, sun.z, 0.0, tint.x, tint.y, tint.z, 0.0, sky.x, sky.y, sky.z, 0.0, horizon.x, horizon.y, horizon.z, 0.0,
         stars, haze, p.shade.clamp(0.0, 1.0), p.time,
         p.exposure.clamp(0.0, 100.0), glow, p.clouds.clamp(0.0, 1.0) * (1.0 - stars), p.nebula.clamp(0.0, 1.0),
-        nebula.x, nebula.y, nebula.z, (lamps.len() / 8).to_f32(),
+        nebula.x, nebula.y, nebula.z, (v.lamps.len() / 8).to_f32(),
         wide, high, 1.0 / wide, 1.0 / high,
         water.x, water.y, water.z, sea.waves.clamp(0.0, 1.0), sea.level - c.at.y, if p.sea.is_some() { 1.0 } else { 0.0 }, sea.clear.clamp(0.05, 1000.0), 0.0,
-    ]) && put(mut b, lamps) && put(mut b, Vec.filled(LAMPS * 8 - lamps.len(), 0.0f32))
+    ]) && put(mut b, v.lamps) && put(mut b, Vec.filled(LAMPS * 8 - v.lamps.len(), 0.0f32)) && put(mut b, v.before) && put(mut b, steady) && put(mut b, [
+        v.moved.x, v.moved.y, v.moved.z, v.number.to_f32(), sx, sy, 0.0, 0.0,
+        v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
+    ])
+}
+priv fn halton(n: u32, base: u32) -> f32 {
+    let (i, f, out) = (n, 1.0f32, 0.0f32)
+    while i > 0 {
+        f = f / base.to_f32()
+        out += f * (i % base).to_f32()
+        i = i / base
+    }
+    out
 }
 /// A light as the shader takes it: how far it reaches, what a white wall one metre away gets, and how big it is.
 struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32 }
@@ -770,7 +875,7 @@ priv fn shine(at: kit.Vec3, light: kit.Vec3, size: f32, mut all: Vec<Light>) {
 priv const LAMP_LIGHT: f32 = 7.0
 priv const BRIGHTEST: f32 = 2000.0
 /// Three rows that take a corner to its place seen from the camera, its colour as light with the glow, its surface.
-fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool {
+fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> Option<[f32; 12]> {
     // nothing is quite flat, or its normals would have no length
     let (sx, sy, sz) = (t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
     let turn = t.turn.tidy()
@@ -778,7 +883,11 @@ fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool {
     let at = t.at.minus(eye)
     let color = t.color.light()
     // `max` would hide a size that is none
-    if !(t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()) { return false }
-    put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
+    if !(t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()) { return .None }
+    let rows = [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z]
+    if !(at.is_finite() && t.glow.is_finite() && t.rough.is_finite() && t.metal.is_finite()) { return .None }
+    let _ = put(mut b, rows)
+    let _ = put(mut b, [color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
         t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0, .Cylinder => 2.0, _ => 0.0 }, t.stuff.code().to_f32()])
+    .Some(rows)
 }

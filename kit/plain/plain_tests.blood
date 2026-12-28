@@ -68,7 +68,7 @@ test "boxes stand together, however they were named" {
     // the last pass with things in it is the one with the light; before it come the shadows
     let all = of(painted(mut p, a_picture(), 640, 360), OP_DRAW_INDEXED)
     let draws = [d.clone() for d in all[all.len() - 2..]]
-    assert all.len() == 4 && all[0] == all[2] && all[1] == all[3]
+    assert all.len() == 6 && all[0] == all[2] && all[1] == all[3] && all[2] == all[4] && all[3] == all[5]
     // indices, how many, first index, first corner, first thing
     assert draws[0] == [36, 2, 0, 0, 0]
     assert draws[1][1] == 1 && draws[1][4] == 2
@@ -101,7 +101,7 @@ test "own shapes come after the built-in ones, and models after them" {
     q.add(kit.Thing { shape: .Model(1), at: kit.Vec3 {} })
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
-    assert draws.len() == 4 && draws[0][0] == 3 && draws[1][0] == 6
+    assert draws.len() == 6 && draws[0][0] == 3 && draws[1][0] == 6
 }
 /// Two triangles in two parts, the second below a node that moves and stretches it.
 fn a_model() -> model.Model {
@@ -136,7 +136,8 @@ test "what the card gets for a thing takes its corners to the right place" {
     let t = kit.Thing { shape: .Box, at: kit.vec3(3.0, 4.0, 5.0), size: kit.vec3(1.0, 2.0, 3.0), turn: longer, glow: 0.5 }
     let eye = kit.vec3(1.0, 1.0, 1.0)
     let b = std.bytes.Bytes.new()
-    assert thing_bytes(mut b, t, eye) && b.len() == THING_BYTES.to_u64()
+    // five rows of it; where it stood before the painter puts behind them
+    assert thing_bytes(mut b, t, eye).is_some() && b.len() == 80
     let bytes = b.view_of()
     let corner = kit.vec3(0.5, -0.5, 0.5)
     let there = turn.apply(corner.stretched(t.size)).plus(t.at).minus(eye)
@@ -196,8 +197,8 @@ test "a material with a picture is a draw of its own, plain until the picture is
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     p.paint(q, 640, 360)
     let first = read(p.out.bytes())
-    // both parts in the shadow and in the light
-    assert of(first, OP_DRAW_INDEXED).len() == 4
+    // both parts in the shadow, in the depth and in the light
+    assert of(first, OP_DRAW_INDEXED).len() == 6
     p.out.clear()
     assert p.picture(red_pixel(0))
     let made = read(p.out.bytes())
@@ -231,8 +232,8 @@ test "what throws no shadow is drawn only in the light" {
     q.things[1].casts = false
     let p = ready([])
     let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
-    // one box in the shadow; two boxes and the ball in the light, the box with a shadow first
-    assert draws.len() == 3 && draws[0] == [36, 1, 0, 0, 0] && draws[1] == [36, 2, 0, 0, 0]
+    // one box in the shadow; two boxes and the ball in the depth and in the light, the box with a shadow first
+    assert draws.len() == 5 && draws[0] == [36, 1, 0, 0, 0] && draws[1] == [36, 2, 0, 0, 0] && draws[3] == [36, 2, 0, 0, 0]
 }
 test "smoke comes before sparks, and from far to near" {
     let q = a_picture()
@@ -261,8 +262,8 @@ test "the shadows reach over what is near, in steps" {
     assert reach(kit.Picture.new()) == 16.0
 }
 
-test "above the low level depth comes first, and the light keeps it" {
-    let p = Painter.new(1)
+test "depth comes first, and the light keeps it" {
+    let p = Painter.new(0)
     p.prepare([])
     let all = painted(mut p, a_picture(), 640, 360)
     let passes = of(all, OP_PASS)
@@ -272,7 +273,8 @@ test "above the low level depth comes first, and the light keeps it" {
     assert form.len() == 1 && light.len() == 1
     let depth: fn(Vec<u32>) -> u64 = { w => w.len() - 5 }
     assert form[0][depth(form[0]) + 1] == DEPTH && form[0][depth(form[0]) + 3] == 1
-    assert light[0][depth(light[0]) + 1] == DEPTH && light[0][depth(light[0]) + 3] == 0
+    // read only, and not cleared
+    assert light[0][depth(light[0])] == 2 && light[0][depth(light[0]) + 1] == DEPTH && light[0][depth(light[0]) + 3] == 0
 }
 
 test "on the high level the light is larger than the screen, and the colours are not" {
@@ -284,7 +286,6 @@ test "on the high level the light is larger than the screen, and the colours are
         if w[0] == COLORS { assert w[1] == 640 && w[2] == 360 }
     }
 }
-
 test "what glows lights what is near it" {
     let q = kit.Picture.new()
     q.camera = kit.camera(kit.vec3(0.0, 0.0, 5.0), kit.Vec3 {}, 50.0)
@@ -353,8 +354,8 @@ test "glass is drawn last, over the sky, and throws no shadow" {
     let q = kit.Picture.new()
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     let drawn = [c.code for c in painted(mut p, q, 640, 360) if c.code == 17 || c.code == OP_DRAW_INDEXED]
-    // the solid part in the shadow; the mirror's sky in its four sizes; the solid part, the sky, the glass
-    assert drawn[0] == OP_DRAW_INDEXED && drawn[4] == 17 && drawn[5] == OP_DRAW_INDEXED && drawn[6] == 17 && drawn[7] == OP_DRAW_INDEXED
+    // the solid part in the shadow and in the depth; the mirror's sky in its four sizes; the solid part, the sky, the glass
+    assert drawn[0] == OP_DRAW_INDEXED && drawn[1] == OP_DRAW_INDEXED && drawn[5] == 17 && drawn[6] == OP_DRAW_INDEXED && drawn[7] == 17 && drawn[8] == OP_DRAW_INDEXED
 }
 
 /// A model of loose glowing triangles at these places.
@@ -394,7 +395,7 @@ test "a material's name says what a corner is made of, unless it has pictures" {
     let shown = pieces(with_picture())[1].corners
     assert float(shown.view_of(), 16 + 6) == 1.0 && float(shown.view_of(), 16 + 7) == 0.0
     let b = std.bytes.Bytes.new()
-    assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Brick }, kit.Vec3 {}) && float(b.view_of(), 19) == 2.0
+    assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Brick }, kit.Vec3 {}).is_some() && float(b.view_of(), 19) == 2.0
 }
 
 test "a level that is chosen has a size of its own, never less than the screen" {
@@ -426,6 +427,34 @@ test "the pace changes the size of the light and nothing else, and only on the m
     for _ in 0..400u64 { q.took(50.0, 45.0) }
     let _ = painted(mut q, a_picture(), 1280, 720)
     assert q.inner.0 == 1920 && q.inner.1 == 1080
+}
+
+/// Numbers of the frame as the card gets it.
+fn frame_of(mut p: Painter, picture: kit.Picture, at: u64) -> f32 { std.f32.from_bits(of_id(painted(mut p, picture, 640, 360), FRAME)[3 + at]) }
+// where the struct `Frame` has them
+const NUMBER_AT: u64 = 231
+
+test "nothing is kept of the picture before when the game is at another moment" {
+    let p = ready([])
+    let q = a_picture()
+    q.time = 1.0
+    assert frame_of(mut p, q, NUMBER_AT) == 0.0 && frame_of(mut p, q, NUMBER_AT) == 1.0
+    q.time = 1.1
+    assert frame_of(mut p, q, NUMBER_AT) == 2.0
+    q.time = 9.0
+    assert frame_of(mut p, q, NUMBER_AT) == 0.0
+    q.time = 1.0
+    assert frame_of(mut p, q, NUMBER_AT) == 0.0
+    // and so the same moment is painted the same, whatever was painted before it
+    let a = of_id(painted(mut ready([]), q, 640, 360), FRAME)
+    let p = ready([])
+    for t in [30.0f32, 4.0, 1.0] { q.time = t ; let _ = painted(mut p, q, 640, 360) }
+    q.time = 30.0
+    let _ = painted(mut p, q, 640, 360)
+    q.time = 1.0
+    let b = of_id(painted(mut p, q, 640, 360), FRAME)
+    assert a.len() == b.len()
+    for i in 0..a.len() { assert (i, a[i]) == (i, b[i]) }
 }
 
 test "what is given back is given back in order: groups before what is in them" {

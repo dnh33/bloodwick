@@ -319,6 +319,12 @@ function driven({ game, host, words, module }) {
       // The picture itself may be the first to want a file. Then the same moment is drawn again, as it is with that file.
       let drawn = host.run(game.draw(width, height, 1));
       for (let i = 0; i < 8 && await settle(); i++) drawn = host.run(game.draw(width, height, 1));
+      // light, mirrors and edges come together over several pictures of the same moment
+      for (let i = 1; i < (Number(params.get('warm')) || 12); i++) {
+        // with ?moving the game plays on between them, as it does for a player: this shows what smears
+        if (params.has('moving') && !(this.player && this.player.next())) game.step();
+        drawn = host.run(game.draw(width, height, 1)); await host.done();
+      }
       words.show(game.words(), width, height);
       await document.fonts.ready;      // a font comes only once a word uses it
       await host.done();
