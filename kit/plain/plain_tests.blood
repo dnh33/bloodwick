@@ -207,6 +207,24 @@ test "a material with a picture is a draw of its own, plain until the picture is
     assert made[3].words[3] == made[0].words[0]
     assert !p.picture([1, 2, 3]) && !p.picture(red_pixel(9))
 }
+test "the same picture in another model is decoded once and lies on the card once" {
+    let p = ready([])
+    p.model(0, with_picture())
+    p.model(1, with_picture())
+    assert p.jobs.len() == 1
+    p.out.clear()
+    assert p.picture(red_pixel(0))
+    let made = read(p.out.bytes())
+    // one picture, and both groups anew with it
+    assert [c.code for c in made] == [4, 6, OP_FREE, 10, OP_FREE, 10]
+    assert made[3].words[3] == made[0].words[0] && made[5].words[3] == made[0].words[0]
+    p.out.clear()
+    // one that comes after the picture is there has it from the first
+    p.model(2, with_picture())
+    assert p.jobs.len() == 1
+    let groups = of(read(p.out.bytes()), 10)
+    assert groups.len() == 1 && groups[0][3] == made[0].words[0]
+}
 test "a mirrored part still looks out" {
     let m = a_model()
     m.nodes[0].rest.scale.x = -2.0

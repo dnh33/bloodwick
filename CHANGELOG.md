@@ -35,6 +35,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `?pace` in the address shows the readout from the start. For the size of the light to stand in it, add this line to `game/web.blood` (new games have it): `@export("orc_sharp") pub fn orc_sharp(h: u64, mut out: [f32]) -> u32 { plain.sharp<Play>(h, mut out) }`
 - `orc` runs on Windows 10 and 11 (x86-64), with the same commands. It is tried on one computer with Windows 11, where Slipstream has also been played in Brave. Its tools lie in `%LOCALAPPDATA%\orc-blood`.
 - A new game has a `.gitattributes`, so that Git on Windows leaves every file as it is. A folder that has one already counts as not empty for `orc new`. In an older game that is also worked on with Windows, write the two lines `* text=auto eol=lf` and `/engine/** -text` into that file.
+- The same picture in several models of a game is decoded once and lies on the graphics card once. A game whose models share their pictures starts sooner and takes less of the card's memory, and looks the same.
 
 ### Mended
 - A game with many large pictures could end with a trap while it loaded, most of all on `high`: all of them waited in the game's memory for the first picture. Now the page hands them to the graphics card on the way.

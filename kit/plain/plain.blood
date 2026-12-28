@@ -171,6 +171,11 @@ struct Painter {
     tickets: Vec<Vec<(u64, u64)>>
     /// Which model each ticket is for.
     asked: Vec<u64>
+    /// Every picture that was ever asked for: a sum over its bytes, their number and how it is read, and its ticket. Models often bring the
+    /// same picture, and it is decoded once and lies on the card once.
+    known: Vec<(u64, u64, u64)>
+    /// For each ticket its picture on the card, 0 until it is there.
+    made: Vec<u32>
     wide: u32 = 0
     high: u32 = 0
     /// The size of the light, which may be another than the screen's.
@@ -218,7 +223,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = .Some(lens.Occlusion.new(LENS, mut out))
-    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], balls: [], poses: [], were: [], bones_were: std.bytes.Bytes.with_capacity(0), cubes: [] }
+    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], known: [], made: [], balls: [], poses: [], were: [], bones_were: std.bytes.Bytes.with_capacity(0), cubes: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -511,27 +516,37 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
 }
 /// The set for a material with pictures, which become jobs. `asker`: whose they are. `tickets` has three places for each picture of the model.
 fn Painter.set_for(mut p: Painter, m: model.Model, material: u64, asker: u64, mut tickets: Vec<Option<u64>>) -> u64 {
-    let level = p.level
     let id = p.next
     p.next += 1
-    p.sets.push(PictureSet { pictures: [WHITE, STRAIGHT, WHITE, WHITE], group: id })
-    p.surface_group(id, [WHITE, STRAIGHT, WHITE, WHITE])
-    let set = p.sets.len() - 1
+    let set = p.sets.len()
+    let shown: [u32; 4] = [WHITE, STRAIGHT, WHITE, WHITE]
     let wanted = pictures_of(m, material)
     for place in 0..4u64 {
         let .Some(i) = wanted[place] else { continue }
         let way = if place == 1 { 1u64 } else if place == 2 { 2 } else { 0 }
-        if tickets[i * 3 + way] is .None {
-            let ticket = p.tickets.len()
-            p.tickets.push([])
-            p.asked.push(asker)
-            tickets[i * 3 + way] = .Some(ticket)
-            let use_as: texture.Use = if place == 1 { .Normal } else if place == 2 { .Data } else { .Color }
-            p.jobs.push(texture.job(ticket.to_u32(), m.images[i].bytes, use_as, if level == 0 { 512 } else if level == 1 { 1024 } else { 2048 }))
-        }
-        if tickets[i * 3 + way] is .Some(t) { p.tickets[t].push((set, place)) }
+        if tickets[i * 3 + way] is .None { tickets[i * 3 + way] = .Some(p.ticket_for(m.images[i].bytes, way, asker)) }
+        let .Some(t) = tickets[i * 3 + way] else { continue }
+        // one that another model brought may be on the card already
+        if p.made[t] != 0 { shown[place] = p.made[t] } else { p.tickets[t].push((set, place)) }
     }
+    p.sets.push(PictureSet { pictures: shown, group: id })
+    p.surface_group(id, shown)
     set
+}
+/// The ticket of a picture with these bytes, read in this way (0 colour, 1 normals, 2 surface). A picture that is new becomes a job.
+priv fn Painter.ticket_for(mut p: Painter, bytes: [u8], way: u64, asker: u64) -> u64 {
+    let sum = std.hash.Xxh64.new(0)
+    sum.update(bytes)
+    let (mark, size) = (sum.finish(), bytes.len() * 3 + way)
+    if p.known.view_of().find_index({ k => k.0 == mark && k.1 == size }) is .Some(k) { return p.known[k].2 }
+    let ticket = p.tickets.len()
+    p.tickets.push([])
+    p.asked.push(asker)
+    p.made.push(0)
+    p.known.push((mark, size, ticket))
+    let use_as: texture.Use = if way == 1 { .Normal } else if way == 2 { .Data } else { .Color }
+    p.jobs.push(texture.job(ticket.to_u32(), bytes, use_as, if p.level == 0 { 512 } else if p.level == 1 { 1024 } else { 2048 }))
+    ticket
 }
 /// Whether a result is what it says: every size of the picture is there, and none is empty.
 priv fn is_whole(head: texture.Info, result: [u8]) -> bool {
@@ -557,6 +572,7 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
         let (from, w, h) = (head.levels[i].offset, head.levels[i].width, head.levels[i].height)
         p.out.write_texture(id, i.to_u32(), 0, w, h, w * 4, result[from..from + w.to_u64() * h.to_u64() * 4])
     }
+    p.made[head.ticket.to_u64()] = id
     for (set, place) in waiting {
         p.sets[set].pictures[place] = id
         let (group, all) = (p.sets[set].group, p.sets[set].pictures)
