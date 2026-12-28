@@ -128,8 +128,10 @@ priv const SETTLE: u32 = 7
 priv const DEVELOP: u32 = 9
 priv const PRINT: u32 = 10
 priv const IN_MIRROR: u32 = 11
+/// The glow's first step for a film: all of the light, not only what is brighter than white.
+priv const VEIL: u32 = 12
 
-priv const FRAME_BYTES: u64 = 1376
+priv const FRAME_BYTES: u64 = 1440
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 176
@@ -264,7 +266,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     }
     for (n, wgsl) in [(LAMPSHADE, "$FRAME_WGSL$BEND_WGSL$LAMPSHADE_WGSL"), (FOLDED, FOLDED_WGSL), (BOUNCE, "$FRAME_WGSL${lens.NORMAL_WGSL}$ROOM_WGSL$BOUNCE_WGSL"),
         (CALM, "$FRAME_WGSL${lens.NORMAL_WGSL}$CALM_WGSL"), (CALM_WIDE, "$FRAME_WGSL${lens.NORMAL_WGSL}${CALM_WGSL.replace("const STRIDE = 2.0;", "const STRIDE = 5.0;")}"),
-        (DUST, "$FRAME_WGSL${sun.WGSL}$CUBE_WGSL$ROOM_WGSL$DUST_WGSL"), (DUSTY, "$FRAME_WGSL$DUSTY_WGSL"), (SETTLE, "$FRAME_WGSL$SETTLE_WGSL"), (DEVELOP, "$FRAME_WGSL$TONE_WGSL$DEVELOP_WGSL"), (PRINT, "$FRAME_WGSL$PRINT_WGSL")] {
+        (DUST, "$FRAME_WGSL${sun.WGSL}$CUBE_WGSL$ROOM_WGSL$DUST_WGSL"), (DUSTY, "$FRAME_WGSL$DUSTY_WGSL"), (SETTLE, "$FRAME_WGSL$SETTLE_WGSL"), (DEVELOP, "$FRAME_WGSL$TONE_WGSL$DEVELOP_WGSL"), (PRINT, "$FRAME_WGSL$PRINT_WGSL"), (VEIL, BRIGHT_WGSL.replace("const ALL = false;", "const ALL = true;"))] {
         p.out.shader(MORE + n, wgsl)
     }
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
@@ -290,7 +292,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(PIPELINES + GROW, render.Pipeline { shader: SHADERS + GROW, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 2 })
     for (n, layouts, target, blend) in [(FOLDED, [SIDES_LAYOUT].to_vec(), render.Format.Rgba16Float, 0u32), (BOUNCE, [FRAME_LAYOUT, BOUNCE_LAYOUT].to_vec(), .Rgba16Float, 0), (CALM, [FRAME_LAYOUT, CALM_LAYOUT].to_vec(), .Rgba16Float, 0),
         (CALM_WIDE, [FRAME_LAYOUT, CALM_LAYOUT].to_vec(), .Rgba16Float, 0), (DUST, [FRAME_LAYOUT, p.light.layout(), DUST_LAYOUT].to_vec(), .Rgba16Float, 0), (DUSTY, [FRAME_LAYOUT, DUSTY_LAYOUT].to_vec(), .Rgba16Float, 1),
-        (SETTLE, [FRAME_LAYOUT, SETTLE_LAYOUT].to_vec(), .Rgba16Float, 0), (DEVELOP, [FRAME_LAYOUT, FINISH_LAYOUT].to_vec(), .Rgba8, 0), (PRINT, [FRAME_LAYOUT, ONE_LAYOUT].to_vec(), .Screen, 0)] {
+        (VEIL, [ONE_LAYOUT].to_vec(), .Rgba16Float, 0), (SETTLE, [FRAME_LAYOUT, SETTLE_LAYOUT].to_vec(), .Rgba16Float, 0), (DEVELOP, [FRAME_LAYOUT, FINISH_LAYOUT].to_vec(), .Rgba8, 0), (PRINT, [FRAME_LAYOUT, ONE_LAYOUT].to_vec(), .Screen, 0)] {
         p.out.pipeline(MORE + 100 + n, render.Pipeline { shader: MORE + n, layouts: layouts.clone(), targets: [target], cull: 0, blend })
     }
     let sides = if level == 0 { 16u32 } else if level == 1 { 32 } else { 48 }
@@ -356,11 +358,12 @@ struct Ease {
     air: u32
     /// Sides of the mirror in the middle of the room for each picture.
     sides: u32
+    film: bool
 }
-/// Surfaces and lamps by the level.
+/// A picture without a film has its surfaces and lamps by the level.
 priv const PLAIN_DETAIL: [f32; 3] = [0.0, 1.0, 2.0]
 priv const PLAIN_LAMPS: [u64; 3] = [4, 12, 16]
-/// And the light has the screen's size.
+/// The same without a film: the light has the screen's size, as it had before there was one.
 fn Ease.plain(e: Ease, level: u64) -> Ease {
     let out = e
     out.scale = 1.0
@@ -369,10 +372,10 @@ fn Ease.plain(e: Ease, level: u64) -> Ease {
     out
 }
 priv const EFFORTS: [Ease; 4] = [
-    Ease { scale: 0.62, detail: 1.0, lamps: 6, cubes: 1, whole: 1, looks: 5, rays: 0, steps: 0, mirror: 0, air: 8, sides: 1 },
-    Ease { scale: 0.72, detail: 2.0, lamps: 8, cubes: 2, whole: 1, looks: 8, rays: 2, steps: 8, mirror: 12, air: 14, sides: 1 },
-    Ease { scale: 1.0, detail: 2.0, lamps: 12, cubes: 3, whole: 1, looks: 12, rays: 3, steps: 10, mirror: 20, air: 22, sides: 1 },
-    Ease { scale: 1.0, detail: 2.0, lamps: 16, cubes: 4, whole: 4, looks: 20, rays: 6, steps: 12, mirror: 32, air: 36, sides: 3 },
+    Ease { scale: 0.62, detail: 1.0, lamps: 6, cubes: 1, whole: 1, looks: 5, rays: 0, steps: 0, mirror: 0, air: 8, sides: 1, film: false },
+    Ease { scale: 0.72, detail: 2.0, lamps: 8, cubes: 2, whole: 1, looks: 8, rays: 2, steps: 8, mirror: 12, air: 14, sides: 1, film: true },
+    Ease { scale: 1.0, detail: 2.0, lamps: 12, cubes: 3, whole: 1, looks: 12, rays: 3, steps: 10, mirror: 20, air: 22, sides: 1, film: true },
+    Ease { scale: 1.0, detail: 2.0, lamps: 16, cubes: 4, whole: 4, looks: 20, rays: 6, steps: 12, mirror: 32, air: 36, sides: 3, film: true },
 ]
 /// What is left of the size when the computer can't keep up. It begins on the fourth.
 priv const SHRUNK: [f32; 6] = [0.5, 0.58, 0.67, 0.77, 0.88, 1.0]
@@ -387,6 +390,9 @@ fn Painter.took(mut p: Painter, between: f32, work: f32) {
         p.pace = .Some(move next)
     }
 }
+
+/// The sizes the glow is spread over, each reaching twice as far. Without a film it reaches as it did before there were films.
+fn Painter.glows_for(p: Painter, film: bool) -> u32 { if film { p.glows } else { std.num.min(p.glows, if p.level == 0 { 4 } else { 6 }) } }
 
 /// The size of the light for a screen of this size: `part` of it, and less while the computer can't keep up.
 fn Painter.light_size(p: Painter, part: f32, wide: u32, high: u32) -> (u32, u32) {
@@ -415,7 +421,7 @@ priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) 
     for id in [KEPT, KEPT + 1] { p.out.texture(id, wide, high, 1, 1, .Rgba16Float, use) }
     let (w, h) = (std.num.max(wide / 2, 1), std.num.max(high / 2, 1))
     // each size reaches twice as far; the last is still a few pixels high
-    let most = if level == 0 { 4u32 } else { 6 }
+    let most = if level == 0 { 5u32 } else { 7 }
     p.glows = 1
     while p.glows < most && std.num.min(w, h) >> p.glows >= 4 { p.glows += 1 }
     p.out.texture(GLOW, w, h, 1, p.glows, .Rgba16Float, use)
@@ -584,10 +590,11 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.flame.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness or flame that is infinite or none at all (NaN). Something was divided by 0.") }
     }
     let plain = std.num.min(level, 2).to_u64()
+    let film = picture.film.on
     let e = EFFORTS[if picture.effort <= 3 { picture.effort.to_u64() } else { plain }]
-    e = e.plain(plain)
-    // corners get darker from the medium level on
-    let darkens = level > 0
+    if !film { e = e.plain(plain) }
+    // corners get darker, but not without a film on the low level
+    let darkens = film || level > 0
     p.ease = e
     let part = if picture.sharp > 0.0 { picture.sharp.clamp(0.4, 1.0) } else { e.scale }
     let inner = p.light_size(part, width, height)
@@ -607,7 +614,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let lamps = lamps_of(picture, p.shines, others.lights(), e.lamps, mut flames)
     let (more, cubes, sides) = p.shadows_of(lamps, flames, c, e)
     let v = View { lamps: lamps.clone(), more, cubes, moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
-        before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows,
+        before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows_for(film),
         cube: cube_size(level).to_f32(), side: side_size(level).to_f32() }
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
     if !frame_bytes(mut frame, picture, e, v, .None) {
@@ -840,8 +847,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.layer(SETTLE, KEPT + turn, [FRAME_GROUP, SETTLE_GROUPS + turn], black)
 
     // without glow one empty step is enough, so that there is nothing left of the picture before
-    let glows = if picture.bloom > 0.0 { p.glows } else { 1 }
-    p.over(BRIGHT, GLOW, 0, KEPT_GROUPS + turn, black)
+    let glows = if picture.bloom > 0.0 { p.glows_for(film) } else { 1 }
+    if film { p.layer(VEIL, GLOW, [KEPT_GROUPS + turn], black) } else { p.over(BRIGHT, GLOW, 0, KEPT_GROUPS + turn, black) }
     for n in 1..glows { p.over(SHRINK, GLOW, n, GLOW_GROUPS + n - 1, black) }
     for k in 1..glows { p.over(GROW, GLOW, glows - 1 - k, GLOW_GROUPS + glows - k, .None) }
 
@@ -1085,10 +1092,10 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, side: O
     let (eye, mirror) = if side is .Some(s) { (s.at, 1.0f32) } else { (kit.Vec3 {}, 0.0f32) }
     if side is .Some(s) { shaken = s.matrix(0.02) }
     let (low, top, mid, inside) = if p.room is .Some(o) { (o.low.minus(c.at), o.high.minus(c.at), o.middle.minus(c.at), 1.0f32) } else { (kit.Vec3 {}, kit.Vec3 {}, kit.Vec3 {}, 0.0f32) }
-    let air = p.air
-    if !(low.is_finite() && top.is_finite() && mid.is_finite()) { return false }
+    let (air, film) = (p.air, p.film)
+    if !(low.is_finite() && top.is_finite() && mid.is_finite() && film.cool.is_finite() && film.warm.is_finite()) { return false }
     put(mut b, shaken) && put(mut b, [
-        r.x, r.y, r.z, detail, u.x, u.y, u.z, 0.0, c.ahead.x, c.ahead.y, c.ahead.z, 0.0,
+        r.x, r.y, r.z, detail, u.x, u.y, u.z, if film.on { 1.0 } else { 0.0 }, c.ahead.x, c.ahead.y, c.ahead.z, 0.0,
         sun.x, sun.y, sun.z, 0.0, tint.x, tint.y, tint.z, 0.0, sky.x, sky.y, sky.z, 0.0, horizon.x, horizon.y, horizon.z, 0.0,
         stars, haze, p.shade.clamp(0.0, 1.0), p.time,
         p.exposure.clamp(0.0, 100.0), glow, p.clouds.clamp(0.0, 1.0) * (1.0 - stars), p.nebula.clamp(0.0, 1.0),
@@ -1100,6 +1107,9 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, side: O
         v.moved.x, v.moved.y, v.moved.z, v.number.to_f32(), sx, sy, v.cube, air.shafts.clamp(0.0, 100.0),
         low.x, low.y, low.z, inside, top.x, top.y, top.z, 0.0, mid.x, mid.y, mid.z, mirror, eye.x, eye.y, eye.z, 0.0,
         air.thick.clamp(0.0, 5.0), air.ahead.clamp(0.0, 0.95), air.uneven.clamp(0.0, 1.0), e.air.to_f32(),
+        0.0, 0.0, 0.0, if film.on { film.grain.clamp(0.0, 1.0) } else { 0.0 },
+        film.corners.clamp(0.0, 10.0), film.fringe.clamp(0.0, 1.0), film.colour.clamp(0.0, 3.0), film.hard.clamp(0.3, 3.0),
+        film.cool.x, film.cool.y, film.cool.z, film.cool_much.clamp(0.0, 1.0), film.warm.x, film.warm.y, film.warm.z, film.warm_much.clamp(0.0, 1.0),
         e.looks.to_f32(), e.rays.to_f32(), e.steps.to_f32(), e.mirror.to_f32(), v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
     ])
 }

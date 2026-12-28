@@ -286,6 +286,21 @@ fn light_of(level: u32, picture: kit.Picture, wide: u32, high: u32) -> (u32, u32
     let light = [w.clone() for w in made if w[0] == LIGHT]
     (light[0][1], light[0][2])
 }
+test "with a film the light is as large as the effort says, and the colours are the screen's" {
+    let q = a_picture()
+    q.film = kit.Film {}
+    // as it begins, the level says the effort
+    for (level, w, h) in [(0u32, 620u32, 310u32), (1, 720, 360), (2, 1000, 500)] {
+        let (a, b) = light_of(level, q, 1000, 500)
+        assert a == w && b == h
+    }
+    // and a number of its own counts on every level
+    q.effort = 3
+    assert light_of(0, q, 1000, 500).0 == 1000
+    q.effort = 0
+    assert light_of(2, q, 1000, 500).0 == 620
+}
+
 test "what glows lights what is near it" {
     let q = kit.Picture.new()
     q.camera = kit.camera(kit.vec3(0.0, 0.0, 5.0), kit.Vec3 {}, 50.0)
@@ -398,7 +413,7 @@ test "a material's name says what a corner is made of, unless it has pictures" {
     assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Brick }, kit.Vec3 {}).is_some() && float(b.view_of(), 19) == 2.0
 }
 
-test "the light has the screen's size on every level" {
+test "without a film the light has the screen's size on every level" {
     for (level, wide, high) in [(0u32, 1280u32, 720u32), (1, 1280, 720), (2, 2560, 1440)] {
         let (w, h) = light_of(level, a_picture(), wide, high)
         assert w == wide && h == high
@@ -425,18 +440,23 @@ test "the pace makes the light smaller and nothing else" {
 /// Numbers of the frame as the card gets it.
 fn frame_of(mut p: Painter, picture: kit.Picture, at: u64) -> f32 { std.f32.from_bits(of_id(painted(mut p, picture, 640, 360), FRAME)[3 + at]) }
 // where the struct `Frame` has them
+const FILM_AT: u64 = 23
 const LAMPS_AT: u64 = 55
 const NUMBER_AT: u64 = 311
+const GLOW_AT: u64 = 49
 
-test "the lamps are those of the level" {
+test "a picture has a film only when it is given one, and without one its lamps are those of the level" {
     let q = a_picture()
     q.camera = kit.camera(kit.Vec3 {}, kit.AHEAD, 50.0)
     for i in 0..20u64 { q.lamp(kit.vec3(0.0, 0.0, -2.0 - i.to_f32()), kit.rgb(0xFFFFFF), 3.0, 1.0) }
     for (level, lamps) in [(0u32, 4.0f32), (1, 12.0), (2, 16.0)] {
         let p = ready([])
         p.level = level
-        assert frame_of(mut p, q, LAMPS_AT) == lamps
+        assert frame_of(mut p, q, FILM_AT) == 0.0 && frame_of(mut p, q, LAMPS_AT) == lamps
     }
+    q.film = kit.Film {}
+    let p = ready([])
+    assert frame_of(mut p, q, FILM_AT) == 1.0 && frame_of(mut p, q, LAMPS_AT) == 6.0
 }
 
 test "what light goes into is read back, also on a surface as smooth as can be" {
@@ -445,6 +465,21 @@ test "what light goes into is read back, also on a surface as smooth as can be" 
         for rough in [0.0f32, 0.004, 0.5, 1.0] { assert (packed(rough, into) * 0.4999).floor() == into }
     }
     assert (packed(1.0, 0.0) * 0.4999).floor() == 0.0
+}
+
+test "without a film the glow has the sizes it had before there were films" {
+    // on the low level and on the medium one: among so many sizes without a film, among so many with one
+    for (level, without, filmed) in [(0u32, 4.0f32, 5.0f32), (1, 6.0, 7.0)] {
+        let p = Painter.new(level)
+        p.prepare([])
+        let q = a_picture()
+        q.bloom = 1.0
+        let plain = std.f32.from_bits(of_id(painted(mut p, q, 1280, 720), FRAME)[3 + GLOW_AT])
+        q.film = kit.Film {}
+        let film = std.f32.from_bits(of_id(painted(mut p, q, 1280, 720), FRAME)[3 + GLOW_AT])
+        // the same light, shared
+        assert (plain * without - film * filmed).abs() < 0.0001 && plain > film
+    }
 }
 
 test "nothing is kept of the picture before when the game is at another moment" {

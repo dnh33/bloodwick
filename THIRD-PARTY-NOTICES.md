@@ -11,6 +11,7 @@ Parts of ORC BLOOD are taken over from works by others and written anew in Blood
 | Barlow Semi Condensed SemiBold, a font | `cli/web/letters.ttf` | SIL Open Font License 1.1 |
 | Hash without Sine by David Hoskins | only in the git history of `kit/plain/sky.wgsl` | MIT |
 | Blood 0.0.23 (`blood guide effects`, earlier example in git history) | `docs/blood.md` | MIT |
+| AgX by Troy Sobotka, in Benjamin Wrensch's "Minimal AgX Implementation" (three.js uses the same curve) | `agx` in `kit/plain/develop.wgsl` | MIT |
 | AMD FidelityFX CAS (contrast adaptive sharpening), in a short form | `fs` in `kit/plain/print.wgsl` | MIT |
 | MJP (TheRealMJP): Catmull-Rom weights for reading a picture with a few looks | `old_at` in `kit/plain/settle.wgsl` | MIT |
 | Brian Karis, "Physically Based Shading on Mobile": how much a surface mirrors of what is all around | `mirror_share` in `kit/plain/thing.wgsl` | free to use, no attribution asked |
@@ -365,6 +366,34 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+## AgX
+
+The view transform AgX is Troy Sobotka's (https://github.com/sobotka/AgX). `agx` in `kit/plain/develop.wgsl`, and its copy in `kit/plain/shader.blood`, take the matrices and the curve from Benjamin Wrensch's "Minimal AgX Implementation" (https://iolite-engine.com/blog_posts/minimal_agx_implementation).
+
+```text
+MIT License
+
+Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## AMD FidelityFX CAS

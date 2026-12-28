@@ -44,6 +44,12 @@ struct Frame {
   eye: vec4f,
   // the air in the room: how thick, how much it throws light on ahead, how uneven, looks along a ray
   air: vec4f,
+  // sharp at so many metres, how wide open the lens is, how long the shutter, how grainy the film
+  film: vec4f,
+  // dark corners, colour fringes, how colourful, how hard
+  grade: vec4f,
+  cool: vec4f,
+  warm: vec4f,
   // looks into a shadow, rays for the light that walls give back, steps of each, steps of a mirror ray
   work: vec4f,
   // width and height of the screen, and one divided by each

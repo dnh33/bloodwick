@@ -1,4 +1,5 @@
-// Glow, the first step: what is brighter than white, in half the size. After a change: node kit/plain/make-shader.mjs
+// Glow, the first step: what is brighter than white, in half the size. With a film all of the light, for glass strays a little
+// of every light (the painter sets `ALL`). After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var smooth_: sampler;
@@ -14,11 +15,13 @@ struct Spot {
   return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
 }
 
+const ALL = false;
+
 // One very bright dot would flicker as it moves from pixel to pixel; weighed like this it doesn't.
 fn part(uv: vec2f) -> vec4f {
   let c = clamp(textureSampleLevel(picture, smooth_, uv, 0.0).rgb, vec3f(0.0), vec3f(60.0));
   let top = max(c.r, max(c.g, c.b));
-  let over = c * (max(top - 1.0, 0.0) / max(top, 0.0001));
+  let over = c * (select(max(top - 1.0, 0.0), top, ALL) / max(top, 0.0001));
   return vec4f(over, 1.0) / (1.0 + top);
 }
 

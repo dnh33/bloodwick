@@ -105,6 +105,25 @@ pub struct Room {
     pub middle: Vec3
 }
 
+/// The camera as a thing of glass and film. A picture begins without a film and is brought to the screen as it always was.
+/// Give it one, `p.film = kit.Film { .. }`, and it is developed as film: another tone curve (AgX), a little of every light
+/// strays in the glass, lamps are as strong near them as real ones, and the fields below count.
+@derive(Copy, Eq, Show)
+pub struct Film {
+    /// Whether there is a film. `Picture.new` has none.
+    pub on: bool = true
+    pub grain: f32 = 0.0
+    pub corners: f32 = 0.0
+    pub fringe: f32 = 0.0
+    pub colour: f32 = 1.0
+    pub hard: f32 = 1.0
+    /// What the dark and the bright parts are tinted with, and how much.
+    pub cool: Vec3 = Vec3 { x: 1.0, y: 1.0, z: 1.0 }
+    pub cool_much: f32 = 0.0
+    pub warm: Vec3 = Vec3 { x: 1.0, y: 1.0, z: 1.0 }
+    pub warm_much: f32 = 0.0
+}
+
 /// Smoke and dust in the air: light shows in it.
 @derive(Copy, Eq, Show)
 pub struct Air {
@@ -186,6 +205,7 @@ pub struct Picture {
     /// With a room the picture is painted for indoors: see `Room`.
     pub room: Option<Room> = .None
     pub air: Air = Air {}
+    pub film: Film = Film { on: false }
     /// The joints of all skeletons, 1365 at most: `Thing.bones` says where one begins.
     pub bones: Vec<Bone>
     /// How much work goes into a picture: 0 little, 1 middle, 2 much, 3 all there is. As it begins, and with any number above

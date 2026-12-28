@@ -174,8 +174,7 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       let through = exp(-deep / vec3f(0.020, 0.0105, 0.0048)) * (0.55 - 0.35 * flat_);
       return (paint * 0.7 * (soft * open + through * vec3f(1.0, 0.78, 0.55)) + mirrored(s.normal, view, l, s.roughness, f0, wide) * open) * light;
     }
-    default: {
-      // hair: strands
+    case HAIR: {
       let h = normalize(view + l + vec3f(1e-6));
       let tl = dot(m.along, l);
       let th = dot(m.along, h);
@@ -187,6 +186,17 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       let side = saturate(flat_ * 0.65 + 0.35);
       let through = exp(-deep / 0.012);
       return (paint * round * 0.75 * side + (vec3f(first) + s.albedo * second / PI) * side) * light * mix(open, 1.0, through * 0.45);
+    }
+    case CLOTH, LEAVES: {
+      let fuzz = pow(1.0 - saturate(dot(s.normal, view)), 3.0) * 0.55;
+      let through = exp(-deep / 0.0045) * saturate(-flat_ * 1.1 + 0.05) * 0.42;
+      return (paint * (nl * (1.0 + fuzz) * open + through) + mirrored(s.normal, view, l, s.roughness, f0, wide) * open * 0.6) * light;
+    }
+    default: {
+      // in snow and the like light wanders a few centimetres and comes out blue past the edge of the shade
+      let wrap = vec3f(0.10, 0.16, 0.24) * s.soft;
+      let soft = mix(vec3f(nl), saturate((vec3f(raw) + wrap) / ((1.0 + wrap) * (1.0 + wrap))), s.soft);
+      return (paint * soft + mirrored(s.normal, view, l, s.roughness, f0, wide)) * open * light;
     }
   }
 }
@@ -229,16 +239,19 @@ fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
 }
 // Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief,
 // and how steep a lamp has to stand for all of the relief to show.
-// Paint and what it mirrors are kept apart and softened near a lamp. Skin, wax and hair are worked out by themselves.
+// With a film (up.w) a light is as strong as it is, for the film's curve takes what is bright. Without one, paint and what
+// it mirrors are kept apart and softened near a lamp. Skin, wax and hair are always worked out by themselves.
 fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f {
   var sum = vec3f(0.0);
-  let by_itself = m.kind == SKIN || m.kind == WAX || m.kind == HAIR;
+  let film = frame.up.w > 0.5;
+  let by_itself = film || m.kind == SKIN || m.kind == WAX || m.kind == HAIR;
   var given = vec3f(0.0);
   var glint = vec3f(0.0);
   var bare = s;
   bare.albedo = s.albedo * s.metallic;
   let turn = grain_at(m.at) * 6.2831853;
   let looks = select(i32(frame.work.x), 5, frame.room_mid.w > 0.5);
+  let goes_in = m.kind == SKIN || m.kind == WAX || m.kind == HAIR || m.kind == CLOTH || m.kind == LEAVES;
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];
     let way = lamp.xyz - place;
@@ -250,7 +263,9 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
     let more = frame.lamp_more[i];
     let to_lamp = way / max(far, 0.001);
     let along = dot(even.xyz, to_lamp);
-    let come = light.rgb * left * left / (far * far + light.w * light.w + 0.15);
+    if (film && along < -0.35 && !goes_in) { continue; }
+    let near = select(0.15, more.y * more.y + select(0.0004, 0.028, more.y > 0.0), film);
+    let come = light.rgb * left * left / (far * far + light.w * light.w + near);
     var open = 1.0;
     var deep = 1.0;
     if (more.x >= 0.0) {
@@ -258,7 +273,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
       // what light goes into starts its shade a little above itself, or its own edge would cut the glow off
       let off = select(0.0, 0.0035, m.kind == SKIN || m.kind == WAX || m.kind == HAIR);
       open = lamp_shadow(cube, place + even.xyz * off, even.xyz, more.y, turn + f32(i), looks);
-      if (by_itself) { deep = lamp_deep(cube, place, even.xyz, turn + f32(i)); }
+      if (goes_in) { deep = lamp_deep(cube, place, even.xyz, turn + f32(i)); }
     }
     if (open <= 0.0 && deep > 0.06) { continue; }
     if (by_itself) {

@@ -1,4 +1,4 @@
-// The last step to the screen: what the many pictures made soft gets its edges back. Behind frame.wgsl. After a change: node kit/plain/make-shader.mjs
+// The last step to the screen: what the many pictures made soft gets its edges back, and the grain of the film. Behind frame.wgsl. After a change: node kit/plain/make-shader.mjs
 
 @group(1) @binding(0) var picture: texture_2d<f32>;
 @group(1) @binding(1) var smooth_: sampler;
@@ -34,9 +34,12 @@ fn dot_of(p: vec2u, t: u32) -> f32 {
   let high = max(mid, max(max(n, o), max(w, e)));
   let room = sqrt(saturate(min(low, 1.0 - high) / max(high, vec3f(0.001))));
   let k = room * -0.155;
-  let c = saturate(((n + o + w + e) * k + mid) / (4.0 * k + 1.0));
+  var c = saturate(((n + o + w + e) * k + mid) / (4.0 * k + 1.0));
+  // grain: finer than a dot of the picture where it is dark, and hardly any in black and white
+  let y = dot(c, vec3f(0.299, 0.587, 0.114));
   let t = u32(frame.moved.w) % 1024u;
   let p = vec2u(at);
-  // half a step of the screen's 256, or wide skies show bands
+  let g = (dot_of(p, t) + dot_of(p, t + 7u) - 1.0) * 0.7 + (dot_of(p / 2u, t + 13u) - 0.5) * 0.45;
+  c += g * frame.film.w * (0.35 + 0.65 * sqrt(saturate(y))) * (1.0 - y * 0.75);
   return vec4f(c + (dot_of(p, t + 29u) - 0.5) / 255.0, 1.0);
 }
