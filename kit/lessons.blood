@@ -35,10 +35,11 @@ pub struct Lessons {
     priv rest: u32
     priv idle: u32
     priv begun: bool
+    priv ended: bool
 }
 
 /// So many lessons, from the first one on.
-pub fn lessons(of: u32) -> Lessons { Lessons { at: 0, of, part: 0.0, age: 0, learnt: 0, rest: 0, idle: 0, begun: false } }
+pub fn lessons(of: u32) -> Lessons { Lessons { at: 0, of, part: 0.0, age: 0, learnt: 0, rest: 0, idle: 0, begun: false, ended: false } }
 pub fn Lessons.none() -> Lessons { lessons(0) }
 /// Whether there is a lesson now.
 pub fn Lessons.on(l: Lessons) -> bool { l.at < l.of }
@@ -50,7 +51,8 @@ pub fn Lessons.stuck(l: Lessons) -> bool { l.on() && l.rest == 0 && l.idle >= ST
 /// Once a step. `part` is what the game thinks of the lesson that is on; something that is over at once, such as a press,
 /// needs to say 1 only once. `skip` goes on to the next.
 pub fn Lessons.step(mut l: Lessons, part: f32, skip: bool) -> Taught {
-    if !l.on() { return .Goes }
+    // once, also when the last one was skipped
+    if !l.on() { if l.of == 0 || l.ended { return .Goes } ; l.ended = true ; return .Over }
     if !l.begun { l.begun = true ; l.part = 0.0 ; l.age = 0 ; l.idle = 0 ; return .Began(l.at) }
     l.age += 1
     if l.rest > 0 {
@@ -71,7 +73,7 @@ pub fn Lessons.step(mut l: Lessons, part: f32, skip: bool) -> Taught {
 priv fn Lessons.leaves(mut l: Lessons) { l.at += 1 ; l.rest = 0 ; l.part = 0.0 ; l.begun = false }
 priv fn Lessons.next(mut l: Lessons) -> Taught {
     l.leaves()
-    if !l.on() { return .Over }
+    if !l.on() { l.ended = true ; return .Over }
     l.begun = true
     l.age = 0
     l.idle = 0
@@ -94,6 +96,6 @@ pub fn Lessons.show(l: Lessons, mut w: Words, what: str, keys: str, skip: str) {
     w.text(.Bottom, 0.0, 17.0, 5.0, if l.done() { gold } else { ink }, what)
     w.text(.Bottom, 0.0, 10.5, 4.0, gold, if l.done() { "Done" } else { keys })
     w.bar(.Bottom, 0.0, 7.5, 76.0, 1.2, if l.done() { 1.0 } else { l.part }, gold)
-    w.text(.Bottom, -32.0, 24.5, 4.0, ink.faded(0.8), "${l.at + 1} of ${l.of}")
-    w.text(.Bottom, 32.0, 24.5, 4.0, ink.faded(0.8), skip)
+    w.text(.Bottom, -29.0, 24.5, 4.0, ink.faded(0.8), "${l.at + 1} of ${l.of}")
+    w.text(.Bottom, 29.0, 24.5, 4.0, ink.faded(0.8), skip)
 }

@@ -37,6 +37,13 @@ test "skipping goes on, says so, and counts nothing as learnt" {
     assert l.step(0.0, false) == .Began(1)
     assert l.step(0.0, true) == .Skipped(1)
     assert !l.on() && l.learnt == 0
+    assert l.step(0.0, true) == .Over && l.step(0.0, false) == .Goes
+}
+test "it is over once when the last one was learnt" {
+    let l = lessons(1)
+    let overs: u32 = 0
+    for _ in 0..300u32 { if l.step(1.0, false) == .Over { overs += 1 } }
+    assert overs == 1 && l.learnt == 1
 }
 test "skipping while it says done only shortens that" {
     let l = lessons(2)
