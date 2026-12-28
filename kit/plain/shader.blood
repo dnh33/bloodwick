@@ -2346,9 +2346,12 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   // what is finer than a pixel would only flicker
   let size_of_pixel = fwidth(p.within);
   let uv_across = dpdx(p.uv); let uv_down = dpdy(p.uv);
-  let paint = textureSample(color_picture, pictures, p.uv);
-  let bump = textureSample(normal_picture, pictures, p.uv).xyz * 2.0 - 1.0;
-  let more = textureSample(surface_picture, pictures, p.uv);
+  // many shifted pictures become one, so each may look at finer paint than its own dots: small marks stay drawn from afar, all the
+  // more where the light is worked out smaller than the screen
+  let finer = select(clamp(log2(frame.size.x * frame.screen.z) - 0.5, -1.5, 0.0), 0.0, frame.room_mid.w > 0.5 || frame.room_low.w < 0.5);
+  let paint = textureSampleBias(color_picture, pictures, p.uv, finer);
+  let bump = textureSampleBias(normal_picture, pictures, p.uv, finer).xyz * 2.0 - 1.0;
+  let more = textureSampleBias(surface_picture, pictures, p.uv, finer);
   let shine = textureSample(glow_picture, pictures, p.uv);
 
   var n = normalize(p.normal);
