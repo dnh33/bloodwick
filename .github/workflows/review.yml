@@ -18,7 +18,7 @@ permissions: {}
 jobs:
   read:
     if: >-
-      github.repository == 'dnh33/orc-blood' &&
+      github.repository == 'dnh33/bloodwick' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft &&
       (github.event.action != 'labeled' || github.event.label.name == 'review again')

@@ -36,7 +36,7 @@ It is where we push the engine: one woman who moves, struggles and speaks, in on
 ## One line to give your agent
 In an empty folder, start your coding agent and say:
 
-> Clone https://github.com/dnh33/orc-blood, read skills/orc-blood/SKILL.md in it, and make me a small 3D horror game: YOUR IDEA
+> Clone https://github.com/dnh33/bloodwick, read skills/orc-blood/SKILL.md in it, and make me a small 3D horror game: YOUR IDEA
 
 The skill tells it to set up what is missing, to begin from a starter, and to say at the end how to play. [orcblood.dev](https://www.orcblood.dev), the original's page, has a longer prompt and a hundred examples. Its prompt names the original's address: put this one in its place.
 
@@ -44,16 +44,16 @@ If you make games more often, give your agent the skill for good, from the folde
 
 ```sh
 mkdir -p ~/.claude/skills ~/.agents/skills
-cp -r orc-blood/skills/orc-blood ~/.claude/skills/   # Claude Code
-cp -r orc-blood/skills/orc-blood ~/.agents/skills/   # Codex, Cursor, Gemini CLI
+cp -r bloodwick/skills/orc-blood ~/.claude/skills/   # Claude Code
+cp -r bloodwick/skills/orc-blood ~/.agents/skills/   # Codex, Cursor, Gemini CLI
 ```
 
 ## From nothing to a game
 You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-64. You also need Node 22 or newer, and Git.
 
 ```sh
-git clone https://github.com/dnh33/orc-blood
-cd orc-blood
+git clone https://github.com/dnh33/bloodwick
+cd bloodwick
 npm install -g ./cli             # makes the command `orc`; keep this folder
 orc doctor --install             # fetches 470 MB into one folder of yours, 1 GB unpacked (Windows: 940 MB, 1.2 GB)
 cd ..
@@ -61,13 +61,13 @@ orc new my-game --from space     # or: --from arena
 orc open my-game                 # play it in your browser, Ctrl+C ends it
 ```
 
-This fork comes from this repo only, not from npm: `npm install -g ./cli` just puts the command on your own computer. If npm may not write there (EACCES), leave that line out and write `node orc-blood/cli/orc.mjs` wherever it says `orc`, or `node cli/orc.mjs` inside the repo. If PowerShell says that running scripts is disabled, write `orc.cmd` instead of `orc`.
+This fork comes from this repo only, not from npm: `npm install -g ./cli` just puts the command on your own computer. If npm may not write there (EACCES), leave that line out and write `node bloodwick/cli/orc.mjs` wherever it says `orc`, or `node cli/orc.mjs` inside the repo. If PowerShell says that running scripts is disabled, write `orc.cmd` instead of `orc`.
 
 `orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play you need a browser with WebGPU, such as a current Chrome or Edge. The original's authors also ran Slipstream in Safari 26.5 on a Mac; Firefox is untried. Without WebGPU the page says what to do.
 
 Then start your agent in `my-game` and tell it what the game should become. It finds its rules in `AGENTS.md` there.
 
-If you have the original installed too, the command `orc` belongs to the one that you installed last. A game keeps the engine it was made with. For a newer one, run `git pull` in `orc-blood`, then `orc upgrade` in the game's folder. [CHANGELOG.md](CHANGELOG.md) says what changed.
+If you have the original installed too, the command `orc` belongs to the one that you installed last. A game keeps the engine it was made with. For a newer one, run `git pull` in `bloodwick`, then `orc upgrade` in the game's folder. [CHANGELOG.md](CHANGELOG.md) says what changed.
 
 ## What this fork adds
 Compared with the original as of its commit [3916e9b](https://github.com/TheOrcDev/orc-blood/commit/3916e9b). [kit/README.md](kit/README.md) shows how it is used, and [CHANGELOG.md](CHANGELOG.md) says under "Breaks" what looks or works differently in a game that already exists.

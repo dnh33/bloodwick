@@ -17,13 +17,13 @@ You write the game, look at pictures of it, play it and check it, all from files
 
 ## Begin a game
 ```sh
-git clone https://github.com/dnh33/orc-blood
-node orc-blood/cli/orc.mjs doctor --install            # once: fetches 470 MB into one folder (1 GB on the disk; Windows: 940 MB, 1.2 GB), tries everything
-node orc-blood/cli/orc.mjs new my-game --from space    # or: --from arena
+git clone https://github.com/dnh33/bloodwick
+node bloodwick/cli/orc.mjs doctor --install            # once: fetches 470 MB into one folder (1 GB on the disk; Windows: 940 MB, 1.2 GB), tries everything
+node bloodwick/cli/orc.mjs new my-game --from space    # or: --from arena
 cd my-game
 ```
 - The repo is public and needs no login. If the clone fails, it is the network or Git on this computer: say what Git said. There is no other source, also not on npm.
-- `npm install -g ./orc-blood/cli` makes the command `orc`, as it is called from here on. Without it write `node PATH/orc-blood/cli/orc.mjs`.
+- `npm install -g ./bloodwick/cli` makes the command `orc`, as it is called from here on. Without it write `node PATH/bloodwick/cli/orc.mjs`.
 - `space` is a ship that flies through gates. `arena` is a figure that runs over a court and jumps. Take the one that is nearer to the idea, and make it your own; there is no empty one. Both bring the same engine, also for figures with a skeleton.
 - Make the game in a folder of its own, never inside the engine's repo.
 
@@ -67,7 +67,7 @@ Each takes `--json`, and `orc help COMMAND` says more. Exit code 0 is pass, 1 is
 Two rules that are easily broken: no clock and no chance without the seed, for the same input must give the same game; and drawing never changes the game.
 
 ## A newer engine for a game that is there
-Only when somebody wants it, and with the game's state in Git. `git -C orc-blood pull` brings the engine, `orc upgrade` in the game's folder shows what would change and what the game has to change, `orc upgrade --yes` does it, checks, and goes back by itself when that fails.
+Only when somebody wants it, and with the game's state in Git. `git -C bloodwick pull` brings the engine, `orc upgrade` in the game's folder shows what would change and what the game has to change, `orc upgrade --yes` does it, checks, and goes back by itself when that fails.
 
 ## Before you say that it is done
 - `orc check` passes. Read what it says it did **not** check, and pass that on, above all when the game's unit tests could not run because this computer has no clang.
