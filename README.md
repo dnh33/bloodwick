@@ -95,6 +95,12 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
 
+**Teaching the player**
+
+| | |
+|---|---|
+| `kit.Lessons` | A quick tutorial inside the game: each thing done once, with progress, skipping, and help for whoever is stuck |
+
 **Picture and film**
 
 | | |

@@ -1,0 +1,99 @@
+/// A quick tutorial: the player does each thing once, in the game itself, and goes on as soon as it is done.
+///
+///     lessons: kit.Lessons = kit.Lessons.none()          // in the struct; `kit.lessons(3)` when somebody asks for the tutorial
+///     // every step. The game judges, 0 not at all to 1 done; what is counted or held grows in between
+///     let part = match g.lessons.at { 0 => walked / 3.0, 1 => if i.pressed(JUMP) { 1.0 } else { 0.0 }, _ => held / 1.5 }
+///     match g.lessons.step(part, i.pressed(SKIP)) { .Began(k) => g.sets_the_stage(k), .Learnt(_) => cheer(), .Over => leave(), .Skipped(_) | .Goes => {} }
+///     // and in `draw`
+///     g.lessons.show(mut p.words, "Jump over the gap", "Space", "Enter skips")
+///
+/// `Began` comes before a lesson, for the first one too, and also when the one before was skipped: put the world there into
+/// the state that the lesson needs, whatever has been done or not. Then every lesson can be skipped.
+namespace kit
+
+/// What a step has brought. The number is the lesson's, from 0.
+@derive(Copy, Eq, Show)
+pub enum Taught { Goes, Began(u32), Learnt(u32), Skipped(u32), Over }
+
+/// A lesson stands at least so long, or whoever is quick never reads what he has just done. In steps.
+const STANDS: u32 = 40
+/// And so long it is still seen that it is done.
+const RESTS: u32 = 72
+/// Nothing has gone on for so long: then he is stuck.
+const STUCK: u32 = 600
+
+@derive(Copy)
+pub struct Lessons {
+    /// Which one is on, from 0, and how many there are. 0 of 0 is no tutorial.
+    pub at: u32
+    pub of: u32
+    /// How much of it is done, 0 to 1, and how long it has been on, in steps.
+    pub part: f32
+    pub age: u32
+    /// How many were really done, not skipped.
+    pub learnt: u32
+    priv rest: u32
+    priv idle: u32
+    priv begun: bool
+}
+
+/// So many lessons, from the first one on.
+pub fn lessons(of: u32) -> Lessons { Lessons { at: 0, of, part: 0.0, age: 0, learnt: 0, rest: 0, idle: 0, begun: false } }
+pub fn Lessons.none() -> Lessons { lessons(0) }
+/// Whether there is a lesson now.
+pub fn Lessons.on(l: Lessons) -> bool { l.at < l.of }
+/// Whether this one is done and the next hasn't come yet.
+pub fn Lessons.done(l: Lessons) -> bool { l.rest > 0 }
+/// Nothing has gone on for ten seconds: time to say it more plainly, or to show where.
+pub fn Lessons.stuck(l: Lessons) -> bool { l.on() && l.rest == 0 && l.idle >= STUCK }
+
+/// Once a step. `part` is what the game thinks of the lesson that is on; something that is over at once, such as a press,
+/// needs to say 1 only once. `skip` goes on to the next.
+pub fn Lessons.step(mut l: Lessons, part: f32, skip: bool) -> Taught {
+    if !l.on() { return .Goes }
+    if !l.begun { l.begun = true ; l.part = 0.0 ; l.age = 0 ; l.idle = 0 ; return .Began(l.at) }
+    l.age += 1
+    if l.rest > 0 {
+        l.rest -= 1
+        if l.rest > 0 && !skip { return .Goes }
+        return l.next()
+    }
+    if skip { let k = l.at ; l.leaves() ; return .Skipped(k) }
+    let now = if part.is_finite() { part.clamp(0.0, 1.0) } else { 0.0f32 }
+    if now > l.part { l.idle = 0 } else { l.idle += 1 }
+    // done stays done, however early it was
+    if l.part < 1.0 { l.part = now }
+    if l.part < 1.0 || l.age < STANDS { return .Goes }
+    l.rest = RESTS
+    l.learnt += 1
+    .Learnt(l.at)
+}
+priv fn Lessons.leaves(mut l: Lessons) { l.at += 1 ; l.rest = 0 ; l.part = 0.0 ; l.begun = false }
+priv fn Lessons.next(mut l: Lessons) -> Taught {
+    l.leaves()
+    if !l.on() { return .Over }
+    l.begun = true
+    l.age = 0
+    l.idle = 0
+    .Began(l.at)
+}
+
+/// How far to the side something lies from where somebody looks, in radians: 0 is ahead, more than 0 to the right, up to half
+/// a turn. For an arrow that says where to look.
+pub fn aside(eyes: Vec3, yaw: f32, place: Vec3) -> f32 {
+    let to = place.minus(eyes).level()
+    if to.length() < 0.01 { 0.0 } else { -turn_between(yaw, yaw_of(to)) }
+}
+
+/// The plain way to draw it: what to do, with which key, how far it is, and how many there are. A game with a page of its own
+/// takes `at`, `of`, `part` and `done()` and draws them itself.
+pub fn Lessons.show(l: Lessons, mut w: Words, what: str, keys: str, skip: str) {
+    if !l.on() { return }
+    let (paper, ink, gold) = (rgb(0x14110E).faded(0.82), rgb(0xF2E9D8), rgb(0xFFC65E))
+    w.box(.Bottom, 0.0, 6.0, 84.0, 24.0, 2.0, paper)
+    w.text(.Bottom, 0.0, 17.0, 5.0, if l.done() { gold } else { ink }, what)
+    w.text(.Bottom, 0.0, 10.5, 4.0, gold, if l.done() { "Done" } else { keys })
+    w.bar(.Bottom, 0.0, 7.5, 76.0, 1.2, if l.done() { 1.0 } else { l.part }, gold)
+    w.text(.Bottom, -32.0, 24.5, 4.0, ink.faded(0.8), "${l.at + 1} of ${l.of}")
+    w.text(.Bottom, 32.0, 24.5, 4.0, ink.faded(0.8), skip)
+}

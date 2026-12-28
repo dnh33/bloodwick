@@ -53,6 +53,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `.font("NAME.ttf")`: letters of the game's own for its words, from a .ttf in `assets/`, with a line in CREDITS.md as for every file. Without `.font(..)` everything is as before.
 - `p.words.width(5.0, "text")` tells how wide a text comes out, so that a box can be made to fit it: `p.words.width(5.0, says) ?? 60.0`. Before, games could only guess, and words ran out of their boxes.
 - `shaded: false` on a `kit.Thing`: the shadows of others don't fall on it, neither the sun's nor those of a flame. For a sea of clouds below the game, which looked like snow with the sharp shadows of what floats above it. Without it everything is as before.
+- `kit.Lessons` is a quick tutorial: a row of lessons, each done once in the game itself. The game says how much of the one that is on is done; the kit says when it begins, when it is done or skipped, and when somebody is stuck, and `show` draws it. `kit.aside` says how far to the side something lies, for an arrow. How to use it stands at the top of `kit/lessons.blood`.
 
 ### Mended
 

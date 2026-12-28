@@ -1,0 +1,69 @@
+namespace kit
+
+/// Goes on until something happens, and says what and after how many steps.
+fn until(mut l: Lessons, part: f32, most: u32) -> (Taught, u32) {
+    for n in 1..most + 1 { let t = l.step(part, false) ; if t != .Goes { return (t, n) } }
+    (.Goes, most)
+}
+test "each lesson begins, is learnt, and the last one ends it" {
+    let l = lessons(3)
+    for k in 0..3u32 {
+        if k == 0 { assert l.step(0.0, false) == .Began(0) }
+        assert until(mut l, 0.4, 200).0 == .Goes && l.part == 0.4
+        assert until(mut l, 1.0, 200).0 == .Learnt(k)
+        assert l.done() && l.on()
+        assert until(mut l, 0.0, 200).0 == if k < 2 { Taught.Began(k + 1) } else { Taught.Over }
+    }
+    assert !l.on() && l.learnt == 3 && l.step(1.0, true) == .Goes
+}
+test "a press that comes at once counts, but the lesson stays long enough to be read" {
+    let l = lessons(1)
+    let _ = l.step(0.0, false)
+    assert l.step(1.0, false) == .Goes
+    let (what, after) = until(mut l, 0.0, 200)
+    assert what == .Learnt(0) && after >= 30
+}
+test "what is held can be let go again" {
+    let l = lessons(1)
+    let _ = l.step(0.0, false)
+    let _ = until(mut l, 0.8, 50)
+    let _ = until(mut l, 0.1, 5)
+    assert l.part == 0.1
+}
+test "skipping goes on, says so, and counts nothing as learnt" {
+    let l = lessons(2)
+    let _ = l.step(0.0, false)
+    assert l.step(0.0, true) == .Skipped(0)
+    assert l.step(0.0, false) == .Began(1)
+    assert l.step(0.0, true) == .Skipped(1)
+    assert !l.on() && l.learnt == 0
+}
+test "skipping while it says done only shortens that" {
+    let l = lessons(2)
+    let _ = l.step(0.0, false)
+    let _ = until(mut l, 1.0, 100)
+    assert l.step(0.0, true) == .Began(1) && l.learnt == 1
+}
+test "who does nothing is stuck, and no longer once something goes on" {
+    let l = lessons(1)
+    let _ = l.step(0.0, false)
+    let _ = until(mut l, 0.0, 700)
+    assert l.stuck()
+    let _ = l.step(0.2, false)
+    assert !l.stuck()
+}
+test "no tutorial does nothing, and no number breaks it" {
+    let l = Lessons.none()
+    assert !l.on() && l.step(1.0, true) == .Goes
+    let m = lessons(1)
+    let _ = m.step(0.0, false)
+    let zero: f32 = 0.0
+    let _ = m.step(zero / zero, false)
+    assert m.part == 0.0
+}
+test "aside is to the right when it is more than 0" {
+    assert near(aside(vec3(0.0, 1.0, 0.0), 0.0, vec3(0.0, 0.0, -5.0)), 0.0)
+    assert aside(vec3(0.0, 1.0, 0.0), 0.0, vec3(2.0, 0.0, -2.0)) > 0.7
+    assert aside(vec3(0.0, 1.0, 0.0), 0.0, vec3(-2.0, 0.0, -2.0)) < -0.7
+    assert near(aside(vec3(1.0, 1.0, 1.0), 0.3, vec3(1.0, 5.0, 1.0)), 0.0)
+}
