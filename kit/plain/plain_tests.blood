@@ -572,7 +572,7 @@ test "what takes much of the card's memory is reserved when a picture first uses
     let _ = reserved(read(p.out.bytes()), mut held)
     let _ = reserved(painted(mut p, a_picture(), 64, 64), mut held)
     for id in [SIDES, RAW, CALMER, DUSTS, LENSED] { assert held.lookup(id).is_none() }
-    assert held.lookup(CUBES) == .Some(16) && held.lookup(POSES) == .Some(2 * BONE_BYTES)
+    assert held.lookup(CUBES) == .Some(16) && held.lookup(POSES) == .Some(POSE_END)
     let _ = reserved(painted(mut p, a_rich_picture(), 64, 64), mut held)
     for id in [SIDES, RAW, CALMER, DUSTS, LENSED] { assert held.lookup(id).is_some() }
     assert held.lookup(CUBES) == .Some(1024 * 1024 * 24 * 8)
@@ -629,6 +629,33 @@ test "the first model that bends makes room for its poses" {
     p.out.clear()
     p.model(1, a_model())
     assert [w[0] for w in of(read(p.out.bytes()), OP_BUFFER) if w[0] == POSES].is_empty()
+}
+/// What a picture writes behind the poses: the moment of the picture before, and then the weights that things had in it. Nothing if it writes nothing there.
+fn before_of(all: [Command]) -> Vec<f32> {
+    for c in all { if c.code == 3 && c.words[0] == POSES && c.words[1].to_u64() == POSE_BYTES - POSE_END { return [std.f32.from_bits(w) for w in c.words[3..c.words.len()]] } }
+    []
+}
+test "a face that changes is told how it was, and one that is still or new isn't" {
+    let p = ready([])
+    let m = a_model()
+    for name in ["smile", "blink"] { m.meshes[0].morphs.push(model.Morph { name: name.clone(), weight: 0.0, positions: Vec.filled(18, 0.1f32), normals: Vec.filled(18, 0.0f32) }) }
+    p.model(0, m)
+    let shown: fn(f32, f32, f32, f32) -> kit.Picture = { time, x, smile, sways =>
+        let q = kit.Picture.new()
+        q.time = time
+        for k in 0..2u32 { q.add(kit.Thing { shape: .Model(0), at: kit.vec3(x + k.to_f32() * 3.0, 5.0, 0.0), bends: [smile * k.to_f32(), 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], sways }) }
+        q
+    }
+    // the first picture, and one just like it
+    for _ in 0..2 { assert before_of(painted(mut p, shown(1.0, 0.0, 0.2, 0.0), 64, 64)).is_empty() }
+    // only the second thing smiles more
+    let all = before_of(painted(mut p, shown(1.02, 0.0, 0.9, 0.0), 64, 64))
+    assert all.len() == 16 && all[0] == 1.0 && all[8] == 0.2 && all[9] == 0.5
+    // what only sways has the moment alone
+    let swaying = before_of(painted(mut p, shown(1.04, 0.0, 0.9, 0.1), 64, 64))
+    assert swaying.len() == 8 && swaying[0] == 1.02
+    // others stand there now
+    assert before_of(painted(mut p, shown(1.06, 1.5, 0.1, 0.0), 64, 64)).is_empty() && p.wrong.is_empty()
 }
 test "a result that isn't whole is refused and draws nothing" {
     let p = ready([])

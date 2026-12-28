@@ -46,6 +46,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Skin keeps its colour where a light stands high over it, where it turned grey, and only the edge of the shade glows. Hair shines less, about as a path tracer draws the same strands.
 - Figures have faces: `g.man.shape("smile", 0.8)` brings a shape key of the figure's file, softly and on top of its clip, `shape_in` does it as fast as you say, for a mouth that follows a voice, and `g.man.blinks(["blink"])` lets it blink by itself (`kit/README.md`, "Figures"). `orc check` tells of a shape that no figure's file has. For those who pose figures themselves: `figure.Act` has `shapes`, and `figure.Body` has `lacks_shape`.
 - `kit.spring(at)` and `kit.spring3(at)` follow a goal with weight: they start softly, never jump and don't swing past it from rest.
+- Figures and faces stay clear while they move: the painter now knows where each point of a figure, of a changing shape (`bends`) and of what sways was in the picture before. Up to now it took a figure for one that stands still, and a face for one that never changes, and smeared both. The shutter of a film draws them out by the same measure. Whoever paints figures with their own pipelines gets it with `figure.Crew.new_moving` and `Crew.was_slot`.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
 
 ### Mended

@@ -33,7 +33,7 @@ let lantern = f.holds(fox, hand)                           // where a thing in i
 | A thing in a hand | `holds(body, joint)`: put it there as it would be at rest, upright and facing +z |
 | Steps that keep up with the ground | `set_speed(speed / the clip's own)` |
 
-**Drawing.** Your pipeline draws both sides (`cull: 0`), because a mirrored limb has its triangles the other way round. `Crew` keeps the meshes and all joints on the graphics card. A hundred of a kind are as many draws as one, and cost 48 bytes for each joint in every picture. Your pipelines, light and pictures stay yours; the head of `crew.blood` shows how it goes together:
+**Drawing.** Your pipeline draws both sides (`cull: 0`), because a mirrored limb has its triangles the other way round. `Crew` keeps the meshes and all joints on the graphics card. A hundred of a kind are as many draws as one, and cost 48 bytes for each joint in every picture (twice that with `Crew.new_moving`, which also tells your shader where each point was in the picture before). Your pipelines, light and pictures stay yours; the head of `crew.blood` shows how it goes together:
 
 ```blood
 let crew = figure.Crew.new(960, mut c)

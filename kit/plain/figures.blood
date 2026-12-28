@@ -14,6 +14,8 @@ priv const FIGURE_SHADERS: u32 = 633
 priv const FIGURE_PIPELINES: u32 = 636
 /// The first of the five numbers that a corner on joints has beside a thing's.
 priv const SKIN_AT: u32 = 10
+/// And the first of the two for its joints in the picture before.
+priv const WAS_AT: u32 = 5
 priv const LOOK_BYTES: u32 = 16
 
 /// One of the game's files. `guest` has it once it has come, and nothing before.
@@ -46,7 +48,7 @@ struct Cast {
 
 /// Makes everything at the opening: a pipeline in the middle of play is a gap one sees.
 fn cast_of(files: [str], mut p: Painter) -> Cast {
-    let crew = figure.Crew.new(CREW, mut p.out)
+    let crew = figure.Crew.new_moving(CREW, mut p.out)
     p.out.layout(FIGURE_LAYOUT, [.Uniform, .Storage, .Storage])
     let c = Cast { crew, roles: [Role { file: f.clone(), guest: [] } for f in files], looks: [], room: 0, shining: [], standing: [] }
     c.widen(16, mut p)
@@ -59,9 +61,13 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     let slots: Vec<render.VertexSlot> = [render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }]
     for s in c.crew.skin_slots(SKIN_AT) { slots.push(s.clone()) }
     let before = p.seen.is_some()
+    // before the light each corner also asks where it was
+    let form = slots.clone()
+    form.truncate(form.len() - 1)
+    form.push(c.crew.was_slot(SKIN_AT, WAS_AT))
     // both sides: a mirrored limb has its triangles the other way round
     p.out.pipeline(FIGURE_PIPELINES, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
-    if before { p.out.pipeline(FIGURE_PIPELINES + 1, render.Pipeline { shader: FIGURE_SHADERS + 1, layouts: [FIGURE_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 }) }
+    if before { p.out.pipeline(FIGURE_PIPELINES + 1, render.Pipeline { shader: FIGURE_SHADERS + 1, layouts: [FIGURE_LAYOUT], slots: move form, targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 }) }
     p.out.pipeline(FIGURE_PIPELINES + 2, render.Pipeline { shader: FIGURE_SHADERS + 2, layouts: [FIGURE_LAYOUT, p.light.cast_layout()], slots, depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     c
 }
@@ -245,6 +251,8 @@ impl Others for Cast {
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)> { o.standing.clone() }
     fn send(mut o: Self, mut p: Painter) {
         let many = (o.looks.len() / 4).to_u32()
+        // the painter has just begun anew: another place, another size
+        if p.number == 1 { o.crew.forget() }
         let anew = o.crew.grows() || many > o.room
         // a group before what is in it
         if anew { p.out.free(FIGURE_GROUP) }

@@ -78,6 +78,12 @@ priv const POSE_BYTES: u64 = 75497472
 /// Its end holds the joints of this picture, three rows each, and before them those of the picture before.
 priv const BONE_BYTES: u64 = 65536
 priv const MOST_BONES: u64 = 1365
+/// Before those: how much of each pose the things had whose shape has changed since the picture before, two rows each, so that what moves in a face is
+/// known to move. The first two rows are for all things: the moment of the picture before. What is more counts as standing still.
+priv const OLD_BYTES: u64 = 16384
+priv const MOST_OLD: u64 = 511
+/// What a corner reads of the end, in bytes.
+priv const POSE_END: u64 = 2 * BONE_BYTES + OLD_BYTES
 /// Shadows of lamps: six layers for each of four.
 priv const CUBES: u32 = 130
 priv const CUBE_LAYOUT: u32 = 131
@@ -222,6 +228,8 @@ struct Painter {
     /// Where the things stood in the picture before, for each mesh in the order they were drawn, seen from the eye of then.
     were: Vec<Vec<[f32; 12]>>
     /// And how its joints stood then: without them a body that moves would smear.
+    /// How much of each pose the things of each mesh had in the picture before.
+    bends_were: Vec<Vec<[f32; 8]>>
     bones_were: std.bytes.Bytes
     eye: kit.Vec3 = kit.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
     matrix: [f32; 16] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -240,7 +248,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = .Some(lens.Occlusion.new(LENS, mut out))
-    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], known: [], made: [], balls: [], patches: [], boxes: [], begins: [], poses: [], were: [], bones_were: std.bytes.Bytes.with_capacity(0), cubes: [] }
+    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], known: [], made: [], balls: [], patches: [], boxes: [], begins: [], poses: [], were: [], bends_were: [], bones_were: std.bytes.Bytes.with_capacity(0), cubes: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -255,7 +263,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.sampler(SMOOTH, true, false, .None, 1)
     p.out.buffer(FRAME, FRAME_BYTES, render.UNIFORM)
     for i in 0..6u32 { p.out.buffer(SIDE_FRAMES + i, FRAME_BYTES, render.UNIFORM) }
-    p.room_for_poses(2 * BONE_BYTES)
+    p.room_for_poses(POSE_END)
     p.out.layout(SURFACE_LAYOUT, [.Texture, .Texture, .Texture, .Texture, .Sampler])
     p.out.sampler(REPEAT, true, true, .None, if level == 0 { 2 } else { 8 })
     for (id, color) in [(WHITE, [255u8, 255, 255, 255]), (STRAIGHT, [128u8, 128, 255, 255])] {
@@ -365,6 +373,7 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32], skin: [f32],
     p.balls.push((kit.Vec3 {}, 1.0e6))
     p.poses.push((0, 0, 0))
     p.were.push([])
+    p.bends_were.push([])
     if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; p.patches.push([]) ; return n }
     let (order, patches) = if glass { as_it_is(corners, indices, skin, poses) } else { arranged(corners, indices, skin, poses) }
     p.patches.push(move patches)
@@ -617,7 +626,7 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
                 p.out.free(POSES)
                 p.room_for_poses(POSE_BYTES)
             }
-            if p.pose_next + bytes.len() > POSE_BYTES - 2 * BONE_BYTES { p.says("The poses of all models together are too large: ${POSE_BYTES / 1048576} MiB is the most.") } else {
+            if p.pose_next + bytes.len() > POSE_BYTES - POSE_END { p.says("The poses of all models together are too large: ${POSE_BYTES / 1048576} MiB is the most.") } else {
                 p.out.write_buffer(POSES, p.pose_next.to_u32(), bytes.view_of())
                 p.poses[mesh.to_u64()] = ((p.pose_next / 16).to_u32(), piece.count, piece.poses.len().to_u32())
                 p.pose_next += bytes.len()
@@ -789,9 +798,11 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.boxes.clear()
     p.begins.clear()
     let first: u32 = 0
+    let (olds, bends_at_all): (Vec<[f32; 8]>, bool) = ([], false)
     for m in 0..sorted.len() {
         let (count, casting) = (0u32, 0u32)
         let now: Vec<[f32; 12]> = []
+        let bends: Vec<[f32; 8]> = []
         // those that throw a shadow first, so that they are one draw as well
         for casts in [true, false] {
             for i in sorted[m] {
@@ -804,14 +815,21 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                     was[7] += v.moved.y
                     was[11] += v.moved.z
                     let k = now.len()
+                    let b = t.bends
+                    for j in 0..8u64 { b[j] = tidy(b[j]) }
+                    let old = b
                     if !fresh && k < p.were[m].len() {
                         let o = p.were[m][k]
                         let (x, y, z) = (o[3] - was[3], o[7] - was[7], o[11] - was[11])
-                        if x * x + y * y + z * z < 0.16 { was = o }
+                        if x * x + y * y + z * z < 0.16 { was = o ; if k < p.bends_were[m].len() { old = p.bends_were[m][k] } }
                     }
                     let (at, corners, poses) = p.poses[m]
-                    let b = t.bends
-                    let _ = put(mut bytes, [tidy(b[0]), tidy(b[1]), tidy(b[2]), tidy(b[3]), tidy(b[4]), tidy(b[5]), tidy(b[6]), tidy(b[7]), at.to_f32(), corners.to_f32(), (poses + if t.bones is .Some(n) { if n.to_u64() < picture.bones.len() { 16 * (n + 1) } else { 0u32 } } else { 0u32 }).to_f32(), tidy(t.sways)])
+                    let joint: u32 = if t.bones is .Some(n) { if n.to_u64() < std.num.min(picture.bones.len(), MOST_BONES) { n + 1 } else { 0 } } else { 0 }
+                    let slot: u32 = 0
+                    if poses > 0 && old != b && olds.len() < MOST_OLD { olds.push(old) ; slot = olds.len().to_u32() }
+                    if slot > 0 || joint > 0 || t.sways != 0.0 { bends_at_all = true }
+                    // as many bits as bend.wgsl says; together they fit into a number of 32 bits to the last one
+                    let _ = put(mut bytes, [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], at.to_f32(), corners.to_f32(), (poses + 16 * joint + 32768 * slot).to_f32(), tidy(t.sways)])
                     let _ = put(mut bytes, was)
                     let (mid, r) = p.balls[m]
                     let big = t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs())
@@ -819,6 +837,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                     p.begins.push(p.boxes.len())
                     for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) }
                     now.push(rows)
+                    bends.push(b)
                     count += 1
                 } else {
                     p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
@@ -827,6 +846,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             if casts { casting = count }
         }
         p.were[m] = now
+        p.bends_were[m] = bends
         if count > 0 {
             let d = Draw { mesh: m.to_u32(), count, casting, first }
             if p.glassy[m] { panes.push(d) } else { draws.push(d) }
@@ -840,6 +860,12 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     if first > 0 { p.out.write_buffer(THINGS, 0, bytes.view_of()) }
     p.out.write_buffer(FRAME, 0, frame.view_of())
+    if bends_at_all {
+        let b = std.bytes.Bytes.with_capacity((olds.len() + 1) * 32)
+        let _ = put(mut b, [tidy(if fresh { picture.time } else { p.moment }), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        for o in olds { let _ = put(mut b, o) }
+        p.out.write_buffer(POSES, (p.pose_bytes - POSE_END).to_u32(), b.view_of())
+    }
     if !picture.bones.is_empty() {
         let b = std.bytes.Bytes.with_capacity(picture.bones.len() * 48)
         if picture.bones.len() > MOST_BONES { p.says("The picture has ${picture.bones.len()} joints: $MOST_BONES is the most.") }

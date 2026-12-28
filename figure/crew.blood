@@ -83,6 +83,8 @@ priv const MOST_ROOM: u64 = 2796202
 priv const MOST_STILL: u64 = 16777216
 /// Three joints' room for a figure's changed shape: how many, and which with how much.
 priv const SHAPE_FLOATS: u64 = 36
+/// Further than this, in metres, nobody goes from one picture to the next: it is another one, or was put elsewhere.
+priv const JUMP: f32 = 0.4
 
 pub struct Crew {
     priv first: u32
@@ -100,11 +102,21 @@ pub struct Crew {
     /// How many joints the buffer has room for, and how many lines the list of figures.
     priv room: u32
     priv lines: u32
+    /// Bytes of a line. Two numbers more for a crew that knows its picture before: that one's joints, shapes and figures, and where its eye was.
+    priv line: u32
+    priv old_rows: Vec<f32>
+    priv old_shapes: Vec<Option<u32>>
+    priv old_seats: Vec<Seat>
+    priv old_eye: model.Vec3
 }
 
-pub fn Crew.new(first: u32, mut c: render.Commands) -> Crew {
+pub fn Crew.new(first: u32, mut c: render.Commands) -> Crew { crew_of(first, 12, mut c) }
+/// The same for a painter that has to know how far each point has moved since the picture before, for smooth edges or a blur: `was_slot` in place of
+/// the second of `skin_slots`. It keeps the joints of two pictures.
+pub fn Crew.new_moving(first: u32, mut c: render.Commands) -> Crew { crew_of(first, 20, mut c) }
+priv fn crew_of(first: u32, line: u32, mut c: render.Commands) -> Crew {
     c.layout(first, [.Storage])
-    let w = Crew { first, kinds: [], still: [], fresh: false, rows: [], shapes: [], seats: [], parts: [], eye: model.Vec3 {}, room: 0, lines: 0 }
+    let w = Crew { first, kinds: [], still: [], fresh: false, rows: [], shapes: [], seats: [], parts: [], eye: model.Vec3 {}, room: 0, lines: 0, line, old_rows: [], old_shapes: [], old_seats: [], old_eye: model.Vec3 {} }
     w.widen(64, mut c)
     w.lengthen(16, mut c)
     w
@@ -122,8 +134,15 @@ pub fn Crew.slots(w: Crew) -> Vec<render.VertexSlot> {
 pub fn Crew.skin_slots(w: Crew, location: u32) -> Vec<render.VertexSlot> {
     [
         render.VertexSlot { stride: model.SKIN_BYTES.to_u32(), per_instance: false, attrs: [(location, 0, .U8x4), (location + 1, 4, .Unorm16x4)] }
-        render.VertexSlot { stride: 12, per_instance: true, attrs: [(location + 2, 0, .U32), (location + 3, 4, .U32), (location + 4, 8, .U32)] }
+        render.VertexSlot { stride: w.line, per_instance: true, attrs: [(location + 2, 0, .U32), (location + 3, 4, .U32), (location + 4, 8, .U32)] }
     ]
+}
+/// For a crew made with `new_moving`: the same slot as the second of `skin_slots`, with two numbers more at `was` and `was + 1`: where the figure's joints
+/// of the picture before begin, and how its shape was changed then. Those joints go from the eye of then. A figure that wasn't there has the joints of now.
+pub fn Crew.was_slot(w: Crew, location: u32, was: u32) -> render.VertexSlot {
+    let s = w.skin_slots(location)[1].clone()
+    if w.line > 12 { s.attrs.push((was, 12, .U32)) ; s.attrs.push((was + 1, 16, .U32)) }
+    s
 }
 /// The buffers behind it: all joints, the list of figures, and a kind's joints and weights (12 bytes a corner) and indices (u32).
 pub fn Crew.joints(w: Crew) -> u32 { w.first + 1 }
@@ -141,7 +160,7 @@ priv fn Crew.widen(mut w: Crew, joints: u32, mut c: render.Commands) {
 priv fn Crew.lengthen(mut w: Crew, lines: u32, mut c: render.Commands) {
     if w.lines > 0 { c.free(w.first + 3) }
     w.lines = lines
-    c.buffer(w.first + 3, lines.to_u64() * 12, render.VERTEX)
+    c.buffer(w.first + 3, (lines * w.line).to_u64(), render.VERTEX)
 }
 
 /// Brings a kind's mesh to the card and gives its number. None when there is nothing to draw in it, when it is too large for a card, or when
@@ -218,6 +237,12 @@ pub fn Crew.add(mut w: Crew, b: Body, mut c: render.Commands) -> Option<u32> {
 
 /// Begins a picture's figures. `eye`: where the camera is; everything is sent relative to it, so that a far away place is as sharp as a near one.
 pub fn Crew.clear(mut w: Crew, eye: model.Vec3) {
+    if w.line > 12 {
+        w.old_rows = std.mem.replace(mut w.rows, [])
+        w.old_seats = std.mem.replace(mut w.seats, [])
+        w.old_shapes = std.mem.replace(mut w.shapes, [])
+        w.old_eye = w.eye
+    }
     w.rows.clear()
     w.seats.clear()
     w.shapes.clear()
@@ -229,7 +254,7 @@ pub fn Crew.clear(mut w: Crew, eye: model.Vec3) {
 pub fn Crew.put(mut w: Crew, kind: u32, b: Body, f: Figure, number: u32) -> bool {
     if kind.to_u64() >= w.kinds.len() || w.kinds[kind.to_u64()].mark != b.mark || f.mark != b.mark { return false }
     let k = w.kinds[kind.to_u64()]
-    if (w.still.len() + w.rows.len() + k.faces.len() * SHAPE_FLOATS) / 12 + k.joints.to_u64() > MOST_ROOM { return false }
+    if (w.still.len() + w.rows.len() + w.old_rows.len() + k.faces.len() * SHAPE_FLOATS) / 12 + k.joints.to_u64() > MOST_ROOM { return false }
     let base = (w.rows.len() / 12).to_u32()
     let stands = f.stands()
     let e = w.eye
@@ -260,13 +285,27 @@ pub fn Crew.put(mut w: Crew, kind: u32, b: Body, f: Figure, number: u32) -> bool
     w.seats.push(Seat { kind, joints: base, number, shapes })
     true
 }
+/// The picture before was another place or moment: all count as standing still. After `clear`, before `send`.
+pub fn Crew.forget(mut w: Crew) { w.old_rows.clear() ; w.old_seats.clear() ; w.old_shapes.clear() }
+/// Who a figure was in the picture before: the one with the same place in its kind's row, if it stood near.
+priv fn Crew.before(w: Crew, s: Seat, nth: u64) -> Option<Seat> {
+    let k = 0u64
+    for o in w.old_seats {
+        if o.kind != s.kind { continue }
+        if k < nth { k += 1 ; continue }
+        let (a, b) = (s.joints.to_u64() * 12, o.joints.to_u64() * 12)
+        let (x, y, z) = (w.rows[a + 3] + (w.eye.x - w.old_eye.x) - w.old_rows[b + 3], w.rows[a + 7] + (w.eye.y - w.old_eye.y) - w.old_rows[b + 7], w.rows[a + 11] + (w.eye.z - w.old_eye.z) - w.old_rows[b + 11])
+        return if x * x + y * y + z * z < JUMP * JUMP { .Some(o) } else { .None }
+    }
+    .None
+}
 /// Whether the next `send` makes `joints` anew, because more have come than there is room for. `group` follows by itself.
-pub fn Crew.grows(w: Crew) -> bool { !w.rows.is_empty() && ((w.still.len() + w.rows.len()) / 12).to_u32() > w.room }
+pub fn Crew.grows(w: Crew) -> bool { !w.rows.is_empty() && ((w.still.len() + w.rows.len() + w.old_rows.len()) / 12).to_u32() > w.room }
 /// Brings the joints to the card, and works out the draws: `parts` has them from now on. Once a picture. Gives what `grows` said.
 pub fn Crew.send(mut w: Crew, mut c: render.Commands) -> bool {
     w.parts.clear()
     if w.rows.is_empty() { return false }
-    let need = ((w.still.len() + w.rows.len()) / 12).to_u32()
+    let need = ((w.still.len() + w.rows.len() + w.old_rows.len()) / 12).to_u32()
     let grows = w.grows()
     if grows {
         // twice as much for what moves, and not for what stands still
@@ -283,26 +322,41 @@ pub fn Crew.send(mut w: Crew, mut c: render.Commands) -> bool {
     let b = std.bytes.Bytes.with_capacity(w.rows.len() * 4)
     for x in w.rows { b.push_u32_le(x.to_bits()) }
     c.write_buffer(w.first + 1, (w.still.len() * 4).to_u32(), b.view_of())
+    let old_from = (w.still.len() + w.rows.len()).to_u32()
+    if !w.old_rows.is_empty() {
+        let o = std.bytes.Bytes.with_capacity(w.old_rows.len() * 4)
+        for x in w.old_rows { o.push_u32_le(x.to_bits()) }
+        c.write_buffer(w.first + 1, old_from * 4, o.view_of())
+    }
     // for every part a line for each figure that has it
     let list = std.bytes.Bytes.new()
     for k in 0..w.kinds.len() {
         let many: u32 = 0
         for s in w.seats { if s.kind.to_u64() == k { many += 1 } }
         if many == 0 { continue }
+        let olds: Vec<Option<Seat>> = []
+        if w.line > 12 { for s in w.seats { if s.kind.to_u64() == k { olds.push(w.before(s, olds.len())) } } }
         for p in w.kinds[k].parts {
             let q = p
             q.many = many
             q.from = list.len().to_u32()
+            let nth = 0u64
             for s in w.seats {
                 if s.kind != p.kind { continue }
                 // a row of the buffer that can't be a change stands for none: what is still lies there
                 let shape: u32 = if p.face is .Some(i) { if w.shapes[s.shapes + i] is .Some(at) { rows + at } else { 0 } } else { 0 }
                 for x in [joints + s.joints + p.block, s.number, shape] { list.push_u32_le(x) }
+                if w.line == 12 { continue }
+                if olds[nth] is .Some(o) {
+                    let was: u32 = if p.face is .Some(i) { if w.old_shapes[o.shapes + i] is .Some(at) { old_from / 4 + at } else { 0 } } else { 0 }
+                    for x in [old_from / 12 + o.joints + p.block, was] { list.push_u32_le(x) }
+                } else { for x in [joints + s.joints + p.block, shape] { list.push_u32_le(x) } }
+                nth += 1
             }
             w.parts.push(q)
         }
     }
-    let lines = (list.len() / 12).to_u32()
+    let lines = list.len().to_u32() / w.line
     if lines > w.lines { w.lengthen(std.num.max(lines, w.lines * 2), mut c) }
     c.write_buffer(w.first + 3, 0, list.view_of())
     grows
@@ -312,7 +366,7 @@ pub fn Crew.send(mut w: Crew, mut c: render.Commands) -> bool {
 pub fn Crew.parts(w: Crew) -> [Part] from { w } { w.parts.view_of() }
 /// One that is another crew's, or of a time before the last `send`, may show the wrong thing or nothing, but asks for nothing that isn't there.
 pub fn Crew.draw_part(w: Crew, p: Part, mut c: render.Commands) {
-    if p.crew != w.first || p.kind.to_u64() >= w.kinds.len() || p.from + p.many * 12 > w.lines * 12 { return }
+    if p.crew != w.first || p.kind.to_u64() >= w.kinds.len() || p.from + p.many * w.line > w.lines * w.line { return }
     let id = w.first + 4 + p.kind * 3
     c.vertices(0, id, 0)
     c.vertices(1, id + 1, 0)
@@ -331,6 +385,7 @@ pub fn Crew.free(mut w: Crew, mut c: render.Commands) {
     w.still = []
     w.rows = []
     w.seats = []
+    w.forget()
     w.parts = []
     w.room = 0
     w.lines = 0

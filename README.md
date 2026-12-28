@@ -76,6 +76,7 @@ Compared with the original as of its commit [3916e9b](https://github.com/TheOrcD
 | `sways` | Loose hair and cloth move by themselves |
 | `shape`, `blinks` | Whole figures (`p.actor`) have faces: an expression, a mouth that follows a voice, eyes that blink by themselves |
 | `kit.spring` | A head, a hand or a camera follows its goal with weight, and never jumps |
+| Clear in motion | Figures, changing faces and swaying cloth keep their edges while they move, where they smeared before |
 | `skin`, `wax`, `hair` | In a material's name: light goes into skin and wax, and runs along strands of hair |
 
 The original's own [figure package](figure/README.md) can turn joints and change faces too, for a game that brings its own drawing. Here the kit does it, with its light and shadows.

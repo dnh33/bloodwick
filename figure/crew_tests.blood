@@ -230,3 +230,43 @@ test "targets are there once for a mesh, room grows only for what moves, and wha
     a.free(mut c)
     assert a.still.is_empty()
 }
+
+test "a crew that knows its picture before tells where each figure's joints and shape were, and only of those that stood near" {
+    let m = hatted()
+    m.meshes[0].morphs.push(model.Morph { name: "smile", weight: 0.0, positions: Vec.filled(9, 1.0f32), normals: Vec.filled(9, 0.0f32) })
+    m.morph_count = 1
+    m.nodes[6].first_morph = 1
+    let b = of(move m)?
+    let c = render.Commands.new()
+    let w = Crew.new_moving(960, mut c)
+    let k = w.add(b, mut c) ?? 99
+    assert w.was_slot(10, 5).stride == 20 && w.was_slot(10, 5).attrs.len() == 5 && w.skin_slots(10)[1].attrs.len() == 3
+    // one that walks and smiles more, one that is put elsewhere; and the eye goes along
+    let last: Vec<f32> = []
+    for n in 0..4u32 {
+        let t = n.to_f32()
+        w.clear(v3(t * 0.5, 0.0, 0.0))
+        for far in [false, true] {
+            let f = Figure.new(b)
+            f.at = if far { v3(50.0 + t * 2.0, 0.0, 0.0) } else { v3(t * 0.1, 0.0, 0.0) }
+            if !far { let _ = f.shape(b, "smile", t * 0.25) }
+            f.step(b, DT)
+            assert w.put(k, b, f, 0)
+        }
+        if n == 3 { w.forget() }
+        c.clear()
+        let _ = w.send(mut c)
+        let (buffer, list): (Vec<f32>, Vec<u32>) = ([], [])
+        for (code, id, more) in commands(c.bytes()) { if code == 3 && id == 963 { for i in 2..more.len() { list.push(more[i]) } } }
+        // the first part, the body, of both: joints, number, shape, and the two of before
+        let (near, far) = (list[0..5].to_vec(), list[5..10].to_vec())
+        assert far[3] == far[0] && far[4] == far[2]
+        if n == 0 || n == 3 { assert near[3] == near[0] && near[4] == near[2] } else {
+            // counted from the first of the joints of before, which lie behind those of now
+            assert near[3] == (w.still.len() + w.rows.len()).to_u32() / 12 && w.old_rows.len() == last.len()
+            for i in 0..last.len() { assert w.old_rows[i] == last[i] }
+            if n == 1 { assert near[4] == 0 && near[2] != 0 } else { assert near[4] > near[2] && w.old_rows[(near[4].to_u64() * 4 - w.still.len() - w.rows.len()) + 5] == 0.25 }
+        }
+        last = w.rows.clone()
+    }
+}
