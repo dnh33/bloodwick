@@ -61,3 +61,18 @@ fn lamp_shadow(cube: u32, place: vec3f, n: vec3f, size: f32, turn: f32, looks: i
   }
   return lit / f32(looks);
 }
+// How many metres of stuff the light has gone through to come here.
+fn lamp_deep(cube: u32, place: vec3f, n: vec3f, turn: f32) -> f32 {
+  // a few places around it, or the dots of the shadow picture would show in the glow
+  let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9)));
+  let b = cross(n, t);
+  let from_ = place - n * 0.0015 - frame.cubes[cube].xyz;
+  let wide = max(0.0035, 1.6 * length(from_) / frame.shake.z);
+  var sum = 0.0;
+  for (var i = 0; i < 5; i++) {
+    let a = turn + f32(i) * 1.2566371;
+    let there = first_in(cube, from_ + (t * cos(a) + b * sin(a)) * wide * (0.4 + 0.3 * f32(i & 1)) );
+    sum += max(there.y - there.x, 0.0);
+  }
+  return sum / 5.0;
+}

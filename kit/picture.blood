@@ -23,15 +23,27 @@ pub enum Shape {
 /// What a thing is made of. The pattern is worked out from numbers, in metres, so it is as large on a small thing as on a
 /// big one. `color` stays its colour: a grey `Stone`, a brown `Wood`. `Plain` is paint.
 @derive(Copy, Eq, Show)
-pub enum Stuff { Plain, Stone, Brick, Tile, Wood, Metal, Rust, Sand, Earth, Grass, Snow, Cloth, Limestone, Leaves }
+pub enum Stuff { Plain, Stone, Brick, Tile, Wood, Metal, Rust, Sand, Earth, Grass, Snow, Cloth, Limestone, Leaves,
+    /// Light goes into these and comes out again, or runs along them. Only for models: by the name of the material.
+    Skin, Wax, Hair, Eye }
 /// Its number for a shader.
 pub fn Stuff.code(s: Stuff) -> u32 {
-    match s { .Plain => 0, .Stone => 1, .Brick => 2, .Tile => 3, .Wood => 4, .Metal => 5, .Rust => 6, .Sand => 7, .Earth => 8, .Grass => 9, .Snow => 10, .Cloth => 11, .Limestone => 12, .Leaves => 13 }
+    match s { .Plain => 0, .Stone => 1, .Brick => 2, .Tile => 3, .Wood => 4, .Metal => 5, .Rust => 6, .Sand => 7, .Earth => 8, .Grass => 9, .Snow => 10, .Cloth => 11, .Limestone => 12, .Leaves => 13, .Skin => 14, .Wax => 15, .Hair => 16, .Eye => 17 }
 }
 /// By a name that somebody gave a material, such as `oak_wood.002`. `Plain` if nothing in it tells.
 pub fn Stuff.from_name(name: str) -> Stuff {
     let low = ""
-    for c in name.chars() { std.text.push_scalar(mut low, if c >= 65 && c <= 90 { c + 32 } else { c }) }
+    // the same with a space before every word, where no letter stands or a capital follows a small one: "CandleWax_2" is " candle wax  "
+    let words = " "
+    let small = false
+    for c: u32 in name.chars() {
+        let capital = c >= 65 && c <= 90
+        let l = if capital { c + 32 } else { c }
+        std.text.push_scalar(mut low, l)
+        if capital && small { std.text.push_scalar(mut words, 32) }
+        std.text.push_scalar(mut words, if l >= 97 && l <= 122 { l } else { 32 })
+        small = c >= 97 && c <= 122
+    }
     // the more special ones first: a rusty metal is rust, a stone tile is a tile
     for (word, stuff) in [
         ("rust", Stuff.Rust), ("brick", Stuff.Brick), ("tile", Stuff.Tile), ("wood", Stuff.Wood), ("plank", Stuff.Wood), ("bark", Stuff.Wood), ("timber", Stuff.Wood),
@@ -40,6 +52,8 @@ pub fn Stuff.from_name(name: str) -> Stuff {
         // a single leaf is smooth, only many together are this
         ("leaves", Stuff.Leaves), ("foliage", Stuff.Leaves), ("hedge", Stuff.Leaves), ("shrub", Stuff.Leaves),
     ] { if low.contains(word) { return stuff } }
+    // what light goes into only by a word that begins so: a chair has no hair, and masking tape no skin
+    for (word, stuff) in [(" skin", Stuff.Skin), (" wax", Stuff.Wax), (" hair", Stuff.Hair), (" eyeball", Stuff.Eye)] { if words.contains(word) { return stuff } }
     .Plain
 }
 

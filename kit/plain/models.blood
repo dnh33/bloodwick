@@ -113,18 +113,22 @@ priv fn surface(m: model.Model, material: Option<u64>) -> Surface {
         // below 0 it is glass, and this is how much of what is behind it is covered
         metal: if s.alpha == .Blend { -s.base_color[3].clamp(0.02, 1.0) } else { s.metallic.clamp(0.0, 1.0) } }
 }
+/// Roughness and what light goes into in one number: thing.wgsl takes them apart. Never quite smooth, or a rounding in the
+/// shader reads the kind before this one.
+fn packed(rough: f32, into: f32) -> f32 { rough.clamp(0.01, 0.999) + 2.0 * into }
 priv fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Affine, s: Surface, shows: bool) {
     let v = k * model.VERT_FLOATS
     let at = place.point(model.Vec3 { x: mesh.verts[v], y: mesh.verts[v + 1], z: mesh.verts[v + 2] })
     let n = normal(place, [mesh.verts[v + 3], mesh.verts[v + 4], mesh.verts[v + 5]])
     let paint: [f32; 3] = if mesh.colors.is_empty() { [1.0, 1.0, 1.0] } else { [mesh.colors[k * 4], mesh.colors[k * 4 + 1], mesh.colors[k * 4 + 2]] }
-    // what is loose is said in the place of a glow that isn't there
+    // what light goes into is said together with how rough it is; what is loose, in the place of a glow that isn't there
+    let into: f32 = match s.stuff { .Skin | .Wax | .Hair | .Eye => s.stuff.code().to_f32(), .Cloth => if shows { s.stuff.code().to_f32() } else { 0.0 }, _ => 0.0 }
     let loose: f32 = if mesh.colors.is_empty() || s.shine[0] + s.shine[1] + s.shine[2] > 0.0 { 0.0 } else { 1.0 - mesh.colors[k * 4 + 3] }
     // without pictures there is room to say what it is made of, both below 0: thing.wgsl reads it
     let (across, down) = if shows { (mesh.verts[v + 6], mesh.verts[v + 7]) } else { (-1.0 - s.stuff.code().to_f32(), -1.0f32) }
     for x in [
         at.x, at.y, at.z, n.x, n.y, n.z, across, down,
-        s.color[0] * paint[0], s.color[1] * paint[1], s.color[2] * paint[2], s.rough, if loose > 0.0 { -loose } else { s.shine[0] }, s.shine[1], s.shine[2], s.metal,
+        s.color[0] * paint[0], s.color[1] * paint[1], s.color[2] * paint[2], packed(s.rough, into), if loose > 0.0 { -loose } else { s.shine[0] }, s.shine[1], s.shine[2], s.metal,
     ] { b.push_u32_le(x.to_bits()) }
 }
 /// A normal is stretched the other way round than a place: across the two other sides.

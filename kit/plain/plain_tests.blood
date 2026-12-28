@@ -439,6 +439,14 @@ test "the lamps are those of the level" {
     }
 }
 
+test "what light goes into is read back, also on a surface as smooth as can be" {
+    // as thing.wgsl reads it
+    for into in [11.0f32, 14.0, 15.0, 16.0, 17.0] {
+        for rough in [0.0f32, 0.004, 0.5, 1.0] { assert (packed(rough, into) * 0.4999).floor() == into }
+    }
+    assert (packed(1.0, 0.0) * 0.4999).floor() == 0.0
+}
+
 test "nothing is kept of the picture before when the game is at another moment" {
     let p = ready([])
     let q = a_picture()

@@ -30,7 +30,7 @@ fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec
   out.color = paint.rgb * look.rgb;
   out.glow = max(shine.rgb, vec3f(0.0)) * look.rgb * MADE_TO_SHINE * max(1.0 + look.a, 0.0);
   out.uv = uv;
-  out.surface = vec2f(paint.a, shine.a);
+  out.surface = vec2f(paint.a - floor(max(paint.a, 0.0) * 0.4999) * 2.0, shine.a);
   // in metres, and by the corner as it was made: so the pattern of a cloth goes along with an arm
   out.within = corner * long;
   out.half_size = long * 0.5;

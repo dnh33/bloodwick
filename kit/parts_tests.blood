@@ -144,6 +144,10 @@ test "names of materials tell what they are" {
     for (name, stuff) in [("Rusty_Iron", Stuff.Rust), ("Stone.Tile", Stuff.Tile), ("SandStone wall", Stuff.Limestone), ("pale_limestone.003", Stuff.Limestone), ("Stone wall", Stuff.Stone), ("beach_sand", Stuff.Sand), ("Material.001", Stuff.Plain), ("", Stuff.Plain), ("STEEL", Stuff.Metal), ("Oak Leaves", Stuff.Leaves), ("hedge.01", Stuff.Leaves), ("palm_leaf", Stuff.Plain)] {
         assert Stuff.from_name(name) == stuff
     }
+    // what light goes into is said by a word of its own, and no name that told something else tells this
+    for (name, stuff) in [("Face_Skin", Stuff.Skin), ("CandleWax", .Wax), ("hair.001", .Hair), ("Hair_Cards", .Hair), ("eyeball", .Eye), ("chair", .Plain), ("armchair_fabric", .Cloth), ("masking tape", .Plain), ("waxed_wood", .Wood), ("oak chair wood", .Wood)] {
+        assert Stuff.from_name(name) == stuff
+    }
     let p = Picture.new()
     p.of(.Stone)
     p.box(Vec3 {}, vec3(1.0, 1.0, 1.0), rgb(0x808080))
