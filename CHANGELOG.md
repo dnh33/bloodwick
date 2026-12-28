@@ -40,6 +40,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A large mesh is drawn in patches, so that a view leaves out what it doesn't see, and the triangles of every mesh but glass come in an order in which the card shades each corner far less often. Pictures look as they did.
 - A sun map that nothing in the picture looks into isn't drawn.
 - Glass, dust and smoke are drawn in fewer passes.
+- F9, or `?bench` in the address, measures for some seconds what a picture costs on your computer and writes it over the game, pass by pass where the browser and the card tell. A game that asks for `F9` gets both, so give its action another key.
 
 ### Mended
 - A game with many large pictures could end with a trap while it loaded, most of all on `high`: all of them waited in the game's memory for the first picture. Now the page hands them to the graphics card on the way.

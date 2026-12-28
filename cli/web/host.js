@@ -7,6 +7,8 @@ export const SHAPES = ['float32x2', 'float32x3', 'float32x4', 'uint32', 'uint8x4
 export const NAMES = [, 'buffer', 'free', 'write_buffer', 'texture', , 'write_texture', 'sampler', 'shader', 'layout', 'group', 'pipeline', 'pass', 'use_pipeline', 'use_group', 'vertices', 'indices', 'draw', 'draw_indexed', 'end_pass', 'view', 'write_from_result', 'drop_result'];
 const LEAST = [, 3, 1, 3, 7, , 7, 5, 2, 1, 2, 13, 3, 1, 2, 3, 2, 4, 5, 0, 4, 8, 1];      // the fewest words after each code
 const IN_PASS = (op) => op >= 13 && op <= 19;
+// Of one picture so many passes are timed; and so many pictures may be on their way back from the card.
+const TIMED = 128, AWAY = 4;
 
 export class StreamError extends Error {
   constructor(what, fix = 'Look at the calls of `Commands` in the game\'s drawing code that lead to it.') { super(what); this.name = 'StreamError'; this.fix = fix; }
@@ -25,6 +27,21 @@ export class Host {
     this.results = new Map();      // finished jobs that the game copies pictures from, by their number
     this.looking = [];             // answers of the shader compiler that are still to come
     device.addEventListener('uncapturederror', ({ error }) => onProblem({ kind: 'card', text: error.message }));
+    this.clock = null;      // while passes are timed: see `time`
+  }
+  /** From now on the card says how long each pass took, and `told(passes)` hears it for a picture a little later: for each
+   *  pass { targets: [ids of textures], depth: id or 0, layer, mip, width, height, draws, triangles, ms }, `ms` being null
+   *  where the card said nothing that can be. `time(null)` ends it. False when this card or this device can't time: the
+   *  device needs the feature 'timestamp-query'. */
+  time(told) {
+    const { device } = this;
+    if (this.clock) { this.clock.ended = true; this.clock = null; }
+    if (!told) return true;
+    if (!device.features?.has('timestamp-query')) return false;
+    const set = device.createQuerySet({ type: 'timestamp', count: TIMED * 2 });
+    const resolve = device.createBuffer({ size: TIMED * 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+    this.clock = { set, resolve, told, free: [], away: 0, ended: false };
+    return true;
   }
   keep(ticket, bytes) { this.results.set(ticket, bytes); }
   get(id, kind) {
@@ -56,8 +73,15 @@ export class Host {
     const { device } = this, drawn = { passes: 0, draws: 0, instances: 0, triangles: 0 };
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2), f = new Float32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
     const encoder = device.createCommandEncoder();
-    let pass = null, screen = null, op = 0;
-    const count = (vertices, instances) => { drawn.draws += 1; drawn.instances += instances; drawn.triangles += Math.floor(vertices / 3) * instances; };
+    let pass = null, screen = null, op = 0, timed = null;
+    // a picture is timed only while there is room for it to come back, so that nothing piles up on a slow card
+    const clock = this.clock?.away < AWAY ? this.clock : null, passes = [];
+    const count = (vertices, instances) => {
+      drawn.draws += 1;
+      drawn.instances += instances;
+      drawn.triangles += Math.floor(vertices / 3) * instances;
+      if (timed) { timed.draws += 1; timed.triangles += Math.floor(vertices / 3) * instances; }
+    };
     try {
       for (let p = 0; p < w.length;) {
         op = w[p];
@@ -128,7 +152,18 @@ export class Host {
             }
             const depthStencilAttachment = !w[q] ? undefined : w[q] === 2 ? { view: this.layer(w[q + 1], w[q + 2]), depthReadOnly: true }
               : { view: this.layer(w[q + 1], w[q + 2]), depthLoadOp: w[q + 3] ? 'clear' : 'load', depthStoreOp: 'store', depthClearValue: f[q + 4] };
-            pass = encoder.beginRenderPass({ colorAttachments, depthStencilAttachment });
+            timed = null;
+            // Each pass by itself, also one that the stream gives no timer: the shadows of the lamps are among those.
+            if (clock && passes.length < TIMED) {
+              const c = a + 2, targets = [];
+              for (let i = 0; i < id; i++) targets.push(w[c + i * 8]);
+              const depth = w[q] ? w[q + 1] : 0, layer = id ? w[c + 1] : w[q] ? w[q + 2] : 0, mip = id ? w[c + 2] : 0;
+              const of = id ? w[c] : depth, texture = of ? this.objects.get(of)?.texture : this.context?.canvas;
+              timed = { targets, depth, layer, mip, width: Math.max(1, (texture?.width ?? 1) >> mip), height: Math.max(1, (texture?.height ?? 1) >> mip), draws: 0, triangles: 0, ms: null };
+              passes.push(timed);
+            }
+            const timestampWrites = timed ? { querySet: clock.set, beginningOfPassWriteIndex: passes.length * 2 - 2, endOfPassWriteIndex: passes.length * 2 - 1 } : undefined;
+            pass = encoder.beginRenderPass({ colorAttachments, depthStencilAttachment, ...(timestampWrites && { timestampWrites }) });
             drawn.passes += 1;
             break;
           }
@@ -158,8 +193,27 @@ export class Host {
       if (e instanceof StreamError && op) e.message = `the drawing command ${NAMES[op] ?? op} can't be followed: ${e.message}`;
       throw e;
     }
+    let back = null;
+    if (passes.length) {
+      back = clock.free.pop() ?? device.createBuffer({ size: TIMED * 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      encoder.resolveQuerySet(clock.set, 0, passes.length * 2, clock.resolve, 0);
+      encoder.copyBufferToBuffer(clock.resolve, 0, back, 0, passes.length * 16);
+    }
     device.queue.submit([encoder.finish()]);
+    if (back) this.readClock(clock, back, passes);
     return drawn;
+  }
+  readClock(clock, back, passes) {
+    clock.away += 1;
+    back.mapAsync(GPUMapMode.READ).then(() => {
+      const t = new BigInt64Array(back.getMappedRange(0, passes.length * 16));
+      // nanoseconds; a card may give an end before its beginning, and then it says nothing
+      passes.forEach((p, i) => { const ns = Number(t[i * 2 + 1] - t[i * 2]); p.ms = t[i * 2] > 0n && ns >= 0 && ns < 1e10 ? ns / 1e6 : null; });
+      back.unmap();
+      clock.free.push(back);
+      clock.away -= 1;
+      if (!clock.ended) clock.told(passes);
+    }, () => { clock.away -= 1; });
   }
   pipeline(w) {
     const [shader, depthOn, compare, depthWrite, bias, cull, clockwise, blend, fragment, layouts, targets, slots] = w;

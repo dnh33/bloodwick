@@ -1,5 +1,6 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
+import { Bench } from './bench.js';
 import { Game, STEPS } from './game.js';
 import { Host } from './host.js';
 import { LEVELS, Player } from './play.js';
@@ -34,7 +35,8 @@ async function open() {
   if (!navigator.gpu) throw no('This browser can’t draw the game: it has no WebGPU. Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.');
   const adapter = await navigator.gpu.requestAdapter(tool ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
   if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
-  const device = await adapter.requestDevice();
+  // timing the passes is for the benchmark (F9 or ?bench); a card without it is as good as any other
+  const device = await adapter.requestDevice(adapter.features?.has('timestamp-query') ? { requiredFeatures: ['timestamp-query'] } : {});
   const answer = await get('game.wasm'), code = answer.ok ? await pieces('game.wasm', answer) : null;
   coming.done.add('game.wasm');
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
@@ -246,7 +248,11 @@ function live({ game, host, module, words }, cover) {
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     return [width, height];
   };
-  const paint = (between) => { host.run(game.draw(...fit(), between)); words.show(game.words(), innerWidth, innerHeight); };
+  // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
+  const bench = new Bench(host, () => game.sharp());
+  addEventListener('keydown', (e) => { if (e.code === 'F9' && !e.repeat) { e.preventDefault(); bench.toggle(); } });
+  let drawn = null;
+  const paint = (between) => { drawn = host.run(game.draw(...fit(), between)); words.show(game.words(), innerWidth, innerHeight); };
   const frame = (now) => {
     if (!running) return;
     try {
@@ -254,6 +260,7 @@ function live({ game, host, module, words }, cover) {
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;
       last = now;
+      const from = performance.now();
       while (owed >= 1) {
         let held = 0;
         actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
@@ -269,6 +276,7 @@ function live({ game, host, module, words }, cover) {
       const why = game.problem();
       if (why) throw Error(why);
       paint(owed);
+      bench.picture(between, performance.now() - from, drawn);
       sound?.look(() => game.camera());
       measure(between);
       readout(between, now);
@@ -311,6 +319,7 @@ function live({ game, host, module, words }, cover) {
     none();
     look.fill(0);
     wheel = 0;
+    if (params.has('bench')) bench.start();
     requestAnimationFrame(frame);
   })().catch(wrong);
 }
