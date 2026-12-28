@@ -43,6 +43,7 @@ For those who change the engine: whoever changes something that a game notices w
 - F9, or `?bench` in the address, measures for some seconds what a picture costs on your computer and writes it over the game, pass by pass where the browser and the card tell. A game that asks for `F9` gets both, so give its action another key.
 - `p.closeup = .Some(kit.Closeup { at, radius })` names a place, such as a face or a hand, on which the shadows of the strongest flames are worked out finely: two flames on high, one on medium, none on low.
 - In a room the pictures of a model are read a little finer than before, so that small marks on it stay sharp from afar and where the light is worked out smaller than the screen.
+- Skin keeps its colour where a light stands high over it, where it turned grey, and only the edge of the shade glows. Hair shines less, about as a path tracer draws the same strands.
 
 ### Mended
 - A game with many large pictures could end with a trap while it loaded, most of all on `high`: all of them waited in the game's memory for the first picture. Now the page hands them to the graphics card on the way.

@@ -2201,13 +2201,16 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
     case SKIN: {
       f0 = vec3f(0.028);
       // red wanders furthest: pores stay in the blue and are gone in the red, and past the edge of the shade it glows
-      let wrap = vec3f(0.34, 0.14, 0.07);
+      // where the light stands high nothing is lost to that, or skin turns grey: only the edge of the shade gets more
+      let wander = vec3f(0.18, 0.075, 0.04);
       let turned = vec3f(mix(flat_, raw, 0.35), mix(flat_, raw, 0.75), raw);
-      let soft = saturate((turned + wrap) / ((1.0 + wrap) * (1.0 + wrap)));
-      let shade = pow(vec3f(open), vec3f(0.62, 0.92, 1.05));
-      let through = exp(-deep / vec3f(0.0052, 0.0017, 0.0010)) * saturate(0.32 - flat_) * 0.45;
+      let soft = 0.5 * (turned + sqrt(turned * turned + 4.0 * wander * wander)) * saturate(1.0 + turned * 1.6);
+      let shade = pow(vec3f(open), vec3f(0.74, 0.94, 1.03));
+      let through = exp(-deep / vec3f(0.0040, 0.0019, 0.0013)) * saturate(0.32 - flat_) * 0.26;
       let shine = mirrored(s.normal, view, l, s.roughness, f0, wide) * 0.72 + mirrored(s.normal, view, l, min(s.roughness * 1.7, 1.0), f0, wide) * 0.38;
-      return (paint * (soft * shade + through * vec3f(1.0, 0.55, 0.42)) + shine * open) * light;
+      // what the skin mirrors doesn't go into it
+      let kept = 1.0 - mirror_share(f0, s.roughness, saturate(dot(s.normal, view)));
+      return (paint * kept * (soft * shade + through * vec3f(1.0, 0.55, 0.42)) + shine * open) * light;
     }
     case WAX: {
       let wrap = vec3f(0.55, 0.45, 0.32);
@@ -2222,11 +2225,11 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       let lift = m.along + s.normal * 0.12;
       let th2 = dot(normalize(lift), h);
       let round = sqrt(max(1.0 - tl * tl, 0.0));
-      let first = pow(sqrt(max(1.0 - th * th, 0.0)), 120.0) * 0.022;
-      let second = pow(sqrt(max(1.0 - th2 * th2, 0.0)), 26.0) * 1.5;
-      let side = saturate(flat_ * 0.65 + 0.35);
+      let first = pow(sqrt(max(1.0 - th * th, 0.0)), 120.0) * 0.018;
+      let second = pow(sqrt(max(1.0 - th2 * th2, 0.0)), 26.0) * 0.7;
+      let side = saturate(flat_ * 0.8 + 0.2);
       let through = exp(-deep / 0.012);
-      return (paint * round * 0.75 * side + (vec3f(first) + s.albedo * second / PI) * side) * light * mix(open, 1.0, through * 0.45);
+      return (paint * round * 0.4 * side + (vec3f(first) + s.albedo * second / PI) * side) * light * mix(open, 1.0, through * 0.25);
     }
     case CLOTH, LEAVES: {
       let fuzz = pow(1.0 - saturate(dot(s.normal, view)), 3.0) * 0.55;
