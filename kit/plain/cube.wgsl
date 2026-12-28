@@ -23,10 +23,66 @@ fn passes(cube: u32, v: vec3f, slack: f32) -> f32 {
 // One look, for the air.
 fn lamp_open(cube: u32, place: vec3f) -> f32 { return passes(cube, place - frame.cubes[cube].xyz, 0.004); }
 
+// The same for what a lamp looks at closely: a picture of its own of a head or a hand, so fine that a nose, a lid and a strand of hair
+// throw their shadow on what lies a few millimetres behind them. Below 0: it doesn't see this place.
+fn close_shadow(k: u32, place: vec3f, n: vec3f, size: f32, turn: f32, looks: i32) -> f32 {
+  let ahead = frame.closes[k * 2u].xyz;
+  let right = frame.closes[k * 2u + 1u].xyz;
+  let wide_ = frame.closes[k * 2u + 1u].w;
+  let up = cross(right, ahead);
+  let layer = 24u + k;
+  let dots = frame.shake.z;
+  let from_ = place - frame.cubes[u32(frame.closes[k * 2u].w)].xyz;
+  let z = dot(from_, ahead);
+  if (z < 0.03) { return -1.0; }
+  let at = vec2f(dot(from_, right), dot(from_, up)) / (z * wide_);
+  if (max(abs(at.x), abs(at.y)) > 0.94) { return -1.0; }
+  let texel = 2.0 * z * wide_ / dots;
+  let mid = normalize(from_);
+  let slope = min(dot(mid, n), -0.12);
+  let v = from_ + n * (0.0003 + texel * (0.7 + 1.3 * saturate(1.0 + slope)));
+  var way = vec2f(cos(turn), sin(turn));
+  let reach = clamp(size * (z / 0.10 - 1.0), 0.0, wide_ * z * 0.5);
+  var sum = 0.0;
+  var many = 0.0;
+  let first = max(looks * 2 / 3, 5);
+  for (var i = 0; i < first; i++) {
+    let x = f32(i) / f32(first);
+    let r = max(x * x * x * reach, texel * 0.7);
+    let d = close_at(v, right * way.x + up * way.y, r, n, slope, ahead, right, up, wide_);
+    let there = frame.cubes[0].w / max(textureLoad(lamp_depths, vec2i(clamp(d.xy, vec2f(0.0), vec2f(0.9999)) * dots), layer, 0), 1e-9);
+    if (there < d.z - texel * 1.5 - 0.0005) { sum += there; many += 1.0; }
+    way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
+  }
+  if (many < 0.5) { return 1.0; }
+  let stands = max(sum / many, 0.01);
+  let soft = clamp(size * (z - stands) / stands, texel * 1.5, wide_ * z * 0.4);
+  var lit = 0.0;
+  for (var i = 0; i < looks; i++) {
+    let d = close_at(v, right * way.x + up * way.y, sqrt((f32(i) + 0.5) / f32(looks)) * soft, n, slope, ahead, right, up, wide_);
+    lit += textureSampleCompareLevel(lamp_depths, lamp_sampler, d.xy, layer, frame.cubes[0].w / (d.z - texel - 0.0003 - soft * 0.05));
+    way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
+  }
+  return lit / f32(looks);
+}
+// A place `r` metres beside `v`, on along the surface: where it is in the lamp's picture, and how far ahead of it.
+fn close_at(v: vec3f, side: vec3f, r: f32, n: vec3f, slope: f32, ahead: vec3f, right: vec3f, up: vec3f, wide: f32) -> vec3f {
+  let p = v + side * r;
+  let z = dot(p, ahead);
+  return vec3f(vec2f(dot(p, right), -dot(p, up)) / (z * wide) * 0.5 + 0.5, z + clamp(-dot(side, n) / slope, -2.0, 2.0) * r);
+}
+
 // How much of the flame a point sees. The flame has a size: what stands near a wall has a sharp shadow there, and what stands near
 // the flame a wide soft one.
-fn lamp_shadow(cube: u32, place: vec3f, n: vec3f, size: f32, turn: f32, looks: i32) -> f32 {
-  let out_ = place - frame.cubes[cube].xyz;
+// `lift`: how far above what light goes into its shade begins.
+fn lamp_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, size: f32, turn: f32, looks: i32) -> f32 {
+  for (var k = 0u; k < 2u; k++) {
+    if (frame.closes[k * 2u].w == f32(cube)) {
+      let close = close_shadow(k, place, n, size, turn, looks);
+      if (close >= 0.0) { return close; }
+    }
+  }
+  let out_ = place + n * lift - frame.cubes[cube].xyz;
   let far = max(length(out_), 0.0001);
   let texel = 2.0 * far / frame.shake.z;
   let tilt = saturate(dot(n, -out_ / far));

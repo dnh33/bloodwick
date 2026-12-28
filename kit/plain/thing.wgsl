@@ -272,7 +272,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
       let cube = u32(more.x);
       // what light goes into starts its shade a little above itself, or its own edge would cut the glow off
       let off = select(0.0, 0.0035, m.kind == SKIN || m.kind == WAX || m.kind == HAIR);
-      open = lamp_shadow(cube, place + even.xyz * off, even.xyz, more.y, turn + f32(i), looks);
+      open = lamp_shadow(cube, place, even.xyz, off, more.y, turn + f32(i), looks);
       if (goes_in) { deep = lamp_deep(cube, place, even.xyz, turn + f32(i)); }
     }
     if (open <= 0.0 && deep > 0.06) { continue; }

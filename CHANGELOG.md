@@ -41,6 +41,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A sun map that nothing in the picture looks into isn't drawn.
 - Glass, dust and smoke are drawn in fewer passes.
 - F9, or `?bench` in the address, measures for some seconds what a picture costs on your computer and writes it over the game, pass by pass where the browser and the card tell. A game that asks for `F9` gets both, so give its action another key.
+- `p.closeup = .Some(kit.Closeup { at, radius })` names a place, such as a face or a hand, on which the shadows of the strongest flames are worked out finely: two flames on high, one on medium, none on low.
 
 ### Mended
 - A game with many large pictures could end with a trap while it loaded, most of all on `high`: all of them waited in the game's memory for the first picture. Now the page hands them to the graphics card on the way.

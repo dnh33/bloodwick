@@ -54,6 +54,8 @@ struct Frame {
   work: vec4f,
   // width and height of the screen, and one divided by each
   screen: vec4f,
+  // two lamps that look closely at one place, two for each: which way, and which cube is its (-1 none); its right, and how wide it sees
+  closes: array<vec4f, 4>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

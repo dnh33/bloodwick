@@ -586,6 +586,38 @@ test "a flame that is lit later has all its shadows at once" {
     assert sides(painted(mut p, a_picture(), 64, 64)) == 0
     assert sides(painted(mut p, a_rich_picture(), 64, 64)) == 6
 }
+/// The frame's last sixteen numbers: which way each close lamp looks and which cube is its, its right and how wide it sees.
+fn closes_in(all: [Command]) -> Vec<f32> { let w = of_id(all, FRAME) ; [std.f32.from_bits(v) for v in w[w.len() - 16..]] }
+fn passes_into(all: [Command], id: u32) -> Vec<u32> { [w[w.len() - 3] for w in of(all, OP_PASS) if w[w.len() - 4] == id] }
+test "a closeup gives the strongest flames a shadow picture of their own, by the effort" {
+    let q = a_rich_picture()
+    q.flame(kit.vec3(3.0, 3.0, 0.0), kit.rgb(0xFFC080), 8.0, 0.5, 0.01)
+    let p = ready([])
+    // without one nobody looks closely
+    let none = painted(mut p, q, 64, 64)
+    assert closes_in(none)[3] == -1.0 && closes_in(none)[11] == -1.0
+    assert [k for k in passes_into(none, CUBES) if k >= 24].is_empty()
+    q.closeup = .Some(kit.Closeup { at: kit.vec3(0.0, 0.0, 0.0), radius: 0.2 })
+    for (effort, many) in [(0u32, 0u64), (1, 1), (2, 2)] {
+        q.effort = effort
+        let all = painted(mut p, q, 64, 64)
+        assert [k for k in passes_into(all, CUBES) if k >= 24].len() == many
+        let c = closes_in(all)
+        assert (c[3] >= 0.0) == (many > 0) && (c[11] >= 0.0) == (many > 1)
+        // the first looks from the stronger flame down to the place, and just as wide as it is
+        if many > 0 {
+            let far = 13.0f32.sqrt()
+            assert (c[1] + 3.0 / far).abs() < 0.001 && (c[2] + 2.0 / far).abs() < 0.001 && (c[7] - 0.2 / (13.0f32 - 0.04).sqrt()).abs() < 0.0001
+        }
+    }
+    // one that stands in the place itself can't look at it
+    q.closeup = .Some(kit.Closeup { at: kit.vec3(0.0, 3.0, 2.0), radius: 0.2 })
+    assert [k for k in passes_into(painted(mut p, q, 64, 64), CUBES) if k >= 24].len() == 1
+    assert p.wrong.is_empty()
+    q.closeup = .Some(kit.Closeup { at: kit.Vec3 {}, radius: 0.0 })
+    let _ = painted(mut p, q, 64, 64)
+    assert p.wrong.contains("closeup")
+}
 test "the first model that bends makes room for its poses" {
     let p = ready([])
     let m = a_model()

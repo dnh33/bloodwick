@@ -129,6 +129,12 @@ pub struct Film {
     pub warm_much: f32 = 0.0
 }
 
+/// A place where the two strongest flames (one on medium, none on low) get a shadow picture of their own, half a millimetre to a dot
+/// for a head: a nose throws its shadow on the cheek, a strand on the brow. A cube around the lamp is too coarse for that from two
+/// metres on.
+@derive(Copy, Eq, Show)
+pub struct Closeup { pub at: Vec3, pub radius: f32 }
+
 /// Smoke and dust in the air: light shows in it.
 @derive(Copy, Eq, Show)
 pub struct Air {
@@ -211,6 +217,8 @@ pub struct Picture {
     pub room: Option<Room> = .None
     pub air: Air = Air {}
     pub film: Film = Film { on: false }
+    /// What the shadows are worked out finely on: a face, a hand. See `Closeup`.
+    pub closeup: Option<Closeup> = .None
     /// The joints of all skeletons, 1365 at most: `Thing.bones` says where one begins.
     pub bones: Vec<Bone>
     /// How much work goes into a picture: 0 little, 1 middle, 2 much, 3 all there is. As it begins, and with any number above
