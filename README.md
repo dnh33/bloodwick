@@ -2,7 +2,7 @@
   <img src="docs/readme/bloodwick.webp" width="838" alt="Bloodwick, a fork of Orc Blood: the name in red and bone, its letter i a burning candle, and a pale face under a hood of red wax that looks into the flame">
 </p>
 
-<h3 align="center">A new kind of horror engine for the age of AI agents, in the making.<br>A fork of ORC BLOOD.</h3>
+<h3 align="center">In the making: a new kind of horror engine<br>for game developers in the age of AI agents.<br>A fork of ORC BLOOD.</h3>
 
 <p align="center">
   <a href="#from-nothing-to-a-game">Start</a> ·
@@ -13,7 +13,7 @@
   <a href="#licence">Licence</a>
 </p>
 
-Bloodwick is for people who want to make horror games and have a coding agent build them. You say what should happen in the dark. The agent writes the game, looks at pictures of it, plays it and checks it, all from files and with one command, `orc`.
+You say what should happen in the dark. Your coding agent writes the game, looks at pictures of it, plays it and checks it, all from files and with one command, `orc`.
 
 The horror we are after happens in the player's head: walls that breathe while you stare at them, a figure you only ever see from the corner of your eye. The look follows the story, closer to a painting than to a photograph.
 

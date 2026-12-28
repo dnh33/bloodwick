@@ -1,6 +1,6 @@
 # Bloodwick
 
-> A fork of ORC BLOOD, the game engine for coding agents in the language Blood, on its way to a new kind of horror engine. Its light, faces and film work today; its effects on the mind are still a plan. An agent writes a small 3D game, horror or not, for one player in the browser, looks at pictures of it, plays it and checks it, all from files and with one command, `orc`. MIT or Apache 2.0.
+> A fork of ORC BLOOD, the game engine for coding agents in the language Blood, on its way to a new kind of horror engine for game developers in the age of AI agents. Its light, faces and film work today; its effects on the mind are still a plan. An agent writes a small 3D game, horror or not, for one player in the browser, looks at pictures of it, plays it and checks it, all from files and with one command, `orc`. MIT or Apache 2.0.
 
 To make a game, on Linux x86-64, a Mac with Apple silicon or Windows x86-64, with Node 22 or newer and Git:
 
