@@ -5,6 +5,7 @@
 ///
 ///     g.fox.play(if g.fast { "Run" } else { "Walk" })  // in every `step`: the same clip goes on, another fades in
 ///     g.fox.look("neck", g.ball)                       // until `look_away("neck")`
+///     g.fox.shape("smile", if g.near { 0.8 } else { 0.0 })
 ///     g.fox.step(g.place, g.way)                       // last
 ///
 ///     p.actor(g.fox)                                   // in `draw`
@@ -19,6 +20,8 @@ priv struct Voices { all: Vec<Voice> = [], wish: Option<Wish> = .None, paused: b
 priv struct Limb { joint: str, voices: Voices, shows: f32 = 1.0, was_shows: f32 = 1.0, goes: bool = false }
 /// Where a joint looks, seen from the actor's eyes: round, up, and how far.
 priv struct Glance { joint: str, yaw: f32, tilt: f32, far: f32, was: Vec3, now: Vec3, to: Vec3, much: f32 = 0.0, was_much: f32 = 0.0, goes: bool = false }
+/// A shape of its face, or of anything else on it: how much of it there is, and is wanted.
+priv struct Mien { name: str, now: Spring, was: f32, to: f32, half: f32 }
 
 pub struct Actor {
     /// So long a clip takes to fade into the next, seconds.
@@ -49,11 +52,20 @@ pub struct Actor {
     priv joints: Vec<str> = []
     priv limbs: Vec<Limb> = []
     priv looks: Vec<Glance> = []
+    priv shapes: Vec<str> = []
+    priv miens: Vec<Mien> = []
+    /// The shapes that close its eyes, which blink this is, and its seconds: below 0 it is still to come.
+    priv lids: Vec<str> = []
+    priv blink: u64 = 0
+    priv blink_at: f32 = 0.0
+    priv blink_was: f32 = 0.0
+    /// So that no two blink together.
+    priv own: u64
 }
 
 /// `file`: one of those in the game's `figures`. `tall`: metres from its feet to its top at rest, whatever the file's units are; 0 leaves it as large, and
 /// its origin where, the file has it. `place`: where its feet are.
-pub fn actor(file: str, tall: f32, place: Vec3) -> Actor { Actor { file: file.clone(), tall: if tall > 0.0 && tall.is_finite() { tall } else { 0.0 }, at: place, was_at: place } }
+pub fn actor(file: str, tall: f32, place: Vec3) -> Actor { Actor { file: file.clone(), tall: if tall > 0.0 && tall.is_finite() { tall } else { 0.0 }, at: place, was_at: place, own: if place.is_finite() { place.x.to_bits().to_u64() * 2654435761 ^ place.z.to_bits().to_u64() } else { 0 } } }
 
 /// Plays a clip that repeats, on the whole body. Call it in every step: the same one goes on, another fades in. Of several
 /// calls in one step the last one counts, whichever they are.
@@ -124,6 +136,51 @@ pub fn Actor.look(mut a: Actor, joint: str, place: Vec3) {
     a.looks[k].goes = false
 }
 pub fn Actor.look_away(mut a: Actor, joint: str) { note(mut a.joints, joint) ; for i in 0..a.looks.len() { if a.looks[i].joint == joint { a.looks[i].goes = true } } }
+
+/// Changes its shape by a shape key (morph target) of the file: a smile, a raised brow. `much`: 0 none of it, 1 all. It goes there softly and stays
+/// until another call, and comes on top of what the clip does. All parts of the figure that have a shape of this name change together.
+pub fn Actor.shape(mut a: Actor, name: str, much: f32) { a.shape_in(name, much, SOFT) }
+/// The same, with about the seconds until half the way is done: 0 is at once, 0.02 to 0.03 for a mouth that follows a voice, 0.3 for a mood that comes slowly.
+pub fn Actor.shape_in(mut a: Actor, name: str, much: f32, half: f32) {
+    note(mut a.shapes, name)
+    if !much.is_finite() { return }
+    let k = a.miens.view_of().find_index { m => m.name == name } ?? a.miens.len()
+    if k == a.miens.len() {
+        if much == 0.0 || k >= MOST_NAMES { return }
+        a.miens.push(Mien { name: name.clone(), now: spring(0.0), was: 0.0, to: much, half })
+    }
+    a.miens[k].to = much
+    a.miens[k].half = half
+    // whoever comes with a smile has it from the first picture on
+    if a.fresh { a.miens[k].now = spring(much) ; a.miens[k].was = much }
+}
+priv const SOFT: f32 = 0.07
+/// Lets it blink by itself with these shapes, one for both eyes or one for each: about fifteen times a minute, never evenly, and each actor at moments of
+/// its own. Once is enough. `blinks([])` ends it. A shape of the same name that holds the eyes closed stays as it is.
+pub fn Actor.blinks(mut a: Actor, lids: [str]) {
+    for n in lids { note(mut a.shapes, n) }
+    if a.lids.view_of() == lids { return }
+    if a.lids.is_empty() { a.waits() ; a.blink_was = a.blink_at }
+    a.lids = [n.clone() for n in lids]
+}
+/// Down fast, a moment closed, and up again slowly: people see the difference from an even blink (Trutoiu and others, 2011).
+priv const CLOSES: f32 = 0.07
+priv const OPENS: f32 = 0.1
+priv const OPEN: f32 = 0.32
+priv fn lid_at(t: f32) -> f32 {
+    if t <= 0.0 || t >= OPEN { return 0.0 }
+    if t < CLOSES { let k = t / CLOSES ; return k * k * (3.0 - 2.0 * k) }
+    if t < OPENS { return 1.0 }
+    let left = (OPEN - t) / (OPEN - OPENS)
+    left * left
+}
+/// Until the next blink: mostly two to six seconds, and now and then two blinks in a row.
+priv fn Actor.waits(mut a: Actor) {
+    a.blink += 1
+    let r = dice(a.own ^ (a.blink << 40), "blink")
+    let (twice, long) = (r.unit_f32(), r.unit_f32())
+    a.blink_at = if twice < 0.1 { -0.12 } else { -1.3 - long * long * 8.0 }
+}
 /// About where its eyes are. Only so that a look swings round it and not through it.
 priv fn Actor.eyes(a: Actor) -> Vec3 { a.at.plus(UP.times(if a.tall > 0.0 { a.tall * 0.85 } else { 1.0 })) }
 priv fn around(way: Vec3) -> (f32, f32, f32) {
@@ -190,10 +247,23 @@ pub fn Actor.step(mut a: Actor, place: Vec3, way: Vec3) {
         a.looks[i] = move l
     }
     a.looks.retain { l => !(l.goes && l.much <= 0.0 && l.was_much <= 0.0) }
+    for i in 0..a.miens.len() {
+        a.miens[i].was = a.miens[i].now.at
+        let (to, half) = (a.miens[i].to, a.miens[i].half)
+        a.miens[i].now.follow(to, half)
+    }
+    a.miens.retain { m => m.to != 0.0 || m.was.abs() > UNSEEN || m.now.at.abs() > UNSEEN }
+    if !a.lids.is_empty() {
+        a.blink_was = a.blink_at
+        a.blink_at += dt
+        if a.blink_was >= OPEN { a.waits() ; a.blink_was = a.blink_at }
+    }
 }
 /// A look comes and goes in a quarter of a second. Further round than 130 degrees nobody looks: the cosine.
 priv const LOOKS: f32 = 0.0666667
 priv const BEHIND: f32 = -0.6428
+/// Less of a shape than this nobody sees.
+priv const UNSEEN: f32 = 0.0005
 
 priv const MOST_VOICES: u64 = 6
 priv fn Voices.ask(mut v: Voices, clip: str, once: bool, anew: bool) {
@@ -250,11 +320,13 @@ priv fn Voices.step(mut v: Voices, more: f32, pace: f32, first: f32) {
 pub struct SeenClip { pub clip: str, pub at: f64, pub share: f32, pub once: bool }
 pub struct SeenLimb { pub joint: str, pub clips: Vec<SeenClip>, pub shows: f32 }
 pub struct SeenLook { pub joint: str, pub to: Vec3, pub much: f32 }
+pub struct SeenShape { pub shape: str, pub much: f32 }
 /// What an actor does at one moment between two steps.
-pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub fade: f32 }
-/// All the names it was asked for so far: `figure.Body.lacks_names` tells of the first that the file doesn't have.
+pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub shapes: Vec<SeenShape>, pub fade: f32 }
+/// All the names it was asked for so far: `figure.Body.lacks_names` and `lacks_shape` tell of the first that the file doesn't have.
 pub fn Actor.clip_names(a: Actor) -> [str] from { a } { a.clips.view_of() }
 pub fn Actor.joint_names(a: Actor) -> [str] from { a } { a.joints.view_of() }
+pub fn Actor.shape_names(a: Actor) -> [str] from { a } { a.shapes.view_of() }
 
 pub fn Actor.seen(a: Actor, between: f32) -> Seen {
     let k = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }
@@ -262,7 +334,18 @@ pub fn Actor.seen(a: Actor, between: f32) -> Seen {
         file: a.file.clone(), tall: a.tall, at: a.was_at.mix(a.at, k), yaw: a.was_yaw + turn_between(a.was_yaw, a.yaw) * k, clips: a.body.seen(k, 1.0), fade: a.fade
         limbs: [SeenLimb { joint: l.joint.clone(), clips: l.voices.seen(k, 0.0), shows: mid(l.was_shows, l.shows, k) } for l in a.limbs]
         looks: [SeenLook { joint: l.joint.clone(), to: l.was.mix(l.now, k), much: mid(l.was_much, l.much, k) } for l in a.looks]
+        shapes: a.face(k)
     }
+}
+priv fn Actor.face(a: Actor, k: f32) -> Vec<SeenShape> {
+    let out = [SeenShape { shape: m.name.clone(), much: mid(m.was, m.now.at, k) } for m in a.miens]
+    let lid = mid(lid_at(a.blink_was), lid_at(a.blink_at), k)
+    if lid <= 0.0 { return out }
+    for n in a.lids {
+        // eyes that are half shut already close the rest of the way and no further
+        if out.view_of().find_index({ s => s.shape == n }) is .Some(i) { out[i].much = out[i].much.max(lid) } else { out.push(SeenShape { shape: n.clone(), much: lid }) }
+    }
+    out
 }
 priv fn mid(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
 priv fn Voices.seen(v: Voices, k: f32, first: f32) -> Vec<SeenClip> {

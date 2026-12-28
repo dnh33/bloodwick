@@ -1,4 +1,4 @@
-// The names of clips and joints that a game writes, held against those in its figures' files. The engine says it, too, but only when a call is
+// The names of clips, joints and shapes that a game writes, held against those in its figures' files. The engine says it, too, but only when a call is
 // reached: a clip for losing is asked for when somebody loses. This is no reader of Blood: it looks only at calls whose name is one plain text in the
 // same line, and passes over everything else in silence. A miss costs little, and a false alarm sends an agent the wrong way.
 import fs from 'node:fs';
@@ -15,6 +15,7 @@ const CALLS = [
   [['joint', 'clip'], `\\.(play_on|play_on_once)\\(${TEXT},\\s*${TEXT}\\)`],
   [['joint'], `\\.(stop_on|look_away)\\(${TEXT}\\)`],
   [['joint'], `\\.(look)\\(${TEXT},`],
+  [['shape'], `\\.(shape|shape_in)\\(${TEXT},`],
   [['joint'], `\\.(held|hangs|lamp_on)\\([\\w.]+,\\s*${TEXT},`],
 ];
 /** What may stand before a call in its line: no remark, no sign in ' ', and only whole plain texts. So the call itself is in none of them. */
@@ -29,7 +30,7 @@ export function asked(source, own = new Set()) {
     .flatMap((m) => kinds.map((kind, k) => ({ kind, name: m[2 + k], line: i + 1 })))));
 }
 
-/** The clips and joints of a figure's file, under the names that the engine gives them (packages/model/load.blood). */
+/** The clips, joints and shapes of a figure's file, under the names that the engine gives them (packages/model/load.blood). */
 export function namesIn(bytes) {
   const { json } = readGlb(bytes), clips = [];
   (json.animations ?? []).forEach((a, i) => {
@@ -38,7 +39,9 @@ export function namesIn(bytes) {
     for (let k = 2; clips.includes(own); k++) own = `${name} ${k}`;
     clips.push(own);
   });
-  return { clips, joints: (json.nodes ?? []).map((n, i) => n.name || `node ${i}`) };
+  // as many as the first part of a mesh has targets, for the file may name more or fewer
+  const shapes = [...new Set((json.meshes ?? []).flatMap((m) => (m.primitives?.[0]?.targets ?? []).map((_, i) => m.extras?.targetNames?.[i] ?? `morph_${i}`)))];
+  return { clips, joints: (json.nodes ?? []).map((n, i) => n.name || `node ${i}`), shapes };
 }
 
 /** { files, names, hints }: the figures' files, how many names were held against them, and those that none of them has. */
@@ -47,9 +50,9 @@ export function strangers(game) {
   const lists = [...all.matchAll(/^\s*(?:pub |priv )?fn figures\(\)[^{\n]*\{\s*\[([^\]]*)\]\s*\}/gm)], files = [...(lists[0]?.[1] ?? '').matchAll(/"([^"\\$]+)"/g)].map((m) => m[1]);
   // One list of plain names, or it isn't known which figures there are.
   if (lists.length !== 1 || !files.length || !/^(\s*"[^"\\$]+"\s*(,|$))+\s*$/.test(lists[0][1])) return none;
-  const assets = new Set(filesIn(path.join(game, 'assets'))), have = { clip: [], joint: [] };
+  const assets = new Set(filesIn(path.join(game, 'assets'))), have = { clip: [], joint: [], shape: [] };
   if (!files.every((f) => assets.has(f))) return none;
-  try { for (const f of files) { const n = namesIn(fs.readFileSync(path.join(game, 'assets', f))); have.clip.push(...n.clips); have.joint.push(...n.joints); } } catch { return none; }      // what is wrong with a file the picture says better
+  try { for (const f of files) { const n = namesIn(fs.readFileSync(path.join(game, 'assets', f))); have.clip.push(...n.clips); have.joint.push(...n.joints); have.shape.push(...n.shapes); } } catch { return none; }      // what is wrong with a file the picture says better
   // Methods of its own types and interfaces, and functions that take a text: those of another namespace are called with a point, too.
   const own = new Set([...all.matchAll(/\bfn\s+(?:\w[\w<>, ]*\.(\w+)|(\w+)\s*\([^)]*(?:\bSelf\b|:\s*str\b))/g)].map((m) => m[1] ?? m[2])), hints = [], seen = new Set(), who = files.length === 1 ? `assets/${files[0]} has no` : `none of the game's figures (${files.join(', ')}) has a`;
   for (const { file, text } of texts) if (!file.endsWith('_tests.blood')) for (const { kind, name, line } of asked(text, own)) {

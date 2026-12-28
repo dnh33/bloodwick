@@ -300,3 +300,29 @@ test "a figure's material without a picture brings its surface along, as a model
     match try figure.of(m) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(t) => p.says("${t.what} ${t.fix}") }
     assert p.wrong.is_empty() && p.surface_file(0) == "engine/surfaces/limestone.glb" && p.surface_file(1) == ""
 }
+test "a shape that an actor has changes what is drawn, and one that its file doesn't have is told" {
+    let s = a_stage(1)
+    let m = a_guest()
+    m.meshes[0].morphs.push(model.Morph { name: "smile", weight: 0.0, positions: Vec.filled(18, 5.0f32), normals: Vec.filled(18, 0.0f32) })
+    m.morph_count = 1
+    match try figure.of(move m) { .Ok(b) => s.cast.enters(1, move b, 0, mut s.p), .Err(t) => s.p.says("${t.what} ${t.fix}") }
+    let drawn: Vec<Vec<u8>> = []
+    for much in [0.0f32, 0.0, 0.7] {
+        let a = kit.actor("late.glb", 1.8, kit.Vec3 {})
+        a.shape("smile", much)
+        s.p.out.clear()
+        let q = kit.Picture.new()
+        q.actor(a)
+        s.cast.pose(mut q, mut s.p)
+        let _ = s.cast.crew.send(mut s.p.out)
+        drawn.push(s.p.out.bytes().to_vec())
+    }
+    // what is made anew at the first time is in the first one, too
+    assert drawn[1] != drawn[2] && s.p.wrong.is_empty()
+    let q = kit.Picture.new()
+    let a = post(1.8, kit.Vec3 {})
+    a.shape("smile", 0.5)
+    q.actor(a)
+    s.cast.pose(mut q, mut s.p)
+    assert s.p.wrong.contains("no shape called \"smile\"")
+}

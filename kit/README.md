@@ -82,7 +82,9 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - Somewhere else at once, after a fall or at the start of a round: `g.fox.jump_to(place)`. If the very next `step` has a way, it looks there at once, too; else it turns round as ever when it goes.
 - **How long a jump or a blow lasts is the game's own rule,** a number of steps, never the file's: the game doesn't know the file, and goes the same way before it has come. Nor does it know where a hand is. Let shots start from places of its own, and touch things with a `Walker` or a solid of its own, which the figure only follows.
 - No shadows from lamps, and a room's mirror doesn't see them.
-- Not in it: faces that change (a model that is no figure can: see Models), an arm that points.
+- **Faces.** `g.man.shape("smile", 0.8)` brings a shape key (morph target) of the file, 0 none of it and 1 all. It goes there softly and stays until another call, `0.0` lets it go, and it comes on top of what the clip does. `orc model` lists the names. A mouth that follows a voice needs to be faster: `g.man.shape_in("jaw", loud, 0.02)`, the last number being about the seconds to halfway. `g.man.blinks(["blink"])` once in `start`, or `["blink.L", "blink.R"]`, and it blinks by itself, each actor at its own times. All meshes with a shape of that name change together, so teeth and brows go along with the face. At most eight shapes of a mesh show at once, the strongest. As with clips, a name that isn't in the file stops the game with those that are.
+- Eyes that are joints of their own follow somebody with `look`, as a neck does: `g.man.look("eye.L", place)`, the same for the right one, and `look("neck", place)`.
+- Not in it: an arm that points.
 
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:

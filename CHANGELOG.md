@@ -44,6 +44,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `p.closeup = .Some(kit.Closeup { at, radius })` names a place, such as a face or a hand, on which the shadows of the strongest flames are worked out finely: two flames on high, one on medium, none on low.
 - In a room the pictures of a model are read a little finer than before, so that small marks on it stay sharp from afar and where the light is worked out smaller than the screen.
 - Skin keeps its colour where a light stands high over it, where it turned grey, and only the edge of the shade glows. Hair shines less, about as a path tracer draws the same strands.
+- Figures have faces: `g.man.shape("smile", 0.8)` brings a shape key of the figure's file, softly and on top of its clip, `shape_in` does it as fast as you say, for a mouth that follows a voice, and `g.man.blinks(["blink"])` lets it blink by itself (`kit/README.md`, "Figures"). `orc check` tells of a shape that no figure's file has. For those who pose figures themselves: `figure.Act` has `shapes`, and `figure.Body` has `lacks_shape`.
 - `kit.spring(at)` and `kit.spring3(at)` follow a goal with weight: they start softly, never jump and don't swing past it from rest.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
 

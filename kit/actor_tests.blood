@@ -300,3 +300,75 @@ test "it stands halfway between two seconds, with half of each, and fades like a
     a.step(HOME, AHEAD)
     assert a.seen(1.0).clips.len() == 3
 }
+
+priv fn much(a: Actor, name: str, k: f32) -> f32 { let sum: f32 = 0.0 ; for s in a.seen(k).shapes { if s.shape == name { sum += s.much } } ; sum }
+
+test "a shape comes softly, stays, turns back without a jump and is gone when it is let go" {
+    let a = actor("man.glb", 1.8, HOME)
+    a.shape("smile", 0.0)
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).shapes.is_empty()
+    let was: f32 = 0.0
+    for k in 0..90u32 {
+        a.shape("smile", if k < 6 || k >= 30 { 0.8 } else { 0.1 })
+        a.step(HOME, AHEAD)
+        let now = much(a, "smile", 1.0)
+        assert (now - was).abs() < 0.11 && near(much(a, "smile", 0.0), was) && near(much(a, "smile", 0.5), (now + was) * 0.5) && now < 0.801
+        was = now
+    }
+    assert (was - 0.8).abs() < 0.001
+    // no number changes nothing
+    a.shape("smile", std.f32.NAN)
+    a.step(HOME, AHEAD)
+    assert (much(a, "smile", 1.0) - 0.8).abs() < 0.001
+    a.shape("smile", 0.0)
+    for _ in 0..60 { a.step(HOME, AHEAD) }
+    assert a.seen(1.0).shapes.is_empty() && a.shape_names().len() == 1
+    // a mouth follows at once if it is told to
+    a.shape_in("jaw", 0.6, 0.0)
+    a.step(HOME, AHEAD)
+    assert much(a, "jaw", 1.0) == 0.6 && much(a, "jaw", 0.0) == 0.0
+}
+test "a shape from before the first step is there in the first picture" {
+    let a = actor("man.glb", 1.8, HOME)
+    a.shape("frown", 1.0)
+    assert much(a, "frown", 0.0) == 1.0
+    a.step(HOME, AHEAD)
+    assert much(a, "frown", 0.0) == 1.0 && much(a, "frown", 1.0) == 1.0
+}
+/// The steps of ten minutes in which a blink begins.
+priv fn blinks_of(place: Vec3) -> Vec<u32> {
+    let a = actor("man.glb", 1.8, place)
+    let (begins, last, shut): (Vec<u32>, f32, bool) = ([], 0.0, true)
+    for k in 0..36000u32 {
+        a.blinks(["lid.L", "lid.R"])
+        a.step(place, AHEAD)
+        let now = much(a, "lid.L", 1.0)
+        assert near(now, much(a, "lid.R", 1.0)) && near(much(a, "lid.L", 0.0), last)
+        // each one before it was closed for a moment
+        if last == 0.0 && now > 0.0 { assert shut ; begins.push(k) ; shut = false }
+        if now == 1.0 { shut = true }
+        last = now
+    }
+    begins
+}
+test "eyes blink by themselves: unevenly, all the way, each actor at its own times and the same in every run" {
+    let (one, again, other) = (blinks_of(HOME), blinks_of(HOME), blinks_of(vec3(3.0, 0.0, 5.0)))
+    // ten minutes
+    assert one == again && one != other && one.len() > 110 && one.len() < 190
+    let (short, long) = (36000u32, 0u32)
+    for i in 1..one.len() { let gap = one[i] - one[i - 1] ; short = std.num.min(short, gap) ; long = std.num.max(long, gap) }
+    assert short >= 19 && long > 400 && long < 620
+}
+test "a blink closes eyes that are half shut and no more, and can be ended" {
+    let a = actor("man.glb", 1.8, HOME)
+    a.blinks(["lids"])
+    a.shape("lids", 0.4)
+    let most: f32 = 0.0
+    for _ in 0..1200 { a.step(HOME, AHEAD) ; let now = much(a, "lids", 1.0) ; most = most.max(now) ; assert now > 0.399 && now <= 1.0 }
+    assert most == 1.0 && a.shape_names().len() == 1
+    a.blinks([])
+    a.shape("lids", 0.0)
+    for _ in 0..1200 { a.step(HOME, AHEAD) }
+    assert a.seen(1.0).shapes.is_empty()
+}

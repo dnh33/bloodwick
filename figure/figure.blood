@@ -219,17 +219,18 @@ pub fn Figure.bend(mut f: Figure, at: Joint, by: model.Quat) {
 /// has a target of that name changes. False when none has. A clip that moves the same target doesn't count while this does.
 pub fn Figure.shape(mut f: Figure, b: Body, name: str, much: f32) -> bool {
     if f.mark != b.mark || !much.is_finite() { return false }
-    let found = false
+    let (all, x) = (b.targets(name), std.f32.clamp(much, -4.0, 4.0))
+    for at in all { if f.shapes.view_of().find_index({ s => s.0 == at }) is .Some(k) { f.shapes[k] = (at, x) } else { f.shapes.push((at, x)) } }
+    !all.is_empty()
+}
+/// The places in a pose of all morph targets of this name, on whichever mesh.
+fn Body.targets(b: Body, name: str) -> Vec<u64> {
+    let out: Vec<u64> = []
     for n in b.model.nodes {
         let .Some(i) = n.mesh else { continue }
-        for t in 0..b.model.meshes[i].morphs.len() {
-            if b.model.meshes[i].morphs[t].name != name { continue }
-            found = true
-            let (at, x) = (n.first_morph + t, std.f32.clamp(much, -4.0, 4.0))
-            if f.shapes.view_of().find_index({ s => s.0 == at }) is .Some(k) { f.shapes[k] = (at, x) } else { f.shapes.push((at, x)) }
-        }
+        for t in 0..b.model.meshes[i].morphs.len() { if b.model.meshes[i].morphs[t].name == name { out.push(n.first_morph + t) } }
     }
-    found
+    out
 }
 /// Leaves all shapes to the clips again.
 pub fn Figure.unshape(mut f: Figure) { f.shapes.clear() }

@@ -13,6 +13,7 @@ test('a plain name in a call is found', () => {
   assert.deepEqual(names('a.play("Walk")\ng.man.play_once("Wave")\nif x { g.men[i].stay("Walk", 0.7) } else { a.stay_between("Run", 0.6, 1.7) }'), ['clip Walk 1', 'clip Wave 2', 'clip Walk 3', 'clip Run 3']);
   assert.deepEqual(names('a.play_on("shoulder.R", "Carry") ; a.stop_on("tail")\na.look("head", kit.vec3(0.0, 1.0, 0.0))'), ['joint shoulder.R 1', 'clip Carry 1', 'joint tail 1', 'joint head 2']);
   assert.deepEqual(names('p.held(g.man, "hand.R", kit.Thing { shape: .Box })\nif a.passes("Walk", 0.8, [0.3, 0.7]) { s.play(.Step, kit.How {}) }'), ['joint hand.R 1', 'clip Walk 2']);
+  assert.deepEqual(names('g.man.shape("smile", 0.8)\na.shape_in("jaw", loud, 0.02) ; let t = kit.Thing { shape: .Box }'), ['shape smile 1', 'shape jaw 2']);
 });
 
 test('whatever isn\'t surely a name is passed over', () => {
@@ -28,13 +29,19 @@ test('whatever isn\'t surely a name is passed over', () => {
   assert.deepEqual(names('m.play("boss_theme") ; m.stay("Walk", 0.1)', new Set(['play'])), ['clip Walk 1'], 'the game has a play of its own');
 });
 
-test('clips and joints have the names that the engine gives them', () => {
+test('clips, joints and shapes have the names that the engine gives them', () => {
   const { clips, joints } = namesIn(STRIDER);
   assert.deepEqual(clips, ['Walk', 'Stand', 'Wave']);
   assert.ok(joints.includes('shoulder.R') && joints.includes('head'));
   const json = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, nodes: [{ name: 'a' }, {}], animations: [{}, { name: 'Go' }, { name: 'Go' }, { name: 'Go 2' }] })), pad = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, 32)]);
   const file = Buffer.concat([Buffer.from(Uint32Array.from([0x46546c67, 2, 20 + pad.length, pad.length, 0x4e4f534a]).buffer), pad]);
-  assert.deepEqual(namesIn(file), { clips: ['clip 1', 'Go', 'Go 2', 'Go 2 2'], joints: ['a', 'node 1'] });
+  assert.deepEqual(namesIn(file), { clips: ['clip 1', 'Go', 'Go 2', 'Go 2 2'], joints: ['a', 'node 1'], shapes: [] });
+  // the same file with shapes, of which it names the first and one that isn't there
+  const long = STRIDER.readUInt32LE(12), own = JSON.parse(STRIDER.subarray(20, 20 + long)), [mesh] = own.meshes;
+  mesh.primitives[0].targets = [{ POSITION: mesh.primitives[0].attributes.POSITION }, { POSITION: mesh.primitives[0].attributes.POSITION }];
+  mesh.extras = { targetNames: ['smile'] };
+  const text = Buffer.from(JSON.stringify(own)), head = Buffer.concat([text, Buffer.alloc((4 - text.length % 4) % 4, 32)]), rest = STRIDER.subarray(20 + long);
+  assert.deepEqual(namesIn(Buffer.concat([Buffer.from(Uint32Array.from([0x46546c67, 2, 20 + head.length + rest.length, head.length, 0x4e4f534a]).buffer), head, rest])).shapes, ['smile', 'morph_1']);
 });
 
 test('a name that no figure has is told with its line, and one that can\'t be judged is not', async () => {

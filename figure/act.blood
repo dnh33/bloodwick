@@ -12,8 +12,11 @@ pub struct Over { pub from: str, pub cues: Vec<Cue>, pub shows: f32 = 1.0, pub f
 /// A joint whose front goes towards a place in the world, `most` radians at most away from the clip, and only so `much` of the way, 0 to 1.
 pub struct Gaze { pub joint: str, pub to: model.Vec3, pub much: f32 = 1.0, pub most: f32 = 1.2 }
 
+/// So much of a morph target, on top of what the clips do with it: 0 nothing, 1 all of it.
+pub struct Shaped { pub shape: str, pub much: f32 }
+
 /// What a figure does in one picture. The shares of `cues` add up to 1.
-pub struct Act { pub cues: Vec<Cue>, pub over: Vec<Over> = [], pub gazes: Vec<Gaze> = [] }
+pub struct Act { pub cues: Vec<Cue>, pub over: Vec<Over> = [], pub gazes: Vec<Gaze> = [], pub shapes: Vec<Shaped> = [] }
 
 /// Poses it. `at`, `turn` and `size` are the figure's, as ever. What isn't in the file is left out: `Body.lacks` says what.
 pub fn Figure.act(mut f: Figure, b: Body, a: Act) {
@@ -33,6 +36,7 @@ pub fn Figure.act(mut f: Figure, b: Body, a: Act) {
     }
     f.mix.apply(b.model, .Sum, mut f.pose)
     for (at, much) in f.shapes { f.pose.morphs[at] = much }
+    for s in a.shapes { if s.much.is_finite() { for at in b.targets(s.shape) { f.pose.morphs[at] = std.f32.clamp(f.pose.morphs[at] + s.much, -4.0, 4.0) } } }
     f.aims.clear()
     for g in a.gazes {
         let .Some(joint) = b.model.find_node(g.joint) else { continue }
@@ -82,7 +86,9 @@ pub fn Body.lacks(b: Body, a: Act, file: str) -> Option<Trouble> {
     let joints: Vec<str> = []
     for o in a.over { joints.push(o.from.clone()) ; for q in o.cues { clips.push(q.clip.clone()) } }
     for g in a.gazes { joints.push(g.joint.clone()) }
-    b.lacks_names(clips, joints, file)
+    if b.lacks_names(clips, joints, file) is .Some(t) { return .Some(t) }
+    for s in a.shapes { if b.lacks_shape(s.shape, file) is .Some(t) { return .Some(t) } }
+    .None
 }
 /// The same for names alone: all that a game ever asked for, for example.
 pub fn Body.lacks_names(b: Body, clips: [str], joints: [str], file: str) -> Option<Trouble> {
@@ -92,6 +98,8 @@ pub fn Body.lacks_names(b: Body, clips: [str], joints: [str], file: str) -> Opti
 }
 /// The same for a single joint, one that has to hold something for example.
 pub fn Body.lacks_joint(b: Body, name: str, file: str) -> Option<Trouble> { if b.model.find_node(name).is_some() { .None } else { .Some(missing("joint", name, file, b.joints())) } }
+/// And for a shape.
+pub fn Body.lacks_shape(b: Body, name: str, file: str) -> Option<Trouble> { if b.targets(name).is_empty() { .Some(missing("shape", name, file, b.shapes())) } else { .None } }
 priv fn missing(what: str, name: str, file: str, have: [str]) -> Trouble {
     let list = ""
     for i in 0..std.num.min(have.len(), 60) { if i > 0 { list.push(", ") } ; list.push(have[i]) }

@@ -168,3 +168,26 @@ test "clips over a joint take over from each other without a gap, and nothing sh
     assert parts == [0.0, 1.0]
 }
 priv fn share(q: Cue, share: f32) -> Cue { Cue { clip: q.clip.clone(), at: q.at, share, once: q.once } }
+
+test "a shape comes on top of what the clip does, in this picture only, and one that isn't there is told" {
+    let m = heron(crooked())
+    for name in ["smile", "frown", "smile"] { m.meshes[0].morphs.push(model.Morph { name: name.clone(), weight: 0.0, positions: Vec.filled(9, 1.0f32), normals: Vec.filled(9, 0.0f32) }) }
+    m.morph_count = 3
+    // the clip "sway" holds a quarter of the first smile
+    let first = m.clips[0].values.len()
+    m.clips[0].values.push(0.25)
+    let at = m.clips[0].times.len()
+    m.clips[0].times.push(0.0)
+    m.clips[0].tracks.push(model.Track { node: 5, path: .Morph(0), step: false, first_key: at, keys: 1, first_value: first })
+    let b = of(move m)?
+    let f = Figure.new(b)
+    let with: fn(str, f32) -> Act = { name, much => Act { cues: [Cue { clip: "sway", at: 0.0 }], shapes: [Shaped { shape: name.clone(), much }] } }
+    let near: fn(f32, f32) -> bool = { a, b => (a - b).abs() < 0.0001 }
+    f.act(b, with("smile", 0.5))
+    assert near(f.pose.morphs[0], 0.75) && f.pose.morphs[1] == 0.0 && near(f.pose.morphs[2], 0.5)
+    f.act(b, with("frown", 0.5))
+    assert near(f.pose.morphs[0], 0.25) && near(f.pose.morphs[1], 0.5) && f.pose.morphs[2] == 0.0
+    for bad in [std.f32.NAN, std.f32.INFINITY] { f.act(b, with("frown", bad)) ; assert f.pose.morphs[1] == 0.0 }
+    let .Some(t) = b.lacks(with("grin", 1.0), "heron.glb") else { assert false; return }
+    assert t.what == "heron.glb has no shape called \"grin\"." && t.fix == "It has: smile, frown." && b.lacks(with("smile", 1.0), "x").is_none()
+}
