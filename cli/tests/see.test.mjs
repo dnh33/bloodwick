@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
 import { cameras } from '../lib/see.mjs';
+import { drawings } from '../lib/stage.mjs';
 import { game, says } from './kit.mjs';
 import { APART, WINDOWS, importable, interrupt } from './windows.mjs';
 
@@ -195,6 +196,16 @@ test('a black picture under words is still a finding, and so is a strip that beg
     assert.equal(b.code, 1);
     assert.ok(says(b.json, /^2 of the pictures, first after 0 steps$/, /drew nothing/), JSON.stringify(b.json.problems));
   } finally { black.end(); late.end(); }
+});
+
+test('how many times a moment is drawn: ORC_WARM goes before what is usual, and nonsense counts for nothing', () => {
+  const before = process.env.ORC_WARM;
+  try {
+    for (const [given, usual, is] of [[undefined, 12, 12], [undefined, 4, 4], ['1', 4, 1], ['20', 4, 20], ['many', 4, 4], ['-3', 4, 1]]) {
+      if (given === undefined) delete process.env.ORC_WARM; else process.env.ORC_WARM = given;
+      assert.equal(drawings(usual), is, `${given}`);
+    }
+  } finally { if (before === undefined) delete process.env.ORC_WARM; else process.env.ORC_WARM = before; }
 });
 
 test('without a browser it says so and ends', async () => {

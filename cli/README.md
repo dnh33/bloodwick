@@ -33,6 +33,6 @@ Settings, as environment variables. Without a graphics card one picture can take
 |---|---|---|
 | `ORC_PATIENCE` | Seconds that the page may take to answer; a picture gets a third of it for each of its `ORC_WARM` drawings | 90 |
 | `ORC_STEP_PATIENCE` | Seconds that one step of a play may take | 15 |
-| `ORC_WARM` | How many times a moment is drawn before its picture is taken, so that light, mirrors and edges have come together. Fewer is quicker and grainier | 12 |
+| `ORC_WARM` | How many times a moment is drawn before its picture is taken, so that light, mirrors and edges have come together. Fewer is quicker and grainier | 12, and 4 for the sheets of `orc model` |
 | `ORC_MOVING` | With it the game plays on between those drawings, as it does for a player: this shows what smears | off |
 | `ORC_SIDE` | How many plays `orc check` runs side by side | 4 |

@@ -91,9 +91,11 @@ function asFigure(module, file, whole) {
   } catch (e) { throw fault(`it can't read the figure: ${e.message}`); }
 }
 
+// A sheet is many small pictures of one thing under the sky. Four drawings of each smooth its edges; twelve take twice as long and look nearly the same.
+const WARM = 4;
 /** Eight pictures by the engine, or why there are none; and of a figure `clips`, one of them larger if it is `alone`. `name`: the file's. */
 async function views({ game, bytes: wasm }, bytes, flat, { figure, clips, alone, name }) {
-  const { lo, hi } = flat.box, half = tall(flat), stage = await Stage.open(game, wasm, { width: WIDTH, height: HEIGHT, level: figure ? 'low' : 'medium', files: figure ? { 'figure.glb': numbered(bytes) } : { 'model.glb': bytes } });
+  const { lo, hi } = flat.box, half = tall(flat), stage = await Stage.open(game, wasm, { width: WIDTH, height: HEIGHT, level: figure ? 'low' : 'medium', files: figure ? { 'figure.glb': numbered(bytes) } : { 'model.glb': bytes }, warm: WARM });
   try {
     const middle = lo.map((x, k) => (x + hi[k]) / 2), radius = Math.hypot(...lo.map((x, k) => hi[k] - x)) / 2, far = half / Math.tan(LENS / 2 * Math.PI / 180) + radius * 0.5, taken = [], unseen = [];
     let refused = null;
