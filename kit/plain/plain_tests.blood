@@ -439,6 +439,9 @@ test "a material's name says what a corner is made of, unless it has pictures" {
     assert float(shown.view_of(), 16 + 6) == 1.0 && float(shown.view_of(), 16 + 7) == 0.0
     let b = std.bytes.Bytes.new()
     assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Brick }, kit.Vec3 {}).is_some() && float(b.view_of(), 19) == 2.0
+    // on which no shadow falls: 32 more, which is above every look
+    b.clear()
+    assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Brick, shaded: false }, kit.Vec3 {}).is_some() && float(b.view_of(), 19) == 34.0
 }
 
 test "without a film the light has the screen's size on every level" {

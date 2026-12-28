@@ -1,0 +1,32 @@
+namespace kit
+
+priv fn wide(size: f32, text: str) -> f32 { Words.new().width(size, text) ?? -1.0 }
+
+test "a text is measured as wide as the browser draws it, or a little wider" {
+    // size 1000 in Chrome, by the page's own style; from there on the sum may only be wider
+    for (says, drawn, more) in [("Take all 8 relics in 60 seconds. Don't fall.", 3.3112f32, 1.01f32), ("Press any of these keys to begin", 2.629, 1.01), ("THE BEAM GOT YOU", 1.5724, 1.01), ("10.1", 0.3646, 1.001), ("illicit", 0.4106, 1.001), ("AVATAR WAVE", 1.12, 1.08)] {
+        let w = wide(0.2, says)
+        assert w > drawn * 0.999 && w < drawn * more
+    }
+    // a large text is set closer
+    assert near(wide(10.0, "SUN COURT"), 45.0) && wide(6.9, "SUN COURT") > wide(7.0, "SUN COURT")
+}
+test "the width follows the size and the letters" {
+    assert near(wide(5.0, "Lamps"), wide(2.5, "Lamps") * 2.0) && wide(5.0, "") == 0.0
+    assert wide(5.0, "111") == wide(5.0, "888") && wide(5.0, "WWW") > wide(5.0, "iii") * 2.0
+    // a line end is written as a space, and marks don't make a letter wider
+    assert wide(5.0, "a\nb") == wide(5.0, "a b") && wide(5.0, "é") >= wide(5.0, "e") * 0.99
+    // a soft hyphen takes no room, in small words and in large ones
+    for size in [5.0f32, 10.0] { assert wide(size, "\u{AD}") == 0.0 && wide(size, "La\u{AD}mp") == wide(size, "Lamp") }
+    assert wide(5.0, "ü") > 0.0 && wide(5.0, "ł") > 0.0 && wide(5.0, "字") > wide(5.0, "W")
+}
+test "careless sizes give a width of nothing, and a font of the game's own gives none at all" {
+    for size in [-3.0f32, 0.0, std.f32.INFINITY, std.f32.NAN] { assert wide(size, "Lamps") == 0.0 }
+    assert wide(1000000.0, "Lamps").is_finite()
+    let w = Words.new()
+    w.own_letters = true
+    assert w.width(5.0, "Lamps").is_none()
+    // the next picture is still written with it
+    w.clear()
+    assert w.width(5.0, "Lamps").is_none()
+}

@@ -174,7 +174,11 @@ export async function publish(argv) {
           if (surfaces.some((f) => !asked.has(f))) for (const f of (await visit(stage, keys)).asked) asked.add(f.replace(/^assets\//, ''));
           const none = surfaces.filter((f) => !asked.has(f));
           for (const f of none) removeFile(path.join(stage, 'assets', f));
-          if (none.length) hints.push({ where: shown, what: `${none.length} of the engine's surfaces are left out, because neither the first visit nor a kept play wanted them: ${none.map((f) => path.basename(f, path.extname(f))).join(', ')}`, fix: 'If a later level uses one, keep a play that gets there: orc check plays it, and then it comes along. Without it the plain pattern is shown.' });
+          // Told only where the game may want one: its code names it, or puts names together, or a model of its own is made of something with such a name.
+          const code = filesIn(game).filter((f) => f.endsWith('.blood') && !f.startsWith('engine/')).map((f) => fs.readFileSync(path.join(game, f), 'utf8')).join('\n');
+          const maybe = files.some((f) => /\.(glb|gltf)$/i.test(f.file) && !f.file.startsWith('assets/engine/')) || /surfaces\/|from_name|materials/.test(code), known = (f) => path.basename(f, path.extname(f));
+          const missed = none.filter((f) => maybe || new RegExp(`\\b${known(f)}\\b`, 'i').test(code));
+          if (missed.length) hints.push({ where: shown, what: `${missed.length} of the engine's surfaces are left out, because neither the first visit nor a kept play wanted them: ${missed.map(known).join(', ')}`, fix: 'If a later level uses one, keep a play that gets there: orc check plays it, and then it comes along. Without it the plain pattern is shown.' });
           fs.writeFileSync(page, oneFile(stage));
           problems.push(...(await visit(alone, keys, [], 'index.html')).problems);
         }

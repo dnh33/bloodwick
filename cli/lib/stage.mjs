@@ -119,6 +119,27 @@ export class Stage {
     await words('hidden');
     try { return await this.picture(); } finally { await words(''); }
   }
+  /** Texts that run out of the box they begin in, or out of the picture: { says, over, box }, `over` in hundredths of the picture's shorter side.
+   *  Measured where they are drawn, with the real letters. */
+  async overrun() {
+    return this.ask(() => {
+      const unit = Math.min(innerWidth, innerHeight) / 100, boxes = [], out = [], clear = (colour) => /, 0\)$/.test(colour);
+      for (const e of document.querySelector('#words').children) {
+        const r = e.getBoundingClientRect(), look = getComputedStyle(e);
+        if (!e.classList.contains('text')) { if (!clear(look.backgroundColor)) boxes.push(r); continue; }
+        if (clear(look.color) || !e.textContent.trim()) continue;
+        // The end that the game fixed: the right one, the middle or the left one.
+        const end = e.style.right ? 'right' : e.style.transform.startsWith('translate(-50%') ? 'middle' : 'left', x = end === 'middle' ? (r.left + r.right) / 2 : r[end], y = (r.top + r.bottom) / 2, hair = unit / 20;
+        // Words that only touch a box, as a name beside its key, don't begin in it.
+        const under = boxes.filter((b) => b.height >= r.height * 0.9 && (end === 'left' ? x > b.left - hair : x > b.left + hair) && (end === 'right' ? x < b.right + hair : x < b.right - hair) && y >= b.top && y <= b.bottom);
+        // The full part of a bar lies on the whole bar: what is written there belongs to the whole one.
+        const box = under.findLast((b, i) => !under.slice(0, i).some((u) => Math.abs(u.top - b.top) < unit && Math.abs(u.bottom - b.bottom) < unit && u.width > b.width));
+        const past = (left, right) => Math.max(left - r.left, r.right - right) / unit, outside = past(0, innerWidth), gone = outside > 0.3, over = gone ? outside : box ? past(box.left, box.right) : 0;
+        if (over > 0.3) out.push({ says: e.textContent, over: Math.round(over * 10) / 10, box: !gone });
+      }
+      return out;
+    });
+  }
   /** A second page for work with pictures. */
   serves = true;
   async desk() {

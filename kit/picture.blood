@@ -87,6 +87,8 @@ pub struct Thing {
     pub seed: u32 = 0
     /// Whether it throws a shadow. Not for flames, or for rocks far out in space.
     pub casts: bool = true
+    /// Whether the shadows of others fall on it. Not for clouds, mist or smoke made as shapes: sharp shadows make snow of them.
+    pub shaded: bool = true
     /// How much of each of the model's poses (its shape keys, the first eight) is added: 0 none, 1 all.
     pub bends: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     /// How far what is loose on it sways, metres. Loose is what the alpha of the model's corner colours says.

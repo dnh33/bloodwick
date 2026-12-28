@@ -21,6 +21,7 @@ import { HOME, PARTS, wrong } from './tools.mjs';
 const fault = (what) => Object.assign(stopped(what, 'This is a fault of the engine and not of the model. Bring its repository up to date.', 'the engine'), { engine: true });
 
 export const help = `orc model FILE.glb [--clip NAME | --quick] [--out SHEET.png] [--json]
+orc model --measure FILE.glb [FILE.glb ...] [--json]      only the measures, of many at once, in a moment
   Measures a model and says what is wrong with it and what to do: size in metres, which way up and forward, triangles and
   their order, holes, thin faces, normals, colours, pictures and parts. Then one sheet shows it from eight sides, drawn by
   the engine, and its outline in black from four. Look at the sheet: front has to be the front.
@@ -35,6 +36,8 @@ export const help = `orc model FILE.glb [--clip NAME | --quick] [--out SHEET.png
   A second sheet shows each of its clips at 12 moments from beginning to end, seen from its right, the second under each
   picture: for stay, and to see its feet. --clip NAME shows only that one, larger; --quick leaves this sheet out, for each
   picture takes a while.
+  --measure builds nothing and draws nothing: size, triangles, holes and the like, for trying things out. Nobody has seen
+  the model then, and the engine hasn't loaded it. A file with bones it can't measure: only the engine reads those.
   WRONG makes it fail. LOOK may be meant so.`;
 
 // Where the eye is, seen from the model's middle. The front looks to -z, so the eye that sees it stands there.
@@ -138,15 +141,50 @@ export function clipLine({ name, seconds, goes, lands = [], stands, between = []
   return `${name} (${short(seconds)} s${parts.length ? `, ${parts.join('; ')}` : ''})`;
 }
 
+/** The measures of a stiff model as one reads them. */
+const measures = (file, { size: { x, y, z }, ...facts }) => [
+  `${file}: ${x} m wide (x), ${y} m high (y), ${z} m deep (z), its lowest place at y ${facts.lowest}`,
+  `${facts.triangles} triangles, ${facts.materials} materials${facts.paintedCorners ? ', painted corners' : ''}, ${facts.pictures.length} pictures, ${facts.openEdges} open edges, left and right ${Math.round(facts.alike['left and right'] * 100)}% alike`,
+];
+/** Many files, measured and not drawn: neither the engine nor a browser is asked. */
+function onlyMeasure(files) {
+  const lines = [], problems = [], hints = [], bones = [], models = files.map(({ name, file }) => {
+    const at = (list) => list.map((p) => ({ ...p, where: `${name}${p.where && p.where !== name ? `, ${p.where}` : ''}` }));
+    let found;
+    try {
+      const glb = readGlb(fs.readFileSync(file));
+      if (glb.json.skins?.length) { bones.push(name); lines.push(`${name}: it has bones, not measured`); return { file: name, verdict: 'void' }; }
+      found = measure(glb);
+    } catch (e) {
+      if (e.name !== 'Stopped') throw e;
+      problems.push({ where: name, what: e.message, fix: e.fix });
+      return { file: name, verdict: 'fail' };
+    }
+    if (found.facts.size) lines.push(...measures(name, found.facts).map((l, i) => (i ? `  ${l}` : l)));
+    problems.push(...at(found.problems));
+    hints.push(...at(found.hints));
+    return { file: name, verdict: found.problems.length ? 'fail' : 'pass', ...found.facts };
+  });
+  const unchecked = [`how ${files.length === 1 ? 'it looks' : 'they look'}, and whether the engine loads ${files.length === 1 ? 'it' : 'them'}: with --measure nobody has seen ${files.length === 1 ? 'it' : 'them'}. Before you use one: orc model FILE.glb, and look at its sheet`];
+  if (bones.length) unchecked.push(`${bones.join(', ')}: with bones, and only the engine reads those. Without --measure it is looked at`);
+  return { verdict: problems.length ? 'fail' : bones.length === files.length ? 'void' : 'pass', models, problems, hints, unchecked, lines };
+}
+
 export async function model(argv) {
-  const { named, plain } = options(argv, { out: true, clip: true, quick: false }), alone = named.clip !== undefined;
+  const { named, plain } = options(argv, { out: true, clip: true, quick: false, measure: false }), alone = named.clip !== undefined;
+  if (named.measure) for (const k of ['clip', 'quick', 'out']) if (named[k]) throw stopped(`--measure and --${k} don't go together`, '--measure draws nothing, so there is no sheet.');
   if (alone && named.quick) throw stopped('--clip and --quick don\'t go together', 'Use one of them.');
-  if (plain.length !== 1) throw stopped('it needs one file', 'For example: orc model assets/ship.glb');
+  if (named.measure ? !plain.length : plain.length !== 1) throw stopped(named.measure ? 'it needs a file' : 'it needs one file', plain.length > 1 ? 'One after the other, or only their measures: orc model --measure FILE.glb FILE.glb' : 'For example: orc model assets/ship.glb');
   let game = null;
   try { game = findGame(); } catch { /* it may lie anywhere */ }
   // A game names its files from assets/ on, so that name does here, too.
-  const is = (f) => fs.existsSync(f) && fs.statSync(f).isFile(), here = path.resolve(plain[0]), file = !is(here) && game && is(path.join(game, 'assets', plain[0])) ? path.join(game, 'assets', plain[0]) : here;
-  if (!is(file)) throw stopped(`there is no file ${plain[0]}`, 'Models are .glb files, in a game below assets/.');
+  const is = (f) => fs.existsSync(f) && fs.statSync(f).isFile(), find = (name) => {
+    const here = path.resolve(name), file = !is(here) && game && is(path.join(game, 'assets', name)) ? path.join(game, 'assets', name) : here;
+    if (!is(file)) throw stopped(`there is no file ${name}`, 'Models are .glb files, in a game below assets/.');
+    return file;
+  };
+  if (named.measure) return onlyMeasure(plain.map((name) => ({ name, file: find(name) })));
+  const file = find(plain[0]);
   const bytes = fs.readFileSync(file), name = path.basename(file).replace(/\.glb$/i, '');
   const missing = Object.keys(PARTS).map((p) => [PARTS[p].name, wrong(p)]).filter(([, w]) => w).map((x) => x.join(' ')).join(', ');
   let found = null, whole = null;
@@ -203,9 +241,8 @@ export async function model(argv) {
     } finally { await paper.close(); }
   }
   if (facts.size) {
-    const { x, y, z } = facts.size;
-    lines.push(card ? `${plain[0]}: at rest ${x} wide, ${y} high and ${z} deep, in the file's own units` : `${plain[0]}: ${x} m wide (x), ${y} m high (y), ${z} m deep (z), its lowest place at y ${facts.lowest}`);
-    lines.push(`${facts.triangles} triangles, ${facts.materials} materials${facts.paintedCorners ? ', painted corners' : ''}, ${facts.pictures.length} pictures, ${facts.openEdges} open edges, left and right ${Math.round(facts.alike['left and right'] * 100)}% alike`);
+    const { x, y, z } = facts.size, [first, second] = measures(plain[0], facts);
+    lines.push(card ? `${plain[0]}: at rest ${x} wide, ${y} high and ${z} deep, in the file's own units` : first, second);
     lines.push(`parts: ${facts.parts.slice(0, 12).map((p) => `${p.name} (${p.triangles})`).join(', ')}${facts.parts.length > 12 ? `, and ${facts.parts.length - 12} more` : ''}`);
     if (sheet) lines.push(`sheet: ${sheet}`);
     unchecked.push(card ? `whether the front on the sheet is its front, and whether it is what you wanted: look at it${card.faces ? '' : '. Its feet don\'t show which way it faces, so +z is assumed, as in the kit. If the sheet shows another side as its front, say so on its actor, for example: fox.front = kit.vec3(0.0, 0.0, -1.0)'}` : 'whether the front looks to -z and whether it is what you wanted: look at the sheet');

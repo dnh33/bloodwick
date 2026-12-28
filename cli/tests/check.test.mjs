@@ -1,6 +1,7 @@
 // orc check with the test game, whole and broken in each way it knows. Needs the tools and the browser.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { plainNumbers } from '../lib/check.mjs';
 import { game, says } from './kit.mjs';
 import { link } from './windows.mjs';
 
@@ -56,6 +57,11 @@ test('types and syntax: file, line, and what Blood says to do', async () => {
   assert.match(c.json.problems[0].where, /^game\/z\.blood:/, JSON.stringify(c.json.problems));
   assert.match(c.json.problems[0].fix, /check again before you mend anything below: .* may only follow from this/, JSON.stringify(c.json.problems));
   assert.ok(says(c.json, /^game\/a\.blood:2$/, /lost/), JSON.stringify(c.json.problems));
+});
+
+test('numbers in a failed unit test are written as a person writes them', () => {
+  assert.equal(plainNumbers('assert failed a#1f2e+3 (game/a_tests.blood:12), 1.50000000e+00 != 9.99000000e+02'), 'assert failed a#1f2e+3 (game/a_tests.blood:12), 1.5 != 999');
+  assert.equal(plainNumbers('-2.50000000e-01 >= 1.00000001e-01, 443846 >= 420000'), '-0.25 >= 0.100000001, 443846 >= 420000');
 });
 
 test('--tests: the unit tests alone, without a picture and without the plays', async () => {

@@ -125,7 +125,7 @@ async function look(stage, { game, play, eyes, width, height, count, film, plain
   const missing = () => { const missed = judged.filter((j) => !j.ok); if (missed.length) lines.push(`On the way ${missed.length} expected things did not come true; orc play says which.`); };
   let png = null, look = null;
   if (!film && !count) {
-    const several = eyes.length > 1 || moments.length > 1, looks = [], { dir, name, ext } = path.parse(file);
+    const several = eyes.length > 1 || moments.length > 1, looks = [], told = new Set(), { dir, name, ext } = path.parse(file);
     for (const until of moments.length ? moments : [play ? Infinity : STEPS]) {
       // In pieces, so that a long play doesn't look like one that hangs.
       while (step < until && !over) if (!await go(Math.min(300, until - step))) return finish();
@@ -138,6 +138,13 @@ async function look(stage, { game, play, eyes, width, height, count, film, plain
         const to = several ? path.join(dir, `${name}-${(step / STEPS).toFixed(2)}s${eyes.length > 1 ? `-${eye ? `camera${eyes.slice(0, i + 1).filter(Boolean).length}` : 'eyes'}` : ''}${ext}`) : file;
         fs.writeFileSync(to, png);
         look = await stage.colours(plain ? png : await stage.bare());
+        // The words are the same for every camera. One whose numbers run on is told once.
+        if (!plain && !i) for (const t of await stage.overrun()) {
+          const key = t.says.replace(/\d+/g, '0');
+          if (told.has(key)) continue;
+          told.add(key);
+          hints.push({ where: several ? short(game, to) : `the picture after ${step} steps`, what: `the words ${JSON.stringify(t.says.length > 60 ? `${t.says.slice(0, 57)}...` : t.says)} run ${t.over} out of ${t.box ? 'the box they begin in' : 'the picture'}`, fix: `${t.box ? 'Make the box wider, the letters smaller or the words shorter' : 'Move them, or make them smaller or shorter'}. It is measured in hundredths of the picture's shorter side, as the game writes it.` });
+        }
         const empty = emptiness(last, look);
         if (empty) empties.push({ where: several ? short(game, to) : `the picture after ${step} steps`, ...empty });
         looks.push({ file: short(game, to), step, seconds: round(step / STEPS), camera: last.camera, drawn: last.drawn, look, numbers: last.numbers });

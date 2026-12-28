@@ -344,3 +344,16 @@ test('a game that doesn\'t build is not opened', async () => {
     assert.equal((await g.orc('open', '--port', '80', '--json')).code, 2);
   } finally { g.end(); }
 });
+
+test('without JavaScript the page says so, in the middle, and otherwise nobody sees it', async () => {
+  const browser = await launch(), page = new URL('../web/index.html', import.meta.url).href;
+  try {
+    const off = await (await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 700 } })).newPage(), on = await browser.newPage();
+    await off.goto(page);
+    assert.match(await off.locator('body').innerText(), /can’t start here\s+It needs JavaScript.*Safari 26 or newer/s);
+    const { x, y, width, height } = await off.locator('noscript h1').boundingBox();
+    assert.ok(Math.abs(x + width / 2 - 195) < 3 && y > 200 && y + height < 500, JSON.stringify({ x, y, width, height }));
+    await on.goto(page);
+    assert.doesNotMatch(await on.locator('body').innerText(), /JavaScript/);
+  } finally { await browser.close(); }
+});

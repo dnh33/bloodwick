@@ -13,6 +13,8 @@ const LOOKS = 7;
 
 /** Plays it here and now. { verdict, problems, judged, steps, numbers, watched, inputs, seconds } */
 async function playHere(game, module, play, beat, { name, watch = [], every = STEPS, auto = 0 } = {}) {
+  /** Reads a file, and says before that it is being loaded: loading has a limit of its own. */
+  const load = (file) => { Atomics.store(beat, 1, 1); parentPort.postMessage({ file }); return files.read(file); };
   const problems = [], watched = [], inputs = [], files = reader(game), at = (line) => (line ? `${name}:${line}` : name);
   const done = (verdict, more) => {
     problems.push(...files.problems());
@@ -46,8 +48,9 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     let text = '', numbers = {};
     for (let n = 0; ; n++) {
       Atomics.store(beat, 0, n + 1);
-      await one.settle(files.read);
-      await two.settle(files.read);
+      await one.settle(load);
+      await two.settle(load);
+      Atomics.store(beat, 1, 0);
       // The very first picture is shown before the first step.
       if (!n) readWords(two.words());
       text = one.numbersText();
@@ -78,7 +81,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     }
     // Once more at the very end, where the last step's picture would show.
     // It may want a file that nothing asked for before.
-    if (!problems.length) { two.draw(640, 360, 1); same(one.numbersText()); await two.settle(files.read); }
+    if (!problems.length) { two.draw(640, 360, 1); same(one.numbersText()); await two.settle(load); }
     for (const [name, { step, why }] of one.unheard) problems.push({ where: why === 'form' ? 'orc_heard' : `the sound ${name}`, ...({
       __proto__: null,
       number: { what: `it was asked for in step ${step} with a loudness, pitch, place or reach that is infinite or no number`, fix: 'Something was divided by 0 there. The page leaves such a sound out.' },
@@ -103,22 +106,32 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
 /** Seconds that one step may take. A good one takes less than a hundredth; the rest is for a busy computer. */
 // A game with many large models needs a while before its first step on a computer without a graphics card.
 const PATIENCE = Number(process.env.ORC_STEP_PATIENCE) || 15;
+/** Seconds for loading: reading and unpacking all files that the game asks for at once, for both games. A busy computer may need long for large ones;
+ *  who gives a step longer than that gives loading as long. */
+const LOADING = Math.max(60, PATIENCE);
 
 /** The same in a thread. { verdict, problems, judged, steps, numbers, watched, inputs, memory } */
-export function runPlay(game, module, play, options) {
-  const beat = new Int32Array(new SharedArrayBuffer(4));
+export function runPlay(game, module, play, { patience = PATIENCE, loading = LOADING, ...options }) {
+  // Which step it is, and whether files are being loaded for it.
+  const beat = new Int32Array(new SharedArrayBuffer(8)), asked = new Set();
+  let at = '';
   const worker = new Worker(new URL(import.meta.url), { workerData: { game, module, play, options, beat }, stdout: false });
   return new Promise((done, fail) => {
-    let last = -1, still = 0;
+    let last = '', still = 0;
     const watch = setInterval(() => {
-      const now = Atomics.load(beat, 0);
+      const step = Atomics.load(beat, 0), loads = Atomics.load(beat, 1) === 1, now = `${step} ${loads}`;
       still = now === last ? still + 1 : 0;
       last = now;
-      if (still < PATIENCE) return;
+      if (still < (loads ? loading : patience)) return;
       worker.terminate();
-      done({ verdict: 'fail', steps: Math.max(0, now - 1), judged: [], watched: [], inputs: [], numbers: null, problems: [{ where: options.name, what: `step ${now} did not end within ${PATIENCE} seconds`, fix: 'Look for a loop that never ends in what the game does then.' }] });
+      const problem = loads
+        ? { what: `the game's files were not loaded within ${loading} seconds: it was at assets/${at}, and had asked for ${asked.size} so far`, fix: 'The computer may be busy with something else: try again when it is quiet. If it stays so, make the largest files in assets/ smaller, or look at what the game does with a file that has come.' }
+        : { what: `step ${step} did not end within ${patience} seconds`, fix: 'Look for a loop that never ends in what the game does then.' };
+      done({ verdict: 'fail', steps: Math.max(0, step - 1), judged: [], watched: [], inputs: [], numbers: null, problems: [{ where: options.name, ...problem }] });
     }, 1000);
-    worker.on('message', ({ result, stop }) => (stop ? fail(stopped(stop.what, stop.fix)) : done(result)));
+    worker.on('message', ({ file, result, stop }) => {
+      if (file) { at = file; asked.add(file); } else if (stop) fail(stopped(stop.what, stop.fix)); else done(result);
+    });
     worker.on('error', fail);
     worker.on('exit', () => clearInterval(watch));
   });

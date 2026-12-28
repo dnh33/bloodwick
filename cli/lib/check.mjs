@@ -128,6 +128,9 @@ async function pictures(game, bytes) {
   } finally { await stage.close(); }
 }
 
+/** Blood writes 1.5 as 1.50000000e+00, and nobody finds 999 in 9.99000000e+02: the same numbers as one writes them. */
+export const plainNumbers = (text) => text.replace(/(?<![\w.])-?\d\.\d+e[+-]\d+(?!\w)/g, (n) => String(Number(n)));
+
 async function unitTests(game) {
   const r = await runBlood(['--json', 'test', 'game'], { cwd: game });
   if (r.code === 0) return [];
@@ -135,7 +138,7 @@ async function unitTests(game) {
   try { choices = JSON.parse(r.out).choices ?? []; } catch { /* then it did not come to testing */ }
   const failed = choices.filter((c) => c.refusal || !['Complete', undefined].includes(c.observation?.stop)).map((c) => {
     const said = (c.refusal || c.observation.detail || c.observation.stop).split('\nbacktrace:')[0].trim(), at = /\b([\w./-]+\.blood):(\d+)/.exec(said);
-    return { ...(at && { where: `${at[1]}:${at[2]}` }), what: `the unit test "${c.name.replace(/^game\./, '')}" failed: ${said.replace(/^blood (trap|failure): /, '').replace(/ in game:\S+/, '').replaceAll('\n', ', ')}`, fix: 'Either the game is wrong or the test expects the wrong thing.' };
+    return { ...(at && { where: `${at[1]}:${at[2]}` }), what: `the unit test "${c.name.replace(/^game\./, '')}" failed: ${plainNumbers(said.replace(/^blood (trap|failure): /, '').replace(/ in game:\S+/, '').replaceAll('\n', ', '))}`, fix: 'Either the game is wrong or the test expects the wrong thing.' };
   });
   return failed.length ? failed : fromBlood(game, r);
 }

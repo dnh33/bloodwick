@@ -49,6 +49,30 @@ test('one picture: the square in the middle, the air around it, the words on top
   assert.ok(bare.code === 0 && without.length < png.length * 0.8 && near(await colour(without, 0.5, 0.5), SQUARE), `${without.length} of ${png.length}`);
 });
 
+test('words that run out of their box or out of the picture are named, and those that fit are not', async () => {
+  const written = [
+    'box tl 3 3 40 9 1 000000aa', 'text tl 5 5 5 ffffffff fits ${g.x}',
+    'box tl 3 20 20 9 1 000000aa', 'text tl 5 22 5 ffffffff left and far too long', 'text tl 5 22 5 ffffff00 nobody sees this one, long as it is',
+    'box tr 3 3 20 9 1 000000aa', 'text tr 5 5 5 ffffffff right and far too long',
+    'box c 0 30 20 9 1 000000aa', 'text c 0 30 5 ffffffff middle and far too long',
+    'box tl 3 40 40 6 1 101418aa', 'box tl 3 40 8 6 1 ff0000ff', 'text tl 4 40.5 4 ffffffff on a bar',
+    'text tl 170 60 5 ffffffff over the edge',
+    'box tl 3 70 10 7 1 000000aa', 'text tl 13 71 5 ffffffff beside its key, and long', 'box tr 3 70 10 7 1 000000aa', 'text tr 13 71 5 ffffffff beside the other key', 'text tl 5 71 5 ffffffff             ',
+    // Out of both: its box ends at 150, and the picture at 177.8, far apart, so that the two numbers can't be taken for each other.
+    'box tl 145 85 5 7 1 000000aa', 'text tl 145.5 86 5 ffffffff both, and far enough',
+  ];
+  const h = game(({ swap }) => swap('game/web.blood', '"box tl 3 3 40 9 1 000000aa\\ntext tl 5 5 5 ffffffff place ${g.x}\\ntext b 0 4 6 ffcc00ff <b>not bold</b>\\n"', `"${written.join('\\n')}\\n"`));
+  try {
+    const { code, json } = await h.orc('see', '--at', '10', '--at', '20', '--size', '640x360', '--json'), told = (json.hints ?? []).map((x) => x.what);
+    assert.equal(code, 0, JSON.stringify(json));
+    assert.deepEqual(told.map((t) => /^the words "(\w+).* run [\d.]+ out of (the box|the picture)/.exec(t)?.slice(1).join(' ')), ['left the box', 'right the box', 'middle the box', 'over the picture', 'both the picture'], JSON.stringify(told));
+    const both = / run ([\d.]+) /.exec(told.at(-1))[1];
+    assert.ok(both > 0.3 && both < 27, `${both}: out of the picture, and not out of its box, which ends 27.8 before it`);
+    assert.equal((await h.orc('see', '--no-words', '--size', '640x360', '--json')).json.hints, undefined);
+  } finally { h.end(); }
+  assert.equal((await g.orc('see', '--size', '640x360', '--json')).json.hints, undefined, 'the test game\'s own words fit');
+});
+
 test('after a play the square is where the play brought it, and the same call gives the same picture', async () => {
   const a = await g.orc('see', 'win', '--at', '30', '--size', '640x360', '--out', 'a.png', '--json'), b = await g.orc('see', 'win', '--at', '30', '--size', '640x360', '--out', 'b.png', '--json');
   assert.equal(a.json.numbers.x, 1.875);

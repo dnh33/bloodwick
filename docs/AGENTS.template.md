@@ -52,7 +52,7 @@ The folder began as a whole game: code, models, plays that passed. If yours is a
 1. Let go of its plays before you change the rules: `orc play --forget plays/*.play`, then delete those files. `plays/kept.json` is orc's own list of the plays that passed; never write into it. A play that is gone but still on that list makes `orc check` fail.
 2. Keep `game/web.blood` and `game/package.blood`. Read the other files in `game/`, then write yours in their place, a few at a time, so that `orc check --quick` stays green.
 3. Delete what your game doesn't load from `assets/`, and its line under "What it began from" in `CREDITS.md`. What you keep keeps its line.
-4. Make your own `win.play` and `lose.play` as soon as the game can be won and lost. Nobody writes a win by hand in a game that is steered: write `auto()` in `game.blood`, a simple player that wins, and let `orc play --auto --write plays/win.play` record it. Put your `expect` lines at its end.
+4. Make your own `win.play` and `lose.play` as soon as the game can be won and lost. Nobody writes a win by hand in a game that is steered: write `auto()` in `game.blood`, a simple player that wins, and let `orc play --auto --write plays/win.play` record it. Put your `expect` lines at its end, and a `wait 3s` behind them if the end picture comes later.
 
 ## Looks
 

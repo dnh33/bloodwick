@@ -15,7 +15,7 @@ orc play --forget FILE...
   orc plays it twice to be sure. A play that passed is kept: orc check plays it again from then on. --forget ends that.
   --watch score,ship.x   shows these numbers every second, or every --every steps
   --auto                 the game's own simple player plays until the game is won or lost, 5 minutes at most
-  --write FILE           writes what it did as a play. Written again, it keeps the expect lines that you put at its end
+  --write FILE           writes what it did as a play. Written again, it keeps the expect and wait lines that you put at its end
 What a play can say:
   seed 7                                  hold thrust+left 60             (60 steps are a second; 1s is the same)
   wait 2s                                 hold thrust 60 look 90 0        (degrees right and up, over that time)
@@ -73,9 +73,11 @@ export async function play(argv) {
   const plays = named.auto ? [] : plain.map((f) => loadPlay(game, f));
 
   return inLine(game, 'orc play', async () => {
+    const { own, ...bad } = before(game, named.write);
+    if (!own) return bad;
     const { module, problems } = await build(game);
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so nothing was played.'] };
-    if (named.auto) return byItself(game, module, { watch, every, most: named.for ? time(named.for, 'for') : 5 * 60 * STEPS, seed: BigInt(named.seed ?? 1), level: LEVELS[named.level ?? 'medium'], write: named.write });
+    if (named.auto) return byItself(game, module, { watch, every, most: named.for ? time(named.for, 'for') : 5 * 60 * STEPS, seed: BigInt(named.seed ?? 1), level: LEVELS[named.level ?? 'medium'], write: named.write, own });
     const all = [], lines = [], wrong = [], list = kept(game);
     for (const p of plays) {
       const bad = badLines(p);
@@ -97,22 +99,31 @@ export async function play(argv) {
 }
 
 const TITLE = 'Written by orc play --auto';
-/** The expect lines that somebody put at the end of a play which --auto wrote, to keep them when it is written again. One that was written by hand,
- *  or changed in the middle, would be lost. */
+/** The expect and wait lines that somebody put at the end of a play which --auto wrote, to keep them when it is written again. One that was written by
+ *  hand, or changed in the middle, would be lost. --auto itself ends with `expect state = ...`, so a wait is somebody's own only behind that. */
 function added(file, name) {
   if (!fs.existsSync(file)) return [];
   if (!fs.statSync(file).isFile()) throw stopped(`${name} is a folder`, 'Name a file: --write plays/auto.play');
   const text = fs.readFileSync(file, 'utf8'), another = 'Give --write another name, or delete the file first.';
   if (!text.startsWith(`# ${TITLE}`)) throw stopped(`${name} was not written by --auto, and it would be lost`, another);
-  const lines = text.split(/\r?\n/), said = lines.map((l) => l.replace(/(^|\s)#.*$/, '').trim()), end = said.findLastIndex((l) => l && !l.startsWith('expect '));
-  if (said.slice(0, end + 1).some((l) => /^(expect|until) /.test(l))) throw stopped(`${name} has lines of yours between its steps, and they would be lost`, another);
-  return lines.slice(end + 1).filter((l) => l.trim() && !/^\s*expect state = (menu|playing|won|lost)\s*$/.test(l));
+  const lines = text.split(/\r?\n/), said = lines.map((l) => l.replace(/(^|\s)#.*$/, '').trim().replace(/\s+/g, ' ')), state = /^expect state = (menu|playing|won|lost)$/;
+  const first = said.findIndex((l) => /^(expect|until) /.test(l)), wait = first < 0 ? -1 : said.findIndex((l, i) => i > first && l.startsWith('wait '));
+  // With a wait behind it, the first expect has to be the end that --auto wrote itself: else that wait may be one of its own steps.
+  if (first >= 0 && (said.slice(first).some((l) => l && !/^(expect|wait) /.test(l)) || (wait >= 0 && !/^expect state = (won|lost)$/.test(said[first])))) throw stopped(`${name} has lines of yours between its steps, and they would be lost`, another);
+  const from = said.slice(0, first < 0 ? lines.length : first).findLastIndex(Boolean) + 1;
+  // Its own end is written anew. Behind a wait, all the others are somebody's.
+  return lines.slice(from).filter((l, i) => l.trim() && !(wait >= 0 ? from + i === first : state.test(said[from + i])));
 }
 
-async function byItself(game, module, { watch, every, most, seed, level, write }) {
+/** What is kept of the file that --auto writes to, or the answer when a line of it can't be read. Asked before the game is built. */
+function before(game, write) {
   const own = write ? added(path.resolve(write), short(game, path.resolve(write))) : [], unread = readPlay(own.join('\n')).wrong;
   // Said before anything is played: a line that can't be read would be passed over in silence.
   if (unread.length) return { verdict: 'fail', problems: unread.map((w) => ({ where: `${short(game, path.resolve(write))}: ${own[w.line - 1].trim()}`, what: w.what, fix: w.fix })), lines: ['Nothing was played or written.'] };
+  return { own };
+}
+
+async function byItself(game, module, { watch, every, most, seed, level, write, own }) {
   const r = await runPlay(game, module, { seed, level, orders: [], wrong: [] }, { name: 'the game\'s own player', watch, every, auto: most });
   const state = r.numbers?.state, problems = [...r.problems];
   const lines = [`${r.steps} steps (${clock(r.steps)}): ${state ?? 'stopped'}`, ...table(r.watched)];

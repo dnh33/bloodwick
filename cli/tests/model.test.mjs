@@ -108,6 +108,24 @@ test('the command: a sheet, exit codes, and what nobody looked at', () => {
   assert.equal(orc().code, 2);
 });
 
+test('--measure: many at once, without the engine and without a browser, and it says that nobody has seen them', () => {
+  const empty = path.join(at, 'no-tools'), run = (...a) => { const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'model', '--measure', ...a, '--json'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_HOME: empty } }); return { code: r.status, json: JSON.parse(r.stdout) }; };
+  fs.writeFileSync(path.join(at, 'fine.glb'), glb([good]));
+  fs.writeFileSync(path.join(at, 'torn.glb'), 'no');
+  fs.writeFileSync(path.join(at, 'boned.glb'), glb([good], (j) => { j.skins = [{ joints: [0] }]; }));
+  const one = run('fine.glb'), kestrel = path.join(models, 'kestrel.glb');
+  assert.equal(one.code, 0, JSON.stringify(one.json));
+  assert.deepEqual([one.json.models[0].size, one.json.sheet], [measure(readGlb(glb([good]))).facts.size, undefined]);
+  assert.match(one.json.unchecked[0], /with --measure nobody has seen it/);
+  const all = run('fine.glb', 'torn.glb', 'boned.glb', kestrel);
+  assert.deepEqual([all.code, all.json.models.map((m) => m.verdict)], [1, ['pass', 'fail', 'void', 'pass']], JSON.stringify(all.json.problems));
+  assert.ok(has(all.json.problems, /^torn\.glb$/, /./) && all.json.problems.length === 1 && all.json.unchecked.some((u) => /^boned\.glb: with bones/.test(u)), JSON.stringify(all.json));
+  assert.deepEqual(all.json.models[3].size, { x: 2.4, y: 0.691, z: 2.1 });
+  assert.equal(run('boned.glb').code, 2, 'only bones: that is no pass');
+  assert.deepEqual([run().code, run('none.glb').code, run('fine.glb', '--out', 'x.png').code], [2, 2, 2]);
+  assert.ok(!fs.existsSync(empty), 'nothing was fetched, built or kept');
+});
+
 test('a model the engine can\'t read is a fault, in the engine\'s own words', () => {
   fs.writeFileSync(path.join(at, 'bones.glb'), glb([good], (j) => { j.nodes[0].matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; }));
   const r = orc('bones.glb');

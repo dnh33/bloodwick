@@ -44,10 +44,14 @@ For those who change the engine: whoever changes something that a game notices w
 - `p.closeup = .Some(kit.Closeup { at, radius })` names a place, such as a face or a hand, on which the shadows of the strongest flames are worked out finely: two flames on high, one on medium, none on low.
 - In a room the pictures of a model are read a little finer than before, so that small marks on it stay sharp from afar and where the light is worked out smaller than the screen.
 - Skin keeps its colour where a light stands high over it, where it turned grey, and only the edge of the shade glows. Hair shines less, about as a path tracer draws the same strands.
+- `orc model --measure FILE.glb FILE.glb` only measures, many models at once and in a moment, without the engine and without a browser. It says that nobody has seen them.
+- `orc see` names words that run out of the box they begin in, or out of the picture, and by how much. It measures them where they are drawn, with the real letters.
 - Figures have faces: `g.man.shape("smile", 0.8)` brings a shape key of the figure's file, softly and on top of its clip, `shape_in` does it as fast as you say, for a mouth that follows a voice, and `g.man.blinks(["blink"])` lets it blink by itself (`kit/README.md`, "Figures"). `orc check` tells of a shape that no figure's file has. For those who pose figures themselves: `figure.Act` has `shapes`, and `figure.Body` has `lacks_shape`.
 - `kit.spring(at)` and `kit.spring3(at)` follow a goal with weight: they start softly, never jump and don't swing past it from rest.
 - Figures and faces stay clear while they move: the painter now knows where each point of a figure, of a changing shape (`bends`) and of what sways was in the picture before. Up to now it took a figure for one that stands still, and a face for one that never changes, and smeared both. The shutter of a film draws them out by the same measure. Whoever paints figures with their own pipelines gets it with `figure.Crew.new_moving` and `Crew.was_slot`.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
+- `p.words.width(5.0, "text")` tells how wide a text comes out, so that a box can be made to fit it: `p.words.width(5.0, says) ?? 60.0`. Before, games could only guess, and words ran out of their boxes.
+- `shaded: false` on a `kit.Thing`: the shadows of others don't fall on it, neither the sun's nor those of a flame. For a sea of clouds below the game, which looked like snow with the sharp shadows of what floats above it. Without it everything is as before.
 
 ### Mended
 
@@ -55,10 +59,18 @@ For those who change the engine: whoever changes something that a game notices w
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.
 - A model with a normal picture could show bright and black blotches where a lamp only grazed it: there its own shape decides now, not the picture.
 - The effects of rooms, flames, smoky air and a film's lens, and the shapes of models that bend, took about 200 MB of the graphics card's memory on `high` in a window of 1920 x 1080, also in a game that uses none of them. Now each takes its place when a picture first uses it.
+- `orc publish --one-file` tells of the engine's surfaces that it leaves out only where the game may want one.
+- `CREDITS.md` of both starters says that "nothing by others" is about the game's own files, and Sun Court's says which ten models have pictures in them.
+- Without JavaScript a game's page says what is missing. Before, it stayed black.
+- `orc upgrade` says, where it finds nothing to do, that a newer orc may be out and how to get it.
+- `orc play --auto --write` also keeps `wait` lines that you put behind the end of the play, and what you expect after them, and it looks at the file before it builds the game.
+- `orc check` writes the numbers of a failed unit test as one writes them, 1.5 and 999 instead of 1.50000000e+00 and 9.99000000e+02.
+- `orc check`, `orc play` and `orc publish` give loading a game's files 60 seconds of its own and say so when that isn't enough, with the file it was at. Until now it counted as a part of the first step, so that large models on a busy computer were called a loop that never ends after 15 seconds. A step still has its 15 seconds.
 - `orc check` shows mistakes of form first, and says when names that are missing elsewhere may only follow from them: one wrong bracket could stand in the middle of thirty other messages.
 - `AGENTS.md` of a game says that files are read one at a time, because many agents' tools cut a long output off, and a file above 30 KB in parts.
 - `docs/blood.md` and `kit/README.md` show how a small helper for an own shape is written: as a `fn` beside it, because a closure kept in a `let` cannot use the local values of the function around it.
 - `AGENTS.md` of a game says how a failed unit test shows its values, and what to tell a person about a game that looks with the mouse: click the picture first, and Escape gives the mouse back.
+- `docs/looks.md` says when words need a dark box behind them: over anything bright or busy. Before, it told games to use none at all, and white words on clouds could hardly be read.
 
 ## 0.1.1 (2026-12-28)
 

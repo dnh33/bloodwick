@@ -48,6 +48,13 @@ test('published: the folder has every surface, the one file only those that the 
   assert.ok(fs.existsSync(g.file('publish/assets/engine/surfaces/moss.glb')));
 });
 
+test('one file: surfaces that were left out are told only where the game may want one', async () => {
+  // One name in game/, another in a package beside it.
+  const says = ({ swap, write }) => { swap(BLOOD, 'namespace game\n', 'namespace game\n// a wall of Sand\n'); write('world/court.blood', 'namespace world\n// a roof of Moss\n'); }, model = ({ write }) => { write('assets/wall.glb', 'nobody asks for it'); write('CREDITS.md', '- assets/wall.glb: Jo Doe, CC0\n'); };
+  const told = await Promise.all([made(), made(says), made(model)].map(async (g) => { const { code, json } = await g.orc('publish', '--one-file', '--json'); assert.equal(code, 0, JSON.stringify(json.problems)); return (json.hints ?? []).map((h) => /surfaces are left out.*: (.*)$/.exec(h.what)?.[1]).filter(Boolean); }));
+  assert.deepEqual(told, [[], ['moss, sand'], ['moss, sand, stone']]);
+});
+
 test('one file: a surface that was left out is missed in silence, and the game goes on', async () => {
   // Far on the left it wants a second one, and neither the first visit nor a kept play gets there.
   const g = made(wants('engine/surfaces/stone.glb'), ({ swap }) => swap(BLOOD, '    if g.x >= 3.0 {', '    if g.x <= -2.0 && g.wants.len() == 2 { g.wants.push("engine/surfaces/moss.glb") }\n    if g.x >= 3.0 {'));

@@ -35,6 +35,7 @@ test('it shows first and changes nothing: files, what the game has to change, wh
     const none = await e.orc('g', ['upgrade']);
     assert.equal(none.code, 0, none.said);
     assert.ok(!('engine' in none.json), 'there is nothing to do');
+    assert.match(none.json.unchecked[0], /^whether a newer orc is out: this one can't know\. ./);
     fs.appendFileSync(e.in('g', 'AGENTS.md'), 'Mine.\n');
     const before = e.all('g');
     e.release({ version: '0.2.0', kit: KIT, log: '### Breaks\n- `kit.pace` is `1 / 16`.\n', more: { 'kit/old.blood': null, 'kit/new.blood': 'namespace kit\n', 'docs/AGENTS.template.md': '# AGENTS.md\n\nNew rules\n', 'kit/example/game/web.blood': '// newer\n' } });

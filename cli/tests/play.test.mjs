@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { inLine } from '../lib/line.mjs';
+import { build } from '../lib/project.mjs';
+import { runPlay } from '../lib/run.mjs';
+import { readPlay } from '../web/play.js';
 import { game, says } from './kit.mjs';
 
 const g = game(({ write }) => {
@@ -62,15 +65,27 @@ test('--auto wins, and what it writes down wins again', async () => {
   fs.writeFileSync(at, `${first}# mine\nexpect x > 0\n`);
   const again = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
   assert.deepEqual([again.code, g.read('plays/auto.play').toString()], [0, `${first}# mine\nexpect x > 0\n`], JSON.stringify(again.json.problems));
+  // Also a wait, for the picture that comes a while after the win, and what is expected then.
+  const later = `${first}expect x > 0\nwait 0.5s   # the end picture\nexpect state = won\n`;
+  fs.writeFileSync(at, later);
+  const waited = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
+  assert.deepEqual([waited.code, g.read('plays/auto.play').toString()], [0, later], JSON.stringify(waited.json));
   fs.writeFileSync(at, `${first}expect x < -5\n`);
   const wrong = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
   assert.ok(wrong.code === 1 && /x < -5/.test(JSON.stringify(wrong.json.problems)) && !/decimals/.test(JSON.stringify(wrong.json.problems)), JSON.stringify(wrong.json.problems));
   // One that somebody wrote, or changed in the middle, isn't lost.
-  for (const text of ['hold right 48\nexpect state = won\n', first.replace('hold right 48', 'hold right 20\nexpect x > 0\nhold right 28'), `${first}until x > 0 within 1s\n`]) {
+  for (const text of ['hold right 48\nexpect state = won\n', first.replace('hold right 48', 'hold right 20\nexpect x > 0\nhold right 28'), `${first}until x > 0 within 1s\n`, `${first}wait 5\nhold right 5\n`, first.replace('expect state = won', 'expect x > 0\nwait 5\nexpect state = won'),
+    first.replace('expect state = won', 'expect state = playing\nwait 15\nexpect state = won'), first.replace('expect state = won', 'expect x > 0\nexpect state = won\nwait 15\nexpect state = won'),
+    first.replace('hold right 48', 'hold right 20\nexpect\tx > 0\nhold right 28')]) {
     fs.writeFileSync(at, text);
     const no = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
     assert.deepEqual([no.code, g.read('plays/auto.play').toString()], [2, text], JSON.stringify(no.json));
   }
+  // The file is looked at before anything is built: here the game doesn't build at all.
+  fs.writeFileSync(g.file('game/broken.blood'), 'namespace game\npub fn no( {\n');
+  const early = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
+  fs.rmSync(g.file('game/broken.blood'));
+  assert.ok(early.code === 2 && /lines of yours/.test(JSON.stringify(early.json)), JSON.stringify(early.json));
   // A line that can't be read is told, and the file stays as it is.
   fs.writeFileSync(at, `${first}expect x == 5\n`);
   const odd = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
@@ -93,6 +108,19 @@ test('a step that never ends is stopped', async () => {
       assert.ok(says(json, /hang/, new RegExp(`did not end within ${seconds} seconds`)), JSON.stringify(json.problems));
     }
   } finally { say(set); h.end(); }
+});
+
+test('loading that takes long has a limit of its own and is not called a loop', async () => {
+  // Its file never comes to an end, and a step may take only one second here.
+  const h = game(({ swap }) => swap('game/web.blood', 'if ok != 0 && bytes.len() > 0 { g.got += 1 }', 'while ok != 0 && bytes.len() > 0 { g.got = g.got ^ bytes.len().to_u32() }'));
+  try {
+    const { module } = await build(h.at), r = await runPlay(h.at, module, readPlay('wait 3\nexpect x = 0\n'), { name: 'slow', patience: 1, loading: 3 });
+    assert.equal(r.verdict, 'fail');
+    assert.equal(r.problems.length, 1);
+    assert.match(r.problems[0].what, /files were not loaded within 3 seconds: it was at assets\/colours\.txt, and had asked for 1 so far/);
+    assert.match(r.problems[0].fix, /computer may be busy/);
+    assert.doesNotMatch(r.problems[0].what + r.problems[0].fix, /step|loop/);
+  } finally { h.end(); }
 });
 
 test('two at once in one folder wait for each other and both pass', async () => {

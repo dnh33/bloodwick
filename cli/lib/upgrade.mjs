@@ -180,7 +180,7 @@ export async function upgrade(argv) {
     const it = plan(game, said.anyway), here = thisEngine();
     if (it.problems) return refused(it.problems);
     const { fit, had, small, aside } = it, { changed, added, gone } = fit, news = changesSince(had?.version), many = changed.length + added.length + gone.length + Object.keys(small).length;
-    if (!many && numbers(had?.version) && compare(had.version, VERSION) >= 0) return { verdict: 'pass', from: had.version, to: VERSION, lines: [`The game has the same engine as this orc, ORC BLOOD ${named(here)}. There is nothing to do.`], unchecked: ['the game itself: orc check does that'] };
+    if (!many && numbers(had?.version) && compare(had.version, VERSION) >= 0) return { verdict: 'pass', from: had.version, to: VERSION, lines: [`The game has the same engine as this orc, ORC BLOOD ${named(here)}. There is nothing to do.`], unchecked: [`whether a newer orc is out: this one can't know. ${newer()}`, 'the game itself: orc check does that'] };
     if (said.yes) return doIt(game, it, said, onStop);
     return {
       verdict: 'pass', from: had?.version ?? null, to: VERSION, engine: { changed, added, gone }, others: Object.keys(small), leaves: aside.map(({ file, why }) => ({ file, why })), changes: news.map(({ head, text }) => ({ head, text })),
