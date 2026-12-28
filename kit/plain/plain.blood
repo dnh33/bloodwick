@@ -846,9 +846,10 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     // only where nothing else is
     p.out.use_pipeline(PIPELINES + SKY)
     p.out.draw(3, 1, 0, 0)
-    p.out.end_pass()
 
-    if picture.sea is .Some(s) && s.level < c.at.y {
+    let waters = if picture.sea is .Some(s) { s.level < c.at.y } else { false }
+    if waters {
+        p.out.end_pass()
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_pipeline(PIPELINES + SEA)
         p.out.use_group(0, FRAME_GROUP)
@@ -856,20 +857,23 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(2, DEPTH_GROUP)
         p.out.use_group(3, OPEN_GROUPS + turn)
         p.out.draw(3, 1, 0, 0)
-        p.out.end_pass()
     }
     if !panes.is_empty() {
-        // glass after all that is solid and after the water, for one sees them through it
-        p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
+        // glass after all that is solid and after the water, for one sees them through it. Without water the pass of the light goes on
+        if waters {
+            p.out.end_pass()
+            p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
+        }
         p.out.use_pipeline(PIPELINES + GLASS)
         p.out.use_group(0, FRAME_GROUP)
         p.out.use_group(1, p.light.group())
         p.out.vertices(1, THINGS, 0)
         p.out.use_group(3, OPEN_GROUPS + turn)
         for d in panes { p.draw_seen(d, d.count, balls, eye, true) }
-        p.out.end_pass()
     }
-    if picture.air.thick > 0.0 && e.air > 0 {
+    p.out.end_pass()
+    let dusty = picture.air.thick > 0.0 && e.air > 0
+    if dusty {
         p.out.pass(2, [render.ColorTarget { texture: DUSTS, clear: black }], .None)
         p.out.use_pipeline(MORE + 100 + DUST)
         p.out.use_group(0, FRAME_GROUP)
@@ -877,16 +881,24 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(2, DUST_GROUPS + turn)
         p.out.draw(3, 1, 0, 0)
         p.out.end_pass()
-        p.layer(DUSTY, LIGHT, [FRAME_GROUP, DUSTY_GROUP], .None)
     }
-    if smoke + sparks > 0 {
-        p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
-        p.out.use_group(0, FRAME_GROUP)
-        p.out.use_group(1, p.light.group())
-        p.out.use_group(2, DEPTH_GROUP)
-        p.out.vertices(0, SPRITES, 0)
-        if smoke > 0 { p.out.use_pipeline(PIPELINES + SMOKE) ; p.out.draw(6, smoke, 0, 0) }
-        if sparks > 0 { p.out.use_pipeline(PIPELINES + SPARK) ; p.out.draw(6, sparks, 0, smoke) }
+    // what the air adds, and the smoke and the sparks over it, in one pass onto the light
+    if dusty || smoke + sparks > 0 {
+        p.out.pass(if smoke + sparks > 0 { 1 } else { 2 }, [render.ColorTarget { texture: LIGHT }], .None)
+        if dusty {
+            p.out.use_pipeline(MORE + 100 + DUSTY)
+            p.out.use_group(0, FRAME_GROUP)
+            p.out.use_group(1, DUSTY_GROUP)
+            p.out.draw(3, 1, 0, 0)
+        }
+        if smoke + sparks > 0 {
+            p.out.use_group(0, FRAME_GROUP)
+            p.out.use_group(1, p.light.group())
+            p.out.use_group(2, DEPTH_GROUP)
+            p.out.vertices(0, SPRITES, 0)
+            if smoke > 0 { p.out.use_pipeline(PIPELINES + SMOKE) ; p.out.draw(6, smoke, 0, 0) }
+            if sparks > 0 { p.out.use_pipeline(PIPELINES + SPARK) ; p.out.draw(6, sparks, 0, smoke) }
+        }
         p.out.end_pass()
     }
 
