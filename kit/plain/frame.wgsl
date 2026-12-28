@@ -25,13 +25,19 @@ struct Frame {
   // two for each lamp: its place and reach, its light and how big it is
   lamps: array<vec4f, 32>,
   // --- the indoor painter
+  // for each lamp: which shadow cube it has (-1 none), and how large its flame is
+  lamp_more: array<vec4f, 16>,
+  // where the middle of each cube is, and how near it begins
+  cubes: array<vec4f, 4>,
   // the camera of the picture before, for places relative to its own eye, and this one, both without the shake
   before: mat4x4f,
   steady: mat4x4f,
   // how far the eye moved since, and the number of the picture (0: there is none before it)
   moved: vec4f,
-  // how far this picture is shifted, in clip space
+  // how far this picture is shifted, in clip space; z: pixels of a shadow cube's side
   shake: vec4f,
+  // x: looks into a shadow
+  work: vec4f,
   // width and height of the screen, and one divided by each
   screen: vec4f,
 }

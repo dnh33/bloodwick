@@ -130,6 +130,71 @@ fn part(uv: vec2f) -> vec4f {
 }
 "#
 
+pub const CUBE_WGSL: str = r#"// Looking into the six sides around a point, and what a lamp's flame throws of shadow. Whoever takes this in has `lamp_depths`
+// (texture_depth_2d_array) and `lamp_sampler` (sampler_comparison). Behind frame.wgsl. After a change: node kit/plain/make-shader.mjs
+
+// Where a way meets the cube: its place on the side, which side, and how far it goes along the side's middle.
+fn cube_side(v: vec3f) -> vec4f {
+  let a = abs(v);
+  if (a.x >= a.y && a.x >= a.z) { return vec4f(v.z * sign(v.x) / a.x, v.y / a.x, select(1.0, 0.0, v.x > 0.0), a.x); }
+  if (a.y >= a.z) { return vec4f(v.x * sign(v.y) / a.y, v.z / a.y, select(3.0, 2.0, v.y > 0.0), a.y); }
+  return vec4f(-v.x * sign(v.z) / a.z, v.y / a.z, select(5.0, 4.0, v.z > 0.0), a.z);
+}
+// Metres to the first thing that way, along the middle of its side.
+fn first_in(cube: u32, v: vec3f) -> vec2f {
+  let c = cube_side(v);
+  let size = frame.shake.z;
+  let at = vec2i(clamp((c.xy * vec2f(0.5, -0.5) + 0.5) * size, vec2f(0.0), vec2f(size - 1.0)));
+  let d = textureLoad(lamp_depths, at, cube * 6u + u32(c.z), 0);
+  return vec2f(select(1e6, frame.cubes[cube].w / d, d > 0.0), c.w);
+}
+fn passes(cube: u32, v: vec3f, slack: f32) -> f32 {
+  let c = cube_side(v);
+  return textureSampleCompareLevel(lamp_depths, lamp_sampler, c.xy * vec2f(0.5, -0.5) + 0.5, cube * 6u + u32(c.z), frame.cubes[cube].w / (c.w * (1.0 - slack)));
+}
+
+// How much of the flame a point sees. The flame has a size: what stands near a wall has a sharp shadow there, and what stands near
+// the flame a wide soft one.
+fn lamp_shadow(cube: u32, place: vec3f, n: vec3f, size: f32, turn: f32, looks: i32) -> f32 {
+  let out_ = place - frame.cubes[cube].xyz;
+  let far = max(length(out_), 0.0001);
+  let texel = 2.0 * far / frame.shake.z;
+  let tilt = saturate(dot(n, -out_ / far));
+  let v = out_ + n * texel * (0.9 + 2.2 * (1.0 - tilt));
+  let mid = v / far;
+  let t = normalize(cross(mid, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(mid.y) > 0.9)));
+  let b = cross(mid, t);
+  let facing = dot(mid, n);
+  var way = vec2f(cos(turn), sin(turn));
+  // first: how far away is what stands between?
+  let wide = clamp(size * (1.0 / 0.10 - 1.0 / far), 0.0, 0.16);
+  var sum = 0.0;
+  var many = 0.0;
+  let first = max(looks * 2 / 3, 4);
+  for (var i = 0; i < first; i++) {
+    let r = sqrt((f32(i) + 0.5) / f32(first)) * wide;
+    let d = mid + (t * way.x + b * way.y) * r;
+    let along = clamp(facing / min(dot(d, n), -0.02), 0.75, 1.15);
+    let there = first_in(cube, d * far * along);
+    if (there.x < there.y * 0.992 - texel) { sum += there.x / there.y * far * along; many += 1.0; }
+    way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
+  }
+  if (many < 0.5) { return 1.0; }
+  let stands = max(sum / many, 0.01);
+  let soft = clamp(size * (far - stands) / (far * stands), 1.6 / frame.shake.z, 0.20);
+  var lit = 0.0;
+  for (var i = 0; i < looks; i++) {
+    let r = sqrt((f32(i) + 0.5) / f32(looks)) * soft;
+    let d = mid + (t * way.x + b * way.y) * r;
+    // on along the surface, or a slope would lie in its own shadow
+    let along = clamp(facing / min(dot(d, n), -0.02), 0.75, 1.15);
+    lit += passes(cube, d * far * along, 0.004 + soft * 0.03);
+    way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
+  }
+  return lit / f32(looks);
+}
+"#
+
 pub const DEVELOP_WGSL: str = r#"// Light becomes colours of the screen: glow and exposure, then the tone curve, and a little darker towards the corners, so that
 // the eye stays in the middle. Behind frame.wgsl and tone.wgsl. After a change: node kit/plain/make-shader.mjs
 
@@ -436,13 +501,19 @@ struct Frame {
   // two for each lamp: its place and reach, its light and how big it is
   lamps: array<vec4f, 32>,
   // --- the indoor painter
+  // for each lamp: which shadow cube it has (-1 none), and how large its flame is
+  lamp_more: array<vec4f, 16>,
+  // where the middle of each cube is, and how near it begins
+  cubes: array<vec4f, 4>,
   // the camera of the picture before, for places relative to its own eye, and this one, both without the shake
   before: mat4x4f,
   steady: mat4x4f,
   // how far the eye moved since, and the number of the picture (0: there is none before it)
   moved: vec4f,
-  // how far this picture is shifted, in clip space
+  // how far this picture is shifted, in clip space; z: pixels of a shadow cube's side
   shake: vec4f,
+  // x: looks into a shadow
+  work: vec4f,
   // width and height of the screen, and one divided by each
   screen: vec4f,
 }
@@ -640,6 +711,17 @@ fn heavens(way: vec3f, with_stars: bool) -> vec3f {
   if (frame.tone.z > 0.0 && frame.more.x <= 0.0) { light = with_streaks(light, way, smoothstep(0.0, 0.22, frame.tone.z)); }
   if (frame.tone.z > 0.0) { light = with_clouds(light, way, frame.tone.z); }
   return light;
+}
+"#
+
+pub const LAMPSHADE_WGSL: str = r#"// The shadow of a lamp: one side of the cube around it. Behind frame.wgsl and bend.wgsl. After a change: node kit/plain/make-shader.mjs
+
+@group(1) @binding(0) var<uniform> side: mat4x4f;
+
+@vertex fn vs(@builtin(vertex_index) vertex: u32, @location(0) corner: vec3f, @location(1) normal: vec3f, @location(4) shine: vec4f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f,
+  @location(10) much: vec4f, @location(11) more: vec4f, @location(12) how: vec4f) -> @builtin(position) vec4f {
+  let c = vec4f(bent(vertex, corner, normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
+  return side * vec4f(dot(x, c), dot(y, c), dot(z, c), 1.0);
 }
 "#
 
@@ -1422,6 +1504,9 @@ pub const THING_WGSL: str = r#"// The things. Behind frame.wgsl, the sun's funct
 @group(3) @binding(1) var soft_: sampler;
 // what a mirror sees, blurred more in each smaller size (around.wgsl)
 @group(3) @binding(2) var around: texture_2d<f32>;
+// what stands between the lamps and it (cube.wgsl)
+@group(3) @binding(3) var lamp_depths: texture_depth_2d_array;
+@group(3) @binding(4) var lamp_sampler: sampler_comparison;
 
 // A file says at most 1 for a light; this is what it means.
 const MADE_TO_SHINE = 4.0;
@@ -1526,31 +1611,40 @@ fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
   return max(ambient_light(s, view) * cool + better * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
+// A number for each dot of the picture, another in every picture.
+fn grain_at(at: vec2f) -> f32 {
+  let p = at + 5.588238 * (frame.moved.w % 64.0);
+  return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
+}
 // Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief,
 // and how steep a lamp has to stand for all of the relief to show.
-fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f {
-  // what a lamp gives to paint and what it mirrors in it are kept apart
+// Paint and what it mirrors in a lamp are kept apart and softened near it. `at`: where in the picture it is.
+fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, at: vec2f) -> vec3f {
   var given = vec3f(0.0);
   var glint = vec3f(0.0);
   var bare = s;
   bare.albedo = s.albedo * s.metallic;
+  let turn = grain_at(at) * 6.2831853;
+  let looks = i32(frame.work.x);
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];
     let way = lamp.xyz - place;
     let far = length(way);
     // it ends softly at its reach
     let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
+    if (left <= 0.0) { continue; }
     let light = frame.lamps[i * 2u + 1u];
-    // a big one is never nearer than its own size
-    if (left > 0.0) {
-      let to_lamp = way / max(far, 0.001);
-      let come = light.rgb * left * left / (far * far + light.w * light.w + 0.15);
-      // near a lamp a face is fully lit at the least tilt. Where the light only grazes it the relief would be nothing but bright
-      // and black blotches, so there the even face decides
-      let along = dot(even.xyz, to_lamp);
-      given += come * max(mix(along, dot(s.normal, to_lamp), smoothstep(0.0, even.w, along)), 0.0) / PI;
-      glint += direct_light(bare, view, to_lamp, come);
-    }
+    let more = frame.lamp_more[i];
+    let to_lamp = way / max(far, 0.001);
+    let along = dot(even.xyz, to_lamp);
+    let come = light.rgb * left * left / (far * far + light.w * light.w + 0.15);
+    var open = 1.0;
+    if (more.x >= 0.0) { open = lamp_shadow(u32(more.x), place, even.xyz, more.y, turn + f32(i), looks); }
+    if (open <= 0.0) { continue; }
+    // near a lamp a face is fully lit at the least tilt. Where the light only grazes it the relief would be nothing but
+    // bright and black blotches, so there the even face decides
+    given += come * open * max(mix(along, dot(s.normal, to_lamp), smoothstep(0.0, even.w, along)), 0.0) / PI;
+    glint += direct_light(bare, view, to_lamp, come * open);
   }
   // close to a lamp an eye gets used to it: paint keeps its colour and never gets brighter than a third of sunlight, and only
   // what is mirrored may shine. A coloured lamp is a little white too, or red paint would be black beside it
@@ -1628,18 +1722,18 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
     let tint = clamp(-p.surface.y * paint.a, 0.0, 1.0);
     s.metallic = 0.0;
     s.occlusion = 1.0;
-    let painted = lit(s, even, view, p.place, shade);
+    let painted = lit(s, even, view, p.place, shade, p.at.xy);
     s.albedo = vec3f(0.0);
     // a pane as rough as can be is no glass but ink or shadow in the air: it mirrors nothing, however near the lamp
     let glassy = 1.0 - smoothstep(0.90, 0.98, p.surface.x * more.g);
-    let mirror = lit(s, even, view, p.place, shade);
+    let mirror = lit(s, even, view, p.place, shade, p.at.xy);
     let bare = mirror * glassy;
     let flat_on = (0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0)) * glassy;
     let cover = max(tint + (1.0 - tint) * flat_on, 1e-4);
     return vec4f(min(in_haze((mix(bare, max(painted - mirror * (1.0 - glassy), vec3f(0.0)), 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
   }
   // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
-  let c = lit(s, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
+  let c = lit(s, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35), p.at.xy);
   // brighter than this the card has no number for
   return vec4f(min(in_haze(c + shine_of_its_own, p.place), vec3f(20000.0)), 1.0);
 }

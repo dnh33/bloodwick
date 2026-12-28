@@ -51,6 +51,8 @@ priv const AROUND_GROUPS: u32 = 110
 /// How large it is on each level, and how many sizes of it there are: 32 with 4, 64 with 5, 128 with 6.
 priv fn around_size(level: u32) -> u32 { 32 << level }
 priv fn around_sizes(level: u32) -> u32 { 4 + level }
+/// Pixels of a side of a lamp's cube.
+priv fn cube_size(level: u32) -> u32 { if level == 0 { 384 } else if level == 1 { 640 } else { 1024 } }
 /// Pictures of models and their groups, one after the other.
 priv const PICTURES: u32 = 100000
 
@@ -75,6 +77,14 @@ priv const POSE_BYTES: u64 = 75497472
 /// Its end holds the joints of this picture, three rows each, and before them those of the picture before.
 priv const BONE_BYTES: u64 = 65536
 priv const MOST_BONES: u64 = 1365
+/// Shadows of lamps: six layers for each of four.
+priv const CUBES: u32 = 130
+priv const CUBE_LAYOUT: u32 = 131
+priv const NEARER: u32 = 132
+priv const CUBE_SIDES: u32 = 140
+priv const CUBE_GROUPS: u32 = 170
+priv const MOST_CUBES: u64 = 4
+priv const CUBE_NEAR: f32 = 0.012
 // These go by the size of the picture.
 priv const KEPT: u32 = 224
 /// Two of each, for the picture before is now in the one and now in the other.
@@ -87,11 +97,12 @@ priv const DEVELOP_GROUPS: u32 = 256
 priv const SETTLE_LAYOUT: u32 = 274
 // Shaders from here, and pipelines a hundred further on.
 priv const MORE: u32 = 300
+priv const LAMPSHADE: u32 = 0
 priv const SETTLE: u32 = 7
 priv const DEVELOP: u32 = 9
 priv const PRINT: u32 = 10
 
-priv const FRAME_BYTES: u64 = 960
+priv const FRAME_BYTES: u64 = 1296
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 176
@@ -157,7 +168,13 @@ struct Painter {
     bones_were: std.bytes.Bytes
     eye: kit.Vec3 = kit.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
     matrix: [f32; 16] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    cubes: Vec<Cube>
+    /// Pictures so far.
+    count: u32 = 0
 }
+/// The shadows around one lamp: where it stands in the world, which side is drawn next, and in which picture it was last wanted.
+@derive(Copy)
+priv struct Cube { at: kit.Vec3, next: u32, last: u32, whole: bool }
 /// A thing as a ball around it, seen from the eye: which mesh, and which of the things.
 @derive(Copy)
 struct Ball { at: kit.Vec3, r: f32, casts: bool }
@@ -165,7 +182,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = .Some(lens.Occlusion.new(LENS, mut out))
-    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], balls: [], poses: [], were: [], bones_were: std.bytes.Bytes.with_capacity(0) }
+    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], balls: [], poses: [], were: [], bones_were: std.bytes.Bytes.with_capacity(0), cubes: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -187,7 +204,14 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.texture(id, 1, 1, 1, 1, .Rgba8, render.SAMPLED)
         p.out.write_texture(id, 0, 0, 1, 1, 4, color)
     }
-    p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture])
+    p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture, .DepthArray, .CompareSampler])
+    p.out.texture(CUBES, cube_size(level), cube_size(level), 6 * MOST_CUBES.to_u32(), 1, .Depth32, render.SAMPLED | render.TARGET)
+    p.out.sampler(NEARER, true, false, .Some(.GreaterEqual), 1)
+    p.out.layout(CUBE_LAYOUT, [.Uniform])
+    for i in 0..6 * MOST_CUBES.to_u32() {
+        p.out.buffer(CUBE_SIDES + i, 64, render.UNIFORM)
+        p.out.group(CUBE_GROUPS + i, CUBE_LAYOUT, [(.Uniform, CUBE_SIDES + i)])
+    }
     p.out.layout(SETTLE_LAYOUT, [.Texture, .Texture, .DepthTexture, .Texture, .Sampler])
     p.out.texture(AROUND, around_size(level), around_size(level), 1, around_sizes(level), .Rgba16Float, render.SAMPLED | render.TARGET)
     for n in 0..around_sizes(level) {
@@ -195,10 +219,11 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL$BEND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL)] {
+    for (n, wgsl) in [(THING, "$FRAME_WGSL$BEND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$CUBE_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL)] {
         p.out.shader(SHADERS + n, wgsl)
     }
-    for (n, wgsl) in [(SETTLE, "$FRAME_WGSL$SETTLE_WGSL"), (DEVELOP, "$FRAME_WGSL$TONE_WGSL$DEVELOP_WGSL"), (PRINT, "$FRAME_WGSL$PRINT_WGSL")] {
+    for (n, wgsl) in [(LAMPSHADE, "$FRAME_WGSL$BEND_WGSL$LAMPSHADE_WGSL"),
+        (SETTLE, "$FRAME_WGSL$SETTLE_WGSL"), (DEVELOP, "$FRAME_WGSL$TONE_WGSL$DEVELOP_WGSL"), (PRINT, "$FRAME_WGSL$PRINT_WGSL")] {
         p.out.shader(MORE + n, wgsl)
     }
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
@@ -208,6 +233,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(PIPELINES + THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
     p.out.pipeline(PIPELINES + GLASS, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
     if before { p.out.pipeline(PIPELINES + FORM, render.Pipeline { shader: SHADERS + FORM, layouts: [FRAME_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) }) }
+    p.out.pipeline(MORE + 100 + LAMPSHADE, render.Pipeline { shader: MORE + LAMPSHADE, layouts: [FRAME_LAYOUT, CUBE_LAYOUT], slots: [corner.clone(), thing.clone()], depth: .Some(.Greater), cull: 0, has_fragment: false })
     p.out.pipeline(PIPELINES + SKY, render.Pipeline { shader: SHADERS + SKY, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0 })
     p.out.pipeline(PIPELINES + SHADE, render.Pipeline { shader: SHADERS + SHADE, layouts: [FRAME_LAYOUT, p.light.cast_layout()], slots: [corner, thing], depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     p.out.pipeline(PIPELINES + MIRROR, render.Pipeline { shader: SHADERS + MIRROR, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], cull: 0 })
@@ -273,6 +299,9 @@ struct Ease {
     /// 0 plain surfaces, 1 with relief, 2 with all of it.
     detail: f32
     lamps: u64
+    /// Lamps that throw shadows, and how many of these are drawn whole for every picture.
+    cubes: u64
+    whole: u64
     /// Looks into a shadow.
     looks: u32
 }
@@ -288,10 +317,10 @@ fn Ease.plain(e: Ease, level: u64) -> Ease {
     out
 }
 priv const EFFORTS: [Ease; 4] = [
-    Ease { scale: 0.62, detail: 1.0, lamps: 6, looks: 5 },
-    Ease { scale: 0.72, detail: 2.0, lamps: 8, looks: 8 },
-    Ease { scale: 1.0, detail: 2.0, lamps: 12, looks: 12 },
-    Ease { scale: 1.0, detail: 2.0, lamps: 16, looks: 20 },
+    Ease { scale: 0.62, detail: 1.0, lamps: 6, cubes: 1, whole: 1, looks: 5 },
+    Ease { scale: 0.72, detail: 2.0, lamps: 8, cubes: 2, whole: 1, looks: 8 },
+    Ease { scale: 1.0, detail: 2.0, lamps: 12, cubes: 3, whole: 1, looks: 12 },
+    Ease { scale: 1.0, detail: 2.0, lamps: 16, cubes: 4, whole: 4, looks: 20 },
 ]
 /// What is left of the size when the computer can't keep up. It begins on the fourth.
 priv const SHRUNK: [f32; 6] = [0.5, 0.58, 0.67, 0.77, 0.88, 1.0]
@@ -361,8 +390,8 @@ priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) 
         p.out.group(KEPT_GROUPS + n, ONE_LAYOUT, [(.Texture, KEPT + n), (.Sampler, SMOOTH)])
         p.out.group(DEVELOP_GROUPS + n, FINISH_LAYOUT, [(.Texture, KEPT + n), (.Texture, GLOW_VIEWS), (.Sampler, SMOOTH)])
     }
-    p.out.group(OPEN_GROUP, SEEN_LAYOUT, [(.Texture, WHITE), (.Sampler, SMOOTH), (.Texture, AROUND)])
-    p.out.group(SEEN_GROUP, SEEN_LAYOUT, [(.Texture, sky), (.Sampler, SMOOTH), (.Texture, AROUND)])
+    p.out.group(OPEN_GROUP, SEEN_LAYOUT, [(.Texture, WHITE), (.Sampler, SMOOTH), (.Texture, AROUND), (.DepthArray, CUBES), (.CompareSampler, NEARER)])
+    p.out.group(SEEN_GROUP, SEEN_LAYOUT, [(.Texture, sky), (.Sampler, SMOOTH), (.Texture, AROUND), (.DepthArray, CUBES), (.CompareSampler, NEARER)])
     p.out.group(DEPTH_GROUP, DEPTH_LAYOUT, [(.DepthTexture, DEPTH)])
     p.out.group(COLORS_GROUP, ONE_LAYOUT, [(.Texture, COLORS), (.Sampler, SMOOTH)])
 }
@@ -492,7 +521,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let c = picture.camera
     for i in 0..picture.lamps.len() {
         let l = picture.lamps[i]
-        if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite()) { p.says("Lamp number $i of the picture has a place, reach or brightness that is infinite or none at all (NaN). Something was divided by 0.") }
+        if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.flame.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness or flame that is infinite or none at all (NaN). Something was divided by 0.") }
     }
     let plain = std.num.min(level, 2).to_u64()
     let e = EFFORTS[if picture.effort <= 3 { picture.effort.to_u64() } else { plain }]
@@ -514,9 +543,12 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.turn = 1 - p.turn
     let turn = p.turn
 
-    let lamps = lamps_of(picture, p.shines, others.lights(), e.lamps)
-    let v = View { lamps: lamps.clone(), moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
-        before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows }
+    let flames: Vec<f32> = []
+    let lamps = lamps_of(picture, p.shines, others.lights(), e.lamps, mut flames)
+    let (more, cubes, sides) = p.shadows_of(lamps, flames, c, e)
+    let v = View { lamps: lamps.clone(), more, cubes, moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
+        before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows,
+        cube: cube_size(level).to_f32() }
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
     if !frame_bytes(mut frame, picture, e, v) {
         p.says("The camera, the light or a setting of the picture is infinite or none at all (NaN). Something was divided by 0 in `draw` or in what it reads.")
@@ -621,6 +653,21 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.end_pass()
     }
 
+    // where the lamps don't come
+    for s in sides {
+        let look = Look { at: s.at, ahead: SIDE_AHEAD[s.side.to_u64()], up: SIDE_UP[s.side.to_u64()], right: SIDE_AHEAD[s.side.to_u64()].cross(SIDE_UP[s.side.to_u64()]), wide: 1.0, high: 1.0, reach: s.reach }
+        let b = std.bytes.Bytes.with_capacity(64)
+        let _ = put(mut b, look.matrix(CUBE_NEAR))
+        p.out.write_buffer(CUBE_SIDES + s.layer, 0, b.view_of())
+        p.out.pass(0, [], .Some(render.DepthTarget { texture: CUBES, layer: s.layer, clear: .Some(0.0) }))
+        p.out.use_group(0, FRAME_GROUP)
+        p.out.use_group(1, CUBE_GROUPS + s.layer)
+        p.out.use_pipeline(MORE + 100 + LAMPSHADE)
+        if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
+        for d in draws { if d.casting > 0 { p.draw_seen(d, d.casting, balls, look, false) } }
+        p.out.end_pass()
+    }
+
     let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
     let edge = (c.lens * 0.5).tan()
     let eye = Look { at: kit.Vec3 {}, ahead: c.ahead, up: c.up, right: c.right(), wide: edge * aspect * 1.02, high: edge * 1.02, reach: 1.0e6 }
@@ -708,6 +755,9 @@ priv fn tidy(v: f32) -> f32 { if v.is_finite() { v } else { 0.0 } }
 /// What the shaders are told beside the picture itself.
 struct View {
     lamps: Vec<f32>
+    /// Four numbers for each lamp, and four for each cube of shadows.
+    more: Vec<f32>
+    cubes: Vec<f32>
     moved: kit.Vec3
     number: u32
     before: [f32; 16]
@@ -716,15 +766,71 @@ struct View {
     high: f32
     screen: (f32, f32)
     glows: u32
+    cube: f32
 }
 /// Somebody who looks: from where, seen from the eye, and as wide and high as he sees one metre ahead.
 @derive(Copy)
 struct Look { at: kit.Vec3, ahead: kit.Vec3, up: kit.Vec3, right: kit.Vec3, wide: f32, high: f32, reach: f32 }
+priv fn axis(x: f32, y: f32, z: f32) -> kit.Vec3 { kit.Vec3 { x, y, z } }
+priv const SIDE_AHEAD: [kit.Vec3; 6] = [kit.Vec3 { x: 1.0, y: 0.0, z: 0.0 }, kit.Vec3 { x: -1.0, y: 0.0, z: 0.0 }, kit.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, kit.Vec3 { x: 0.0, y: -1.0, z: 0.0 }, kit.Vec3 { x: 0.0, y: 0.0, z: 1.0 }, kit.Vec3 { x: 0.0, y: 0.0, z: -1.0 }]
+priv const SIDE_UP: [kit.Vec3; 6] = [kit.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, kit.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, kit.Vec3 { x: 0.0, y: 0.0, z: 1.0 }, kit.Vec3 { x: 0.0, y: 0.0, z: 1.0 }, kit.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, kit.Vec3 { x: 0.0, y: 1.0, z: 0.0 }]
+fn Look.matrix(l: Look, near: f32) -> [f32; 16] {
+    let (r, u, a, o) = (l.right, l.up, l.ahead, l.at)
+    [r.x, u.x, 0.0, a.x, r.y, u.y, 0.0, a.y, r.z, u.z, 0.0, a.z, -r.dot(o), -u.dot(o), near, -a.dot(o)]
+}
 fn Look.sees(l: Look, b: Ball) -> bool {
     let v = b.at.minus(l.at)
     let z = v.dot(l.ahead)
     if z < -b.r || v.length() - b.r > l.reach { return false }
     v.dot(l.right).abs() <= z * l.wide + b.r * (1.0 + l.wide * l.wide).sqrt() && v.dot(l.up).abs() <= z * l.high + b.r * (1.0 + l.high * l.high).sqrt()
+}
+@derive(Copy)
+priv struct Side { layer: u32, side: u32, at: kit.Vec3, reach: f32 }
+/// Which lamps throw shadows, and which sides of them are drawn for this picture.
+priv fn Painter.shadows_of(mut p: Painter, lamps: [f32], flames: [f32], c: kit.Camera, e: Ease) -> (Vec<f32>, Vec<f32>, Vec<Side>) {
+    let more: Vec<f32> = []
+    let sides: Vec<Side> = []
+    while p.cubes.len() < MOST_CUBES { p.cubes.push(Cube { at: kit.vec3(1.0e9, 0.0, 0.0), next: 0, last: 0, whole: false }) }
+    p.count += 1
+    let used: u64 = 0
+    let taken: [bool; 4] = [false, false, false, false]
+    for i in 0..flames.len() {
+        let which: f32 = -1.0
+        if flames[i] > 0.0 && used < e.cubes {
+            let at = kit.vec3(lamps[i * 8], lamps[i * 8 + 1], lamps[i * 8 + 2]).plus(c.at)
+            // the one it had, or the one that nobody wanted for longest
+            let (best, near) = (0u64, 1.0e18f32)
+            for k in 0..MOST_CUBES {
+                if taken[k] { continue }
+                let d = p.cubes[k].at.minus(at).length()
+                let cost = if d < 0.35 { d } else { 1000.0 + p.cubes[k].last.to_f32() }
+                if cost < near { best = k ; near = cost }
+            }
+            taken[best] = true
+            let k = p.cubes[best]
+            let same = k.whole && k.at.minus(at).length() < 0.0015
+            // what is nearest to the eye, and what moves, is drawn whole
+            let all = !same || used < e.whole
+            if !same { k.at = at }
+            for n in 0..if all { 6u32 } else { 2 } {
+                let s = (k.next + n) % 6
+                sides.push(Side { layer: best.to_u32() * 6 + s, side: s, at: k.at.minus(c.at), reach: lamps[i * 8 + 3] })
+            }
+            k.next = (k.next + 2) % 6
+            k.last = p.count
+            k.whole = true
+            p.cubes[best] = k
+            which = best.to_f32()
+            used += 1
+        }
+        for f in [which, flames[i], 0.0, 0.0] { more.push(f) }
+    }
+    let cubes: Vec<f32> = []
+    for k in p.cubes {
+        let at = if k.whole { k.at.minus(c.at) } else { kit.Vec3 {} }
+        for f in [at.x, at.y, at.z, CUBE_NEAR] { cubes.push(f) }
+    }
+    (more, cubes, sides)
 }
 @derive(Copy)
 priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32 }
@@ -884,9 +990,10 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View) -> bool
         nebula.x, nebula.y, nebula.z, (v.lamps.len() / 8).to_f32(),
         wide, high, 1.0 / wide, 1.0 / high,
         water.x, water.y, water.z, sea.waves.clamp(0.0, 1.0), sea.level - c.at.y, if p.sea.is_some() { 1.0 } else { 0.0 }, sea.clear.clamp(0.05, 1000.0), 0.0,
-    ]) && put(mut b, v.lamps) && put(mut b, Vec.filled(LAMPS * 8 - v.lamps.len(), 0.0f32)) && put(mut b, v.before) && put(mut b, steady) && put(mut b, [
-        v.moved.x, v.moved.y, v.moved.z, v.number.to_f32(), sx, sy, 0.0, 0.0,
-        v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
+    ]) && put(mut b, v.lamps) && put(mut b, Vec.filled(LAMPS * 8 - v.lamps.len(), 0.0f32)) && put(mut b, v.more) && put(mut b, Vec.filled(LAMPS * 4 - v.more.len(), 0.0f32))
+        && put(mut b, v.cubes) && put(mut b, v.before) && put(mut b, steady) && put(mut b, [
+        v.moved.x, v.moved.y, v.moved.z, v.number.to_f32(), sx, sy, v.cube, 0.0,
+        e.looks.to_f32(), 0.0, 0.0, 0.0, v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
     ])
 }
 priv fn halton(n: u32, base: u32) -> f32 {
@@ -899,16 +1006,16 @@ priv fn halton(n: u32, base: u32) -> f32 {
     out
 }
 /// A light as the shader takes it: how far it reaches, what a white wall one metre away gets, and how big it is.
-struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32 }
+struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32, flame: f32 = 0.0 }
 /// The lamps that count most for what the camera sees, eight numbers each: place and reach, light and size. What glows is a
 /// lamp too, whether the game says so or not.
-fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> { lamps_of(p, shines, [], most) }
+fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> { let flames: Vec<f32> = [] ; lamps_of(p, shines, [], most, mut flames) }
 /// `more`: the lights of others.
-fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> Vec<f32> {
+fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut flames: Vec<f32>) -> Vec<f32> {
     let all: Vec<Light> = []
-    for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0 }) } }
+    for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, flame: l.flame.clamp(0.0, 1.0) }) } }
     for t in p.things { glowing(t, shines, mut all) }
-    for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size }) }
+    for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, flame: l.flame }) }
     let weighed: Vec<(f32, u64)> = []
     for i in 0..all.len() {
         let l = all[i]
@@ -924,6 +1031,7 @@ fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> V
         let l = all[weighed[k].1]
         let at = l.at.minus(p.camera.at)
         for v in [at.x, at.y, at.z, l.reach, l.light.x, l.light.y, l.light.z, l.size] { out.push(v) }
+        flames.push(l.flame)
     }
     out
 }

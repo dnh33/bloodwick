@@ -21,6 +21,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Things that the camera can't see are no longer drawn, so the triangle counts that the tools report are lower.
 - `kit.Thing` has `bends`, how much of each of a model's first eight shape keys, and `sways`, how far what is loose on it moves by itself. Loose is what the alpha of the model's corner colours says (`kit/README.md`, "What bends by the game's numbers").
 - A model with a skeleton can be posed by the game: push one `kit.Bone` for each joint into `p.bones` and give the thing `bones: .Some(first)`. 1365 joints in one picture at most.
+- `p.flame(at, color, reach, bright, size)`, or `flame` of a `kit.Lamp`, is a lamp that throws shadows. The ones that count most do: one on low, two on medium, three on high. Figures throw none, and `p.lamp` is as it was.
 
 ### Mended
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.
