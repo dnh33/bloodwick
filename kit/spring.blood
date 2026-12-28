@@ -43,6 +43,8 @@ pub fn Spring3.follow(mut s: Spring3, goal: Vec3, half: f32) {
     s.at = goal.plus(off.plus(push.times(STEP)).times(k))
     s.speed = s.speed.minus(push.times(y * STEP)).times(k)
 }
+/// The same for a yaw: it turns to `goal` by the short way round.
+pub fn Spring.follow_yaw(mut s: Spring, goal: f32, half: f32) { s.follow(s.at + turn_between(goal, s.at), half) }
 /// Between the step before (0) and this one (1), for `draw`.
 pub fn Spring.mix(a: Spring, b: Spring, k: f32) -> Spring { Spring { at: a.at + (b.at - a.at) * k, speed: a.speed + (b.speed - a.speed) * k } }
 pub fn Spring3.mix(a: Spring3, b: Spring3, k: f32) -> Spring3 { Spring3 { at: a.at.mix(b.at, k), speed: a.speed.mix(b.speed, k) } }
