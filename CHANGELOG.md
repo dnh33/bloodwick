@@ -27,6 +27,7 @@ For those who change the engine: whoever changes something that a game notices w
 - In a room, from effort 1 on (the medium level), walls give light back to what is near them, and smooth things mirror what stands in the picture.
 - `p.air = kit.Air { thick: 0.02 }` is air that light shows in, around lamps and as shafts of the sun.
 - `p.film = kit.Film { .. }` develops the picture as film: the tone curve AgX in place of the kit's own, a little of every light strays in the glass, lamps are as strong near them as real ones (so set `exposure` and the lamps anew), there are 6, 8, 12 or 16 of them by effort, and it has `grain`, `corners`, `fringe`, `colour`, `hard` and two tints.
+- With a film, `focus` and `open` make what is nearer or farther soft and `shutter` draws out what moves, from effort 1 on.
 
 ### Mended
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.

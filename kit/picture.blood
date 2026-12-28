@@ -112,6 +112,11 @@ pub struct Room {
 pub struct Film {
     /// Whether there is a film. `Picture.new` has none.
     pub on: bool = true
+    /// Sharp at so many metres, and how wide open the lens is: 0 everything is sharp, 1 only very little.
+    pub focus: f32 = 2.5
+    pub open: f32 = 0.0
+    /// How much of the way between two pictures the shutter is open.
+    pub shutter: f32 = 0.0
     pub grain: f32 = 0.0
     pub corners: f32 = 0.0
     pub fringe: f32 = 0.0
