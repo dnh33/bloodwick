@@ -177,6 +177,7 @@ export class Game {
     const good = typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse) && Array.isArray(a.actions) && a.actions.length <= 24
       && a.actions.every((x) => /^[a-z][a-z0-9_-]*$/.test(x?.name ?? '') && Array.isArray(x.keys)) && new Set(names).size === names.length;
     if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys.');
+    if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
     return a;
   }
   /** The bits for some action names. Throws with the names there are. */

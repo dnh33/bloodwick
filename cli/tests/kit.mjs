@@ -28,4 +28,10 @@ export function game(change = () => {}) {
     end: () => throwAway(at),
   };
 }
+/** Our letters at half their width: a font that is surely another one, and none that would have to lie here. The number is how many units a letter's height has. */
+export function narrow() {
+  const b = fs.readFileSync(path.join(import.meta.dirname, '../web/letters.ttf'));
+  for (let i = 0, n = b.readUInt16BE(4); i < n; i++) if (b.toString('latin1', 12 + i * 16, 16 + i * 16) === 'head') { const at = b.readUInt32BE(20 + i * 16) + 18; b.writeUInt16BE(b.readUInt16BE(at) * 2, at); return b; }
+  throw Error('letters.ttf has no head');
+}
 export const says = (json, where, what) => json.problems.find((p) => (!where || where.test(p.where ?? '')) && what.test(p.what));

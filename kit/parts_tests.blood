@@ -90,6 +90,31 @@ impl Game for Tiny {
 test "a game tells its actions" {
     assert Tiny.about().json() == r#"{"name":"Tiny \"one\"","mouse":"look","actions":[{"name":"go","keys":["KeyW","ArrowUp"]},{"name":"jump","keys":["Space"]}]}"#
 }
+test "what a game asks for beside them comes last, and only when it asks" {
+    assert about("A").mouse(.Point).json() == r#"{"name":"A","mouse":"point","actions":[]}"#
+    assert about("A").font("a/b.ttf").json() == r#"{"name":"A","mouse":"none","actions":[],"font":"a/b.ttf"}"#
+    assert about("A").own_font().is_none() && about("A").font("b.ttf").own_font() == .Some("b.ttf")
+}
+/// Has letters of its own, and nothing else.
+struct Lettered {}
+impl Game for Lettered {
+    fn about() -> About { about("Lettered").font("own.ttf") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Lettered {} }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) {}
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+test "how wide a word is, is only told of the kit's own letters" {
+    let (ours, own) = (run<Tiny>(1, 1), run<Lettered>(1, 1))
+    // in every picture, not only in the first
+    for _ in 0..2u64 {
+        assert ours.picture(1.0).words.width(5.0, "Lamps").is_some()
+        assert own.picture(1.0).words.width(5.0, "Lamps").is_none()
+    }
+}
 fn play_tiny() -> (u64, str) {
     let r = run<Tiny>(1, 1)
     while r.game.state() == .Playing && r.steps < 1000 { r.step(r.game.auto() ?? Moves {}) }

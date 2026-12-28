@@ -50,6 +50,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.spring(at)` and `kit.spring3(at)` follow a goal with weight: they start softly, never jump and don't swing past it from rest.
 - Figures and faces stay clear while they move: the painter now knows where each point of a figure, of a changing shape (`bends`) and of what sways was in the picture before. Up to now it took a figure for one that stands still, and a face for one that never changes, and smeared both. The shutter of a film draws them out by the same measure. Whoever paints figures with their own pipelines gets it with `figure.Crew.new_moving` and `Crew.was_slot`.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
+- `.font("NAME.ttf")`: letters of the game's own for its words, from a .ttf in `assets/`, with a line in CREDITS.md as for every file. Without `.font(..)` everything is as before.
 - `p.words.width(5.0, "text")` tells how wide a text comes out, so that a box can be made to fit it: `p.words.width(5.0, says) ?? 60.0`. Before, games could only guess, and words ran out of their boxes.
 - `shaded: false` on a `kit.Thing`: the shadows of others don't fall on it, neither the sun's nor those of a flame. For a sea of clouds below the game, which looked like snow with the sharp shadows of what floats above it. Without it everything is as before.
 

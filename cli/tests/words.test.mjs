@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { webm } from '../lib/webm.mjs';
-import { readNumbers } from '../web/game.js';
+import { Game, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
 import { readWords } from '../web/words.js';
 
@@ -60,6 +60,14 @@ test('a play that is written down does the same again', () => {
 test('numbers: the rules of the contract', () => {
   assert.deepEqual(readNumbers('state won\nship.x -1.25\nok true\nwhere cave\n'), [['state', 'won'], ['ship.x', -1.25], ['ok', true], ['where', 'cave']]);
   for (const bad of ['x 1\nstate won\n', 'state winning\n', 'state won\nx nan\n', 'state won\nx 1e-5\n', 'state won\nx 1.5E+3\n', 'state won\nx 0.12345\n', 'state won\nx 1\nx 2\n', 'state won\ntwo words here\n', '']) assert.throws(() => readNumbers(bad), (e) => e.name === 'GameError' && e.fix.length > 10, bad);
+});
+
+/** What the page makes of an orc_about with `more` in it. */
+const about = (more) => Game.prototype.readAbout.call({ i: { text: () => JSON.stringify({ name: 'A', mouse: 'point', actions: [], ...more }) } });
+
+test('a font: a .ttf in assets/, and nothing else', () => {
+  assert.deepEqual([about({}).font, about({ font: 'a/own.ttf' }).font], [undefined, 'a/own.ttf']);
+  for (const font of ['../own.ttf', '/own.ttf', 'a\\own.ttf', 'own.woff2', 'own', '', 3, null]) assert.throws(() => about({ font }), (e) => e.name === 'GameError' && /has to be a \.ttf/.test(e.fix), String(font));
 });
 
 test('words: boxes and texts, and nothing else', () => {

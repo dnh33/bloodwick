@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
 import { cameras } from '../lib/see.mjs';
 import { drawings } from '../lib/stage.mjs';
-import { game, says } from './kit.mjs';
+import { game, narrow, says } from './kit.mjs';
 import { APART, WINDOWS, importable, interrupt } from './windows.mjs';
 
 const g = game(({ write }) => {
@@ -79,6 +79,21 @@ test('after a play the square is where the play brought it, and the same call gi
   assert.ok(g.read('a.png').equals(g.read('b.png')), 'two runs, one picture');
   // x 1.875, half of 360/640 each: 0.53 of half the width right of the middle
   assert.ok(near(await colour(g.read('a.png'), 0.5 + 1.875 * 0.28125 / 2, 0.5), SQUARE));
+});
+
+test('letters of the game\'s own are in the picture, and one that is missing or broken is told', async () => {
+  const own = game(({ write, swap }) => { swap('game/game.blood', '"keys": []}]}', '"keys": []}], "font": "own.ttf"}'); write('assets/own.ttf', narrow()); });
+  try {
+    const see = async () => { const { json } = await own.orc('see', '--size', '640x360', '--json'); return { json, png: own.read('.orc/see/picture.png') }; }, good = await see();
+    assert.deepEqual(good.json.problems, []);
+    fs.writeFileSync(own.file('assets/own.ttf'), 'no font');
+    const broken = await see();
+    assert.ok(says(broken.json, null, /assets\/own\.ttf can't be read as a font/), JSON.stringify(broken.json.problems));
+    fs.rmSync(own.file('assets/own.ttf'));
+    const gone = await see();
+    assert.ok(says(gone.json, /^assets\/own\.ttf$/, /not there/), JSON.stringify(gone.json.problems));
+    assert.ok(broken.png.equals(gone.png) && !broken.png.equals(good.png), 'without it the words are in our letters');
+  } finally { own.end(); }
 });
 
 test('a free camera moves the picture and not the game', async () => {

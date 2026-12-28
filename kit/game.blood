@@ -49,10 +49,15 @@ pub enum Made {
 }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)> }
+pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)> }
 
-pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, actions: [], models: [], sounds: [], tones: [] } }
+pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
+/// Letters of the game's own for `p.words`: a .ttf file below `assets/`. The kit's stay behind them, for signs that the file
+/// hasn't. CREDITS.md has to say whose it is.
+pub fn About.font(move a: About, file: str) -> About { a.font = file.clone() ; a }
+/// That file. None: the words are set in the kit's own letters, and only then does the kit know how wide one is.
+pub fn About.own_font(a: About) -> Option<str> { if a.font.is_empty() { .None } else { .Some(a.font.clone()) } }
 /// A model of the game's own: a .glb file below `assets/`. The first is `.Model(0)`. What a file has to be like stands in
 /// README.md.
 pub fn About.model(move a: About, file: str) -> About { a.models.push(file.clone()) ; a }
@@ -123,6 +128,7 @@ pub fn About.json(a: About) -> str {
         w.end_object()
     }
     w.end_array()
+    if !a.font.is_empty() { w.key("font") ; w.str(a.font) }
     w.end_object()
     w.finish()
 }
@@ -224,12 +230,15 @@ pub struct Run<G> {
     /// The step after which it was drawn, and one more: 0 is never.
     priv seen: u64
     priv wrong: str
+    /// Whether `about` names a font: then nobody here knows how wide a word is.
+    priv own_letters: bool
     /// What the last step asked to be heard.
     pub sound: Sound
 }
 
 pub fn run<G: Game>(seed: u64, level: u32) -> Run<G> {
-    Run { game: G.start(seed, level), steps: 0, before: 0, free: .None, camera: Camera { at: vec3(0.0, 5.0, 10.0) }, seen: 0, wrong: "", sound: Sound.new(G.about()) }
+    let told = G.about()
+    Run { game: G.start(seed, level), own_letters: told.own_font().is_some(), steps: 0, before: 0, free: .None, camera: Camera { at: vec3(0.0, 5.0, 10.0) }, seen: 0, wrong: "", sound: Sound.new(told) }
 }
 pub fn Run.step<G: Game>(mut r: Run<G>, now: Moves) {
     let input = now
@@ -267,6 +276,7 @@ pub fn Run.eye<G: Game>(mut r: Run<G>) -> Camera {
 /// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
 pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     let p = Picture.new()
+    p.words.own_letters = r.own_letters
     p.between = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }
     p.time = ((r.steps.to_f64() - 1.0 + p.between.to_f64()).max(0.0) * STEP.to_f64()).to_f32()
     r.game.draw(mut p)

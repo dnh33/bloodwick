@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
 import { me, opener, quoted } from '../lib/open.mjs';
-import { game } from './kit.mjs';
+import { game, narrow } from './kit.mjs';
 import { APART, WINDOWS, interrupt, link } from './windows.mjs';
 
 const ORC = path.join(import.meta.dirname, '../orc.mjs'), running = new Set();
@@ -202,6 +202,29 @@ test('on a phone it says that the game needs a keyboard, and a tap goes on', asy
     await new Promise((done) => { setTimeout(done, 500); });
     assert.match(await lost.locator('#stop').innerText(), /stopped responding/);
     assert.equal(await lost.locator('#loading').count(), 0);
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+test('letters of the game\'s own are there with its first words, and without them it begins in ours', async () => {
+  const g = game(({ write, swap }) => { swap('game/game.blood', '"keys": []}]}', '"keys": []}], "font": "own.ttf"}'); write('assets/own.ttf', narrow()); }), browser = await launch(), o = await start(g);
+  // How wide the second line is in the very first picture that has words.
+  const watch = () => addEventListener('DOMContentLoaded', () => new MutationObserver((_, me) => { const t = document.querySelectorAll('#words > .text')[1]; if (t) { window.wide = t.offsetWidth; me.disconnect(); } }).observe(document.querySelector('#words'), { childList: true }));
+  const first = async (then) => { const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), said = []; page.on('console', (m) => said.push(m.text())); await page.addInitScript(watch); await then?.(page); await page.goto(o.url); return { page, said, wide: async () => { assert.ok(await until(() => page.evaluate(() => window.wide))); return page.evaluate(() => window.wide); } }; };
+  try {
+    let go;
+    const own = await first((page) => page.route('**/assets/own.ttf', async (r) => { await new Promise((done) => { go = done; }); await r.continue(); }));
+    assert.ok(await until(() => go));
+    await new Promise((done) => { setTimeout(done, 700); });
+    assert.equal(await own.page.evaluate(() => window.wide ?? null), null, 'no words before the letters are there');
+    go();
+    const narrower = await own.wide();
+    fs.writeFileSync(g.file('assets/own.ttf'), 'no font');
+    const broken = await first(), ours = await broken.wide();
+    assert.ok(narrower < ours * 0.6, `${narrower} and ${ours}`);
+    assert.ok(broken.said.some((s) => s.includes("assets/own.ttf can't be read as a font")), broken.said.join('\n'));
+    const gone = await first((page) => page.route('**/assets/own.ttf', (r) => r.fulfill({ status: 404 })));
+    assert.equal(await gone.wide(), ours);
+    assert.ok(gone.said.some((s) => s.includes("assets/own.ttf didn't come")), gone.said.join('\n'));
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 

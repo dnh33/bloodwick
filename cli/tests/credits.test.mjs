@@ -30,6 +30,15 @@ test('sounds, models and pictures need a line, and a folder is one thing to do',
   } finally { g.end(); }
 });
 
+test('a font needs a line like every file', () => {
+  const g = game(({ write }) => write('assets/own.ttf', 'x'));
+  try {
+    assert.deepEqual(uncredited(g.at).map((p) => p.what), ['it doesn\'t say whose assets/own.ttf is']);
+    fs.writeFileSync(g.file('CREDITS.md'), '- assets/own.ttf: Jo Doe, OFL\n');
+    assert.deepEqual(uncredited(g.at), []);
+  } finally { g.end(); }
+});
+
 test('one form of line is read, by the exact path', () => {
   const of = (text, ...files) => nameless(text, files);
   for (const yes of ['made by myself', 'Jo Doe, CC-BY 4.0', 'Jo Doe, https://x.example/Fox.glb, CC0', 'author unknown, CC0', 'unknown, CC0', 'bought from a shop, artist unknown', 'von mir selbst', '太郎, CC0', 'Jo Doe, MIT licence', 'Jo Doe, CC-BY 4.0 licence', 'unknown author, public domain', 'artist not known, CC0']) for (const l of [`- assets/a.glb: ${yes}`, `* \`assets/a.glb\`: ${yes}`, `# x\n\n- assets/b.glb, assets/a.glb: ${yes}\n`]) assert.deepEqual(of(l, 'a.glb'), [], l);

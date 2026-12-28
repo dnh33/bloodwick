@@ -49,7 +49,7 @@ async function open() {
   const host = new Host(device, canvas, note);
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, words: new Words(document.querySelector('#words')) };
+  return { game, host, module, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -84,6 +84,13 @@ async function file(path) {
   // A game in one file has only those of the engine's surfaces that orc publish knew of, and it said which it left out.
   if (!(globalThis.orcInside && path.startsWith('engine/'))) note({ kind: 'file', text: `assets/${path} didn't come` });
   return null;
+}
+
+/** The game's own letters. Ours stay behind them, and take over when they don't come. */
+async function own(font) {
+  const bytes = font && await file(font);
+  if (!bytes) return;
+  try { document.fonts.add(await new FontFace('Own', bytes, { weight: '600' }).load()); } catch { note({ kind: 'file', text: `assets/${font} can't be read as a font` }); }
 }
 
 /** A phone or a tablet without a mouse has most likely no keys either. It says so before the game begins and runs its
@@ -153,7 +160,7 @@ function curtain(name) {
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, words }, cover) {
+function live({ game, host, module, letters, words }, cover) {
   const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
   const look = [0, 0], point = [0, 0];
@@ -200,6 +207,8 @@ function live({ game, host, module, words }, cover) {
   });
   let asked = 0, answered = 0;
   coming.wanted = [];
+  // Letters are waited for like the other files, or the first words would be set in ours.
+  if (game.about.font) { asked += 1; coming.wanted.push(`assets/${game.about.font}`); letters.then(() => { answered += 1; }); }
   /** Sees to files and jobs. True when there was something new. */
   const background = () => {
     const before = asked;
@@ -329,8 +338,8 @@ function live({ game, host, module, words }, cover) {
 }
 
 /** For the tools: everything happens when it is asked for, and nothing by the clock. */
-function driven({ game, host, words, module }) {
-  const settle = () => game.settle(file);
+function driven({ game, host, words, module, letters }) {
+  const settle = async () => { await letters; return game.settle(file); };
   return {
     about: game.about,
     problems,

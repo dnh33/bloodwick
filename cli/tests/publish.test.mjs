@@ -10,7 +10,7 @@ import { launch } from '../lib/browser.mjs';
 import { NOBODY } from '../lib/new.mjs';
 import { folderOf } from '../lib/tools.mjs';
 import { visit } from '../lib/visit.mjs';
-import { game, says } from './kit.mjs';
+import { game, narrow, says } from './kit.mjs';
 import { WINDOWS, below, link } from './windows.mjs';
 
 const files = (g) => fs.readdirSync(g.file('publish'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => below(g.file('publish'), path.join(e.parentPath, e.name))).sort();
@@ -147,7 +147,8 @@ test('--one-file: the whole game in one page, by a double click and inside someb
     swap('game/game.blood', '"mouse": "none"', '"mouse": "look"');
     swap('game/web.blood', '_look_x: f32', 'look_x: f32'); swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    if look_x > 0.0 { g.x += 0.5 }');
     swap('game/game.blood', '"Test square"', '"Test </script> <!-- square"');
-    write('CREDITS.md', `Made by <nobody> & friends.\n- assets/${ODD}: Jo Doe, CC0\n`); write(`assets/${ODD}`, 'x');
+    swap('game/game.blood', '"keys": []}]}', '"keys": []}], "font": "own.ttf"}'); write('assets/own.ttf', narrow());
+    write('CREDITS.md', `Made by <nobody> & friends.\n- assets/${ODD}: Jo Doe, CC0\n- assets/own.ttf: Jo Doe, OFL\n`); write(`assets/${ODD}`, 'x');
   });
   let server = null, browser = null;
   try {
@@ -172,6 +173,7 @@ test('--one-file: the whole game in one page, by a double click and inside someb
     const inner = view.frames().find((f) => f.url().endsWith('/game')), shot = () => view.screenshot(), wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
     await inner.waitForFunction(() => !document.querySelector('#loading') || !document.querySelector('#stop').hidden, null, { timeout: 60000 });
     assert.equal(await inner.evaluate(() => document.querySelector('#stop').hidden ? '' : document.querySelector('#stop').innerText), '');
+    assert.ok(await inner.evaluate(() => [...document.fonts].some((f) => f.family === 'Own' && f.status === 'loaded')), 'its own letters come out of the page too');
     await view.mouse.move(100, 100); await view.mouse.move(140, 100); await wait(300);
     const before = await shot(); await view.mouse.move(180, 100); await wait(300);
     assert.ok(before.equals(await shot()), 'before the first click the mouse turns nothing');
