@@ -1,43 +1,39 @@
 <p align="center">
-  <img src="docs/readme/header.webp" width="838" alt="ORC BLOOD: the head of an orc beside the name, on black, with blood dripping from the lower edge">
+  <img src="docs/readme/bloodwick.webp" width="838" alt="Bloodwick, a fork of Orc Blood: the name in red and bone, its letter i a burning candle, and a pale face under a hood of red wax that looks into the flame">
 </p>
 
-<h3 align="center">You say one sentence.<br>Your coding agent builds a small 3D game for the browser.</h3>
+<h3 align="center">A fork of ORC BLOOD, the game engine for coding agents,<br>with more for characters, animation, rooms, light and film.</h3>
 
 <p align="center">
-  <a href="https://blood-lang.org/"><img alt="Made with Blood" src="https://shieldcn.dev/badge/made_with-Blood-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Droplet&amp;logoColor=ff6b63"></a>
-  <a href="https://caniuse.com/webgpu"><img alt="Runs in the browser, with WebGPU" src="https://shieldcn.dev/badge/runs_in-the_browser-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Gamepad2&amp;logoColor=ff6b63"></a>
-  <a href="#from-nothing-to-a-game"><img alt="Works on Linux, Mac and Windows" src="https://shieldcn.dev/badge/works_on-Linux%2C_Mac_and_Windows-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Monitor&amp;logoColor=ff6b63"></a>
-  <a href="#what-doesnt-yet"><img alt="State: early" src="https://shieldcn.dev/badge/state-early-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Sprout&amp;logoColor=ff6b63"></a>
-  <a href="#licence"><img alt="Licence: MIT or Apache 2.0" src="https://shieldcn.dev/badge/licence-MIT_or_Apache_2.0-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Scale&amp;logoColor=ff6b63"></a>
-  <a href="https://github.com/TheOrcDev/orc-blood"><img alt="Stars on GitHub" src="https://shieldcn.dev/github/stars/TheOrcDev/orc-blood.svg?color=a80f16&amp;size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Star&amp;logoColor=ff6b63"></a>
-  <a href="https://github.com/TheOrcDev/orc-blood/commits/main"><img alt="Last commit" src="https://shieldcn.dev/github/last-commit/TheOrcDev/orc-blood.svg?color=a80f16&amp;size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:History&amp;logoColor=ff6b63"></a>
+  <a href="#from-nothing-to-a-game">Start</a> ·
+  <a href="#what-this-fork-adds">What this fork adds</a> ·
+  <a href="#what-comes-from-the-original">What comes from the original</a> ·
+  <a href="#what-doesnt-yet">Limits</a> ·
+  <a href="#licence">Licence</a>
 </p>
 
-<p align="center"><b>Early version.</b> ORC BLOOD is experimental and not stable yet, and its graphics are still growing.</p>
+Bloodwick is dnh33's fork of [ORC BLOOD](https://github.com/TheOrcDev/orc-blood) by [OrcDev](https://github.com/TheOrcDev), and not the official engine. The engine is written in [Blood](https://blood-lang.org/): a coding agent writes the game, looks at pictures of it, plays it and checks it, all from files and with one command, `orc`. The fork keeps all of that and adds what our own games need: figures that a game can pose, faces that move, skin and hair, closed rooms, light, film, and faster loading. It grows with what we build. It takes in the original's changes, and what is useful to everyone is meant to go back there.
 
-ORC BLOOD is a game engine for coding agents, written in [Blood](https://blood-lang.org/). Your agent writes the game, looks at pictures of it, plays it and checks it. There is no editor: everything goes through files and one command, `orc`. You play in your browser and say what should be different.
+**Early version.** The original is experimental, and so is this. The command and the folders keep their names, so guides for ORC BLOOD hold here too.
+
+## The tech demo
+<p align="center">
+  <a href="docs/readme/demo-shadow.webp"><img src="docs/readme/demo-shadow.webp" width="804" alt="A dim timbered room by candlelight. A woman sits up in bed, and the shadow behind her on the wall has the wings and beak of a huge crow. The player holds a candle and a cross"></a>
+</p>
+<p align="center"><a href="https://vade-retro.pages.dev"><b>Play Vade Retro: Exorcismus</b></a> in a current Chrome or Edge, on a computer.</p>
 
 <p align="center">
-  <a href="docs/readme/our-game.webp"><img src="docs/readme/our-game.webp" width="804" alt="An orc in furs, seen from behind, walks over a snowy shore towards the sea, where low sun lies on the water and a rock arch stands in the haze"></a><br>
-  <a href="https://long-thaw-blood.vercel.app">The Long Thaw, early demo</a>: the game this engine comes out of, not made with it or from one sentence
+  <a href="docs/readme/demo-cross.webp"><img src="docs/readme/demo-cross.webp" width="804" alt="The player holds a small cross out towards the woman in the bed. Sparks fly from it, and its light falls on her face, the linen and the striped blanket"></a>
 </p>
 
-<p align="center">
-  <a href="docs/readme/slipstream.webp"><img src="docs/readme/slipstream.webp" width="400" alt="Slipstream: a red spaceship flies through a glowing gate between rocks, with a ringed planet behind them"></a>
-  <a href="docs/readme/sun-court.webp"><img src="docs/readme/sun-court.webp" width="400" alt="Sun Court: a fox in a blue coat runs over a tiled court by the sea, between two red beams"></a>
-</p>
-
-Two small games come with the engine, for you to play and to build on: **Slipstream**, a ship that flies through 24 gates between rocks, and **Sun Court**, a fox that lights four pads and jumps the beams. `orc see` took their pictures.
+It is where we push the engine: one woman who moves, struggles and speaks, in one room that answers to what you do. Most of what stands under [What this fork adds](#what-this-fork-adds) was first needed there. The game runs on a copy of this engine that is sometimes ahead of this repo. The game itself is not in here, and its pictures are only shown.
 
 ## One line to give your agent
 In an empty folder, start your coding agent and say:
 
-> Clone https://github.com/TheOrcDev/orc-blood, read skills/orc-blood/SKILL.md in it, and make me a small 3D game: YOUR IDEA
+> Clone https://github.com/dnh33/orc-blood, read skills/orc-blood/SKILL.md in it, and make me a small 3D game: YOUR IDEA
 
-The skill tells it to set up what is missing, to begin from a starter, and to say at the end how to play.
-
-No idea yet, or do you want to say more about how it should look? [orcblood.dev](https://www.orcblood.dev) has a longer prompt that you can change line by line, and a hundred examples.
+The skill tells it to set up what is missing, to begin from a starter, and to say at the end how to play. [orcblood.dev](https://www.orcblood.dev), the original's page, has a longer prompt and a hundred examples. Its prompt names the original's address: put this one in its place.
 
 If you make games more often, give your agent the skill for good, from the folder in which you cloned the repo:
 
@@ -51,7 +47,7 @@ cp -r orc-blood/skills/orc-blood ~/.agents/skills/   # Codex, Cursor, Gemini CLI
 You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-64. You also need Node 22 or newer, and Git.
 
 ```sh
-git clone https://github.com/TheOrcDev/orc-blood
+git clone https://github.com/dnh33/orc-blood
 cd orc-blood
 npm install -g ./cli             # makes the command `orc`; keep this folder
 orc doctor --install             # fetches 470 MB into one folder of yours, 1 GB unpacked (Windows: 940 MB, 1.2 GB)
@@ -60,13 +56,59 @@ orc new my-game --from space     # or: --from arena
 orc open my-game                 # play it in your browser, Ctrl+C ends it
 ```
 
-ORC BLOOD comes from this repo only, not from npm: `npm install -g ./cli` just puts the command on your own computer. If npm may not write there (EACCES), leave that line out and write `node orc-blood/cli/orc.mjs` wherever it says `orc`, or `node cli/orc.mjs` inside the repo. If PowerShell says that running scripts is disabled, write `orc.cmd` instead of `orc`.
+This fork comes from this repo only, not from npm: `npm install -g ./cli` just puts the command on your own computer. If npm may not write there (EACCES), leave that line out and write `node orc-blood/cli/orc.mjs` wherever it says `orc`, or `node cli/orc.mjs` inside the repo. If PowerShell says that running scripts is disabled, write `orc.cmd` instead of `orc`.
 
-`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play you need a browser with WebGPU, such as a current Chrome or Edge. Slipstream also ran well in Safari 26.5 on a Mac, with picture and sound; Firefox is untried. Without WebGPU the page says what to do.
+`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play you need a browser with WebGPU, such as a current Chrome or Edge. The original's authors also ran Slipstream in Safari 26.5 on a Mac; Firefox is untried. Without WebGPU the page says what to do.
 
 Then start your agent in `my-game` and tell it what the game should become. It finds its rules in `AGENTS.md` there.
 
-A game keeps the engine it was made with. For a newer one, run `git pull` in `orc-blood`, then `orc upgrade` in the game's folder. [CHANGELOG.md](CHANGELOG.md) says what changed.
+If you have the original installed too, the command `orc` belongs to the one that you installed last. A game keeps the engine it was made with. For a newer one, run `git pull` in `orc-blood`, then `orc upgrade` in the game's folder. [CHANGELOG.md](CHANGELOG.md) says what changed.
+
+## What this fork adds
+Compared with the original as of its commit [3916e9b](https://github.com/TheOrcDev/orc-blood/commit/3916e9b). [kit/README.md](kit/README.md) shows how it is used, and [CHANGELOG.md](CHANGELOG.md) says under "Breaks" what looks or works differently in a game that already exists.
+
+**Characters and animation**
+
+| | |
+|---|---|
+| `bones` | A game made with the kit poses a skeleton itself, joint by joint |
+| `bends` | It also changes faces, by a model's first eight shape keys: a mouth that opens, a brow, an eyelid |
+| `sways` | Loose hair and cloth move by themselves |
+| `skin`, `wax`, `hair` | In a material's name: light goes into skin and wax, and runs along strands of hair |
+
+The original's own [figure package](figure/README.md) can turn joints and change faces too, for a game that brings its own drawing. Here the kit does it, with its light and shadows.
+
+**Rooms and light**
+
+| | |
+|---|---|
+| `p.flame` | Lamps that throw shadows, up to three at once |
+| `p.closeup` | Fine shadows on one place, such as a face or a hand |
+| `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
+| `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
+
+**Picture and film**
+
+| | |
+|---|---|
+| `p.film` | The picture developed as film: tone curve, grain, tint, stray light in the glass |
+| `focus`, `open`, `shutter` | A lens: what is nearer or farther goes soft, and what moves is drawn out |
+| Settling | Each picture builds on those before it, for calmer edges and light. `p.cut` begins anew |
+| `p.effort`, `p.sharp` | How much work goes into a picture, and how large its light is worked out |
+
+**Loading and speed**
+
+| | |
+|---|---|
+| `orc publish` | Packs models and sounds for a smaller download, and the page restores them to the byte |
+| Models | A picture that several models share is loaded once, and many large pictures no longer end a game while it loads |
+| Drawing | Large meshes are drawn in patches, and what the camera can't see is left out |
+| P and F9 | How fast a game runs, and what each part of a picture costs on your computer |
+
+## What comes from the original
+The rest, and that is most of it: the command `orc`, the kit, the starters Slipstream and Sun Court, the way games are tested by playing them, the sculptor, the guide to looks, stone, leaves and mist. That work is by OrcDev and those who help there. For the engine as they mean it, and for its news, go to [the original](https://github.com/TheOrcDev/orc-blood).
+
+A fault that also happens there is best reported there. What concerns anything listed above belongs here.
 
 ## What works
 | `orc` | What it does |
@@ -86,10 +128,10 @@ A game keeps the engine it was made with. For a newer one, run `git pull` in `or
 Games have models, figures that move by the clips in their file, light and shadows, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.
 
 ## What doesn't, yet
+- **Speed is hardly measured.** Our tests draw in software and say nothing about it. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
+- **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer, and we take over its changes for both.
+- **At most three flames throw shadows at once**, and figures throw none in their light.
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
-- **Speed is hardly measured.** Our tests draw in software and say nothing about it. The only real graphics chip we have tried is in an Apple M4. It drew both games and our figures, and 203 light figures at once at 60 pictures a second. Dense models, weaker chips and Safari are not measured.
-- **We have tried it on one Mac only**, that one, with macOS 26, **and on one Windows computer only**, with Windows 11: there `orc doctor`, the tests and both games run in software, and Slipstream has been played in Brave on a real graphics card, where it ran smoothly. Its speed is not measured.
-- **A program can measure sounds, but whether they are beautiful takes ears.**
 - There is no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
@@ -102,6 +144,6 @@ Games have models, figures that move by the clips in their file, light and shado
 - [AGENTS.md](AGENTS.md): for those who want to change the engine
 
 ## Licence
-Our code is under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). One picture on this page is under neither licence: the orc in the snow, at the top, belongs to OrcDev. Who made the logo and the pictures here: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
+As the original: [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The two pictures of the tech demo on this page are under neither licence. Who made the pictures: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
 
 What you contribute is under both licences too, unless you say otherwise.

@@ -17,7 +17,7 @@ You write the game, look at pictures of it, play it and check it, all from files
 
 ## Begin a game
 ```sh
-git clone https://github.com/TheOrcDev/orc-blood
+git clone https://github.com/dnh33/orc-blood
 node orc-blood/cli/orc.mjs doctor --install            # once: fetches 470 MB into one folder (1 GB on the disk; Windows: 940 MB, 1.2 GB), tries everything
 node orc-blood/cli/orc.mjs new my-game --from space    # or: --from arena
 cd my-game
