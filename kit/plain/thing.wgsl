@@ -188,7 +188,7 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
   let by_x = clamp(dpdx(made.high), -most, most) * much;
   let by_y = clamp(dpdy(made.high), -most, most) * much;
   // every blade of grass would throw its own dark edge in the low light of a lantern
-  let even = vec4f(n, select(0.3, 1.4, kind == GRASS));
+  let even = vec4f(select(n, normalize(p.normal), painted_on), select(0.3, 1.4, kind == GRASS));
   if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
   var s: Surface;

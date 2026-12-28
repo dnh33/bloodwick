@@ -20,6 +20,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.
+- A model with a normal picture could show bright and black blotches where a lamp only grazed it: there its own shape decides now, not the picture.
 
 ## 0.1.0 (2026-12-27)
 
