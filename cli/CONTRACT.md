@@ -29,7 +29,7 @@ Blood drops the `@export`s of a fetched package, so they stand in a small entry 
 | `orc_step(h, held: u32, look_x: f32, look_y: f32, point_x: f32, point_y: f32, wheel: f32)` | One step of 1/60 second |
 | `orc_draw(h, width: u32, height: u32, between: f32)` | Writes the commands for one picture. `between`, 0 to 1, is how far the screen is from the last step but one to the last one; the tools always give 1 |
 | `orc_commands(h, out: [u8]) -> u32` | The command stream, with the codes of `commands.blood` in the engine's package `render` |
-| `orc_clear(h)` | Empties the stream. The host calls it once it has played it |
+| `orc_clear(h)` | Empties the stream. The host calls it once it has played it, after a picture and also between two jobs when their results are large |
 | `orc_numbers(h, out: [u8]) -> u32` | What the game says about itself, see below |
 | `orc_camera(h, out: [f32]) -> u32` | 11 numbers: eye x y z, ahead x y z (length 1), up x y z, the lens up and down in radians, the near distance. The free camera while one is set |
 | `orc_problem(h, out: [u8]) -> u32` | Why the game can't go on, in a sentence. Nothing while it can |

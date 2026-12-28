@@ -43,6 +43,7 @@ async function open() {
   const game = new Game(module, { seed, level });
   document.title = game.about.name;
   const host = new Host(device, canvas, note);
+  game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
   return { game, host, module, words: new Words(document.querySelector('#words')) };
 }
@@ -307,7 +308,7 @@ function driven({ game, host, words, module }) {
     /** Plays on for `n` steps at most: { gone, over, judged }. */
     start(play) { this.player = new Player(game, play); },
     /** The same from the beginning, in a new game. */
-    again(play) { game.free(); game = new Game(module, play); this.player = new Player(game, play); },
+    again(play) { const { flush } = game; game.free(); game = new Game(module, play); game.flush = flush; this.player = new Player(game, play); },
     look(...a) { game.look(...a); },
     async go(n) {
       let gone = 0, over = false;
