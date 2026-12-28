@@ -136,7 +136,7 @@ test "what the card gets for a thing takes its corners to the right place" {
     let t = kit.Thing { shape: .Box, at: kit.vec3(3.0, 4.0, 5.0), size: kit.vec3(1.0, 2.0, 3.0), turn: longer, glow: 0.5 }
     let eye = kit.vec3(1.0, 1.0, 1.0)
     let b = std.bytes.Bytes.new()
-    // five rows of it; where it stood before the painter puts behind them
+    // five rows of it; how it bends and where it stood before the painter puts behind them
     assert thing_bytes(mut b, t, eye).is_some() && b.len() == 80
     let bytes = b.view_of()
     let corner = kit.vec3(0.5, -0.5, 0.5)

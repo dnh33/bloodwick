@@ -3,8 +3,12 @@ namespace plain
 
 /// A part of a model that is one draw: corners as thing.wgsl reads them, 64 bytes each, and the indices.
 struct Piece { material: Option<u64>, glass: bool, corners: std.bytes.Bytes, indices: Vec<u32>, count: u32,
+    /// Its poses, one after the other: for each corner where it goes and how its normal turns, as place and normal of a corner.
+    poses: Vec<Vec<f32>>,
     /// The middle of all corners, and how far the furthest is from it.
     low: kit.Vec3 = kit.Vec3 { x: 1.0e9, y: 1.0e9, z: 1.0e9 }, high: kit.Vec3 = kit.Vec3 { x: -1.0e9, y: -1.0e9, z: -1.0e9 } }
+/// So many poses of a model are used.
+const MOST_POSES: u64 = 8
 
 /// So many corners a buffer holds that every card takes: 256 MiB.
 const MOST_CORNERS: u64 = 4194304
@@ -41,7 +45,7 @@ fn pieces(m: model.Model) -> Vec<Piece> {
             let shows: Option<u64> = if part.material is .Some(i) && has_pictures(m, i) { .Some(i) } else { .None }
             let glass = if part.material is .Some(i) { m.materials[i].alpha == .Blend } else { false }
             let k = out.view_of().find_index { p => p.material == shows && p.glass == glass } ?? out.len()
-            if k == out.len() { out.push(Piece { material: shows, glass, corners: std.bytes.Bytes.new(), indices: [], count: 0 }) }
+            if k == out.len() { out.push(Piece { material: shows, glass, corners: std.bytes.Bytes.new(), indices: [], count: 0, poses: [] }) }
             let s = surface(m, part.material)
             for v in part.first_vertex..part.first_vertex + part.vertex_count {
                 corner(mut out[k].corners, mesh, v, place, s, shows.is_some())
@@ -49,6 +53,18 @@ fn pieces(m: model.Model) -> Vec<Piece> {
                 out[k].low = kit.vec3(out[k].low.x.min(at.x), out[k].low.y.min(at.y), out[k].low.z.min(at.z))
                 out[k].high = kit.vec3(out[k].high.x.max(at.x), out[k].high.y.max(at.y), out[k].high.z.max(at.z))
             }
+            for n in 0..std.num.min(mesh.morphs.len(), MOST_POSES) {
+                // a part before this one may have had fewer
+                while out[k].poses.len() <= n { out[k].poses.push(Vec.filled(out[k].count.to_u64() * 8, 0.0f32)) }
+                for v in part.first_vertex..part.first_vertex + part.vertex_count {
+                    let m = place.m
+                    let (x, y, z) = (mesh.morphs[n].positions[v * 3], mesh.morphs[n].positions[v * 3 + 1], mesh.morphs[n].positions[v * 3 + 2])
+                    let has = mesh.morphs[n].normals.len() > v * 3 + 2
+                    let (a, b, c) = if has { (mesh.morphs[n].normals[v * 3], mesh.morphs[n].normals[v * 3 + 1], mesh.morphs[n].normals[v * 3 + 2]) } else { (0.0f32, 0.0f32, 0.0f32) }
+                    for f in [m[0] * x + m[1] * y + m[2] * z, m[4] * x + m[5] * y + m[6] * z, m[8] * x + m[9] * y + m[10] * z, 0.0, m[0] * a + m[1] * b + m[2] * c, m[4] * a + m[5] * b + m[6] * c, m[8] * a + m[9] * b + m[10] * c, 0.0] { out[k].poses[n].push(f) }
+                }
+            }
+            for n in mesh.morphs.len()..out[k].poses.len() { for _ in 0..part.vertex_count * 8 { out[k].poses[n].push(0.0) } }
             for t in 0..part.index_count / 3 {
                 for e in 0..3u64 {
                     // a mirrored part has its triangles the wrong way round
@@ -86,11 +102,13 @@ priv fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Af
     let at = place.point(model.Vec3 { x: mesh.verts[v], y: mesh.verts[v + 1], z: mesh.verts[v + 2] })
     let n = normal(place, [mesh.verts[v + 3], mesh.verts[v + 4], mesh.verts[v + 5]])
     let paint: [f32; 3] = if mesh.colors.is_empty() { [1.0, 1.0, 1.0] } else { [mesh.colors[k * 4], mesh.colors[k * 4 + 1], mesh.colors[k * 4 + 2]] }
+    // what is loose is said in the place of a glow that isn't there
+    let loose: f32 = if mesh.colors.is_empty() || s.shine[0] + s.shine[1] + s.shine[2] > 0.0 { 0.0 } else { 1.0 - mesh.colors[k * 4 + 3] }
     // without pictures there is room to say what it is made of, both below 0: thing.wgsl reads it
     let (across, down) = if shows { (mesh.verts[v + 6], mesh.verts[v + 7]) } else { (-1.0 - s.stuff.code().to_f32(), -1.0f32) }
     for x in [
         at.x, at.y, at.z, n.x, n.y, n.z, across, down,
-        s.color[0] * paint[0], s.color[1] * paint[1], s.color[2] * paint[2], s.rough, s.shine[0], s.shine[1], s.shine[2], s.metal,
+        s.color[0] * paint[0], s.color[1] * paint[1], s.color[2] * paint[2], s.rough, if loose > 0.0 { -loose } else { s.shine[0] }, s.shine[1], s.shine[2], s.metal,
     ] { b.push_u32_le(x.to_bits()) }
 }
 /// A normal is stretched the other way round than a place: across the two other sides.

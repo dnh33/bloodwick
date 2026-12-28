@@ -3,6 +3,11 @@
 
 @group(0) @binding(1) var<storage, read> figure_joints: array<vec4f>;
 
+// A figure is moved by its joints, not by poses: form.wgsl's own corners stay as they are, and this stands in for bend.wgsl,
+// whose storage would take the place of the joints'.
+struct Bent { place: vec3f, normal: vec3f }
+fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> Bent { return Bent(corner, normal); }
+
 @vertex fn vs(
   @builtin(vertex_index) vertex: u32, @location(0) corner: vec3f, @location(1) normal: vec3f,
   @location(10) joints: vec4u, @location(11) weights: vec4f, @location(12) figure: u32, @location(14) shape: u32,

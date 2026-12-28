@@ -18,6 +18,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `p.cut` says that this is another place. `ORC_MOVING=1` lets the game play on between the drawings of one picture, which shows what smears.
 - `p.effort` (0 to 3) says how much work goes into a picture, whatever the level, and `p.sharp` (0.5 to 1) how large the light is worked out.
 - Things that the camera can't see are no longer drawn, so the triangle counts that the tools report are lower.
+- `kit.Thing` has `bends`, how much of each of a model's first eight shape keys, and `sways`, how far what is loose on it moves by itself. Loose is what the alpha of the model's corner colours says (`kit/README.md`, "What bends by the game's numbers").
 
 ### Mended
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.

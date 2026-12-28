@@ -69,6 +69,9 @@ priv const GLASS: u32 = 12
 priv const SEA: u32 = 13
 
 // --- What the indoor painter adds. Numbers 120 to 420 are its own.
+priv const POSES: u32 = 121
+/// Room for poses: 2.4 million corners of them.
+priv const POSE_BYTES: u64 = 75497472
 // These go by the size of the picture.
 priv const KEPT: u32 = 224
 /// Two of each, for the picture before is now in the one and now in the other.
@@ -88,7 +91,7 @@ priv const PRINT: u32 = 10
 priv const FRAME_BYTES: u64 = 960
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
-priv const THING_BYTES: u32 = 128
+priv const THING_BYTES: u32 = 176
 priv const CORNER_BYTES: u32 = 64
 priv const SPRITE_BYTES: u32 = 64
 /// More than this many sprites are left out, the last ones first.
@@ -135,8 +138,10 @@ struct Painter {
     seen: Option<lens.Occlusion> = .None
     /// Why the picture can't be painted. Empty while it can.
     wrong: str = ""
-    /// Corners of each mesh: their middle and how far they reach.
+    /// Corners of each mesh: their middle and how far they reach, and where its poses lie, how many corners and poses.
     balls: Vec<(kit.Vec3, f32)>
+    poses: Vec<(u32, u32, u32)>
+    pose_next: u64 = 0
     /// Which of the two kept pictures is the one before, how many there have been since the last cut, and which cut that was.
     turn: u32 = 0
     number: u32 = 0
@@ -155,7 +160,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = .Some(lens.Occlusion.new(LENS, mut out))
-    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], balls: [], were: [] }
+    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], balls: [], poses: [], were: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -164,12 +169,13 @@ struct PictureSet { pictures: [u32; 4], group: u32 }
 /// What stays the same from picture to picture.
 fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     let level = p.level
-    p.out.layout(FRAME_LAYOUT, [.Uniform])
+    p.out.layout(FRAME_LAYOUT, [.Uniform, .Storage])
+    p.out.buffer(POSES, POSE_BYTES, render.STORAGE)
     p.out.layout(ONE_LAYOUT, [.Texture, .Sampler])
     p.out.layout(FINISH_LAYOUT, [.Texture, .Texture, .Sampler])
     p.out.sampler(SMOOTH, true, false, .None, 1)
     p.out.buffer(FRAME, FRAME_BYTES, render.UNIFORM)
-    p.out.group(FRAME_GROUP, FRAME_LAYOUT, [(.Uniform, FRAME)])
+    p.out.group(FRAME_GROUP, FRAME_LAYOUT, [(.Uniform, FRAME), (.Storage, POSES)])
     p.out.layout(SURFACE_LAYOUT, [.Texture, .Texture, .Texture, .Texture, .Sampler])
     p.out.sampler(REPEAT, true, true, .None, if level == 0 { 2 } else { 8 })
     for (id, color) in [(WHITE, [255u8, 255, 255, 255]), (STRAIGHT, [128u8, 128, 255, 255])] {
@@ -184,14 +190,14 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL)] {
+    for (n, wgsl) in [(THING, "$FRAME_WGSL$BEND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL)] {
         p.out.shader(SHADERS + n, wgsl)
     }
     for (n, wgsl) in [(SETTLE, "$FRAME_WGSL$SETTLE_WGSL"), (DEVELOP, "$FRAME_WGSL$TONE_WGSL$DEVELOP_WGSL"), (PRINT, "$FRAME_WGSL$PRINT_WGSL")] {
         p.out.shader(MORE + n, wgsl)
     }
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
-    let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4), (10, 80, .F32x4), (11, 96, .F32x4), (12, 112, .F32x4)] }
+    let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4), (10, 80, .F32x4), (11, 96, .F32x4), (12, 112, .F32x4), (13, 128, .F32x4), (14, 144, .F32x4), (15, 160, .F32x4)] }
     // where a pass before it has made the depth, only what is really seen is lit
     let before = p.seen.is_some()
     p.out.pipeline(PIPELINES + THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
@@ -242,6 +248,7 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     p.sets_of.push(.None)
     p.glassy.push(false)
     p.balls.push((kit.Vec3 {}, 1.0e6))
+    p.poses.push((0, 0, 0))
     p.were.push([])
     if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; return n }
     let b = std.bytes.Bytes.with_capacity(indices.len() * 4)
@@ -376,7 +383,16 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
         p.glassy[mesh.to_u64()] = piece.glass
         if piece.count > 0 {
             let far = piece.high.minus(piece.low).length() * 0.5
-            p.balls[mesh.to_u64()] = (piece.low.mix(piece.high, 0.5), far)
+            p.balls[mesh.to_u64()] = (piece.low.mix(piece.high, 0.5), if piece.poses.is_empty() { far } else { far * 1.15 + 0.05 })
+        }
+        if !piece.poses.is_empty() {
+            let bytes = std.bytes.Bytes.with_capacity(piece.poses.len() * piece.count.to_u64() * 32)
+            for pose in piece.poses { for v in pose { bytes.push_u32_le(v.to_bits()) } }
+            if p.pose_next + bytes.len() > POSE_BYTES { p.says("The poses of all models together are too large: ${POSE_BYTES / 1048576} MiB is the most.") } else {
+                p.out.write_buffer(POSES, p.pose_next.to_u32(), bytes.view_of())
+                p.poses[mesh.to_u64()] = ((p.pose_next / 16).to_u32(), piece.count, piece.poses.len().to_u32())
+                p.pose_next += bytes.len()
+            }
         }
         let .Some(material) = piece.material else { continue }
         p.sets_of[mesh.to_u64()] = .Some(p.set_for(m, material, n, mut tickets))
@@ -532,10 +548,13 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                         let (x, y, z) = (o[3] - was[3], o[7] - was[7], o[11] - was[11])
                         if x * x + y * y + z * z < 0.16 { was = o }
                     }
+                    let (at, corners, poses) = p.poses[m]
+                    let b = t.bends
+                    let _ = put(mut bytes, [tidy(b[0]), tidy(b[1]), tidy(b[2]), tidy(b[3]), tidy(b[4]), tidy(b[5]), tidy(b[6]), tidy(b[7]), at.to_f32(), corners.to_f32(), poses.to_f32(), tidy(t.sways)])
                     let _ = put(mut bytes, was)
                     let (mid, r) = p.balls[m]
                     let big = t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs())
-                    balls.push(Ball { at: t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size))), r: r * big + 0.002, casts })
+                    balls.push(Ball { at: t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size))), r: r * big + tidy(t.sways).abs() * 2.0 + 0.002, casts })
                     now.push(rows)
                     count += 1
                 } else {
@@ -662,6 +681,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.layer(DEVELOP, COLORS, [FRAME_GROUP, DEVELOP_GROUPS + turn], black)
     p.layer(PRINT, 0, [FRAME_GROUP, COLORS_GROUP], black)
 }
+priv fn tidy(v: f32) -> f32 { if v.is_finite() { v } else { 0.0 } }
 
 /// What the shaders are told beside the picture itself.
 struct View {

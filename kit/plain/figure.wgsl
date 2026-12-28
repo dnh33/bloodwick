@@ -5,6 +5,11 @@
 // for each figure its tint as light, and its glow
 @group(0) @binding(2) var<storage, read> figure_looks: array<vec4f>;
 
+// A figure is moved by its joints, not by poses: thing.wgsl's and form.wgsl's own corners stay as they are, and these two
+// stand in for bend.wgsl, whose storage would take the place of the joints'.
+struct Bent { place: vec3f, normal: vec3f }
+fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> Bent { return Bent(corner, normal); }
+
 @vertex fn vs(
   @builtin(vertex_index) vertex: u32,
   @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) paint: vec4f, @location(4) shine: vec4f,
@@ -23,7 +28,7 @@
   out.place = place;
   out.normal = figure_normal(r, c.normal);
   out.color = paint.rgb * look.rgb;
-  out.glow = shine.rgb * look.rgb * MADE_TO_SHINE * max(1.0 + look.a, 0.0);
+  out.glow = max(shine.rgb, vec3f(0.0)) * look.rgb * MADE_TO_SHINE * max(1.0 + look.a, 0.0);
   out.uv = uv;
   out.surface = vec2f(paint.a, shine.a);
   // in metres, and by the corner as it was made: so the pattern of a cloth goes along with an arm

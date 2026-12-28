@@ -49,6 +49,35 @@ struct Spot {
 }
 "#
 
+pub const BEND_WGSL: str = r#"// Shapes that move: up to eight poses are added to a corner, each as much as the thing says, and what is loose sways.
+// Behind frame.wgsl. After a change: node kit/plain/make-shader.mjs
+
+// two for each corner of each pose: how far it goes, how its normal turns
+@group(0) @binding(1) var<storage, read> poses: array<vec4f>;
+
+struct Bent { place: vec3f, normal: vec3f }
+
+fn waves(p: vec3f, t: f32) -> vec3f {
+  let a = sin(p.yzx * vec3f(7.1, 5.3, 6.7) + vec3f(1.7, 2.3, 2.9) * t);
+  let b = sin(p.zxy * vec3f(13.7, 17.9, 11.3) + vec3f(4.1, 3.7, 5.3) * t + a * 1.7);
+  return a * 0.62 + b * 0.38;
+}
+fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> Bent {
+  var out = Bent(corner, normal);
+  let first = u32(how.x);
+  let corners = u32(how.y);
+  for (var k = 0u; k < u32(how.z); k++) {
+    let w = select(more[k & 3u], much[k & 3u], k < 4u);
+    if (w == 0.0) { continue; }
+    let i = first + (k * corners + v) * 2u;
+    out.place += poses[i].xyz * w;
+    out.normal += poses[i + 1u].xyz * w;
+  }
+  if (loose > 0.0 && how.w != 0.0) { out.place += waves(corner, frame.more.w) * (how.w * loose); }
+  return out;
+}
+"#
+
 pub const BRIGHT_WGSL: str = r#"// Glow, the first step: what is brighter than white, in half the size. After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -188,6 +217,11 @@ pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same sur
 // for each figure its tint as light, and its glow
 @group(0) @binding(2) var<storage, read> figure_looks: array<vec4f>;
 
+// A figure is moved by its joints, not by poses: thing.wgsl's and form.wgsl's own corners stay as they are, and these two
+// stand in for bend.wgsl, whose storage would take the place of the joints'.
+struct Bent { place: vec3f, normal: vec3f }
+fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> Bent { return Bent(corner, normal); }
+
 @vertex fn vs(
   @builtin(vertex_index) vertex: u32,
   @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) paint: vec4f, @location(4) shine: vec4f,
@@ -206,7 +240,7 @@ pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same sur
   out.place = place;
   out.normal = figure_normal(r, c.normal);
   out.color = paint.rgb * look.rgb;
-  out.glow = shine.rgb * look.rgb * MADE_TO_SHINE * max(1.0 + look.a, 0.0);
+  out.glow = max(shine.rgb, vec3f(0.0)) * look.rgb * MADE_TO_SHINE * max(1.0 + look.a, 0.0);
   out.uv = uv;
   out.surface = vec2f(paint.a, shine.a);
   // in metres, and by the corner as it was made: so the pattern of a cloth goes along with an arm
@@ -224,6 +258,11 @@ pub const FIGURE_FORM_WGSL: str = r#"// A figure before the light: depth and nor
 // figure's POSED_WGSL. After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(1) var<storage, read> figure_joints: array<vec4f>;
+
+// A figure is moved by its joints, not by poses: form.wgsl's own corners stay as they are, and this stands in for bend.wgsl,
+// whose storage would take the place of the joints'.
+struct Bent { place: vec3f, normal: vec3f }
+fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> Bent { return Bent(corner, normal); }
 
 @vertex fn vs(
   @builtin(vertex_index) vertex: u32, @location(0) corner: vec3f, @location(1) normal: vec3f,
@@ -310,7 +349,7 @@ fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4))
 }
 "#
 
-pub const FORM_WGSL: str = r#"// Before the light: depth and normals, for package lens, and how far each point moved in the picture. Behind frame.wgsl
+pub const FORM_WGSL: str = r#"// Before the light: depth and normals, for package lens, and how far each point moved in the picture. Behind frame.wgsl, bend.wgsl
 // and lens' NORMAL_WGSL. After a change: node kit/plain/make-shader.mjs
 
 struct Point {
@@ -322,17 +361,19 @@ struct Point {
   @location(2) was: vec3f,
 }
 
-@vertex fn vs(@location(0) corner: vec3f, @location(1) normal: vec3f,
+@vertex fn vs(@builtin(vertex_index) vertex: u32, @location(0) corner: vec3f, @location(1) normal: vec3f, @location(4) shine: vec4f,
   @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f,
-  @location(10) old_x: vec4f, @location(11) old_y: vec4f, @location(12) old_z: vec4f) -> Point {
-  let c = vec4f(corner, 1.0);
+  @location(10) much: vec4f, @location(11) more: vec4f, @location(12) how: vec4f,
+  @location(13) old_x: vec4f, @location(14) old_y: vec4f, @location(15) old_z: vec4f) -> Point {
+  let own = bent(vertex, corner, normal, much, more, how, max(-shine.r, 0.0));
+  let c = vec4f(own.place, 1.0);
   let place = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let a = vec3f(x.x, y.x, z.x);
   let b = vec3f(x.y, y.y, z.y);
   let d = vec3f(x.z, y.z, z.z);
   var out: Point;
   out.at = frame.matrix * vec4f(place, 1.0);
-  out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
+  out.normal = a * (own.normal.x / dot(a, a)) + b * (own.normal.y / dot(b, b)) + d * (own.normal.z / dot(d, d));
   out.now = (frame.steady * vec4f(place, 1.0)).xyw;
   out.was = (frame.before * vec4f(dot(old_x, c), dot(old_y, c), dot(old_z, c), 1.0)).xyw;
   return out;
@@ -863,10 +904,11 @@ fn old_at(uv: vec2f) -> vec3f {
 }
 "#
 
-pub const SHADE_WGSL: str = r#"// The shadow pass: only where the corners are. Behind the sun's CAST_WGSL. After a change: node kit/plain/make-shader.mjs
+pub const SHADE_WGSL: str = r#"// The shadow pass: only where the corners are. Behind frame.wgsl, bend.wgsl and the sun's CAST_WGSL. After a change: node kit/plain/make-shader.mjs
 
-@vertex fn vs(@location(0) corner: vec3f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f) -> @builtin(position) vec4f {
-  let c = vec4f(corner, 1.0);
+@vertex fn vs(@builtin(vertex_index) vertex: u32, @location(0) corner: vec3f, @location(1) normal: vec3f, @location(4) shine: vec4f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f,
+  @location(10) much: vec4f, @location(11) more: vec4f, @location(12) how: vec4f) -> @builtin(position) vec4f {
+  let c = vec4f(bent(vertex, corner, normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
   return shadow_place(vec3f(dot(x, c), dot(y, c), dot(z, c)));
 }
 "#
@@ -1384,13 +1426,17 @@ struct Point {
 }
 
 @vertex fn vs(
+  @builtin(vertex_index) vertex: u32,
   // a corner: place, normal, place in its pictures; its own colour and roughness; its own light and metal. A roughness
   // below 0 says that the shape has no surface of its own and takes the thing's.
   @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) paint: vec4f, @location(4) shine: vec4f,
   // the thing: three rows that place it, its colour and glow, its roughness, metal and kind
   @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f, @location(8) color: vec4f, @location(9) surface: vec4f,
+  // how much of each pose, where its poses lie, how far it sways
+  @location(10) much: vec4f, @location(11) more: vec4f, @location(12) how: vec4f,
 ) -> Point {
-  let c = vec4f(corner, 1.0);
+  let own = bent(vertex, corner, normal, much, more, how, max(-shine.r, 0.0));
+  let c = vec4f(own.place, 1.0);
   let place = vec3f(dot(x, c), dot(y, c), dot(z, c));
   // the thing's own sides; a normal is stretched the other way round than a place
   let a = vec3f(x.x, y.x, z.x);
@@ -1401,10 +1447,10 @@ struct Point {
   var out: Point;
   out.at = frame.matrix * vec4f(place, 1.0);
   out.place = place;
-  out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
+  out.normal = a * (own.normal.x / dot(a, a)) + b * (own.normal.y / dot(b, b)) + d * (own.normal.z / dot(d, d));
   out.color = paint.rgb * color.rgb;
   // a shape shines in its colour, a model where it was made to
-  out.glow = select(shine.rgb * color.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
+  out.glow = select(max(shine.rgb, vec3f(0.0)) * color.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
   out.uv = uv;
   out.surface = select(vec2f(paint.a, shine.a), surface.xy, plain);
   out.within = corner * long;

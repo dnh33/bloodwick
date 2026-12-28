@@ -39,13 +39,17 @@ struct Point {
 }
 
 @vertex fn vs(
+  @builtin(vertex_index) vertex: u32,
   // a corner: place, normal, place in its pictures; its own colour and roughness; its own light and metal. A roughness
   // below 0 says that the shape has no surface of its own and takes the thing's.
   @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) paint: vec4f, @location(4) shine: vec4f,
   // the thing: three rows that place it, its colour and glow, its roughness, metal and kind
   @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f, @location(8) color: vec4f, @location(9) surface: vec4f,
+  // how much of each pose, where its poses lie, how far it sways
+  @location(10) much: vec4f, @location(11) more: vec4f, @location(12) how: vec4f,
 ) -> Point {
-  let c = vec4f(corner, 1.0);
+  let own = bent(vertex, corner, normal, much, more, how, max(-shine.r, 0.0));
+  let c = vec4f(own.place, 1.0);
   let place = vec3f(dot(x, c), dot(y, c), dot(z, c));
   // the thing's own sides; a normal is stretched the other way round than a place
   let a = vec3f(x.x, y.x, z.x);
@@ -56,10 +60,10 @@ struct Point {
   var out: Point;
   out.at = frame.matrix * vec4f(place, 1.0);
   out.place = place;
-  out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
+  out.normal = a * (own.normal.x / dot(a, a)) + b * (own.normal.y / dot(b, b)) + d * (own.normal.z / dot(d, d));
   out.color = paint.rgb * color.rgb;
   // a shape shines in its colour, a model where it was made to
-  out.glow = select(shine.rgb * color.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
+  out.glow = select(max(shine.rgb, vec3f(0.0)) * color.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
   out.uv = uv;
   out.surface = select(vec2f(paint.a, shine.a), surface.xy, plain);
   out.within = corner * long;
