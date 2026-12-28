@@ -65,7 +65,7 @@ try {
   const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), swap = (s) => Buffer.from(s, 'utf16le').swap16();
   const chunk = (kind, data) => { const h = Buffer.alloc(8); h.writeUInt32BE(data.length); h.write(kind, 4); return Buffer.concat([h, data, Buffer.alloc(4)]); };
   const listed = (name, entry = {}) => ({ 'tools/files.json': JSON.stringify({ [name]: { from: 'made here', licence: 'MIT OR Apache-2.0', ...entry } }) });
-  const built = (name, files, code, text) => { const d = fs.mkdtempSync(path.join(base, 'b')); for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(d, n), c); want(`${name}, in a built game`, r.run('--built', d), code, text); return d; };
+  const built = (name, files, code, text) => { const d = fs.mkdtempSync(path.join(base, 'b')); for (const [n, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, n)), { recursive: true }); fs.writeFileSync(path.join(d, n), c); } want(`${name}, in a built game`, r.run('--built', d), code, text); return d; };
 
   // 1: letters beyond English
   both('a word with other letters', { 'a.md': 'Z\u00d6RGBL\u00c4TT' }, 1, 'line 3 of the list');
@@ -146,6 +146,24 @@ try {
     built('a known one, encoded', { 'licences.html': known.replace('@', '&#64;') }, 0);
     built('a known one in another file', { 'main.js': `// ${known}` }, 1, 'main.js:1: a mail address');
     built('a known one with something before it', { 'licences.html': `x${known}` }, 1, 'a mail address');
+    // A page of one's own round the game: the page of licences lies one folder down, beside the game, and nowhere else.
+    const wasm = Buffer.from([0, 255, 3]), page = `<pre>by &lt;${known}&gt;\n${rest.join(' ')}</pre>`, no = [1, 'a mail address'], down = (name, files, ...what) => built(name, { 'index.html': 'x', ...files }, ...what);
+    down('the licence texts one folder down, beside the game', { 'game/game.wasm': wasm, 'game/licences.html': page }, 0);
+    down('the same in two games side by side', { 'a/game.wasm': wasm, 'a/licences.html': page, 'b/game.wasm': wasm, 'b/licences.html': page }, 0);
+    down('the licence texts two folders down', { 'x/game/game.wasm': wasm, 'x/game/licences.html': page }, ...no);
+    down('two folders down, with a game one folder down', { 'x/game.wasm': wasm, 'x/game/game.wasm': wasm, 'x/game/licences.html': page }, ...no);
+    down('one folder down without a game', { 'game/licences.html': page }, ...no);
+    down('one folder down, the game at the top', { 'game.wasm': wasm, 'game/licences.html': page }, ...no);
+    down('one folder down, the game in another folder', { 'a/game.wasm': wasm, 'b/licences.html': page }, ...no);
+    down('one folder down, the game a folder deeper', { 'a/game.wasm/x.txt': 'x', 'a/licences.html': page }, ...no);
+    for (const n of ['licence.html', 'Licences.html', 'licences.html.txt', 'xlicences.html', 'index.html', 'main.js']) down(`the licence texts as ${n}, beside the game`, { 'game/game.wasm': wasm, [`game/${n}`]: page }, ...no);
+    for (const n of ['Game.wasm', 'game.wasm.txt', 'other.wasm']) down(`beside ${n} instead of the game`, { [`game/${n}`]: wasm, 'game/licences.html': page }, ...no);
+    down('an unknown address beside them, one folder down', { 'game/game.wasm': wasm, 'game/licences.html': `${page}\n${other}` }, 1, 'game/licences.html:3: a mail address');
+    down('an encoded one, one folder down', { 'game/game.wasm': wasm, 'game/licences.html': `${page} ${as('&#64;')}` }, ...no);
+    down('a known one with something before it, one folder down', { 'game/game.wasm': wasm, 'game/licences.html': `x${known}` }, ...no);
+    for (const [what, line, text] of [['a private word', 'zorgblatt', 'line 2 of the list'], ['a folder', folder, 'a folder of somebody'], ['a key', key, 'an access key']]) down(`${what} on the page one folder down`, { 'game/game.wasm': wasm, 'game/licences.html': `${page}\n${line}` }, 1, text);
+    { const d = down('a clean page round a game', { 'game/licences.html': 'x' }, 0); fs.writeFileSync(path.join(d, 'game/licences.html'), page); link(WINDOWS ? r.dir : path.join(r.dir, 'out/game.wasm'), path.join(d, 'game/game.wasm')); want('a link instead of the game beside them', r.run('--built', d), ...no); }
+    both('the licence texts one folder down in the repo', { 'game/licences.html': page }, ...no);
     built('a private word written with numbers', { 'index.html': 'z&#111;rgblatt' }, 1, 'line 2 of the list');
     both('an address written with &#64;, in the repo', { 'a.html': as('&#64;') }, 1, 'a mail address');
   }
@@ -311,6 +329,77 @@ try {
     const house = fs.mkdtempSync(path.join(base, 'h')), file = path.join(house, '.config/orc-blood/grants.json'), { ORC_BLOOD_GRANTS: _, ...env } = q.env, atHome = () => spawnSync('node', [guard, '--need-words'], { cwd: q.dir, env: { ...env, HOME: house, USERPROFILE: house }, encoding: 'utf8' });
     want('no private file', atHome(), ...no); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, gives({ 'README.md': [older, line] }), { mode: 0o600 }); if (!WINDOWS) want('the private file', atHome(), 0);
     fs.chmodSync(file, 0o644); want('one that others can read', atHome(), ...no); want('and it says why', atHome(), 1, WINDOWS ? NOT_THERE : 'chmod 600');
+  }
+  // Noise: in the points of pictures and in the corners and triangles of models a short word or a strange address stands by chance
+  // (27 December 2026, six models). Only there it is passed over, and everything that can hold a text is read as before.
+  {
+    const short = Buffer.from('\0Q7x\0'), strange = Buffer.from(at('\u014bk', '\u00dfd.\u0446\u0436')), wide = Buffer.from(at('\u4e2d\u6587', '\u5b57\u7b26.\u4e2d\u6587'), 'utf16le'), long = Buffer.from('zorgblatt'), real = Buffer.from(at('jo.doe', 'mail.example-company.com'));
+    const seven = (n) => Buffer.alloc(n, 7), text = Buffer.concat([short, Buffer.from(` and ${at('jo', 'x.de')} `), Buffer.from([0])]);
+    const chance = Buffer.concat([seven(16), short, seven(9), strange, seven(8), wide, seven(16)]);
+    const part = (mark, data) => { const h = Buffer.from([0xff, mark, 0, 0]); h.writeUInt16BE(data.length + 2, 2); return Buffer.concat([h, data]); }, END = Buffer.from([0xff, 0xd9]);
+    const FRAME = Buffer.from([8, 0, 64, 0, 64, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]), SCAN = Buffer.from([3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0]), TABLES = [part(0xdb, Buffer.alloc(65, 1)), part(0xc4, Buffer.alloc(18, 1))];
+    const jpeg = ({ head = [], points = chance, between = [], after = Buffer.alloc(0), frame = FRAME, scan = SCAN, tables = TABLES, end = END } = {}) => Buffer.concat([Buffer.from([0xff, 0xd8]), ...head, ...tables, ...(frame ? [part(0xc2, frame)] : []), part(0xda, scan), points, Buffer.from([0xff, 0, 0xff, 0xd3, 5]), ...between, part(0xda, scan), Buffer.alloc(9, 3), end, after]);
+    // A real picture of 200 x 200 points, noisy but not so noisy that it is written down unpacked.
+    const SIDE = 200, noisy = (() => { const b = Buffer.alloc(SIDE * (1 + SIDE * 3)); let x = 1; for (let i = 0; i < b.length; i++) { x = Math.imul(x, 1103515245) + 12345 | 0; b[i] = i % (1 + SIDE * 3) ? (x >>> 16) & 63 : 0; } return b; })(), packed = zlib.deflateSync(noisy);
+    const size = (w, h, how = [8, 2, 0, 0, 0]) => { const b = Buffer.alloc(13); b.writeUInt32BE(w); b.writeUInt32BE(h, 4); Buffer.from(how).copy(b, 8); return b; };
+    const png = ({ more = [], points = packed, after = Buffer.alloc(0), first = size(SIDE, SIDE), last = Buffer.alloc(0) } = {}) => Buffer.concat([PNG, chunk('IHDR', first), ...more, ...[points].flat().map((p) => chunk('IDAT', p)), chunk('IEND', last), after]);
+    // So many corners that two letters are the number of one. The word lies in two of their numbers, 0.00001 and 2.
+    const CORNERS = 32000, corners = (put = Buffer.from('\0Q7x\0\0@', 'latin1'), where = 301) => { const b = Buffer.alloc(CORNERS * 12); put.copy(b, where); return b; };
+    const triangles = (put = Buffer.concat([Buffer.alloc(6), short, Buffer.alloc(9), wide])) => { const b = Buffer.alloc(600); put.copy(b, 60); return b; };
+    const glb = ({ picture = jpeg(), index = triangles(), corner = corners(), gap = Buffer.alloc(4), extra = Buffer.alloc(0), name = 'fine', change = () => {}, chunks = [], after = Buffer.alloc(0), stride, short: lie = 0 } = {}) => {
+      const full = Buffer.concat([picture, Buffer.alloc((4 - picture.length % 4) % 4), gap]), begin = Buffer.concat([full, Buffer.alloc((4 - full.length % 4) % 4)]), bin = Buffer.concat([begin, index, corner, extra]), at2 = begin.length;
+      const j = { asset: { version: '2.0' }, buffers: [{ byteLength: bin.length }], images: [{ bufferView: 0, mimeType: picture[0] === 0xff ? 'image/jpeg' : 'image/png' }], meshes: [{ name, primitives: [{ attributes: { POSITION: 1 }, indices: 0 }] }],
+        accessors: [{ bufferView: 1, componentType: 5123, type: 'SCALAR', count: index.length / 2 }, { bufferView: 2, componentType: 5126, type: 'VEC3', count: Math.floor(corner.length / (stride ?? 12)) }],
+        bufferViews: [{ buffer: 0, byteLength: picture.length }, { buffer: 0, byteOffset: at2, byteLength: index.length }, { buffer: 0, byteOffset: at2 + index.length, byteLength: corner.length, ...(stride && { byteStride: stride }) }, ...(extra.length ? [{ buffer: 0, byteOffset: at2 + index.length + corner.length, byteLength: extra.length }] : [])] };
+      change(j);
+      const one = (kind, data) => { const h = Buffer.alloc(8); h.writeUInt32LE(data.length); h.write(kind, 4, 'latin1'); return Buffer.concat([h, data]); };
+      const all = Buffer.concat([one('JSON', Buffer.from(JSON.stringify(j))), one('BIN\0', bin), ...chunks.map(([k, d]) => one(k, d))]), h = Buffer.from('glTF\x02\0\0\0\0\0\0\0', 'latin1');
+      h.writeUInt32LE(all.length + 12 - lie, 8);
+      return Buffer.concat([h, all, after]);
+    };
+    const passes = (name, file, bytes) => built(name, { [file]: bytes }, 0), found = (name, file, bytes, says = 'line 4 of the list') => built(name, { [file]: bytes }, 1, says), odd = 'isn\'t built as a .glb';
+    found('the same noise in a file that is no picture', 'a.bin', chance);
+    passes('chance in the points of a JPEG', 'a.jpg', jpeg()); passes('chance in a model: its picture, triangles and corners', 'a.glb', glb()); passes('and with a PNG in it', 'a.glb', glb({ picture: png() }));
+    // In packed points nobody can put a word by hand, so the word of this case is one that stands there by chance.
+    {
+      const three = /[!-/:-@]([A-Za-z]{3})[!-/:-@][!-~]/.exec(packed.toString('latin1'))?.[1], put = (file, bytes) => { const d = fs.mkdtempSync(path.join(base, 'b')); fs.writeFileSync(path.join(d, file), bytes); return spawnSync('node', [guard, '--built', d, '--need-words'], { env: { ...r.env, ORC_BLOOD_PRIVATE_WORDS: three }, encoding: 'utf8' }); };
+      want('chance in packed points, in a file that is no picture', put('a.bin', packed), 1, 'line 1 of the list'); want('chance in the points of a PNG', put('a.png', png()), 0); want('chance in the points of a model\'s PNG', put('a.glb', glb({ picture: png() })), 0);
+      want('the same, but the PNG has other sides than it says', put('a.png', png({ first: size(SIDE, SIDE + 1) })), 1, 'line 1 of the list');
+    }
+    for (const [what, word, says] of [['a longer word', long, 'line 2 of the list'], ['an address in plain letters', real, 'a mail address'], ['a longer word, two bytes a letter', Buffer.from('zorgblatt', 'utf16le'), 'line 2 of the list'], ['a folder', Buffer.from(folder), 'a folder of somebody']]) {
+      found(`${what} in the points of a JPEG`, 'a.jpg', jpeg({ points: word }), says); found(`${what} in the points of a PNG`, 'a.png', png({ points: word }), says);
+      found(`${what} in the points of a model's picture`, 'a.glb', glb({ picture: jpeg({ points: word }) }), says); found(`${what} in a model's corners`, 'a.glb', glb({ corner: corners(word) }), says);
+      found(`${what} in a model's triangles`, 'a.glb', glb({ index: triangles(word.length % 2 ? Buffer.concat([word, Buffer.alloc(1)]) : word) }), says);
+    }
+    const bones = (bytes) => Buffer.concat([bytes, Buffer.alloc(65 - bytes.length)]);
+    for (const [what, more] of [['comment', { head: [part(0xfe, short)] }], ['camera data', { head: [part(0xe1, Buffer.concat([Buffer.from('Exif\0\0'), short]))] }], ['XMP', { head: [part(0xe1, Buffer.concat([Buffer.from('http://ns.adobe.com/xap/1.0/\0<a>'), short]))] }], ['colour profile', { head: [part(0xe2, Buffer.concat([Buffer.from('ICC_PROFILE\0\x01\x01'), short]))] }],
+      ['its tables', { tables: [part(0xdb, bones(short)), TABLES[1]] }], ['comment between two rounds of points', { between: [part(0xfe, short)] }], ['bytes behind its end', { after: short }], ['points without a frame', { frame: null }], ['points without an end', { end: Buffer.alloc(0) }], ['points without tables', { tables: [] }],
+      ['an empty frame', { frame: Buffer.alloc(0) }], ['a frame that says nothing', { frame: Buffer.alloc(15) }], ['an empty round of points', { scan: Buffer.alloc(0) }], ['a round of more colours than there are', { scan: Buffer.concat([Buffer.from([4]), Buffer.alloc(11)]) }]]) {
+      found(`a short word in a JPEG: ${what}`, 'a.jpg', jpeg(more)); found(`a short word in a model's JPEG: ${what}`, 'a.glb', glb({ picture: jpeg(more) }));
+    }
+    const plain = (t) => { const row = Buffer.alloc(1 + SIDE * 3); t.copy(row, 1); return Buffer.concat(Array.from({ length: SIDE }, () => row)); };
+    for (const [what, more, says] of [['words', { more: [chunk('tEXt', Buffer.concat([Buffer.from('k'), short]))] }], ['packed words', { more: [chunk('zTXt', Buffer.concat([Buffer.from('k\0\0'), zlib.deflateSync(short)]))] }], ['packed colour profile', { more: [chunk('iCCP', Buffer.concat([Buffer.from('k\0\0'), zlib.deflateSync(short)]))] }], ['a part nobody knows', { more: [chunk('quUx', short)] }], ['bytes behind its end', { after: short }],
+      ['points that aren\'t packed', { points: text }], ['an empty head and a text as points', { first: Buffer.alloc(0), points: text }], ['a text behind the packed points', { points: Buffer.concat([packed, text]) }], ['a text as a piece of points of its own', { points: [packed, text] }], ['points written down unpacked', { points: zlib.deflateSync(plain(text), { level: 0 }) }], ['something in its last part', { last: text }]]) {
+      found(`a short word in a PNG: ${what}`, 'a.png', png(more), says); found(`a short word in a model's PNG: ${what}`, 'a.glb', glb({ picture: png(more) }), says);
+    }
+    found('a short word in a model: a name', 'a.glb', glb({ name: 'Q7x' })); found('between its parts', 'a.glb', glb({ gap: short })); found('in a part nobody knows', 'a.glb', glb({ chunks: [['quux', short]] })); found('behind its end', 'a.glb', glb({ after: short }), odd);
+    found('beside the corners, where nothing is read', 'a.glb', glb({ stride: 16, corner: (() => { const b = Buffer.alloc(800); short.copy(b, 11); return b; })(), index: Buffer.alloc(600) }));
+    passes('corners with room between them', 'a.glb', glb({ stride: 16, corner: Buffer.alloc(800), index: Buffer.alloc(600) }));
+    found('a longer word, half in the triangles and half in the corners', 'a.glb', glb({ index: (() => { const b = Buffer.alloc(600); long.copy(b, 596, 0, 4); return b; })(), corner: corners(long.subarray(4), 0) }), 'line 2 of the list');
+    // What calls itself numbers and is a text (the second review, 27 December 2026). `more` is a further list of numbers.
+    const more = (name, a, put = text) => ({ extra: Buffer.concat([put, Buffer.alloc(CORNERS * 16)]), change: (j) => { j.accessors.push({ bufferView: 3, count: CORNERS, ...a }); if (name) j.meshes[0].primitives[0].attributes[name] = 2; } });
+    found('a text in numbers that no shape uses', 'a.glb', glb(more(null, { componentType: 5126, type: 'VEC3' })));
+    for (const [what, name, a] of [['of an own kind', '_COMMENT', { componentType: 5121, type: 'SCALAR' }], ['called colours', 'COLOR_0', { componentType: 5121, type: 'VEC4' }], ['called colours of one byte', 'COLOR_0', { componentType: 5121, type: 'SCALAR' }], ['called bones', 'JOINTS_0', { componentType: 5121, type: 'VEC4' }], ['called directions', 'NORMAL', { componentType: 5126, type: 'VEC3' }], ['called directions along the picture', 'TANGENT', { componentType: 5126, type: 'VEC4' }],
+      ['called places in the picture', 'TEXCOORD_0', { componentType: 5126, type: 'VEC2' }], ['called places in the picture, in bytes', 'TEXCOORD_0', { componentType: 5121, type: 'VEC2' }], ['with a name that every object has', 'toString', { componentType: 5126, type: 'VEC3' }]]) found(`a text in numbers ${what}`, 'a.glb', glb(more(name, a)));
+    found('a text in the corners themselves', 'a.glb', glb({ corner: corners(text, 300) }));
+    found('a text in corners of one byte', 'a.glb', glb({ corner: corners(text, 300), change: (j) => { j.accessors[1] = { bufferView: 2, componentType: 5121, type: 'SCALAR', count: CORNERS }; }, index: Buffer.alloc(600) }));
+    found('a text in what a shape turns into', 'a.glb', glb({ ...more(null, { componentType: 5126, type: 'VEC3' }), change: (j) => { j.accessors.push({ bufferView: 3, componentType: 5121, type: 'SCALAR', count: CORNERS }); j.meshes[0].primitives[0].targets = [{ _SECRET: 2, POSITION: 2 }]; } }));
+    found('a text in an own kind of numbers, and no corners', 'a.glb', glb({ change: (j) => { j.accessors = [{ bufferView: 1, componentType: 5121, type: 'SCALAR', count: 600 }]; j.meshes[0].primitives = [{ attributes: { _COMMENT: 0 } }]; } }));
+    for (const [what, change] of [['corners that aren\'t there', (j) => { delete j.accessors[1].bufferView; j.accessors[1].count = 1e6; }], ['packed corners', (j) => { j.bufferViews[2].extensions = { EXT_meshopt_compression: {} }; }], ['patched corners', (j) => { j.accessors[1].sparse = { count: 1 }; }], ['no corners at all', (j) => { j.meshes[0].primitives[0].attributes = {}; }], ['lines instead of triangles', (j) => { j.meshes[0].primitives[0].mode = 1; }], ['a count that isn\'t threefold', (j) => { j.accessors[0].count = 299; }]]) found(`a short word in triangles of ${what}`, 'a.glb', glb({ change }));
+    found('a short word in packed triangles', 'a.glb', glb({ change: (j) => { j.bufferViews[1].extensions = { EXT_meshopt_compression: {} }; } }));
+    for (const [what, how] of [['a triangle of a corner that isn\'t there', { change: (j) => { j.accessors[1].count = 100; } }], ['more numbers than bytes', { change: (j) => { j.accessors[0].count = 1e6; } }], ['corners that lie over a picture', { change: (j) => { j.bufferViews[2].byteOffset = 0; } }], ['a wrong length', { short: 4 }], ['no part of that number', { change: (j) => { j.accessors[1].bufferView = 9; } }], ['a part with a name instead of a number', { change: (j) => { j.accessors[1].bufferView = 'toString'; } }],
+      ['corners that are no numbers', { corner: Buffer.alloc(CORNERS * 12, 255) }], ['more colours than corners', more('COLOR_0', { componentType: 5121, type: 'VEC4', count: 19 })], ['triangles with room between them', { change: (j) => { j.bufferViews[1].byteStride = 4; j.accessors[0].count = 99; } }], ['corners at an odd place', { change: (j) => { j.accessors[1].byteOffset = 1; j.accessors[1].count -= 1; } }], ['corners that call themselves triangles', { change: (j) => { j.bufferViews[2].target = 34963; } }],
+      ['a picture of another kind than it says', { change: (j) => { j.images[0].mimeType = 'image/png'; } }], ['a picture that is none', { picture: Buffer.concat([Buffer.from('text'), text]) }], ['shapes that are no list', { change: (j) => { j.meshes = { length: 1 }; } }], ['its bytes elsewhere', { change: (j) => { j.buffers[0].uri = 'a.bin'; } }]]) found(`a model with ${what} is refused`, 'a.glb', glb(how), odd);
   }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);

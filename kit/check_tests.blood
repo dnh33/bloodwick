@@ -55,6 +55,10 @@ impl Game for Broken {
             33 => { let a = actor("fox.glb", 1.0, vec3(NONE, 0.0, 0.0)) ; a.front = UP ; p.actor(a) }
             32 => { let a = actor("fox.glb", 1.0, Vec3 {}) ; a.front = UP ; p.actor(a) }
             31 => p.held(actor("fox.glb", 1.0, vec3(0.0, NONE, 0.0)), "hand.R", Thing { shape: .Box, at: Vec3 {} })
+            36 => p.mist = NONE
+            37 => p.mist_level = ENDLESS_FAR
+            38 => p.mist_high = NONE
+            39 => p.vivid = NONE
             _ => {}
         }
     }
@@ -65,7 +69,7 @@ impl Game for Broken {
 fn whole_picture(p: Picture) -> bool {
     for v in p.camera.matrix(1.5) { if !v.is_finite() { return false } }
     for t in p.things { if !(t.at.is_finite() && t.size.is_finite() && t.glow.is_finite() && t.turn.apply(t.size).is_finite()) { return false } }
-    for x in [p.clouds, p.nebula, p.exposure, p.bloom, p.time] { if !x.is_finite() { return false } }
+    for x in [p.clouds, p.nebula, p.exposure, p.bloom, p.time, p.mist, p.mist_level, p.mist_high, p.vivid] { if !x.is_finite() { return false } }
     p.sun.is_finite() && p.haze.is_finite() && p.shade.is_finite() && p.stars.is_finite() && p.between.is_finite()
 }
 test "the game gets no input that isn't a number, and it is told of once, with its step" {
@@ -84,7 +88,7 @@ test "the game gets no input that isn't a number, and it is told of once, with i
     assert r.problem().contains("`wheel`")
 }
 test "nothing broken gets into the picture, and the problem says what it was" {
-    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`", "Figure 0 in the picture, fox.glb, stands at", "stands at", "`glow`", "What is held at \"hand.R\" in the picture, a ", "is held by a figure that stands at", "Give it the way its feet point", "Something was divided by 0", "The lamp at", "is carried by a figure that"]
+    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`", "Figure 0 in the picture, fox.glb, stands at", "stands at", "`glow`", "What is held at \"hand.R\" in the picture, a ", "is held by a figure that stands at", "Give it the way its feet point", "Something was divided by 0", "The lamp at", "is carried by a figure that", "`mist`", "`mist_level`", "`mist_high`", "`vivid`"]
     for how in 0..told.len() {
         let r = run<Broken>(1, 1)
         r.step(Moves { look_x: 0.1 })

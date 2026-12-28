@@ -16,6 +16,7 @@ test('the first on the path counts, and no folder that depends on where one stan
   const find = (there) => program('git', env, { windows: true, has: (f) => { asked.push(f); return there.includes(f); } });
   assert.equal(find(['git.exe', 'C:\\one\\git.exe', 'C:\\two\\git.exe']), 'C:\\one\\git.exe');
   assert.equal(find([]), 'D:\\Win\\System32\\git.exe');
+  assert.ok(asked.includes('C:\\with ; in it\\git.exe'), asked.join());
   assert.ok(asked.every((f) => path.win32.isAbsolute(f)), asked.join());
   assert.equal(program('git', env, { windows: false }), 'git');
   assert.equal(ofWindows('tar', {}), 'C:\\Windows\\System32\\tar.exe');

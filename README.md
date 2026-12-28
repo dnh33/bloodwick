@@ -48,13 +48,13 @@ cp -r orc-blood/skills/orc-blood ~/.agents/skills/   # Codex, Cursor, Gemini CLI
 ```
 
 ## From nothing to a game
-You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-64, and Node 22 or newer, and Git.
+You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-64. You also need Node 22 or newer, and Git.
 
 ```sh
 git clone https://github.com/TheOrcDev/orc-blood
 cd orc-blood
 npm install -g ./cli             # makes the command `orc`; keep this folder
-orc doctor --install             # fetches 470 MB (Windows: 940 MB) into one folder of yours
+orc doctor --install             # fetches 470 MB into one folder of yours, 1 GB unpacked (Windows: 940 MB, 1.2 GB)
 cd ..
 orc new my-game --from space     # or: --from arena
 orc open my-game                 # play it in your browser, Ctrl+C ends it
@@ -80,7 +80,7 @@ A game keeps the engine it was made with. For a newer one, run `git pull` in `or
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences. Asks whose each model, picture, sound and font is. You put it online yourself |
-| `doctor` | What is missing on this computer, and brings it |
+| `doctor` | What is missing on this computer, and brings it. How much disk the builds take, and clears it |
 | `blood` | The guide to the language, for your agent |
 
 Games have models, figures that move by the clips in their file, light and shadows, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.

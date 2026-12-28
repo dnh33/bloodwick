@@ -40,7 +40,7 @@ fn agx(c: vec3f) -> vec3f {
   if (frame.up.w < 0.5) {
     // no film: the curve of tone.wgsl, and a little darker towards the corners, so that the eye stays in the middle
     let lit = textureSampleLevel(light, smooth_, s.uv, 0.0).rgb + textureSampleLevel(glow, smooth_, s.uv, 0.0).rgb * frame.tone.y;
-    let shown = on_screen(clamp(tone(clamp(lit * frame.tone.x * (1.0 - 0.45 * out), vec3f(0.0), vec3f(60000.0))), vec3f(0.0), vec3f(1.0)));
+    let shown = on_screen(clamp(toned(clamp(lit * frame.tone.x * (1.0 - 0.45 * out), vec3f(0.0), vec3f(60000.0)), frame.sky.w), vec3f(0.0), vec3f(1.0)));
     return vec4f(shown, dot(shown, vec3f(0.299, 0.587, 0.114)));
   }
   let split = off * out * frame.grade.y;

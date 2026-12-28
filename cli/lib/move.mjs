@@ -15,5 +15,7 @@ export function patiently(work, { never = () => false, patience = 5000, windows 
 }
 /** fs.renameSync. On Windows a folder that is there already is never replaced, however long one waits: that is told at once. */
 export const move = (from, to) => patiently(() => fs.renameSync(from, to), { never: () => !fs.existsSync(from) || fs.statSync(to, { throwIfNoEntry: false })?.isDirectory() });
-/** Takes away a file or a whole folder, or nothing when there is none. */
-export const remove = (at) => patiently(() => fs.rmSync(at, { recursive: true, force: true }));
+/** Takes away one file, or nothing when there is none. A folder that somebody put in its place stays, and that is an error. */
+export const removeFile = (at) => patiently(() => fs.rmSync(at, { force: true }));
+/** Takes away a file or a whole folder, or nothing when there is none. Elsewhere Node itself tries again when somebody still writes there. */
+export const remove = (at) => patiently(() => fs.rmSync(at, { recursive: true, force: true, maxRetries: WINDOWS ? 0 : 3 }));

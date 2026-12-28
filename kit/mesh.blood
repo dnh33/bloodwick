@@ -9,7 +9,12 @@
 namespace kit
 
 /// For the graphics card as it is: 24 bytes a corner, place then normal.
-pub struct Mesh { pub corners: Vec<[f32; 6]>, pub indices: Vec<u32> }
+pub struct Mesh {
+    pub corners: Vec<[f32; 6]>
+    pub indices: Vec<u32>
+    /// A colour for each corner as light, 0 to 1, times the thing's own. Empty: all white.
+    pub paints: Vec<Vec3> = []
+}
 
 pub fn Mesh.new() -> Mesh { Mesh { corners: [], indices: [] } }
 pub fn Mesh.triangles(m: Mesh) -> u64 { m.indices.len() / 3 }
@@ -17,6 +22,14 @@ pub fn Mesh.triangles(m: Mesh) -> u64 { m.indices.len() / 3 }
 /// Adds a corner and gives its number.
 pub fn Mesh.corner(mut m: Mesh, at: Vec3, normal: Vec3) -> u32 {
     m.corners.push([at.x, at.y, at.z, normal.x, normal.y, normal.z])
+    if !m.paints.is_empty() { m.paints.push(vec3(1.0, 1.0, 1.0)) }
+    (m.corners.len() - 1).to_u32()
+}
+/// The same with a colour of its own, as light: `kit.rgb(0x4F7233).light()`. The corners before it are white.
+pub fn Mesh.painted(mut m: Mesh, at: Vec3, normal: Vec3, light: Vec3) -> u32 {
+    while m.paints.len() < m.corners.len() { m.paints.push(vec3(1.0, 1.0, 1.0)) }
+    m.corners.push([at.x, at.y, at.z, normal.x, normal.y, normal.z])
+    m.paints.push(light)
     (m.corners.len() - 1).to_u32()
 }
 /// Three corners by their numbers.

@@ -53,13 +53,15 @@ test('the line to copy works where orc is on the path and where it isn\'t', () =
       assert.equal(me({ PATH: g.at }), 'orc');
     }
     assert.equal(quoted('/a b/it\'s', false), '\'/a b/it\'\\\'\'s\'');
-    assert.equal(spawnSync('sh', ['-c', `printf %s ${quoted('/a b/it\'s', false)}`], { encoding: 'utf8' }).stdout, '/a b/it\'s');
+    // Windows has a sh only where Git's own programs are on the path.
+    const sh = !WINDOWS || spawnSync('sh', ['-c', 'exit 0']).status === 0;
+    if (sh) assert.equal(spawnSync('sh', ['-c', `printf %s ${quoted('/a b/it\'s', false)}`], { encoding: 'utf8' }).stdout, '/a b/it\'s');
     assert.deepEqual(['game', 'C:\\a b\\it\'s', 'a/b'].map((f) => quoted(f, true)), ['game', '"C:/a b/it\'s"', '"a/b"']);
     // A $ in a name stays one, in both shells that would read it as the beginning of a variable.
     const odd = ['C:\\a\\$HOME `b', 'C:\\a\\$HOME it\'s', '$HOME/it\'s', '..\\$HOME\'s', '.$HOME\'s', '5$HOME\'s', '\\\\srv\\$HOME\'s', 'a b\\\'$HOME\''], meant = ['C:/a/$HOME `b', 'C:/a/$HOME it\'s', './$HOME/it\'s', '../$HOME\'s', './.$HOME\'s', './5$HOME\'s', '//srv/$HOME\'s', './a b/\'$HOME\''];
     fs.writeFileSync(g.file('said.mjs'), 'console.log(JSON.stringify(process.argv.slice(2)))');
     fs.writeFileSync(g.file('line.ps1'), `node said.mjs ${odd.map((f) => quoted(f, true)).join(' ')}\n`);
-    for (const [shell, ...how] of [['sh', 'line.ps1'], ...(WINDOWS ? [['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'line.ps1']] : [])]) { const r = spawnSync(shell, how, { cwd: g.at, encoding: 'utf8' }); assert.deepEqual(JSON.parse(r.stdout || 'null'), meant, `${shell}: ${r.stderr}`); }
+    for (const [shell, ...how] of [...(sh ? [['sh', 'line.ps1']] : []), ...(WINDOWS ? [['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'line.ps1']] : [])]) { const r = spawnSync(shell, how, { cwd: g.at, encoding: 'utf8' }); assert.deepEqual(JSON.parse(r.stdout || 'null'), meant, `${shell}: ${r.stderr}`); }
   } finally { g.end(); }
 });
 

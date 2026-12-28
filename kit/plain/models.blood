@@ -99,7 +99,7 @@ fn pictures_of(m: model.Model, material: u64) -> [Option<u64>; 4] {
     [image_of(m, s.base_texture), image_of(m, s.normal_texture), image_of(m, s.metal_rough_texture), image_of(m, s.emissive_texture)]
 }
 priv fn image_of(m: model.Model, t: Option<model.TextureUse>) -> Option<u64> { if t is .Some(u) { .Some(m.textures[u.texture].image) } else { .None } }
-priv fn has_pictures(m: model.Model, material: u64) -> bool { for p in pictures_of(m, material) { if p.is_some() { return true } } ; false }
+fn has_pictures(m: model.Model, material: u64) -> bool { for p in pictures_of(m, material) { if p.is_some() { return true } } ; false }
 priv fn is_mirrored(p: model.Affine) -> bool {
     kit.vec3(p.m[0], p.m[4], p.m[8]).dot(kit.vec3(p.m[1], p.m[5], p.m[9]).cross(kit.vec3(p.m[2], p.m[6], p.m[10]))) < 0.0
 }

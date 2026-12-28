@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 data="$HOME/.local/share" blood=blood exe=
-case "$(uname -s)" in MINGW* | MSYS*) data="$(cygpath "$LOCALAPPDATA")" blood=bin/blood.exe exe=.exe ;; esac      # Git's bash on Windows
+case "$(uname -s)" in MINGW* | MSYS*) data="$(cygpath "${LOCALAPPDATA:-$HOME/AppData/Local}")" blood=bin/blood.exe exe=.exe ;; esac      # Git's bash on Windows
 tools="${ORC_HOME:-${XDG_DATA_HOME:-$data}/orc-blood}"
 if [ -z "${BLOOD:-}" ]; then
   BLOOD="$tools/blood-0.0.23/$blood"

@@ -7,8 +7,9 @@ import { WINDOWS } from './move.mjs';
 /** A program that Windows brings itself. */
 export const ofWindows = (name, env = process.env) => path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', `${name}.exe`);
 /** What to start for a program of this computer. One that isn't there gets a path where nothing lies: starting it says ENOENT, as elsewhere. */
-export function program(name, env = process.env, { windows = WINDOWS, has = (f) => fs.existsSync(f) } = {}) {
+export function program(name, env = process.env, { windows = WINDOWS, has = (f) => fs.statSync(f, { throwIfNoEntry: false })?.isFile() ?? false } = {}) {
   if (!windows) return name;
-  const folders = (env.PATH ?? '').split(';').map((d) => d.replaceAll('"', '')).filter((d) => /^([a-z]:)?[\\/]/i.test(d));
+  // A folder in quotes may have a ; in its name.
+  const folders = ((env.PATH ?? '').match(/(?:"[^"]*"|[^;"])+/g) ?? []).map((d) => d.replaceAll('"', '')).filter((d) => /^([a-z]:)?[\\/]/i.test(d));
   return folders.map((d) => path.win32.join(d, `${name}.exe`)).find(has) ?? ofWindows(name, env);
 }

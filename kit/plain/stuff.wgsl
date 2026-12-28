@@ -39,6 +39,10 @@ const SNOW = 10u;
 const CLOTH = 11u;
 const LIMESTONE = 12u;
 const LEAVES = 13u;
+// one leaf by itself, made of triangles
+const LEAF = 14u;
+// pale stone that has stood outside for a few hundred years
+const OLD_STONE = 15u;
 
 struct Made {
   // times the thing's own colour, and a colour that covers so much of it (w)
@@ -306,6 +310,40 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       m.rough = 0.34 - own * 0.08 * near;
       m.high = (0.8 - tuft.x) * 0.055 + (on_top * 0.006 + sqrt(leaf.x) * 0.005 - leaf.y * 0.0015) * near;
       m.open = (1.0 - 0.35 * deep) * mix(1.0, 0.55 + 0.45 * shows, near);
+    }
+    case OLD_STONE: {
+      let wide = cloudy(at * 0.55 + 41.0);
+      let cloud_ = cloudy(at * 3.1 + 11.0);
+      // rain runs down the sides and takes dirt along: long thin streaks, thickest below an edge
+      let steep = 1.0 - smoothstep(0.35, 0.8, a.y);
+      let run = cloudy(vec3f(at.x * 9.0, at.y * 0.55, at.z * 9.0) + 23.0) * 0.6 + cloudy(vec3f(at.x * 27.0, at.y * 1.3, at.z * 27.0) + 3.0) * 0.4;
+      let streak = smoothstep(0.50, 0.74, run + (wide - 0.5) * 0.35) * steep;
+      // soot and algae lie in large uneven patches
+      let grime = smoothstep(0.44, 0.76, wide * 0.55 + cloud_ * 0.30 + small * 0.15);
+      // lichen: round spots in crowds, pale grey and ochre, some dark
+      let spot = pieces(at * 7.5 + (small - 0.5) * 0.55);
+      let crowd = smoothstep(0.50, 0.66, big * 0.6 + wide * 0.4);
+      let lichen = (1.0 - smoothstep(0.24, 0.40, spot.x + (small - 0.5) * 0.18)) * step(0.50, spot.z) * crowd;
+      // cracks where the noise goes through its middle, here and there
+      let crack = line(cloudy(at * 1.9 + (cloud_ - 0.5) * 0.7 + 90.0), 0.007 + 0.010 * small) * smoothstep(0.50, 0.62, middle) * near;
+      let hole = pieces(at * 26.0);
+      let pit = (1.0 - smoothstep(0.10, 0.30, hole.x)) * step(0.58, hole.z) * near;
+      let chip = pieces(at * 5.2 + 17.0 + (small - 0.5) * 0.5);
+      m.tint = vec3f(0.86 + 0.26 * cloud_ + (small - 0.5) * 0.20 + (grit - 0.5) * 0.10 + (chip.z - 0.5) * 0.10);
+      m.tint *= mix(vec3f(1.05, 1.0, 0.92), vec3f(0.90, 0.93, 0.94), wide);
+      m.tint *= mix(vec3f(1.0), vec3f(0.60, 0.56, 0.49), grime * 0.75);
+      m.tint *= mix(vec3f(1.0), vec3f(0.42, 0.39, 0.34), streak * 0.70);
+      m.tint = mix(m.tint, select(vec3f(0.88, 0.70, 0.36), vec3f(0.72, 0.78, 0.70), spot.z > 0.72) * (0.75 + 0.5 * small), lichen * 0.62);
+      m.tint *= (1.0 - 0.75 * crack) * (1.0 - 0.45 * pit);
+      // moss keeps to what looks up and stays damp
+      let damp = smoothstep(0.55, 0.95, side.y) * smoothstep(0.60, 0.84, big * 0.35 + middle * 0.30 + small * 0.35 + (wide - 0.5) * 0.45);
+      m.over = vec4f(mix(vec3f(0.055, 0.075, 0.022), vec3f(0.16, 0.19, 0.055), small * 0.6 + grit * 0.4), damp * 0.62);
+      m.rough = 0.22 + (small - 0.5) * 0.16 + 0.1 * grime;
+      m.high = (cloud_ - 0.5) * 0.020 + (chip.z - 0.5) * 0.007 * near + (small - 0.5) * 0.0055 + (grit - 0.5) * 0.0008 - crack * 0.009 - pit * 0.0045 + lichen * 0.0014 + damp * (0.004 + 0.006 * small);
+      m.open = (1.0 - 0.5 * crack) * (1.0 - 0.35 * pit);
+    }
+    case LEAF: {
+      m.tint = vec3f(0.86 + 0.28 * middle);
     }
     case CLOTH: {
       // over two, under two: a twill, its threads three millimetres wide

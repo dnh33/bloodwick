@@ -8,6 +8,7 @@ Parts of ORC BLOOD are taken over from works by others and written anew in Blood
 | FreeBSD msun, 64-bit sine and arccosine (Sun Microsystems) | `packages/basis/trig.blood` (`sin_f64`), `packages/model/math.blood` | Sun's permissive notice |
 | Godot 4.7.2: clip import, sampling, mixing, cross-fades and key thinning | `packages/model/clips.blood`, `packages/model/pose.blood`, `packages/model/player.blood`, `packages/model/math.blood` | MIT |
 | xxhash-rust 0.8.21 (XXH3 by Yann Collet) | `packages/basis/xxh3.blood`, `packages/basis/xxh3_secret.blood` | BSL-1.0 |
+| PBR Neutral tone mapper (Khronos Group, ToneMapping), rewritten with other names | `kit/plain/tone.wgsl` | Apache-2.0, its text is in `LICENSE-APACHE` |
 | Barlow Semi Condensed SemiBold, a font | `cli/web/letters.ttf` | SIL Open Font License 1.1 |
 | Hash without Sine by David Hoskins | only in the git history of `kit/plain/sky.wgsl` | MIT |
 | Blood 0.0.23 (`blood guide effects`, earlier example in git history) | `docs/blood.md` | MIT |

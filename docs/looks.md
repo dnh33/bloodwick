@@ -1,0 +1,101 @@
+# Looks: from a game that plays to one that looks finished
+
+Read this when the game can be won and lost, before you make its models. It comes from one garden court. Its first version, all shapes from code, was sent back as a beginner's work. The second has the same rules and nearly the same cameras, and was approved. In a blind comparison, taking the baked surfaces away cost more than any other change: 2 to 3 points of 10.
+
+**What gives a beginner's work away,** the worst first:
+1. Smooth, even surfaces: stone, metal and cloth all look like the same plastic.
+2. Bare balls, boxes, cylinders and cones, or things put together from them.
+3. A clean floor, and things that stand on it without a trace of dirt, grass or rubble.
+4. The same piece many times, without a difference.
+5. Bright lines and flat rings as signs, and a dark panel over half the picture.
+6. Haze that turns everything into one pale colour.
+
+## 1. Few things, but well made
+Write a list of what fills the picture most and longest: what the player steers, what stands against them, the ground, and the two or three largest things around. These three to five get nearly all the work. Everything else is small, far away, or left out. Twenty kinds of things with a little work each look worse than five good ones. If you were asked for plenty, build the most important part of it well, and say what you left out.
+
+**One sample first.** Bring one single thing to the full level, look at it as section 6 says, and only then make the others in the same way. The first court had 56 shapes made in one go, and none was looked at alone.
+
+- **Size in the picture.** What the player steers takes about a sixth to a quarter of the picture's height, and the great opponent about half. With `kit.follow` as it comes (5.5 m away, lens 50) 1.5 m is a little over a quarter, from 9 m away a little over a sixth. If it is smaller, nobody sees the work you put into it: bring the camera nearer.
+- **Three sizes of shape in each thing:** one large outline that is known at once as a black shape, a few middle parts, and small marks only in some places. `orc model` draws the outline.
+- **Real proportions, broken edges.** Nothing is quite straight, quite round or quite upright.
+
+| What | Triangles | Pictures |
+|---|---|---|
+| What the player steers, all parts together | up to 15,000 | 1024 for large parts, 512 for small ones |
+| A great opponent, all parts together | up to 50,000 | 1024 |
+| The ground of the scene, one large building | 6,000 to 8,000 | 1024 |
+| The same building far away, as a file of its own | 1,000 | 512 |
+| A thing beside the way | 1,000 to 3,000 | 512, or 1024 if one stands close to it |
+| What stands there a hundred times | 300 | 512 |
+
+Nearly all the weight of a model is its pictures: about 1.3 MB with 1024. Stay below 20 MB for the whole game, for people wait while it loads. That court has 33 models with 106,000 triangles, no picture above 1024, and 21 MB; with larger pictures it was 60. What repeats inside a thing is a small model drawn many times: a balustrade as one mesh weighed 2.7 MB, its frame and one baluster drawn 51 times 1.8 MB. That saves loading, not triangles in the picture.
+
+## 2. Sculpt and bake
+Shapes from code (`kit.Mesh`) can't carry pictures. `engine/art/sculpt.mjs` makes shapes from formulas and bakes colour, relief, roughness, metal and dirt into pictures inside one `.glb`. It needs only Node and takes seconds. The court's own models were made with a larger tool, Bloodshot: sculpted with very many triangles, reduced, and the fine shape baked into the pictures. Here all fine shape has to come from `look`, above all from `h`, so compare, and don't take the first try. `engine/art/milestone.mjs` is a whole example: `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb`. Delete that file again if your game doesn't use it.
+
+1. Write `art/NAME.mjs` in your game and take what you need from `'../engine/art/sculpt.mjs'`.
+2. Shapes are functions of `u` and `v` from 0 to 1: `loft` along a line, `lathe`, `ball`, or your own. Metres, +y up, front to -z.
+   - A `lathe` and shapes of your own need a point inside them, `shape.middle = () => [x, y, z]`, or they come out inside out.
+   - The rows of a `loft` need some way between them: two in the same place fold it over.
+3. `const m = new Model('NAME')`, `const s = m.skin('NAME', 1024)`, then `s.sheet(shape, [across, along], [texels, texels], look)` for each part. `look(u, v, p, n)` says what the place `p` with the normal `n` is like: `c` colour as three numbers from 0 to 1 (`hex(0xB9AE98)` makes them), `r` roughness, `m` metal, `h` relief in metres, `o` how open. All parts together have to fit into the picture; if they don't, it says so.
+4. `m.save(process.cwd())`, run from the game's folder, writes `assets/NAME.glb`. Name it in `about` with `.model("NAME.glb")`, and give it a line in `CREDITS.md`.
+5. What moves by itself, such as a wheel, a door or a lever, is a file of its own with its turning point in the origin. Before you make a thing of several parts, write a table: each part's origin, how far it reaches in x, y and z, and what it joins. Otherwise parts float or face the wrong way. `orc model` tells the measures.
+
+**A good surface has all of these,** each as one line in `look`:
+- Large patches of a lighter and a darker tone, half a metre wide, so that no two sides are alike.
+- Dark in hollows, joints and cracks; paler or bare where edges are rubbed.
+- What weather does: streaks below ledges, moss and dust on what looks up (`n[1]`), dirt at the foot.
+- Fine grain, a few millimetres, in relief and in roughness.
+- Roughness that changes: rubbed places shine, dirt doesn't.
+
+Write each material once, as a function of `p` and `n`, in one file beside your models, and use it in all of them. Three or four materials for the whole game hold it together. Two models from different hands beside each other look wrong, even when each is good; a `color` on the thing tints one towards the other.
+
+`kit.Mesh` and boxes stay for small parts and for what is far away. Give them a `stuff`, never only a colour:
+- `.Limestone` for pale stone, and with `old: true` on the thing it has stood outside for long: rain streaks, lichen, moss on top. Give the clean colour as a number, and bring models that came out browner or greyer together with the `color` on the thing (0xFFEFD6, 0xD6CBB6). `.Limestone` and `.Leaves` are real pictures that the engine brings; `seed: 1`, `seed: 2` and so on let equal things look different.
+- Old brass: `color` 0xA57F45, `rough` 0.5, `metal` 1, `.Metal`. Bright, smooth brass everywhere looks like plastic.
+- An own shape can have a colour in each corner, `m.painted(..)`: darker below and in corners, paler on top.
+
+## 3. The ground, and where things meet it
+- **A floor is one model with its real layout,** not loose slabs: those don't fit, and each file brings its own picture. Joints 2 to 5 cm wide and uneven, the earth in them 3 cm lower. Moss grows from the joints outwards, never as blots in the middle of a slab. Tufts of grass 4 to 24 cm high stand in the joints, more towards the edge and none in the middle. Some slabs are cracked.
+- Where a wall, a rock or a post meets the ground, put something small: grass, leaves, chips, a dark rim of earth. No seam stays bare.
+- What is there more than once gets another turn, another size (0.85 to 1.15) and a slightly different `color`. A few are broken. Choose the variant by the place, never by the time, or it changes before one's eyes.
+- **Plants are leaves, not green boxes.** Make a rough body, nearly black green (0x22361B), and let leaves grow on it, `kit.leaves_on(..)`, ivy along walls and arches, `kit.ivy_along(..)`, and grass in the joints, `kit.tuft(..)`: "Plants" in `engine/kit/README.md` says how. Make them larger, brighter and further out than you think: 5 cm out they still looked like a pattern, 0.17 to 0.25 m long and 0.17 m out they break the outline. Their green is 0x6F9440, and 0x35542A deep inside. For what is far away make a second mesh with few, large leaves, and leave out what is behind the camera.
+- Behind the scene stands something tall and uneven that ends the view: trees, rocks, a wall with growth on it.
+
+## 4. Light and air
+Take the column that is nearest, look, and change one number at a time.
+
+| | Garden, low sun | Coast, noon | Night on the ground | Space |
+|---|---|---|---|---|
+| `sun` | 0.74, 0.50, 0.46 | -0.62, 0.70, 0.44 | 0.46, 0.66, 0.40 | 0.96, 0.53, -0.16 |
+| `sun_color` | 0xFFDCA8 | 0xFFE9C6 | 0x6C8AD2 | 0xFFE7CB |
+| `sky` | 0x3E669C | 0x306CBC | 0x070E26 | 0x03051B |
+| `horizon` | 0xD9C4AC | 0xB8D2E2 | 0x1C2F58 | 0x111436 |
+| `shade` | 0.45 | 0.37 | 0.34 | 0.23 |
+| `vivid` | 1.0 | 0 | 0 | 0 |
+| `haze` | 210 | 250 | 250 | 0 |
+| `mist` | 0.55 | 0 | 0 | 0 |
+| `clouds` | 0.38 | 0.36 | 0.36 | |
+| `exposure` | 1.26 | 1.32 | 1.12 | 1.0 |
+| `stars` | | | 0.8 | 1.0 |
+
+- **A low sun behind the player's shoulder,** to one side: then the front of the opponent and the back of what the player steers are both in the light, and each thing still has a dark side and a shadow that one sees.
+- **Little haze.** The court had 120 m with a pink horizon at first, and everything behind the middle was one colour. With 210 m and a greyer horizon stone, green and sky came apart. What is to look misty gets **low mist** instead: `mist` 0.55, `mist_high` 1.5, and `mist_level` below the floor one plays on, at the court 2.2 m. So it hides the feet of what stands behind, and the floor stays clear. Smoke sprites as mist look like blobs, unless they are very thin (`fade` about 0.1).
+- **`vivid`** gives darker darks and fuller colours. Shade gets darker and bluer with it, and dark brown nearly black, so raise `shade` by about 0.1 and take a less blue `sky`, as the garden has it. The garden's `shade` and `exposure` were found together with `vivid`, so take all of them or none. The other three columns were made without it.
+- **What is in the shade still shows its colour.** If it is black, raise `shade`. If it is blue, make `sky` less blue, for the sky lights the shade.
+- **One strong colour,** and only on what matters in play: the way, the danger, the goal. The place itself stays quiet.
+- Nothing large is pure white or full strength.
+
+## 5. Signs and words belong to the scene
+- Danger shows in the ground: a crack that glows, dust, a shadow that grows. The way shows as lights on the floor or an open gate. No drawn lines, no flat rings: a blow throws up dust that rolls outwards, a little grit, and light for a moment.
+- What shines has little `glow` (0.45) and one or two soft `.Dust` sprites of its colour round it. A strong `glow` alone turns it into a white lamp, and on bright ground a glow hardly shows at all.
+- Words stand free over a quiet part of the picture, few and large. No panel covers the scene, not on the title and not at the end: turn the camera so that one half of the picture is quiet, and put the words there. Nothing busy lies behind them, no smoke, no leaves.
+- The title shows the best the game has, from near: the opponent or the place, in the game's own light.
+
+## 6. Look, and mend
+1. **Each model alone, before it goes into the scene:** `orc model assets/NAME.glb`. Beside it look at the best one of the starter (`arena` has `head.glb`, `space` has `kestrel.glb`; also in the engine's repo, if you have deleted them). Can one name the material? Does it read as balls and pipes? Then **make it anew**; touching it up doesn't help. Mend what `orc model` calls a hole where a player can see it.
+2. **The scene in five pictures:** title, play, the worst moment of the fight or the ride, win, lose. In one run, large: `orc see win --at 2s --at 9s --at 16s --size 1440x810`. Add one from close by with `--from` and `--to`, for that is where weak surfaces show. Small pictures and strips hide them: smooth stone looks like a style when it is small. Look at what the player steers first of all from the game's own camera, so mostly from behind. **Keep the same cameras** each time, or you see progress that isn't there.
+3. **For each picture write down the three things that look most like a beginner's work,** by the list at the top. Mend the worst first. A new look at light, camera and haze is quick and tempting; if the list says surfaces or shapes, that is the work.
+4. **Look again, and go on until you find nothing there that a player would notice.** A number of rounds is no goal.
+5. **If you can start a second agent, let it judge.** Give it only the pictures and the list at the top, not what you meant, and ask for a number from 0 to 10 beside a finished game that people pay for, and for the three worst things. Mend those and ask again: at the court that was worth most. Whoever built it sees what was meant and not what is there.
+6. Tell the person what still isn't good. `orc check` says nothing about looks. `orc see` draws in software, so it says nothing about speed either.

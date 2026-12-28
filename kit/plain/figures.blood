@@ -53,7 +53,7 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     c.group(mut p)
     // the same surface as a thing's: only where a corner is comes from the joints
     let other: fn(str) -> str = { wgsl => wgsl.replace("@vertex fn vs(", "@vertex fn stiff(") }
-    p.out.shader(FIGURE_SHADERS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$CUBE_WGSL$ROOM_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL")
+    p.out.shader(FIGURE_SHADERS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL")
     p.out.shader(FIGURE_SHADERS + 1, "$FRAME_WGSL${lens.NORMAL_WGSL}${other(FORM_WGSL)}${figure.POSED_WGSL}$FIGURE_FORM_WGSL")
     p.out.shader(FIGURE_SHADERS + 2, "${sun.CAST_WGSL}${figure.POSED_WGSL}$FIGURE_SHADE_WGSL")
     let slots: Vec<render.VertexSlot> = [render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }]
@@ -95,6 +95,7 @@ fn Cast.enters(mut c: Cast, n: u64, move b: figure.Body, asker: u64, mut p: Pain
     let tickets: Vec<Option<u64>> = Vec.filled(b.model.images.len() * 3, Option<u64>.None)
     let sets: Vec<Option<u64>> = []
     for i in 0..b.model.materials.len() { sets.push(if has_pictures(b.model, i) { .Some(p.set_for(b.model, i, asker, mut tickets)) } else { .None }) }
+    for i in 0..b.model.materials.len() { if !has_pictures(b.model, i) { p.brings(kit.Stuff.from_name(b.model.materials[i].name)) } }
     let rest = b.at_rest()
     let pose = figure.Figure.new(b)
     let glows = b.glows()

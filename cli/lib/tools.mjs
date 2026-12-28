@@ -8,10 +8,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { afterBuild, working } from './cache.mjs';
 import { ofWindows, program } from './find.mjs';
 import { inLine } from './line.mjs';
-import { WINDOWS, move, remove } from './move.mjs';
-import { mayWrite, stopped } from './say.mjs';
+import { WINDOWS, move, remove, removeFile } from './move.mjs';
+import { mayWrite, stopped, tell } from './say.mjs';
 import { unzip } from './unzip.mjs';
 
 export const BLOOD = '0.0.23';
@@ -80,13 +81,13 @@ async function download(url, file, sha, tell, patience, name) {
     moves();
     const ask = (from) => fetch(url, { redirect: 'follow', signal: stop.signal, headers: { 'accept-encoding': 'identity', ...(from && { range: `bytes=${from}-` }) } });
     let answer = await ask(got);
-    if (got && answer.status === 416) answer = await ask(0);      // more is there than the file has
+    if (got && answer.status === 416) { await answer.body?.cancel(); answer = await ask(0); }      // more is there than the file has
     if (!answer.ok) throw stopped(`${url} answered ${answer.status}`, 'Try again later. If it stays so, the file was taken away at its source.');
     const goesOn = got > 0 && answer.status === 206 && (answer.headers.get('content-range') ?? '').startsWith(`bytes ${got}-`);
     if (!goesOn) { got = 0; sum = crypto.createHash('sha256'); }
-    const size = got + Number(answer.headers.get('content-length')) || 0;
+    const rest = Number(answer.headers.get('content-length')) || 0, size = rest && got + rest;      // 0: the server doesn't say it
     let told = Math.floor(got / size * 4) / 4 || 0, spoke = Date.now();
-    if (goesOn) tell(`  ${name}: goes on at ${Math.floor(got / size * 100)}%`);
+    if (goesOn) tell(size ? `  ${name}: goes on at ${Math.floor(got / size * 100)}%` : `  ${name}: goes on where it stopped`);
     await pipeline(Readable.fromWeb(answer.body), new Transform({
       transform(bytes, _, next) {
         moves();
@@ -102,20 +103,20 @@ async function download(url, file, sha, tell, patience, name) {
     if (e.name === 'Stopped') throw e;
     if (stop.signal.aborted) throw stopped(`${host} sent nothing for ${patience / 1000} seconds`, again);
     if (['ENOSPC', 'EACCES', 'EROFS', 'EDQUOT'].includes(e.code)) {
-      fs.rmSync(file, { force: true });      // else it would hold the last room itself
+      removeFile(file);      // else it would hold the last room itself
       throw stopped(`the file from ${host} can't be written: ${e.code}`, `Make room in ${path.dirname(file)} and let it be written to, or name another folder in ORC_HOME.`);
     }
     throw stopped(`${host} can't be reached: ${e.cause?.code ?? e.code ?? e.message}`, again);
   } finally { clearTimeout(late); }
   if (sum.digest('hex') === sha) return;
-  fs.rmSync(file, { force: true });
+  removeFile(file);
   throw stopped(`the file from ${url} is not the one that was pinned (its SHA-256 differs)`, 'Do not use it. Run the command again; if it stays so, somebody changed the file at its source.');
 }
 // Windows brings its own. Another one that lies before it on the path, such as Git's, takes C: for the name of a computer.
 export const TAR = WINDOWS ? ofWindows('tar') : 'tar';
 const tar = (...a) => {
   const r = spawnSync(TAR, a, { encoding: 'utf8', maxBuffer: 1 << 28 });
-  if (r.error?.code === 'ENOENT') throw stopped('this computer has no tar', `Run: ${installs('tar')}`);
+  if (r.error?.code === 'ENOENT') throw stopped('this computer has no tar', WINDOWS ? 'Windows brings one itself, since version 1803 of Windows 10. Run Windows Update.' : `Run: ${installs('tar')}`);
   if (r.status !== 0) throw stopped(`tar can't unpack it: ${r.error?.message ?? r.stderr.trim().split(/\r?\n/).at(-1)}`, 'Make room on the disk and run the same command again.');
   return r.stdout;
 };
@@ -167,7 +168,7 @@ export function bringAll(tell, again = false) {
   return inLine(HOME, 'orc doctor --install', async () => {
     const parts = Object.keys(PARTS).filter((p) => again || wrong(p)), size = parts.reduce((n, p) => n + parseInt(PARTS[p].size, 10), 0);
     sweep(HOME, Object.values(pins).map((p) => p.sha));
-    if (size > 20) tell(`${size} MB to fetch. On a slow line that takes a while: when it is ended early, run it again, and it goes on where it stopped.`);
+    if (size > 20) tell(`${size} MB to fetch, and about twice that on the disk. On a slow line that takes a while: when it is ended early, run it again, and it goes on where it stopped.`);
     const done = await Promise.allSettled(parts.map((p) => fetchPart(folderOf(p), PARTS[p], pins[p], tell)));
     return done.flatMap((r, i) => (r.status === 'fulfilled' ? [] : [{ where: parts[i], what: r.reason.message, fix: r.reason.fix ?? 'Run the same command again.' }]));
   });
@@ -176,7 +177,7 @@ export function bringAll(tell, again = false) {
 /** The command that installs a program with this computer's own means. */
 export function installs(name, has = (f) => fs.existsSync(f)) {
   if (process.platform === 'darwin') return 'xcode-select --install';
-  if (WINDOWS) return name === 'clang' ? 'winget install LLVM.LLVM, and "Desktop development with C++" in Visual Studio\'s installer' : `winget install ${name}`;
+  if (WINDOWS) return name === 'clang' ? 'winget install LLVM.LLVM, and "Desktop development with C++" in Visual Studio\'s installer' : `winget install ${name === 'git' ? 'Git.Git' : name}`;
   for (const [tool, how] of [['apt-get', 'sudo apt-get install -y'], ['dnf', 'sudo dnf install'], ['pacman', 'sudo pacman -S'], ['zypper', 'sudo zypper install'], ['apk', 'sudo apk add']]) if (['/usr/bin', '/bin', '/sbin'].some((d) => has(`${d}/${tool}`))) return `${how} ${name}`;
   return `your system's own way to install ${name}`;
 }
@@ -200,13 +201,14 @@ const MINE = ['BLOOD_JOBS', 'BLOOD_THREADS', 'BLOOD_CACHE_MAX_GB'];
 /** What Blood runs with. HOME stays as it is, because Git finds its login there. Settings for Blood that lie around in
  *  this shell stay out: another clang or linker among them must not mix with ours. */
 export function bloodEnv({ wasm = false } = {}, from = process.env) {
-  const env = Object.fromEntries(Object.entries(from).filter(([k]) => !k.startsWith('BLOOD_') || MINE.includes(k)));
+  const env = Object.fromEntries(Object.entries(from).filter(([k]) => { const name = WINDOWS ? k.toUpperCase() : k; return !name.startsWith('BLOOD_') || MINE.includes(name); }));      // on Windows blood_cc is the same as BLOOD_CC
   Object.assign(env, {
     BLOOD_HOME: path.join(HOME, 'blood-home'),
     BLOOD_CACHE_DIR: path.join(HOME, `cache/blood-${BLOOD}`),
     // Not inside the other one: Blood throws old things out there, and a game's fetched packages would go with them.
     BLOOD_PKG_CACHE: path.join(HOME, `packages/blood-${BLOOD}`),
-    BLOOD_CACHE_MAX_GB: from.BLOOD_CACHE_MAX_GB || '2',      // it never tidies up without a limit
+    // Only for what all folders share. The whole cache has its ceiling in cache.mjs.
+    BLOOD_CACHE_MAX_GB: from.BLOOD_CACHE_MAX_GB || '2',
     BLOOD_TOOLCHAIN: 'local',
     BLOOD_CALLS: 'off',
   });
@@ -220,14 +222,18 @@ export function bloodEnv({ wasm = false } = {}, from = process.env) {
   return env;
 }
 
+const KEEPS = ['build', 'test', 'check'];      // what fills the cache
 /** Runs Blood in a folder: { code, out, err }. */
-export function runBlood(args, { cwd, wasm = false } = {}) {
+export async function runBlood(args, { cwd = process.cwd(), wasm = false } = {}) {
   if (!pins) throw stopped(`orc knows no Blood for ${systemName}`, SYSTEMS, 'system');
   for (const part of wasm ? ['blood', 'llvm'] : ['blood']) { const w = wrong(part); if (w) throw stopped(`${PARTS[part].name} ${w}`, 'Run: orc doctor --install', part); }
   const env = bloodEnv({ wasm });
   mayWrite(env.BLOOD_CACHE_DIR);
-  return new Promise((done, fail) => {
+  // So that nobody who tidies the cache takes this folder's store away meanwhile.
+  const mark = await working(cwd, env.BLOOD_CACHE_DIR).catch((e) => { tell(`Blood's cache can't be marked as in use: ${e.message}`); return { runs() {}, ends() {} }; });
+  const answer = await new Promise((done, fail) => {
     const child = spawn(programOf('blood'), args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    if (child.pid) mark.runs(child.pid);
     const parts = { out: [], err: [] };
     child.stdout.on('data', (d) => parts.out.push(d));
     child.stderr.on('data', (d) => parts.err.push(d));
@@ -238,8 +244,18 @@ export function runBlood(args, { cwd, wasm = false } = {}) {
       process.off('exit', end);
       done({ code: code ?? 1, signal, out: Buffer.concat(parts.out).toString(), err: Buffer.concat(parts.err).toString() });
     });
-  });
+  }).finally(mark.ends);
+  if (KEEPS.includes(args.find((a) => !a.startsWith('-')))) afterBuild(cwd, env.BLOOD_CACHE_DIR);
+  return answer;
 }
+
+/** Git of this computer, or null. Blood fetches with it what package.lock names. On a Mac without Xcode's tools there is a
+ *  `git` that only says so. */
+export function systemGit() {
+  const r = spawnSync(program('git'), ['--version'], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim().replace(/^git version /, '') : null;
+}
+export const NO_GIT = 'this computer has no Git, and a game\'s packages are fetched with it', bringsGit = () => { const how = installs('git'); return /^your /.test(how) ? `Use ${how}.` : `Run: ${how}`; };
 
 /** The version of the system's clang, or 0. Only `blood test` needs it: tests run as a program of this computer. */
 export function systemClang() {

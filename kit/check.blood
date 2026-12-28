@@ -111,6 +111,10 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     p.bloom = mended(mut why, "bloom", p.bloom, 1.0)
     p.time = mended(mut why, "time", p.time, 0.0)
     p.haze = mended(mut why, "haze", p.haze, 0.0)
+    p.vivid = mended(mut why, "vivid", p.vivid, 0.0)
+    p.mist = mended(mut why, "mist", p.mist, 0.0)
+    p.mist_level = mended(mut why, "mist_level", p.mist_level, 0.0)
+    p.mist_high = mended(mut why, "mist_high", p.mist_high, 2.0)
     if p.sea is .Some(s) && !(whole(s.level) && whole(s.waves) && whole(s.clear)) { complain(mut why, "The picture's `sea` stands at ${s.level}, with waves of ${s.waves} and ${s.clear} metres clear. $WHY") ; p.sea = .None }
     if !whole3(p.sun) { complain(mut why, "The picture's `sun` is ${say(p.sun)}. $WHY") ; p.sun = UP }
     if p.words.is_odd() { complain(mut why, "A text, a box or a bar in the picture has a place or a size that is infinite or no number. $WHY") }

@@ -272,3 +272,31 @@ test "the corners lie in the crew's order with their materials, and what glows i
     s.cast.pose(mut w, mut s.p)
     assert s.cast.lights().is_empty()
 }
+/// How often a text stands in what goes to the page.
+fn times(all: [u8], text: str) -> u64 {
+    let (word, n) = (std.bytes.of_str(text), 0u64)
+    for i in 0..all.len() - word.len() {
+        let k: u64 = 0
+        while k < word.len() && all[i + k] == word[k] { k += 1 }
+        if k == word.len() { n += 1 }
+    }
+    n
+}
+test "a figure's shader has everything that a thing's calls" {
+    let s = a_stage(2)
+    let all = s.p.out.bytes()
+    // only the browser compiles them, so what is missing would show nowhere else
+    assert times(all, "= laid_on(") == 2 && times(all, "fn laid_on(") == 2
+    assert times(all, "= made_of(") == 2 && times(all, "fn made_of(") == 2
+    // the figure's has the thing's own corners in it too, under another name
+    assert times(all, "out.kind = vec3u(") == 3 && times(all, "out.kind = vec2u(") == 0
+}
+test "a figure's material without a picture brings its surface along, as a model's does" {
+    let m = a_guest()
+    m.materials[0].name = "limestone"
+    let p = Painter.new(1)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    match try figure.of(m) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(t) => p.says("${t.what} ${t.fix}") }
+    assert p.wrong.is_empty() && p.surface_file(0) == "engine/surfaces/limestone.glb" && p.surface_file(1) == ""
+}

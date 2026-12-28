@@ -4,13 +4,23 @@ namespace plain
 pub const AIR_WGSL: str = r#"// The air between here and there, instead of the sun package's: squared, so that near things keep all their colour and only
 // the distance fades. Behind frame.wgsl and the sun's functions. After a change: node kit/plain/make-shader.mjs
 
+// How much of the low mist lies between the eye and there: it thins out evenly upwards, so its sum has a formula. It starts at
+// the lower of the two ends, where it is thickest, or a high eye would see mist where there is none.
+fn mist_to(place: vec3f) -> f32 {
+  if (frame.ahead.w <= 0.0) { return 0.0; }
+  let thins = frame.sun_color.w;
+  let rise = abs(place.y) * thins;
+  let low = exp(min((frame.sun.w - min(place.y, 0.0)) * thins, 3.0));
+  let sum = select((1.0 - exp(-rise)) / rise, 1.0, rise < 0.001);
+  return min(frame.ahead.w * low * sum * length(place), 20.0);
+}
 fn haze_at(place: vec3f) -> f32 {
   let far = length(place) * frame.more.y;
-  return 1.0 - exp(-far * far);
+  return 1.0 - exp(-far * far - mist_to(place));
 }
 fn in_haze(color: vec3f, place: vec3f) -> vec3f {
   // nothing lies between the eye and itself
-  if (frame.more.y <= 0.0 || dot(place, place) < 1e-8) { return color; }
+  if ((frame.more.y <= 0.0 && frame.ahead.w <= 0.0) || dot(place, place) < 1e-8) { return color; }
   return mix(color, haze_color(normalize(place)), haze_at(place));
 }
 "#
@@ -409,7 +419,7 @@ fn agx(c: vec3f) -> vec3f {
   if (frame.up.w < 0.5) {
     // no film: the curve of tone.wgsl, and a little darker towards the corners, so that the eye stays in the middle
     let lit = textureSampleLevel(light, smooth_, s.uv, 0.0).rgb + textureSampleLevel(glow, smooth_, s.uv, 0.0).rgb * frame.tone.y;
-    let shown = on_screen(clamp(tone(clamp(lit * frame.tone.x * (1.0 - 0.45 * out), vec3f(0.0), vec3f(60000.0))), vec3f(0.0), vec3f(1.0)));
+    let shown = on_screen(clamp(toned(clamp(lit * frame.tone.x * (1.0 - 0.45 * out), vec3f(0.0), vec3f(60000.0)), frame.sky.w), vec3f(0.0), vec3f(1.0)));
     return vec4f(shown, dot(shown, vec3f(0.299, 0.587, 0.114)));
   }
   let split = off * out * frame.grade.y;
@@ -669,7 +679,7 @@ fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec
   // in metres, and by the corner as it was made: so the pattern of a cloth goes along with an arm
   out.within = corner * long;
   out.half_size = long * 0.5;
-  out.kind = vec2u(0u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5));
+  out.kind = vec3u(0u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5), 0u);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -833,11 +843,11 @@ fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4))
       let o = vec2f(f32(i32(i == 0) - i32(i == 1)), f32(i32(i == 2) - i32(i == 3)));
       beside += min(textureSampleLevel(light, smooth_, p.uv + one * o, 0.0).rgb, vec3f(60000.0)) * 0.25;
     }
-    c = 4.0 * tone(clamp((sharpened(mid, beside, 0.35) + around) * gain, vec3f(0.0), vec3f(60000.0)));
+    c = 4.0 * toned(clamp((sharpened(mid, beside, 0.35) + around) * gain, vec3f(0.0), vec3f(60000.0)), frame.sky.w);
   } else {
     for (var y = -1.0; y < 2.0; y += 2.0) {
       for (var x = -1.0; x < 2.0; x += 2.0) {
-        c += tone(clamp((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0), vec3f(60000.0)));
+        c += toned(clamp((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0), vec3f(60000.0)), frame.sky.w);
       }
     }
   }
@@ -931,7 +941,8 @@ pub const FRAME_WGSL: str = r#"// What every step of a picture knows. Stands bef
 
 struct Frame {
   matrix: mat4x4f,
-  // to the picture's right and upper edge and to its middle, one metre ahead; right.w: the level, 0 low to 2 high
+  // to the picture's right and upper edge and to its middle, one metre ahead; right.w: the level, 0 low to 2 high;
+  // up.w: whether the picture is a film; sky.w: how much of the vivid tone curve (tone.wgsl); ahead.w: how thick the low mist is at its level, sun.w: that level above the camera, sun_color.w: 1 / how high it is
   right: vec4f,
   up: vec4f,
   ahead: vec4f,
@@ -984,6 +995,9 @@ struct Frame {
   screen: vec4f,
   // two lamps that look closely at one place, two for each: which way, and which cube is its (-1 none); its right, and how wide it sees
   closes: array<vec4f, 4>,
+  // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
+  // picture to a mean brightness of 1 (laid.wgsl)
+  laid: array<vec4f, 16>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -1179,6 +1193,83 @@ fn heavens(way: vec3f, with_stars: bool) -> vec3f {
   if (frame.tone.z > 0.0 && frame.more.x <= 0.0) { light = with_streaks(light, way, smoothstep(0.0, 0.22, frame.tone.z)); }
   if (frame.tone.z > 0.0) { light = with_clouds(light, way, frame.tone.z); }
   return light;
+}
+"#
+
+pub const LAID_WGSL: str = r#"// Surfaces from pictures, for whatever has no pictures of its own: they tile, and they are laid on from three sides, in metres
+// of the thing itself, so that a wall and a ball need no places in a picture. Behind stuff.wgsl. After a change:
+// node kit/plain/make-shader.mjs
+
+// One layer for each stuff (surfaces.blood). The colour, a tint, and how open it lies (alpha); how it
+// leans to the picture's right and top, how rough it is, how much metal.
+@group(3) @binding(8) var laid_colors: texture_2d_array<f32>;
+@group(3) @binding(9) var laid_reliefs: texture_2d_array<f32>;
+@group(3) @binding(10) var laid_sampler: sampler;
+
+struct Laid {
+  tint: vec3f,
+  open: f32,
+  // along the thing's own sides
+  lean: vec3f,
+  rough: f32,
+  metal: f32,
+}
+
+struct Look { color: vec4f, relief: vec4f }
+fn look_at(layer: i32, uv: vec2f, right: vec2f, down: vec2f) -> Look {
+  return Look(textureSampleGrad(laid_colors, laid_sampler, uv, layer, right, down), textureSampleGrad(laid_reliefs, laid_sampler, uv, layer, right, down));
+}
+// A large floor would show the same crack every two metres. So it is divided into large soft patches, and each shows another
+// place of the picture. `patch_`: which one, and how far it has gone over into the next. Only there one looks twice.
+fn look(layer: i32, uv: vec2f, right: vec2f, down: vec2f, patch_: vec2f) -> Look {
+  let here = look_at(layer, uv + three(vec3i(i32(patch_.x), 3, 7)).xy, right, down);
+  if (patch_.y <= 0.0) { return here; }
+  let next = look_at(layer, uv + three(vec3i(i32(patch_.x) + 1, 3, 7)).xy, right, down);
+  // what stands out goes first, so that a crack ends at a pore and not in a blur
+  let k = smoothstep(0.25, 0.75, patch_.y + 0.5 * (next.color.a - here.color.a) * 4.0 * patch_.y * (1.0 - patch_.y));
+  return Look(mix(here.color, next.color, k), mix(here.relief, next.relief, k));
+}
+
+// `often`: pictures for each metre. `right` and `down`: how `at` changes from pixel to pixel. `every`: false takes only the
+// side that it faces most, and no patches.
+fn laid_on(layer: i32, often: f32, at: vec3f, right: vec3f, down: vec3f, side: vec3f, every: bool) -> Laid {
+  let a = abs(side);
+  var w = a * a * a * a;
+  w /= w.x + w.y + w.z;
+  if (!every) { w = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), a.x > a.z), vec3f(0.0, 1.0, 0.0), a.y >= max(a.x, a.z)); }
+  // what hardly counts isn't looked at: most of a wall is one side
+  w = select(w, vec3f(0.0), w < vec3f(0.05));
+  let p = at * often; let r = right * often; let d = down * often;
+  var patch_ = vec2f(0.0);
+  if (every) {
+    let n = cloudy(p * 0.9 + 7.0) * 8.0;
+    patch_ = vec2f(floor(n), smoothstep(0.6, 1.0, fract(n)));
+  }
+  // the other face of a wall shows another place of the picture
+  let back = select(vec3f(0.0), vec3f(0.43, 0.29, 0.61), side < vec3f(0.0));
+  var color: array<vec4f, 3>;
+  var relief: array<vec4f, 3>;
+  if (w.x > 0.0) {
+    let l = look(layer, vec2f(p.z, -p.y) + 0.17 + back.x, vec2f(r.z, -r.y), vec2f(d.z, -d.y), patch_);
+    color[0] = l.color; relief[0] = l.relief;
+  }
+  if (w.y > 0.0) {
+    let l = look(layer, p.xz + 0.37 + back.y, r.xz, d.xz, patch_);
+    color[1] = l.color; relief[1] = l.relief;
+  }
+  if (w.z > 0.0) {
+    let l = look(layer, vec2f(p.x, -p.y) + 0.71 + back.z, vec2f(r.x, -r.y), vec2f(d.x, -d.y), patch_);
+    color[2] = l.color; relief[2] = l.relief;
+  }
+  // where two sides meet, what stands out covers what lies deep; mixed evenly both would only be blurred
+  let up = select(vec3f(0.0), w + 0.4 * vec3f(color[0].a, color[1].a, color[2].a), w > vec3f(0.0));
+  var k = max(up - max(up.x, max(up.y, up.z)) + 0.2, vec3f(0.0));
+  k /= k.x + k.y + k.z;
+  let c = color[0] * k.x + color[1] * k.y + color[2] * k.z;
+  let m = relief[0] * k.x + relief[1] * k.y + relief[2] * k.z;
+  let x = relief[0].xy * 2.0 - 1.0; let y = relief[1].xy * 2.0 - 1.0; let z = relief[2].xy * 2.0 - 1.0;
+  let lean = vec3f(0.0, x.y, x.x) * k.x + vec3f(y.x, 0.0, -y.y) * k.y + vec3f(z.x, z.y, 0.0) * k.z;
+  return Laid(c.rgb, c.a, lean, m.b, m.a);
 }
 "#
 
@@ -1732,6 +1823,10 @@ const SNOW = 10u;
 const CLOTH = 11u;
 const LIMESTONE = 12u;
 const LEAVES = 13u;
+// one leaf by itself, made of triangles
+const LEAF = 14u;
+// pale stone that has stood outside for a few hundred years
+const OLD_STONE = 15u;
 
 struct Made {
   // times the thing's own colour, and a colour that covers so much of it (w)
@@ -2000,6 +2095,40 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       m.high = (0.8 - tuft.x) * 0.055 + (on_top * 0.006 + sqrt(leaf.x) * 0.005 - leaf.y * 0.0015) * near;
       m.open = (1.0 - 0.35 * deep) * mix(1.0, 0.55 + 0.45 * shows, near);
     }
+    case OLD_STONE: {
+      let wide = cloudy(at * 0.55 + 41.0);
+      let cloud_ = cloudy(at * 3.1 + 11.0);
+      // rain runs down the sides and takes dirt along: long thin streaks, thickest below an edge
+      let steep = 1.0 - smoothstep(0.35, 0.8, a.y);
+      let run = cloudy(vec3f(at.x * 9.0, at.y * 0.55, at.z * 9.0) + 23.0) * 0.6 + cloudy(vec3f(at.x * 27.0, at.y * 1.3, at.z * 27.0) + 3.0) * 0.4;
+      let streak = smoothstep(0.50, 0.74, run + (wide - 0.5) * 0.35) * steep;
+      // soot and algae lie in large uneven patches
+      let grime = smoothstep(0.44, 0.76, wide * 0.55 + cloud_ * 0.30 + small * 0.15);
+      // lichen: round spots in crowds, pale grey and ochre, some dark
+      let spot = pieces(at * 7.5 + (small - 0.5) * 0.55);
+      let crowd = smoothstep(0.50, 0.66, big * 0.6 + wide * 0.4);
+      let lichen = (1.0 - smoothstep(0.24, 0.40, spot.x + (small - 0.5) * 0.18)) * step(0.50, spot.z) * crowd;
+      // cracks where the noise goes through its middle, here and there
+      let crack = line(cloudy(at * 1.9 + (cloud_ - 0.5) * 0.7 + 90.0), 0.007 + 0.010 * small) * smoothstep(0.50, 0.62, middle) * near;
+      let hole = pieces(at * 26.0);
+      let pit = (1.0 - smoothstep(0.10, 0.30, hole.x)) * step(0.58, hole.z) * near;
+      let chip = pieces(at * 5.2 + 17.0 + (small - 0.5) * 0.5);
+      m.tint = vec3f(0.86 + 0.26 * cloud_ + (small - 0.5) * 0.20 + (grit - 0.5) * 0.10 + (chip.z - 0.5) * 0.10);
+      m.tint *= mix(vec3f(1.05, 1.0, 0.92), vec3f(0.90, 0.93, 0.94), wide);
+      m.tint *= mix(vec3f(1.0), vec3f(0.60, 0.56, 0.49), grime * 0.75);
+      m.tint *= mix(vec3f(1.0), vec3f(0.42, 0.39, 0.34), streak * 0.70);
+      m.tint = mix(m.tint, select(vec3f(0.88, 0.70, 0.36), vec3f(0.72, 0.78, 0.70), spot.z > 0.72) * (0.75 + 0.5 * small), lichen * 0.62);
+      m.tint *= (1.0 - 0.75 * crack) * (1.0 - 0.45 * pit);
+      // moss keeps to what looks up and stays damp
+      let damp = smoothstep(0.55, 0.95, side.y) * smoothstep(0.60, 0.84, big * 0.35 + middle * 0.30 + small * 0.35 + (wide - 0.5) * 0.45);
+      m.over = vec4f(mix(vec3f(0.055, 0.075, 0.022), vec3f(0.16, 0.19, 0.055), small * 0.6 + grit * 0.4), damp * 0.62);
+      m.rough = 0.22 + (small - 0.5) * 0.16 + 0.1 * grime;
+      m.high = (cloud_ - 0.5) * 0.020 + (chip.z - 0.5) * 0.007 * near + (small - 0.5) * 0.0055 + (grit - 0.5) * 0.0008 - crack * 0.009 - pit * 0.0045 + lichen * 0.0014 + damp * (0.004 + 0.006 * small);
+      m.open = (1.0 - 0.5 * crack) * (1.0 - 0.35 * pit);
+    }
+    case LEAF: {
+      m.tint = vec3f(0.86 + 0.28 * middle);
+    }
     case CLOTH: {
       // over two, under two: a twill, its threads three millimetres wide
       let thread = flat_ * 330.0;
@@ -2039,7 +2168,7 @@ fn bumped(n: vec3f, across: vec3f, down: vec3f, by_x: f32, by_y: f32) -> vec3f {
 }
 "#
 
-pub const THING_WGSL: str = r#"// The things. Behind frame.wgsl, the sun's functions (packages/sun) and stuff.wgsl. After a change: node kit/plain/make-shader.mjs
+pub const THING_WGSL: str = r#"// The things. Behind frame.wgsl, the sun's functions (packages/sun), stuff.wgsl and laid.wgsl. After a change: node kit/plain/make-shader.mjs
 
 @group(2) @binding(0) var color_picture: texture_2d<f32>;
 @group(2) @binding(1) var normal_picture: texture_2d<f32>;
@@ -2078,7 +2207,8 @@ struct Point {
   // metres from its middle, along its own sides; half its size; which kind it is, and what it is made of
   @location(6) within: vec3f,
   @location(7) @interpolate(flat) half_size: vec3f,
-  @location(8) @interpolate(flat) kind: vec2u,
+  // and the number that a game gave it to look unlike others
+  @location(8) @interpolate(flat) kind: vec3u,
   // its own sides, one metre long
   @location(9) @interpolate(flat) side_x: vec3f,
   @location(10) @interpolate(flat) side_y: vec3f,
@@ -2086,10 +2216,10 @@ struct Point {
 }
 
 // Numbers of `kit.Stuff` that light goes into.
-const SKIN = 14u;
-const WAX = 15u;
-const HAIR = 16u;
-const EYE = 17u;
+const SKIN = 16u;
+const WAX = 17u;
+const HAIR = 18u;
+const EYE = 19u;
 
 @vertex fn vs(
   @builtin(vertex_index) vertex: u32,
@@ -2124,7 +2254,7 @@ const EYE = 17u;
   out.within = corner * long;
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
-  out.kind = vec2u(u32(surface.z), max(max(u32(surface.w), u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)));
+  out.kind = vec3u(u32(surface.z) & 3u, max(max(u32(surface.w), u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), u32(surface.z) >> 2u);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -2347,7 +2477,8 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
 @fragment fn fs(p: Point) -> @location(0) vec4f {
   let across = dpdx(p.place); let down = dpdy(p.place);
   // what is finer than a pixel would only flicker
-  let size_of_pixel = fwidth(p.within);
+  let within_right = dpdx(p.within); let within_down = dpdy(p.within);
+  let size_of_pixel = abs(within_right) + abs(within_down);
   let uv_across = dpdx(p.uv); let uv_down = dpdy(p.uv);
   // many shifted pictures become one, so each may look at finer paint than its own dots: small marks stay drawn from afar, all the
   // more where the light is worked out smaller than the screen
@@ -2362,7 +2493,9 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   let area = uv_across.x * uv_down.y - uv_down.x * uv_across.y;
   let right = (across * uv_down.y - down * uv_across.y) * sign(area);
   let flat_right = right - n * dot(n, right);
-  if (dot(flat_right, flat_right) > 1e-14 && abs(area) > 1e-14) {
+  // measured against how far a pixel reaches here: a fixed limit would take the relief away from whatever is seen from very near
+  let reach = dot(uv_across, uv_across) + dot(uv_down, uv_down);
+  if (dot(flat_right, flat_right) > 1e-8 * (dot(across, across) + dot(down, down)) * reach && abs(area) > 1e-5 * reach) {
     let t = normalize(flat_right);
     let top = -(down * uv_across.x - across * uv_down.x) * sign(area);
     let b = cross(n, t);
@@ -2381,7 +2514,22 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
   let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
   var made = Made(vec3f(1.0), vec4f(0.0), 0.0, 1.0, 0.0, 1.0);
-  if (!painted_on) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x != 0u), near, fine, frame.right.w > 0.0); }
+  // a picture of its stuff, if there is one, or else a pattern
+  let picture_of = frame.laid[min(kind, 15u)];
+  let is_laid = !painted_on && picture_of.x > 0.0;
+  var lean = vec3f(0.0);
+  if (is_laid) {
+    let here = p.within + select(vec3f(0.0), three(vec3i(i32(p.kind.z), 11, 5)) * 8.0, p.kind.z > 0u);
+    let on = laid_on(i32(picture_of.x) - 1, picture_of.y, here, within_right, within_down, side, frame.right.w > 0.0);
+    // large soft spots, so that one doesn't see the picture come again
+    made.tint = on.tint * picture_of.z * (0.86 + 0.28 * cloudy(here * 0.6 + 19.0));
+    made.open = on.open;
+    // the game's own roughness still counts: 0.6, what a thing has if nobody says anything, is the picture as it was made.
+    // Pits, and the dark between leaves, don't shine
+    made.rough = on.rough - 0.6 + 0.4 * (1.0 - on.open);
+    made.metal = select(1.0, on.metal, kind == METAL || kind == RUST);
+    lean = on.lean;
+  } else if (!painted_on) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x != 0u), near, fine, frame.right.w > 0.0); }
   // a step from one pixel to the next can't be steeper than this, or edges of things would sparkle
   let most = pixel * 0.7;
   // smooth paint and glass have no grain to see
@@ -2390,7 +2538,8 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   let by_y = clamp(dpdy(made.high), -most, most) * much;
   // every blade of grass would throw its own dark edge in the low light of a lantern
   let even = vec4f(select(n, normalize(p.normal), painted_on), select(0.3, 1.4, kind == GRASS));
-  if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
+  if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
+  else if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
   var s: Surface;
   s.albedo = p.color * paint.rgb;
@@ -2399,10 +2548,14 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   s.normal = n;
   let seen = select(textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r, 1.0, frame.room_mid.w > 0.5);
   s.occlusion = more.r * seen;
-  s.albedo = mix(s.albedo * made.tint, made.over.rgb, made.over.a);
+  // nothing throws back more light than comes, however bright a spot of a surface's picture is
+  let limit = select(1e9, max(0.92, max(s.albedo.r, max(s.albedo.g, s.albedo.b))), is_laid);
+  s.albedo = min(mix(s.albedo * made.tint, made.over.rgb, made.over.a), vec3f(limit));
   s.roughness = clamp(s.roughness + made.rough * smoothstep(0.0, 0.3, s.roughness), 0.045, 1.0);
   s.metallic = select(s.metallic * made.metal, s.metallic, s.metallic < 0.0);
   s.occlusion *= made.open;
+  // dirt gathers where little sky comes in
+  if (kind == OLD_STONE) { s.albedo *= mix(vec3f(0.42, 0.37, 0.28), vec3f(1.0), smoothstep(0.30, 0.92, seen)); }
 
   let view = normalize(frame.eye.xyz - p.place);
   // strands run along the picture's height
@@ -2429,7 +2582,12 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
     return vec4f(min(in_haze((mix(bare, max(painted - mirror * (1.0 - glassy), vec3f(0.0)), 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
   }
   // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
-  let c = lit(s, into, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
+  var c = lit(s, into, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
+  if (kind == LEAF) {
+    // the sun shines through a leaf, warm and yellow green, most where one looks towards it
+    let through = 0.55 * saturate(-dot(n, sun.to_sun.xyz)) + 0.75 * pow(saturate(-dot(view, sun.to_sun.xyz)), 5.0);
+    c += s.albedo * vec3f(1.5, 1.25, 0.35) * sun.sun_light.rgb * (shade * s.occlusion * through / PI);
+  }
   // brighter than this the card has no number for
   return vec4f(min(in_haze(c + shine_of_its_own, p.place), vec3f(20000.0)), 1.0);
 }
@@ -2449,4 +2607,27 @@ fn tone(c: vec3f) -> vec3f {
   return mix(c * (bent / top), vec3f(bent), 1.0 - exp(-0.16 * over * over / (over + 4.0)));
 }
 
+// The vivid one: colours keep their hue and lose the grey veil that every surface mirrors, 0.04 of white, so the dark is really
+// dark. It follows PBR Neutral by the Khronos Group (Apache-2.0, see THIRD-PARTY-NOTICES.md); its bright end is the one above.
+fn tone_vivid(c: vec3f) -> vec3f {
+  let least = min(c.r, min(c.g, c.b));
+  // the one number for how dark the dark gets: a smaller 0.04 (and 0.08, twice that, and 6.25 = 0.25 / 0.04) keeps more in it
+  let toe = select(0.04, least - 6.25 * least * least, least < 0.08);
+  let low = c - toe;
+  let top = max(low.r, max(low.g, low.b));
+  let knee = 0.8 - 0.04;
+  if (top < knee) { return low; }
+  let d = 1.0 - knee;
+  let bent = 1.0 - d * d / (top + d - knee);
+  // later than the original's, or a glowing red would be pink
+  let over = top - bent;
+  let white = 1.0 - exp(-0.16 * over * over / (over + 4.0));
+  return mix(low * (bent / top), vec3f(bent), white);
+}
+
+// `vivid`: 0 the first curve, 1 the vivid one.
+fn toned(c: vec3f, vivid: f32) -> vec3f {
+  if (vivid <= 0.0) { return tone(c); }
+  return mix(tone(c), tone_vivid(c), vivid);
+}
 "#

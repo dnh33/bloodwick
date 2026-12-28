@@ -4,15 +4,21 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { launch } from './browser.mjs';
+import { LESS, chosen, inShort, limitOf, linked, look, shares, size, tidy } from './cache.mjs';
 import { inLine } from './line.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { engine, inWords } from './version.mjs';
-import { BLOOD, HOME, PARTS, SYSTEMS, bringAll, installs, llvmTogether, pins, runBlood, systemClang, systemName, wrong } from './tools.mjs';
+import { removeFile } from './move.mjs';
+import { BLOOD, HOME, PARTS, SYSTEMS, bringAll, installs, llvmTogether, pins, runBlood, systemClang, systemGit, systemName, wrong, NO_GIT, bringsGit } from './tools.mjs';
 
-export const help = `orc doctor [--install [--again]] [--json]
+export const help = `orc doctor [--install [--again]] [--clean] [--json]
   What is missing on this computer. --install brings everything that orc can bring by itself, and anew what is damaged:
   Blood, clang and the linker, Playwright and Chrome without a window. --again brings everything anew.
   All of it, and what it keeps, lies in one folder: ${HOME}
+  What Blood keeps of its builds stays below 5 GB, or what ORC_CACHE_GB or one line in
+  ~/.config/orc-blood/cache-gb says (a number of GB, or off): after a build, what
+  belongs to deleted folders goes first, then what was not used for longest. --clean does that now, and removes all of
+  deleted folders. It costs a slow build at most.
   Another one: set ORC_HOME. Nothing else on this computer changes, and to be rid of it, delete that folder.`;
 
 const ANEW = 'Run: orc doctor --install --again', REPORT = 'Please report it with the output of: orc doctor --json';
@@ -28,7 +34,7 @@ async function builds() {
   return inLine(at, 'orc doctor', async () => {
     for (const [name, text] of Object.entries(PROOF)) { fs.mkdirSync(path.dirname(path.join(at, name)), { recursive: true }); fs.writeFileSync(path.join(at, name), text); }
     const file = path.join(at, 'proof.wasm');
-    fs.rmSync(file, { force: true });
+    removeFile(file);
     const r = await runBlood(['build', 'proof', '--release', '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '-o', file], { cwd: at, wasm: true });
     if (r.code !== 0 || !fs.existsSync(file)) throw stopped(`Blood can't build a small program: ${(r.err || r.out).trim().split('\n').slice(-3).join(' ') || `it ended with ${r.signal ?? r.code} and made nothing`}`, ANEW, 'blood');
     let sum;
@@ -71,21 +77,24 @@ async function draws() {
 }
 
 export async function doctor(argv) {
-  const { named, plain } = options(argv, { install: false, again: false });
+  const { named, plain } = options(argv, { install: false, again: false, clean: false });
   if (plain.length) throw stopped(`doctor takes no "${plain[0]}"`, 'Run: orc doctor');
   if (named.again && !named.install) throw stopped('--again goes only with --install', ANEW);
   const checks = [], problems = [];
+  let cache;
   const add = (name, ok, what, fix, needed = true, where = name) => {
     checks.push({ name, ok, needed, what });
     if (!ok && needed) problems.push({ where, what, fix });
   };
-  const answer = () => ({ verdict: problems.length ? 'fail' : 'pass', checks, tools: HOME, problems, lines: [...checks.filter((c) => c.ok || !c.needed).map((c) => `${c.ok ? 'ok     ' : 'without'}  ${c.name}: ${c.what}`), `Everything lies in ${HOME}`] });
+  const answer = () => ({ verdict: problems.length ? 'fail' : 'pass', checks, tools: HOME, ...(cache && { cache }), problems, lines: [...checks.filter((c) => c.ok || !c.needed).map((c) => `${c.ok ? 'ok     ' : 'without'}  ${c.name}: ${c.what}`), `Everything lies in ${HOME}`] });
   add('orc', true, inWords(engine()));
   add('system', !!pins, pins ? systemName : `orc has no pinned tools for ${systemName}`, SYSTEMS);
   const node = Number(process.versions.node.split('.')[0]);
   add('node', node >= 22, `Node ${process.versions.node}${node >= 22 ? '' : ', and orc needs 22 or newer'}`, 'Install a newer Node: https://nodejs.org');
   if (problems.length) return answer();      // nothing is fetched for a computer it can't work on
 
+  const git = systemGit();
+  add('git', !!git, git ? `Git ${git}` : NO_GIT, bringsGit());
   const failed = named.install ? await bringAll(tell, !!named.again) : [];
   const has = {};
   for (const p of Object.keys(PARTS)) {
@@ -96,6 +105,13 @@ export async function doctor(argv) {
   // Whatever goes wrong in here is this computer's state and an answer, not a crash of orc.
   const proof = async (name, work) => { try { return [name, true, await work()]; } catch (e) { return [name, false, e.name === 'Stopped' ? e.message : `it broke: ${e.message.split('\n')[0]}`, e.fix ?? ANEW, true, e.where ? `${name} (${e.where})` : name]; } };
   for (const t of await Promise.all([has.blood && has.llvm && proof('builds', builds), has.playwright && has.browser && proof('draws', draws)])) if (t) add(...t);
+  try {
+    const limit = limitOf(), done = named.clean ? tidy({ limit, all: true }) : null, now = look(), goes = chosen(now, limit, { all: true });
+    if (done) tell(inShort(done, limit));
+    const most = Number.isFinite(limit) ? ` of at most ${limit} GB` : ', without a limit', off = goes.reduce((n, s) => n + s.bytes, 0);
+    cache = { bytes: now.bytes, ...(shares() && { most: true }), limit: Number.isFinite(limit) ? limit : null, folders: now.stores.length, others: now.others, ...(done && { removed: done.removed }), goes: goes.map(({ folder, bytes, gone }) => ({ folder, bytes, gone })) };
+    add('cache', true, `Blood keeps ${size(now.bytes)}${most} for ${now.stores.length} folders${goes.length ? `. orc doctor --clean would remove ${size(off)} of ${goes.length} folders, ${goes.filter((s) => s.gone).length} of them deleted ones` : ''}${now.others ? `. ${now.others} more without a note that orc made them are not counted and never touched` : ''}${linked() ? '. The way to it leads through a link, so orc leaves it alone' : ''}${shares() ? `. ${LESS}` : ''}`);
+  } catch (e) { add('cache', false, e.message, e.fix ?? `Look whether ${HOME} may be written to.`); }
   const clang = systemClang();
   add('clang', clang >= 16, clang >= 16 ? `clang ${clang} of this computer, only for a game's own unit tests` : `${clang ? `clang ${clang} of this computer is older than 16` : 'this computer has none'}. Only a game's own unit tests need it: ${installs('clang')}`, '', false);
   return answer();

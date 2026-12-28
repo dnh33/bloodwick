@@ -1,0 +1,169 @@
+namespace kit
+
+priv fn same(a: Mesh, b: Mesh) -> bool {
+    if a.corners.len() != b.corners.len() || a.indices.len() != b.indices.len() || a.paints.len() != b.paints.len() { return false }
+    for i in 0..a.corners.len() { for k in 0..6u64 { if a.corners[i][k] != b.corners[i][k] { return false } } }
+    true
+}
+
+test "the same seed grows the same leaves, another one others" {
+    let body = ball_mesh(12)
+    let leaf = Leaf { many: 40.0 }
+    assert same(leaves_on(body, leaf, 5), leaves_on(body, leaf, 5))
+    assert !same(leaves_on(body, leaf, 5), leaves_on(body, leaf, 6))
+}
+
+test "as many as the surface is large, and none on nothing" {
+    // two square metres, seen from above
+    let flat = Mesh.new()
+    flat.quad(vec3(0.0, 0.0, 1.0), vec3(2.0, 0.0, 1.0), vec3(2.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0))
+    let m = leaves_on(flat, Leaf { many: 100.0 }, 1)
+    assert m.triangles() / 2 >= 198
+    assert m.triangles() / 2 <= 200
+    assert leaves_on(Mesh.new(), Leaf {}, 1).triangles() == 0
+    assert leaves_on(flat, Leaf { many: 0.0 }, 1).triangles() == 0
+}
+
+test "each corner has a colour, and every number is whole" {
+    let m = leaves_on(ball_mesh(8), Leaf {}, 3)
+    assert m.paints.len() == m.corners.len()
+    for c in m.corners { for v in c { assert v.is_finite() } }
+    for p in m.paints { assert p.is_finite() && p.x >= 0.0 && p.y >= 0.0 && p.z >= 0.0 }
+    for i in m.indices { assert i.to_u64() < m.corners.len() }
+}
+
+test "leaves turn their front outwards, or nobody would see them" {
+    let m = leaves_on(ball_mesh(16), Leaf { many: 200.0 }, 9)
+    let (seen, all) = (0u64, 0u64)
+    for t in 0..m.triangles() {
+        let at: Vec<Vec3> = []
+        for k in 0..3u64 { let c = m.corners[m.indices[t * 3 + k].to_u64()] ; at.push(vec3(c[0], c[1], c[2])) }
+        let front = at[1].minus(at[0]).cross(at[2].minus(at[0]))
+        all += 1
+        if front.dot(at[0].plus(at[1]).plus(at[2])) > 0.0 { seen += 1 }
+    }
+    assert seen * 10 > all * 8
+}
+
+test "ivy and grass are seen, and a path of one place is none" {
+    let m = Mesh.new()
+    let front = vec3(0.0, 0.0, 1.0)
+    ivy_along(mut m, [vec3(0.0, 0.0, 0.0)], [front], Leaf {}, 1)
+    assert m.triangles() == 0
+    ivy_along(mut m, [vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.1, 2.0, 0.0)], [front, front, front], Leaf { many: 20.0 }, 1)
+    assert m.triangles() > 40
+    // the stem's front looks away from the wall
+    let c = m.corners
+    let (a, b, d) = (c[m.indices[0].to_u64()], c[m.indices[1].to_u64()], c[m.indices[2].to_u64()])
+    let (p, q, s) = (vec3(a[0], a[1], a[2]), vec3(b[0], b[1], b[2]), vec3(d[0], d[1], d[2]))
+    assert q.minus(p).cross(s.minus(p)).dot(front) > 0.0
+    let g = Mesh.new()
+    let r = dice(1, "grass")
+    tuft(mut g, mut r, vec3(0.0, 0.0, 0.0), 0.2, 3, rgb(0x5E7A34), rgb(0xA08A4C))
+    // three triangles a blade, from both sides
+    assert g.triangles() == 18
+}
+
+test "a corner without a colour is white, also beside painted ones" {
+    let m = Mesh.new()
+    let _ = m.corner(Vec3 {}, UP)
+    assert m.paints.is_empty()
+    let _ = m.painted(Vec3 {}, UP, vec3(0.2, 0.3, 0.4))
+    let _ = m.corner(Vec3 {}, UP)
+    assert m.paints.len() == 3
+    assert m.paints[0] == vec3(1.0, 1.0, 1.0)
+    assert m.paints[1] == vec3(0.2, 0.3, 0.4)
+    assert m.paints[2] == vec3(1.0, 1.0, 1.0)
+}
+
+test "fine leaves have twice the triangles, whole numbers, and look outwards too" {
+    let body = ball_mesh(16)
+    let (plain, fine) = (leaves_on(body, Leaf { many: 60.0 }, 4), leaves_on(body, Leaf { many: 60.0, fine: true }, 4))
+    assert fine.triangles() == plain.triangles() * 2
+    assert fine.paints.len() == fine.corners.len()
+    let seen: u64 = 0
+    for t in 0..fine.triangles() {
+        let at: Vec<Vec3> = []
+        for k in 0..3u64 { let c = fine.corners[fine.indices[t * 3 + k].to_u64()] ; for v in c { assert v.is_finite() } ; at.push(vec3(c[0], c[1], c[2])) }
+        if at[1].minus(at[0]).cross(at[2].minus(at[0])).dot(at[0].plus(at[1]).plus(at[2])) > 0.0 { seen += 1 }
+    }
+    assert seen * 10 > fine.triangles() * 8
+}
+
+priv fn all_whole(m: Mesh) -> bool {
+    for c in m.corners { for v in c { if !v.is_finite() { return false } } }
+    for p in m.paints { if !p.is_finite() { return false } }
+    m.paints.len() == m.corners.len()
+}
+priv fn a_floor(side: f32) -> Mesh {
+    let m = Mesh.new()
+    m.quad(vec3(0.0, 0.0, side), vec3(side, 0.0, side), vec3(side, 0.0, 0.0), vec3(0.0, 0.0, 0.0))
+    m
+}
+test "careless numbers neither hang nor break a mesh" {
+    let floor = a_floor(2.0)
+    let (none, endless) = (std.f32.NAN, std.f32.INFINITY)
+    // nothing that one could see
+    for leaf in [Leaf { long: 0.0 }, Leaf { long: -1.0 }, Leaf { long: none }, Leaf { long: endless }, Leaf { wide: 0.0 }, Leaf { wide: -0.5 }, Leaf { wide: none }, Leaf { wide: endless }, Leaf { many: none }, Leaf { many: endless }, Leaf { many: -5.0 }] {
+        assert leaves_on(floor, leaf, 1).triangles() == 0
+    }
+    // the rest is put right
+    for leaf in [Leaf { deep: none }, Leaf { deep: endless }, Leaf { up: none }, Leaf { up: endless }, Leaf { up: -endless }, Leaf { fresh: none, old: none }, Leaf { long: 1.0e30 }, Leaf { wide: 1.0e30 }] {
+        let m = leaves_on(floor, leaf, 1)
+        assert m.triangles() > 0 && all_whole(m)
+    }
+    // a corner that is nowhere, or a triangle without end, takes only itself along. By corner and join, because quad leaves such
+    // out by itself, and before the good ones, because what is wrong must not be carried on
+    let torn = Mesh.new()
+    for (p, q) in [(vec3(none, 0.0, 1.0), vec3(1.0, 0.0, 1.0)), (vec3(endless, 0.0, 1.0), vec3(1.0, 0.0, 1.0)), (vec3(0.0, 0.0, 1.0e30), vec3(1.0e30, 0.0, 0.0))] {
+        let (a, b, c) = (torn.corner(p, UP), torn.corner(q, UP), torn.corner(Vec3 {}, UP))
+        torn.join(a, b, c)
+    }
+    assert torn.triangles() == 3
+    torn.quad(vec3(0.0, 0.0, 2.0), vec3(2.0, 0.0, 2.0), vec3(2.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0))
+    let m = leaves_on(torn, Leaf { many: 50.0 }, 1)
+    assert m.triangles() > 380 && m.triangles() <= 400 && all_whole(m)
+}
+test "more leaves than there may be stand thinner, and still everywhere" {
+    // 40,000 square metres with 2,000 on each would be 80 million
+    let m = leaves_on(a_floor(200.0), Leaf { many: 1.0e9 }, 1)
+    let count = m.triangles() / 2
+    assert count <= MOST_LEAVES && count + 10 > MOST_LEAVES
+    let far = 0u64
+    for i in 0..count { if m.corners[i * 4][0] > 100.0 { far += 1 } }
+    assert far * 10 > count * 4 && far * 10 < count * 6
+}
+test "ivy and grass with careless numbers" {
+    let (none, endless, front) = (std.f32.NAN, std.f32.INFINITY, vec3(0.0, 0.0, 1.0))
+    let path = [vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0)]
+    // the stem alone
+    for leaf in [Leaf { long: none }, Leaf { wide: -1.0 }, Leaf { many: none }, Leaf { many: endless }, Leaf { many: -3.0 }] {
+        let m = Mesh.new()
+        ivy_along(mut m, path, [front, front], leaf, 1)
+        assert m.triangles() == 2 && all_whole(m)
+    }
+    let long = Mesh.new()
+    ivy_along(mut long, [vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0e6, 0.0)], [front, front], Leaf { many: 1.0e9 }, 1)
+    assert long.triangles() <= MOST_LEAVES * 2 + 2 && long.triangles() > MOST_LEAVES
+    // no way out of the wall, or no place: that part is left out
+    for (way, out) in [([path[0], vec3(0.0, none, 0.0)], front), ([path[0], vec3(0.0, endless, 0.0)], front), (path, Vec3 {}), (path, vec3(none, 0.0, 0.0)), (path, vec3(endless, 0.0, 0.0))] {
+        let m = Mesh.new()
+        ivy_along(mut m, way, [out, out], Leaf {}, 1)
+        assert m.triangles() == 0
+    }
+    // a way out of any length is the same as one of a metre
+    let (one, five) = (Mesh.new(), Mesh.new())
+    ivy_along(mut one, path, [front, front], Leaf {}, 1)
+    ivy_along(mut five, path, [front.times(5.0), front.times(5.0)], Leaf {}, 1)
+    assert same(one, five) && one.triangles() > 2
+    for (at, high) in [(Vec3 {}, 0.0f32), (Vec3 {}, -1.0f32), (Vec3 {}, none), (Vec3 {}, endless), (vec3(none, 0.0, 0.0), 0.2f32)] {
+        let g = Mesh.new()
+        let r = dice(1, "grass")
+        tuft(mut g, mut r, at, high, 3, rgb(0x5E7A34), rgb(0xA08A4C))
+        assert g.triangles() == 0
+    }
+    let g = Mesh.new()
+    let r = dice(1, "grass")
+    tuft(mut g, mut r, Vec3 {}, 0.2, 4000000000, rgb(0x5E7A34), rgb(0xA08A4C))
+    assert g.triangles() == 60000 && all_whole(g)
+}

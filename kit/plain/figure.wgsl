@@ -34,7 +34,7 @@ fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec
   // in metres, and by the corner as it was made: so the pattern of a cloth goes along with an arm
   out.within = corner * long;
   out.half_size = long * 0.5;
-  out.kind = vec2u(0u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5));
+  out.kind = vec3u(0u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5), 0u);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;

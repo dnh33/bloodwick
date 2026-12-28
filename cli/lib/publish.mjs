@@ -8,7 +8,7 @@ import { Game } from '../web/game.js';
 import { CLI } from './browser.mjs';
 import { judge } from './check.mjs';
 import { inLine } from './line.mjs';
-import { remove } from './move.mjs';
+import { remove, removeFile } from './move.mjs';
 import { NOBODY } from './new.mjs';
 import { oneFile, SIGN } from './onefile.mjs';
 import { namedIn, pack } from './pack.mjs';
@@ -120,7 +120,7 @@ function bringOver(stage, to, files, record) {
   let before = {};
   try { before = JSON.parse(fs.readFileSync(record, 'utf8')); } catch { /* the first time */ }
   const old = before.folder === to ? before.files : [];
-  for (const f of old) if (!files.includes(f)) fs.rmSync(path.join(to, f), { force: true });
+  for (const f of old) if (!files.includes(f)) removeFile(path.join(to, f));
   for (const f of [...files.filter((x) => x !== 'index.html'), 'index.html']) { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.copyFileSync(path.join(stage, f), path.join(to, f)); }
   fs.writeFileSync(record, JSON.stringify({ folder: to, files }));
   remove(stage);
@@ -173,7 +173,7 @@ export async function publish(argv) {
           const surfaces = files.map((f) => f.file.replace(/^assets\//, '')).filter((f) => f.startsWith('engine/'));
           if (surfaces.some((f) => !asked.has(f))) for (const f of (await visit(stage, keys)).asked) asked.add(f.replace(/^assets\//, ''));
           const none = surfaces.filter((f) => !asked.has(f));
-          for (const f of none) fs.rmSync(path.join(stage, 'assets', f));
+          for (const f of none) removeFile(path.join(stage, 'assets', f));
           if (none.length) hints.push({ where: shown, what: `${none.length} of the engine's surfaces are left out, because neither the first visit nor a kept play wanted them: ${none.map((f) => path.basename(f, path.extname(f))).join(', ')}`, fix: 'If a later level uses one, keep a play that gets there: orc check plays it, and then it comes along. Without it the plain pattern is shown.' });
           fs.writeFileSync(page, oneFile(stage));
           problems.push(...(await visit(alone, keys, [], 'index.html')).problems);
@@ -182,7 +182,7 @@ export async function publish(argv) {
         bytes = fs.statSync(page).size;
         fs.mkdirSync(path.dirname(to), { recursive: true });
         fs.copyFileSync(page, to);
-      } finally { for (const f of [stage, alone]) fs.rmSync(f, { recursive: true, force: true }); }
+      } finally { for (const f of [stage, alone]) remove(f); }
       if (bytes > 16e6) hints.push({ where: shown, what: `it is ${MB(bytes)}, and all of it has to come before the game begins`, fix: 'Smaller pictures and models help most. Or use the folder: orc publish' });
       lines.push(`${shown}: the whole game in one file, ${MB(bytes)}; opened by itself, without a web host, it showed its first picture`, 'A double click opens it. Whose work is in it stands in it, too: put #licences behind its address.', 'Nothing is online yet.');
       return { verdict: 'pass', file: shown, name: about.name, bytes, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'the page or host that will show it: some allow no scripts inside a page'], lines };

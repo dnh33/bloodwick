@@ -21,14 +21,15 @@ pub enum Shape {
 }
 
 /// What a thing is made of. The pattern is worked out from numbers, in metres, so it is as large on a small thing as on a
-/// big one. `color` stays its colour: a grey `Stone`, a brown `Wood`. `Plain` is paint.
+/// big one. `color` stays its colour: a grey `Stone`, a brown `Wood`. `Plain` is paint. A `match` over it should have a line
+/// `_ => ..`: later versions bring more names.
 @derive(Copy, Eq, Show)
 pub enum Stuff { Plain, Stone, Brick, Tile, Wood, Metal, Rust, Sand, Earth, Grass, Snow, Cloth, Limestone, Leaves,
     /// Light goes into these and comes out again, or runs along them. Only for models: by the name of the material.
     Skin, Wax, Hair, Eye }
 /// Its number for a shader.
 pub fn Stuff.code(s: Stuff) -> u32 {
-    match s { .Plain => 0, .Stone => 1, .Brick => 2, .Tile => 3, .Wood => 4, .Metal => 5, .Rust => 6, .Sand => 7, .Earth => 8, .Grass => 9, .Snow => 10, .Cloth => 11, .Limestone => 12, .Leaves => 13, .Skin => 14, .Wax => 15, .Hair => 16, .Eye => 17 }
+    match s { .Plain => 0, .Stone => 1, .Brick => 2, .Tile => 3, .Wood => 4, .Metal => 5, .Rust => 6, .Sand => 7, .Earth => 8, .Grass => 9, .Snow => 10, .Cloth => 11, .Limestone => 12, .Leaves => 13, .Skin => 16, .Wax => 17, .Hair => 18, .Eye => 19 }
 }
 /// By a name that somebody gave a material, such as `oak_wood.002`. `Plain` if nothing in it tells.
 pub fn Stuff.from_name(name: str) -> Stuff {
@@ -77,6 +78,13 @@ pub struct Thing {
     pub metal: f32 = 0.0
     /// What it is made of. A model says that by the names of its materials.
     pub stuff: Stuff = Stuff.Plain
+    /// For `Limestone` that has stood outside for long: rain streaks, lichen, dirt in its corners, moss on what looks up.
+    pub old: bool = false
+    /// For `Leaves` that are leaves one by one (leaves.blood) and not a pattern on a body: the sun shines through them.
+    pub thin: bool = false
+    /// Equal things have the same spots in the same place. Another number for each, such as its place in the game's own list,
+    /// and each shows another part of the picture. Keep it as long as the thing is there.
+    pub seed: u32 = 0
     /// Whether it throws a shadow. Not for flames, or for rocks far out in space.
     pub casts: bool = true
     /// How much of each of the model's poses (its shape keys, the first eight) is added: 0 none, 1 all.
@@ -200,11 +208,22 @@ pub struct Picture {
     pub exposure: f32 = 1.0
     /// How far bright things spill over what is around them. 0 not at all.
     pub bloom: f32 = 1.0
+    /// Darker darks and fuller colours, as in a film: 0 none of it, 1 all. Shade gets darker and bluer with it, dark skin and dark
+    /// wood nearly black: so raise `shade` by about 0.1 and take a less blue `sky`. A `film` has a curve of its own and leaves it out.
+    pub vivid: f32 = 0.0
     /// Seconds of the game. The picture's own movements, such as sparks and clouds, go by it.
     pub time: f32 = 0.0
     /// So far one sees before everything has faded into the horizon, metres. Half as far, half the colour is left.
     /// 0: for ever.
     pub haze: f32 = 0.0
+    /// Mist that lies low, thick at `mist_level` and thinner with every metre above it. 0: none, 1: at its level one sees about 10 m.
+    pub mist: f32 = 0.0
+    pub mist_level: f32 = 0.0
+    /// So many metres higher about a third of it is left.
+    pub mist_high: f32 = 2.0
+    /// The engine's own pictures of limestone and leaves lie on what is made of these. false: they are worked out from numbers, as
+    /// all other stuffs are, for a game that looks better so.
+    pub pictured: bool = true
     pub things: Vec<Thing>
     /// Figures, what they hold, and the light that they carry.
     pub actors: Vec<Actor>
@@ -256,6 +275,8 @@ pub fn Picture.of(mut p: Picture, stuff: Stuff) {
     p.things[last].stuff = stuff
     if stuff == .Metal || stuff == .Rust { p.things[last].metal = 1.0 ; p.things[last].rough = 0.38 }
 }
+/// The last thing has stood outside for long: `p.solid(wall, kit.rgb(0xC8BCA2)) ; p.of(.Limestone) ; p.old()`.
+pub fn Picture.old(mut p: Picture) { if !p.things.is_empty() { let last = p.things.len() - 1 ; p.things[last].old = true } }
 pub fn Picture.box(mut p: Picture, middle: Vec3, size: Vec3, color: Color) { p.add(Thing { shape: .Box, at: middle, size, color }) }
 pub fn Picture.ball(mut p: Picture, middle: Vec3, radius: f32, color: Color) {
     p.add(Thing { shape: .Ball, at: middle, size: vec3(radius * 2.0, radius * 2.0, radius * 2.0), color })

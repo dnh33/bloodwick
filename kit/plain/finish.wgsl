@@ -37,11 +37,11 @@ fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4))
       let o = vec2f(f32(i32(i == 0) - i32(i == 1)), f32(i32(i == 2) - i32(i == 3)));
       beside += min(textureSampleLevel(light, smooth_, p.uv + one * o, 0.0).rgb, vec3f(60000.0)) * 0.25;
     }
-    c = 4.0 * tone(clamp((sharpened(mid, beside, 0.35) + around) * gain, vec3f(0.0), vec3f(60000.0)));
+    c = 4.0 * toned(clamp((sharpened(mid, beside, 0.35) + around) * gain, vec3f(0.0), vec3f(60000.0)), frame.sky.w);
   } else {
     for (var y = -1.0; y < 2.0; y += 2.0) {
       for (var x = -1.0; x < 2.0; x += 2.0) {
-        c += tone(clamp((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0), vec3f(60000.0)));
+        c += toned(clamp((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0), vec3f(60000.0)), frame.sky.w);
       }
     }
   }

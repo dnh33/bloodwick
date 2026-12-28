@@ -8,7 +8,9 @@ git -C "$root" archive HEAD | podman run --rm -i --cpus 4 --memory 6g docker.io/
   mkdir /orc && tar -x -C /orc && cd /orc
   for c in rustc clang wasm-ld chromium ffmpeg git unzip; do if command -v $c; then echo "this image has $c, so it proves nothing"; exit 2; fi; done
   orc() { node /orc/cli/orc.mjs "$@"; }
-  echo "== bare"; orc doctor && exit 1 || test $? = 1
+  echo "== bare"; orc doctor >/tmp/bare.txt && exit 1 || test $? = 1; cat /tmp/bare.txt; grep -q "^WRONG  git: " /tmp/bare.txt
+  # README names Git as needed, so it comes from the system before orc brings the rest.
+  { apt-get update && apt-get install -y git; } >/tmp/git.log 2>&1 || { tail -20 /tmp/git.log; exit 1; }
   # What --install names for the browser needs root and the package lists: here it is run as it says.
   echo "== install"; orc doctor --install || {
     test $? = 1; fix="$(orc doctor --json | node -e "let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>console.log(JSON.parse(s).problems[0].fix))")"

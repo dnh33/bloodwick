@@ -18,7 +18,7 @@ You write the game, look at pictures of it, play it and check it, all from files
 ## Begin a game
 ```sh
 git clone https://github.com/TheOrcDev/orc-blood
-node orc-blood/cli/orc.mjs doctor --install            # once: fetches 470 MB (Windows: 940 MB) into one folder, tries everything
+node orc-blood/cli/orc.mjs doctor --install            # once: fetches 470 MB into one folder (1 GB on the disk; Windows: 940 MB, 1.2 GB), tries everything
 node orc-blood/cli/orc.mjs new my-game --from space    # or: --from arena
 cd my-game
 ```
@@ -56,11 +56,13 @@ A starter is a whole game with its models and its plays. For another game, let g
 Each takes `--json`, and `orc help COMMAND` says more. Exit code 0 is pass, 1 is fail, 2 means that nothing was judged. Never call the compiler `blood` directly.
 
 ## How to work
-1. Say in one sentence what the player does, how one wins and how one loses. Build that first, small, with plain shapes.
+1. Say in one sentence what the player does, how one wins and how one loses. Build that first, small, with plain shapes: they show whether it plays well, not how it is to look.
 2. Change a little, then `orc check --quick`.
 3. **Look.** `orc see` draws the game; open the picture and judge it as a player would. What is unclear, empty, too dark or ugly? A green check says nothing about looks.
 4. **Play.** Write `plays/win.play` and `plays/lose.play` with what you expect, and run them with `orc play`. `orc check` runs all kept plays again.
-5. Go on until the idea is there: goal, danger, win, loss, starting again, sounds. Then the whole `orc check`.
+5. Go on until the idea is there: goal, danger, win, loss, starting again, sounds.
+6. **Then the looks,** by `engine/docs/looks.md`, and give them as much time as the rules: the three to five things one looks at most become sculpted models with baked surfaces (`engine/art/`, Node only, in seconds), then ground, light and signs. Mend until its list of what gives a beginner's work away finds nothing more.
+7. Then the whole `orc check`.
 
 Two rules that are easily broken: no clock and no chance without the seed, for the same input must give the same game; and drawing never changes the game.
 
@@ -68,11 +70,11 @@ Two rules that are easily broken: no clock and no chance without the seed, for t
 Only when somebody wants it, and with the game's state in Git. `git -C orc-blood pull` brings the engine, `orc upgrade` in the game's folder shows what would change and what the game has to change, `orc upgrade --yes` does it, checks, and goes back by itself when that fails.
 
 ## Before you say that it is done
-- `orc check` passes. Read what it says it did **not** check, and pass that on.
-- You have looked at pictures of the beginning, the middle, the win and the loss.
+- `orc check` passes. Read what it says it did **not** check, and pass that on, above all when the game's unit tests could not run because this computer has no clang.
+- You have looked at large pictures of the title, the game, the win, the loss and one from close by, and none shows what `engine/docs/looks.md` calls a beginner's work. Say what still isn't good.
 - `CREDITS.md` says whose each model, picture, sound and font is.
 - Tests draw in software. They say nothing about speed, and you can't hear whether a sound is beautiful. Say so instead of promising it.
-- Your answer ends with how to play, as its last line: `orc open` and the game folder's full path, with `orc` called the way you call it yourself.
+- Your answer ends with how to play, as its last line: `orc open` and the game folder's full path, with `orc` called the way you call it yourself. Say above it to open a terminal, paste the line and press Enter. For somebody who doesn't want one, `orc publish --one-file` makes `publish.html`, a page that opens by a double click in Chrome.
 
 ## What it can't do
 No gamepad, no touch, no saved games, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.

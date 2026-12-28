@@ -3,7 +3,7 @@
 The one command of ORC BLOOD. It is written in Node, without packages. It brings what it works with itself: Blood, clang and the linker, and Playwright with Chrome's build without a window, which draws in software.
 
 ```sh
-node cli/orc.mjs doctor --install    # once: 470 MB to fetch, about 850 MB on the disk after the first game (Windows: 940 MB and 1.2 GB)
+node cli/orc.mjs doctor --install    # once: 470 MB to fetch, about 1 GB on the disk after the first game (Windows: 940 MB and 1.2 GB)
 npm install -g ./cli                # once, if you like: then it is just `orc`; keep this folder
 orc help
 ```
@@ -14,6 +14,7 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 |---|---|
 | `lib/visit.mjs` | Opens a published folder like somebody who has never been there |
 | `lib/version.mjs`, `lib/upgrade.mjs` | Which engine this is, and how a game gets to it |
+| `lib/cache.mjs` | Keeps what Blood keeps below a limit, also while others build |
 | `lib/open.mjs` | Serves a game for a person's own browser, and builds again when a file changes |
 | `viewer/` | The two small games that show a model or a figure for `orc model` |
 | `CONTRACT.md` | What a game exports so that this command and the page can run it |
@@ -21,7 +22,11 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 | `web/` | The page of every game, and what plays its drawing commands. `game.js` and `play.js` run in Node too |
 | `tests/` | `npm test --prefix cli`; `tests/fresh.sh` tries everything on a bare Linux |
 
-Everything it brings, and everything it keeps, lies in one folder: `~/.local/share/orc-blood`, on Windows `%LOCALAPPDATA%\orc-blood`, or what `ORC_HOME` names. Each part is one file from its maker, pinned by SHA-256 in `lib/tools.mjs`. To be rid of it, delete that folder. Linux on x86-64, Macs with Apple silicon, and Windows on x86-64.
+Everything it brings, and everything it keeps, lies in one folder: `~/.local/share/orc-blood`, on Windows `%LOCALAPPDATA%\orc-blood`, or what `ORC_HOME` names. Each part is one file from its maker, pinned by SHA-256 in `lib/tools.mjs`. To be rid of it, delete that folder.
+
+What Blood keeps of its builds there, 80 to 330 MB for each folder it works in, stays below 5 GB: after a build, `orc` removes first what belongs to deleted folders and then what was not used for longest. `ORC_CACHE_GB` sets another limit in GB, or `off`; one line in `~/.config/orc-blood/cache-gb` does the same for all your shells. Only what `orc` had made ever goes: Blood used without it keeps its cache elsewhere, and is left alone also if it works in this one. `orc doctor` says how much it is and what could go; `orc doctor --clean` removes that at once. Whatever goes comes back with the next build of its game, which is slower that once.
+
+Linux on x86-64, Macs with Apple silicon, and Windows on x86-64.
 
 On Windows a game's own unit tests need two things that `orc` doesn't bring: clang 16 or newer (`winget install LLVM.LLVM`) and "Desktop development with C++" from Visual Studio's installer. All else works without them. `lib/move.mjs` says what is different there with files that several programs use, and `tests/windows.mjs` what a test has to do differently.
 

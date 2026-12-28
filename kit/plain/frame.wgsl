@@ -3,7 +3,8 @@
 
 struct Frame {
   matrix: mat4x4f,
-  // to the picture's right and upper edge and to its middle, one metre ahead; right.w: the level, 0 low to 2 high
+  // to the picture's right and upper edge and to its middle, one metre ahead; right.w: the level, 0 low to 2 high;
+  // up.w: whether the picture is a film; sky.w: how much of the vivid tone curve (tone.wgsl); ahead.w: how thick the low mist is at its level, sun.w: that level above the camera, sun_color.w: 1 / how high it is
   right: vec4f,
   up: vec4f,
   ahead: vec4f,
@@ -56,6 +57,9 @@ struct Frame {
   screen: vec4f,
   // two lamps that look closely at one place, two for each: which way, and which cube is its (-1 none); its right, and how wide it sees
   closes: array<vec4f, 4>,
+  // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
+  // picture to a mean brightness of 1 (laid.wgsl)
+  laid: array<vec4f, 16>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

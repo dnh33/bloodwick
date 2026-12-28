@@ -489,7 +489,7 @@ test "a picture has a film only when it is given one, and without one its lamps 
 
 test "what light goes into is read back, also on a surface as smooth as can be" {
     // as thing.wgsl reads it
-    for into in [11.0f32, 14.0, 15.0, 16.0, 17.0] {
+    for into in [11.0f32, 16.0, 17.0, 18.0, 19.0] {
         for rough in [0.0f32, 0.004, 0.5, 1.0] { assert (packed(rough, into) * 0.4999).floor() == into }
     }
     assert (packed(1.0, 0.0) * 0.4999).floor() == 0.0
@@ -586,8 +586,8 @@ test "a flame that is lit later has all its shadows at once" {
     assert sides(painted(mut p, a_picture(), 64, 64)) == 0
     assert sides(painted(mut p, a_rich_picture(), 64, 64)) == 6
 }
-/// The frame's last sixteen numbers: which way each close lamp looks and which cube is its, its right and how wide it sees.
-fn closes_in(all: [Command]) -> Vec<f32> { let w = of_id(all, FRAME) ; [std.f32.from_bits(v) for v in w[w.len() - 16..]] }
+/// Sixteen numbers of the frame, before the 64 of the stuffs' pictures: which way each close lamp looks and which cube is its, its right and how wide it sees.
+fn closes_in(all: [Command]) -> Vec<f32> { let w = of_id(all, FRAME) ; [std.f32.from_bits(v) for v in w[w.len() - 80..w.len() - 64]] }
 fn passes_into(all: [Command], id: u32) -> Vec<u32> { [w[w.len() - 3] for w in of(all, OP_PASS) if w[w.len() - 4] == id] }
 test "a closeup gives the strongest flames a shadow picture of their own, by the effort" {
     let q = a_rich_picture()
@@ -736,5 +736,189 @@ test "each step is at least as large as the one before, on every screen" {
             before_w = w
             before_h = h
         }
+    }
+}
+/// A surface as its file brings it: one material with a colour, a normal and a surface picture.
+fn a_surface() -> model.Model {
+    let m = with_picture()
+    let use_ = m.materials[1].base_texture
+    m.materials[0].base_texture = use_
+    m.materials[0].normal_texture = use_
+    m.materials[0].metal_rough_texture = use_
+    m
+}
+/// A decoded picture of one colour with all its smaller sizes.
+fn one_color(ticket: u32, side: u32, color: [u8; 4]) -> Vec<u8> {
+    let sizes: Vec<u32> = []
+    let s = side
+    while s >= 1 { sizes.push(s) ; s = s / 2 }
+    let b = std.bytes.Bytes.new()
+    for w in [texture.JOB_TEXTURE, ticket, texture.RGBA8, side, side, sizes.len().to_u32(), texture.FINE, 0] { b.push_u32_le(w) }
+    let from = texture.HEAD.to_u32()
+    for size in sizes { for w in [from, size, size, 0] { b.push_u32_le(w) } ; from += size * size * 4 }
+    while b.len() < texture.HEAD { b.push_byte(0) }
+    for size in sizes { for _ in 0..size * size { for v in color { b.push_byte(v) } } }
+    std.bytes.Bytes.into_vec(move b)
+}
+test "a stuff is asked for once, however many things are of it, and at most four" {
+    let p = ready([])
+    let picture = a_picture()
+    for i in 0..5u32 { picture.box(kit.vec3(i.to_f32(), 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF)) ; picture.of(if i % 2 == 0 { .Limestone } else { .Leaves }) }
+    picture.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF))
+    let _ = painted(mut p, picture, 64, 64)
+    let _ = painted(mut p, picture, 64, 64)
+    assert p.surface_file(0) == "engine/surfaces/limestone.glb" && p.surface_file(1) == "engine/surfaces/leaves.glb" && p.surface_file(2) == ""
+    // nothing has come: the frame says none
+    for v in p.laid_floats(true) { assert v == 0.0 }
+}
+test "a surface shows once all three pictures are there, and only for its stuff" {
+    let p = ready([])
+    p.needs(.Leaves)
+    p.needs(.Limestone)
+    p.surface_came(1, a_surface(), 7)
+    assert p.jobs.len() == 3 && p.asked == [7, 7, 7]
+    let before = p.laid.colors
+    assert p.picture(one_color(0, 512, [200, 201, 202, 255])) && p.picture(one_color(1, 512, [128, 129, 255, 255]))
+    assert !p.laid.there[1] && p.laid.colors == before
+    assert p.picture(one_color(2, 512, [10, 20, 30, 255]))
+    assert p.laid.there[1] && !p.laid.there[0] && p.laid.colors != before
+    // a game that wants its patterns back
+    for v in p.laid_floats(false) { assert v == 0.0 }
+    let all = p.laid_floats(true)
+    // limestone is number 12, on the second layer, two metres large; leaves are number 13
+    assert all[48] == 2.0 && all[49] == 0.5 && all[52] == 0.0
+    // 201 of 255 is 0.584 of the light
+    assert (all[50] - 1.0 / 0.584).abs() < 0.02
+    // how open it lies is in the colour, how rough and how much metal in the relief
+    let wrote = of(read(p.out.bytes()), 6)
+    let (color, relief) = (wrote[wrote.len() - 2].clone(), wrote[wrote.len() - 1].clone())
+    assert color[color.len() - 1] == 0x0ACAC9C8 && relief[relief.len() - 1] == 0x1E148180
+}
+test "a surface of another size or with a picture missing is refused, and the pattern stays" {
+    let p = ready([])
+    p.needs(.Limestone)
+    p.surface_came(0, with_picture(), 0)
+    assert p.jobs.is_empty() && p.wrong.is_empty()
+    // another size, not all of the picture, and an error on the way
+    for how in 0..3u32 {
+        let q = ready([])
+        q.needs(.Limestone)
+        q.surface_came(0, a_surface(), 0)
+        let fine = one_color(1, 512, [128, 128, 255, 255])
+        assert q.picture(fine)
+        let bad = if how == 0 { one_color(0, 256, [200, 200, 200, 255]) } else { one_color(0, 512, [200, 200, 200, 255]) }
+        if how == 1 { bad.truncate(bad.len() - 4) }
+        if how == 2 { bad[24] = 1 }
+        // the game goes on, and what had come is let go
+        assert q.picture(bad) && q.wrong.is_empty() && !q.laid.there[0] && q.laid.parts[0].is_empty()
+        assert q.picture(one_color(2, 512, [10, 20, 30, 255])) && !q.laid.there[0] && q.laid.parts[0].is_empty()
+        for v in q.laid_floats(true) { assert v == 0.0 }
+    }
+}
+test "a material's surface is asked for only while the game wants the engine's pictures" {
+    let m = a_model()
+    m.materials[0].name = "old_limestone"
+    let p = ready([])
+    p.wants_pictured(false)
+    p.model(0, m)
+    let picture = a_picture()
+    picture.pictured = false
+    let _ = painted(mut p, picture, 64, 64)
+    assert p.surface_file(0) == ""
+    picture.pictured = true
+    let _ = painted(mut p, picture, 64, 64)
+    assert p.surface_file(0) == "engine/surfaces/limestone.glb" && p.surface_file(1) == ""
+}
+test "a thing's own number goes to the card beside its shape, and changes nothing else" {
+    let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let t = kit.Thing { shape: .Cylinder, at: kit.vec3(1.0, 2.0, 3.0), stuff: .Limestone }
+    assert thing_bytes(mut a, t, kit.Vec3 {}).is_some()
+    t.seed = 1024 + 7
+    assert thing_bytes(mut b, t, kit.Vec3 {}).is_some()
+    for i in 0..20u64 { assert float(a.view_of(), i) == float(b.view_of(), i) || i == 18 }
+    assert float(a.view_of(), 18) == 2.0 && float(b.view_of(), 18) == 30.0
+}
+test "relief that is finer than a pixel becomes roughness, and a flat surface stays as smooth as it was" {
+    // four pixels that lean every way, and what becomes of them: one that stands upright
+    let four: [u8; 16] = [255, 128, 0, 0, 0, 128, 0, 0, 128, 255, 0, 0, 128, 0, 0, 0]
+    let first = leaning(four, [], 2, 2)
+    assert first.len() == 4 && (first[0] - 1.0).abs() < 0.01
+    let next = leaning([128u8, 128, 0, 0], first, 1, 1)
+    assert next.len() == 1 && (next[0] - 1.0).abs() < 0.01
+    assert rougher(50, next[0], 128, 128) > 200
+    // where the picture itself still leans nothing is lost
+    assert rougher(50, first[0], 255, 128) == 50 && rougher(50, 0.0, 128, 128) == 50
+}
+test "low mist reaches the shader by its height above the eye, and none is none" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 5.0, 10.0), kit.Vec3 {}, 50.0)
+    let p = ready([])
+    // after the matrix, right, up and ahead: how thick, then its level, then one divided by its height
+    assert frame_of(mut p, q, 27) == 0.0
+    q.mist = 0.5
+    q.mist_level = 2.0
+    q.mist_high = 4.0
+    assert (frame_of(mut p, q, 27) - 0.05).abs() < 0.0001 && frame_of(mut p, q, 31) == -3.0 && frame_of(mut p, q, 35) == 0.25
+    assert p.wrong.is_empty()
+    q.mist = std.f32.NAN
+    p.paint(q, 640, 360)
+    assert !p.wrong.is_empty()
+}
+test "the vivid curve is off unless a game asks, never more than all of it, and is no film" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 5.0, 10.0), kit.Vec3 {}, 50.0)
+    let p = ready([])
+    for (asked, given) in [(0.0f32, 0.0f32), (0.5, 0.5), (3.0, 1.0), (-1.0, 0.0)] {
+        q.vivid = asked
+        assert frame_of(mut p, q, 39) == given && frame_of(mut p, q, FILM_AT) == 0.0
+    }
+    q.vivid = std.f32.NAN
+    p.paint(q, 640, 360)
+    assert !p.wrong.is_empty()
+}
+test "the pictures of the stuffs are known in the frame of the camera and of each side of a room's mirror" {
+    let p = ready([])
+    p.needs(.Limestone)
+    p.surface_came(0, a_surface(), 0)
+    for t in 0..3u32 { assert p.picture(one_color(t, 512, [128, 128, 200, 255])) }
+    let all = painted(mut p, a_rich_picture(), 64, 64)
+    for id in [FRAME, SIDE_FRAMES, SIDE_FRAMES + 5] {
+        let w = of_id(all, id)
+        // limestone is number 12, on the first layer
+        assert w.len() == 3 + FRAME_BYTES / 4 && std.f32.from_bits(w[w.len() - 64 + 48]) == 1.0
+    }
+}
+test "thin leaves and old limestone look different, other stuffs don't care" {
+    let t = kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Leaves }
+    assert look_of(t) == 13
+    t.thin = true
+    assert look_of(t) == 14
+    t.old = true
+    assert look_of(t) == 14
+    t.stuff = .Limestone
+    assert look_of(t) == 15
+    t.old = false
+    assert look_of(t) == 12
+    t.stuff = .Stone
+    assert look_of(t) == 1
+    // they are no surface with pictures
+    let p = ready([])
+    let picture = a_picture()
+    picture.add(kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Leaves, thin: true })
+    let _ = painted(mut p, picture, 64, 64)
+    assert p.surface_file(0) == ""
+}
+test "a colour in a corner that is no number never gets to the card, and somebody hears of it" {
+    for (given, sent, told) in [(kit.vec3(0.2, 0.3, 0.4), kit.vec3(0.2, 0.3, 0.4), false), (kit.vec3(-1.0, 0.5, 1.0e30), kit.vec3(0.0, 0.5, 16.0), false), (kit.vec3(std.f32.NAN, 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), true), (kit.vec3(0.0, std.f32.INFINITY, 0.0), kit.vec3(1.0, 1.0, 1.0), true)] {
+        let m = kit.Mesh.new()
+        let (a, b, c) = (m.painted(kit.Vec3 {}, kit.UP, given), m.corner(kit.vec3(1.0, 0.0, 0.0), kit.UP), m.corner(kit.vec3(0.0, 0.0, 1.0), kit.UP))
+        m.join(a, b, c)
+        let p = Painter.new(1)
+        p.prepare([m])
+        assert !p.wrong.is_empty() == told && (!told || p.wrong.contains("Shape 0"))
+        // the shape's own corners are the last that were written before its indices
+        let wrote = of(read(p.out.bytes()), OP_WRITE_BUFFER)
+        let corners = wrote[wrote.len() - 2].clone()
+        assert std.f32.from_bits(corners[corners.len() - 48 + 8]) == sent.x && std.f32.from_bits(corners[corners.len() - 48 + 9]) == sent.y && std.f32.from_bits(corners[corners.len() - 48 + 10]) == sent.z
     }
 }

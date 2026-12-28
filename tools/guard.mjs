@@ -14,6 +14,10 @@
 // So list each way to write it on a line of its own: zorb, Zorb and ZORB. From five letters on capitals don't matter.
 // `only in texts: zorb` looks for it in code, guides, messages and names, and not among the bytes of models, pictures and
 // packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
+// The packed points of a JPEG or PNG, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
+// a strange mail address stands by chance. So there, and only there, a word under five letters is passed over, and an address counts when it
+// is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, colours
+// and bones of corners, what stands behind the end. A picture that isn't built as it has to be is read whole, and such a .glb is refused.
 // A grant is for a page of ours that has to say one of those words, and never for what goes into a repo. It stands in a private file of its own,
 // ORC_BLOOD_GRANTS or ~/.config/orc-blood/grants.json (chmod 600, or it is refused), and nothing uses it that doesn't name it:
 //   { "NAME": { "folder": "/the/one/folder", "texts": { "index.html": { "Zorb Quest": 3, "https://zorb.example/": 1 } }, "names": ["pictures/zorb.webp"] } }
@@ -160,11 +164,149 @@ function lookText(where, bytes, allowed, places) {
   look(where, bytes.toString('utf8'), true, allowed, words, places);
   if (bytes.toString('utf8').includes('\ufffd')) look(where, bytes.toString('latin1'));
 }
+/** Where the packed points of a picture lie: [from, to] each. None when anything about it is odd: then all of it is read. */
+function pointsOf(b) {
+  if (b[0] === 0xff && b[1] === 0xd8) return pointsOfJpeg(b);
+  return b.toString('latin1', 0, 8) === '\x89PNG\r\n\x1a\n' ? pointsOfPng(b) : [];
+}
+function pointsOfJpeg(b) {
+  const out = [], had = new Set();
+  for (let i = 2, colours = 0; i + 2 <= b.length;) {
+    const m = b[i + 1];
+    if (b[i] !== 0xff) return [];
+    if (m === 0xff) { i += 1; continue; }
+    if (m === 0xd9) return out;
+    if (m < 0xc0 || (m >= 0xd0 && m <= 0xd8) || i + 4 > b.length) return [];
+    const long = b.readUInt16BE(i + 2), next = i + 2 + long;
+    if (long < 2 || next > b.length) return [];
+    had.add(m);
+    if (m >= 0xc0 && m <= 0xc2) {
+      if (colours || long < 11) return [];
+      colours = b[i + 9];
+      if (![8, 12].includes(b[i + 4]) || !b.readUInt16BE(i + 5) || !b.readUInt16BE(i + 7) || colours < 1 || colours > 4 || long !== 8 + 3 * colours) return [];
+    }
+    if (m === 0xda && (!had.has(0xc4) || !had.has(0xdb) || b[i + 4] < 1 || b[i + 4] > colours || long !== 6 + 2 * b[i + 4])) return [];
+    i = next;
+    if (m !== 0xda) continue;
+    // To the next mark: FF 00 is a point's own byte, and FF D0 to FF D7 only count the pieces.
+    do { i = b.indexOf(0xff, i); if (i < 0 || i + 1 >= b.length) return []; if (b[i + 1] !== 0 && (b[i + 1] < 0xd0 || b[i + 1] > 0xd7)) break; i += 2; } while (true);
+    out.push([next, i]);
+  }
+  return [];
+}
+/** Only when they unpack to exactly the points that the picture says it has, with nothing left over and nothing in them that isn't packed. */
+function pointsOfPng(b) {
+  const out = [];
+  let size = 0;
+  for (let i = 8; i + 12 <= b.length;) {
+    const long = b.readUInt32BE(i), next = i + 12 + long, what = b.toString('latin1', i + 4, i + 8);
+    if (next > b.length || !/^[A-Za-z]{4}$/.test(what) || (i === 8) !== (what === 'IHDR')) return [];
+    if (what === 'IHDR') {
+      const wide = b.readUInt32BE(i + 8), high = b.readUInt32BE(i + 12), one = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[b[i + 17]] * b[i + 16];
+      if (long !== 13 || !(one > 0) || b[i + 18] || b[i + 19] || b[i + 20]) return [];
+      size = high * (1 + Math.ceil(wide * one / 8));
+      if (!wide || !high || size > UNPACKED) return [];
+    }
+    if (what === 'IDAT') out.push([i + 8, next - 4]);
+    if (what === 'IEND') {
+      if (long || !out.length) return [];
+      const packed = Buffer.concat(out.map(([from, to]) => b.subarray(from, to)));
+      let points;
+      try { const { buffer, engine } = zlib.inflateSync(packed, { maxOutputLength: size + 1, info: true }); if (engine.bytesWritten !== packed.length) return []; points = buffer; } catch { return []; }
+      if (points.length !== size) return [];
+      // What a packer finds too noisy it writes down as it is, behind its length and the same length turned round.
+      for (let k = 0; k + 4 < packed.length; k++) if ((packed[k] ^ packed[k + 2]) === 255 && (packed[k + 1] ^ packed[k + 3]) === 255) { const n = packed.readUInt16LE(k); if (n && k + 4 + n <= packed.length && points.includes(packed.subarray(k + 4, k + 4 + n))) return []; }
+      return out;
+    }
+    i = next;
+  }
+  return [];
+}
+/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, those corners and triangles of its shapes that can be nothing
+ *  else: [from, to] each. All other numbers are read like everything else. Null when the file isn't built as it has to be. */
+function modelOf(b) {
+  const need = (ok) => { if (!ok) throw new Error('odd'); }, whole = (...n) => need(n.every((x) => Number.isInteger(x) && x >= 0));
+  const listOf = (x) => { need(x === undefined || Array.isArray(x)); return x ?? []; }, thing = (x) => { need(x && typeof x === 'object' && !Array.isArray(x)); return x; };
+  const oneOf = (list, n) => { whole(n); need(n < listOf(list).length); return thing(list[n]); };
+  try {
+    const long = b.readUInt32LE(12), begin = 20 + long + 8, j = thing(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(20, 20 + long))));
+    need(b.readUInt32LE(4) === 2 && b.readUInt32LE(8) === b.length && b.toString('latin1', 16, 20) === 'JSON');
+    const pictures = [], numbers = [], spans = [];
+    if (20 + long === b.length) return { pictures, numbers };
+    const size = b.readUInt32LE(20 + long);
+    need(b.toString('latin1', begin - 4, begin) === 'BIN\0' && begin + size <= b.length && oneOf(j.buffers, 0).uri === undefined);
+    const viewOf = (n) => { const v = oneOf(j.bufferViews, n), from = v.byteOffset ?? 0; whole(from, v.byteLength); need((v.buffer ?? 0) === 0 && from + v.byteLength <= size); return { ...v, from: begin + from, to: begin + from + v.byteLength }; };
+    for (const m of listOf(j.images)) if (thing(m).bufferView !== undefined) {
+      const v = viewOf(m.bufferView);
+      need(v.byteStride === undefined && m.mimeType === (b[v.from] === 0xff && b[v.from + 1] === 0xd8 ? 'image/jpeg' : b.toString('latin1', v.from + 1, v.from + 4) === 'PNG' ? 'image/png' : null));
+      pictures.push([v.from, v.to]);
+    }
+    /** Where the numbers of an accessor lie, or null for what is packed, patched or not there. */
+    const placeOf = (a, one, target) => {
+      if (a.bufferView === undefined || a.sparse !== undefined || oneOf(j.bufferViews, a.bufferView).extensions !== undefined) return null;
+      const v = viewOf(a.bufferView), at = a.byteOffset ?? 0, step = v.byteStride ?? one, from = v.from + at, to = from + step * (a.count - 1) + one;
+      whole(at, a.count); need(a.count > 0 && to <= v.to && (from - begin) % Math.min(one, 4) === 0 && (v.target === undefined || v.target === target));
+      need(v.byteStride === undefined || (target === 34962 && Number.isInteger(step) && step >= one && step >= 4 && step <= 252 && step % 4 === 0));
+      return { from, to, step, one };
+    };
+    // What each kind of number has to be like. A text read as such numbers is hardly ever like that: four small letters are over 1e19.
+    const near = (most) => (v) => v.every((x) => Math.abs(x) <= most), unit = (x, y, z) => { const l = Math.hypot(x, y, z); return l === 0 || Math.abs(l - 1) < 0.05; };
+    const LIKE = { POSITION: ['VEC3', 3, near(1e5)], NORMAL: ['VEC3', 3, (v) => unit(...v)], TANGENT: ['VEC4', 4, (v) => unit(v[0], v[1], v[2]) && Math.abs(v[3]) === 1] }, UV = ['VEC2', 2, near(1e3)];
+    const known = new Map();
+    const proven = (n, name) => {
+      const a = oneOf(j.accessors, n), key = `${n} ${name}`, [type, many, like] = Object.hasOwn(LIKE, name) ? LIKE[name] : /^TEXCOORD_\d$/.test(name) ? UV : [];
+      if (known.has(key)) return known.get(key);
+      const p = type && a.type === type && a.componentType === 5126 ? placeOf(a, many * 4, 34962) : null;
+      let ok = !!p;
+      if (p) {
+        for (let i = p.from; i < p.to; i += p.step) { const v = Array.from({ length: many }, (_, k) => b.readFloatLE(i + 4 * k)); need(v.every(Number.isFinite)); ok &&= like(v); }
+        spans.push([p.from, p.to]);
+        if (ok) if (p.step === p.one) numbers.push([p.from, p.to]); else for (let i = p.from; i < p.to; i += p.step) numbers.push([i, i + p.one]);
+      }
+      known.set(key, ok);
+      return ok;
+    };
+    for (const p of listOf(j.meshes).flatMap((m) => listOf(thing(m).primitives))) {
+      const all = Object.entries(thing(thing(p).attributes)), corners = Object.hasOwn(p.attributes, 'POSITION') ? oneOf(j.accessors, p.attributes.POSITION).count : null;
+      let sure = false;
+      for (const [name, n] of all) { need(corners === null || oneOf(j.accessors, n).count === corners); const ok = proven(n, name); if (name === 'POSITION') sure = ok; }
+      if (p.indices === undefined) continue;
+      const a = oneOf(j.accessors, p.indices), one = { 5121: 1, 5123: 2, 5125: 4 }[a.componentType];
+      need(a.type === 'SCALAR' && one);
+      const at = placeOf(a, one, 34963);
+      if (!at) continue;
+      spans.push([at.from, at.to]);
+      if (corners !== null) for (let i = at.from; i < at.to; i += one) need(b.readUIntLE(i, one) < corners);
+      // Three for each triangle, and each one a corner that is really there.
+      if (sure && (p.mode ?? 4) === 4 && a.count % 3 === 0) numbers.push([at.from, at.to]);
+    }
+    need(!pictures.some(([a, z]) => spans.some(([from, to]) => from < z && a < to)));
+    return { pictures, numbers };
+  } catch { return null; }
+}
+// With so many letters before and behind the @ that chance doesn't write it.
+const PLAIN_MAIL = /[A-Za-z0-9._%+-]{4,64}@(?:[A-Za-z0-9-]{3,63}\.){1,8}[A-Za-z]{2,24}/g;
+function lookAtNoise(where, bytes) {
+  const ways = [bytes.toString('utf8'), bytes.toString('latin1')];
+  for (const from of [0, 1]) { const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1))); ways.push(half.toString('utf16le'), half.swap16().toString('utf16le')); }
+  for (const s of ways.map(same)) {
+    for (const [what, re, fine] of PATTERNS) for (const m of s.matchAll(what === MAIL ? PLAIN_MAIL : re)) if (!fine?.(m[0])) say(where, what, 'Take it out, or write a made-up one (example.com)');
+    for (const [n, re, short] of everywhere) if (!short && s.search(re) >= 0) word(where, n);
+  }
+}
 // `name`: what the file is called without the endings of what was unpacked already.
 function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, places = undefined) {
   if (isText) {
     lookText(where, bytes, allowed, places);
   } else {
+    const whole = bytes, model = whole.toString('latin1', 0, 4) === 'glTF' ? modelOf(whole) : { pictures: [], numbers: [] };
+    if (!model) say(where, 'a model that isn\'t built as a .glb has to be', 'Make it again');
+    const { pictures, numbers } = model ?? { pictures: [], numbers: [] };
+    // Each picture as a file of its own, so that packed words in it are opened, too.
+    for (const [from, to] of pictures) lookIn(where, whole.subarray(from, to), false, deep, [], '');
+    const noise = [...pointsOf(whole), ...numbers, ...pictures.flatMap(([a, z]) => pointsOf(whole.subarray(a, z)).map(([from, to]) => [a + from, a + to]))];
+    // The whole file and not each piece: a word may lie across two of them.
+    if (noise.length) { lookAtNoise(where, whole); bytes = Buffer.from(whole); for (const [from, to] of noise) bytes.fill(0, from, to); }
     const s = bytes.toString('utf8');
     lookAmong(where, s);
     // One byte a letter. Only the longer words: whatever has only English letters was found above, and here noise is full of letters.
@@ -195,6 +337,7 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, plac
     const zero = data.indexOf(0);
     if (kind === 'tEXt' || (kind === 'iTXt' && data[zero + 1] !== 1)) lookText(where, data);
     if (kind === 'zTXt') open('words in a picture', () => zlib.inflateSync(data.subarray(zero + 2), most), true);
+    if (kind === 'iCCP') open('a colour profile in a picture', () => zlib.inflateSync(data.subarray(zero + 2), most));
     if (kind === 'iTXt' && data[zero + 1] === 1) open('words in a picture', () => zlib.inflateSync(data.subarray(data.indexOf(0, data.indexOf(0, zero + 3) + 1) + 1), most), true);
     at += 12 + long;
   }
@@ -296,14 +439,17 @@ if (has('--message')) {
   const all = fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory());
   if (!all.length) stop('that folder is empty');
   // On the page of licences that `orc publish` writes, the addresses stay that the licence texts of the engine and of Blood
-  // have in them: each one by itself in the list, and in no other file.
+  // have in them: each one by itself in the list, and in no other file. A page of one's own may wrap the game, and then that page
+  // lies exactly one folder down, beside its game.wasm.
   const kept = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, path.basename(LIST)), 'utf8'))['publish/licences.html']?.addresses ?? [];
+  const games = new Set(all.filter((e) => e.isFile() && e.name === 'game.wasm').map((e) => path.relative(folder, e.parentPath)));
+  const ofLicences = (name) => { const [down, page, ...more] = name.split('/'); return name === 'licences.html' || (page === 'licences.html' && !more.length && games.has(down)); };
   for (const e of all) {
     const f = path.join(e.parentPath, e.name), name = path.relative(folder, f).split(path.sep).join('/');
     look(`name of ${name}`, name, false, [], words, placesOf(grant.names.includes(name) ? { [name]: 1 } : {}));
     if (!e.isFile()) { say(name, 'a link, or no file at all', 'Put the file itself here'); continue; }
     const bytes = fs.readFileSync(f);
-    lookIn(name, bytes, isText(name, bytes), 0, name === 'licences.html' ? kept : [], name, placesOf(Object.hasOwn(grant.texts, name) ? grant.texts[name] : {}));
+    lookIn(name, bytes, isText(name, bytes), 0, ofLicences(name) ? kept : [], name, placesOf(Object.hasOwn(grant.texts, name) ? grant.texts[name] : {}));
   }
   what = `${all.length} built files${has('--grant') ? `, ${granted} finds covered by the grant` : ''}`;
 } else if (has('--staged')) {

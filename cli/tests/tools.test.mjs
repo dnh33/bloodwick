@@ -143,29 +143,31 @@ test('fetching: what comes whole is there, and what doesn\'t leaves nothing behi
 
 test('fetching goes on where it stopped, begins anew where a server can\'t do that, and trusts only the sum', async () => {
   const at = temp(), to = path.join(at, 'tool'), asked = [], half = packed.length >> 1;
-  let can = true;
+  let can = true, says = true;
   const s = http.createServer((ask, answer) => {
     const from = Number(/^bytes=(\d+)-$/.exec(ask.headers.range ?? '')?.[1] ?? 0);
     asked.push(from);
     if (!can || !from) answer.end(packed);
-    else if (from >= packed.length) { answer.statusCode = 416; answer.end(); } else { answer.writeHead(206, { 'content-range': `bytes ${from}-${packed.length - 1}/${packed.length}`, 'content-length': packed.length - from }); answer.end(packed.subarray(from)); }
+    else if (from >= packed.length) { answer.statusCode = 416; answer.end(); } else { answer.writeHead(206, { 'content-range': `bytes ${from}-${packed.length - 1}/${packed.length}`, ...(says && { 'content-length': packed.length - from }) }); answer.end(packed.subarray(from)); }
   });
   await new Promise((r) => { s.listen(0, '127.0.0.1', r); });
   const it = { url: `http://127.0.0.1:${s.address().port}/x.tar.gz`, sha };
   try {
-    for (const [there, ranges, want, says] of [
+    for (const [there, ranges, want, line, length = true] of [
       [packed.subarray(0, half), true, [half], /Tool 1: goes on at (49|50)%/],
+      [packed.subarray(0, half), true, [half], /Tool 1: goes on where it stopped$/, false],      // no number is better than a wrong one
       [packed.subarray(0, half), false, [half], /Tool 1: 100%/],
       [packed, true, [], /^fetching/],      // only the unpacking was missing
       [Buffer.concat([packed, packed]), true, [packed.length * 2, 0], /Tool 1: 100%/],
     ]) {
       const told = [];
       can = ranges;
+      says = length;
       asked.length = 0;
       fs.writeFileSync(path.join(at, piece), there);
       await fetchPart(to, PART, it, (l) => told.push(l));
       assert.deepEqual(asked, want);
-      assert.match(told.join('\n'), says);
+      assert.match(told.join('\n'), line);
       assert.equal(wrongWith(to, PART, sha), null);
       assert.deepEqual(fs.readdirSync(at), ['tool']);
     }

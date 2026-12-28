@@ -69,6 +69,22 @@ test('doctor without any tools: fail, exit code 1, and each missing thing with t
   fs.rmSync(home, { recursive: true });
 });
 
+test('doctor on a computer without Git: said with the way to get it, and the rest is looked at all the same', () => {
+  const home = temp(), look = (PATH) => JSON.parse(orc(['doctor', '--json'], { env: { ...process.env, ORC_HOME: home, PATH } }).stdout), git = (j) => j.checks.find((c) => c.name === 'git');
+  const without = look(home), problem = without.problems.find((p) => p.where === 'git');
+  assert.equal(git(without).ok, false);
+  assert.match(problem.what, /no Git/);
+  assert.match(problem.fix, /git|xcode-select/i);
+  assert.ok(without.problems.some((p) => p.where === 'blood'), 'it goes on after that');
+  if (WINDOWS) { fs.rmSync(home, { recursive: true }); return; }      // no script can stand for a program there
+  // One that only says that it isn't there, as on a Mac without Xcode's tools.
+  fs.writeFileSync(path.join(home, 'git'), '#!/bin/sh\necho no developer tools >&2\nexit 1\n', { mode: 0o755 });
+  assert.equal(git(look(home)).ok, false);
+  fs.writeFileSync(path.join(home, 'git'), '#!/bin/sh\n[ "$1" = --version ] && echo git version 2.39.5\n', { mode: 0o755 });
+  assert.deepEqual([git(look(home)).ok, git(look(home)).what], [true, 'Git 2.39.5']);
+  fs.rmSync(home, { recursive: true });
+});
+
 const waiter = `import { inLine } from ${importable(path.join(CLI, 'lib/line.mjs'))}; import fs from 'node:fs'; import { setTimeout as wait } from 'node:timers/promises';
 const [, folder, name, ms] = process.argv; await inLine(folder, name, async () => { fs.appendFileSync(folder + '/log', '(' ); await wait(+ms); fs.appendFileSync(folder + '/log', ')'); });`;
 const run = (folder, name, ms) => { const c = spawn(process.execPath, ['--input-type=module', '-e', waiter, folder, name, String(ms)], { ...APART, stdio: ['ignore', 'ignore', 'pipe'] }); c.err = ''; c.stderr.on('data', (d) => { c.err += d; }); c.over = new Promise((r) => c.on('close', r)); return c; };

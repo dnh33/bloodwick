@@ -1,5 +1,7 @@
 # Remaking the models and the music
 
+For models of your own game read [docs/looks.md](../../docs/looks.md): `sculpt.mjs`, `jpeg.mjs` and the example `milestone.mjs` lie in every game as `engine/art/`.
+
 The games use the finished files in their own `assets/` folders. Only whoever changes them needs what is described here.
 
 ## Music
