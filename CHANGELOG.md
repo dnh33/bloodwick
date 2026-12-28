@@ -16,6 +16,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A word that begins with `skin`, `wax` or `hair` in the name of a model's material, with pictures or without, now means that: light goes into it, or runs along its strands, where it was drawn like anything else. To keep the old look, rename the material. `kit.Stuff` has four new values, `Skin`, `Wax`, `Hair` and `Eye` (by the word `eyeball`; drawn like plain paint so far): a `match` on a `Stuff` needs arms for them.
 - The page now uses the P key: it shows and hides how fast the game runs. A game that asks for `KeyP` gets both, so give its action another key.
 - A page gave every visitor the seed 1. Now each visit gets a seed of its own, so `start` is told another `seed` each time. `?seed=`, `orc see`, `orc play` and written plays are as before. A game that wants the same start for everyone uses a fixed number there instead of `seed`, in `fn start`.
+- A page without `?level=` drew on `medium`. Now it draws on `high`, with more lamps and finer surfaces and more work for the graphics card, and `start` is told level 2, not 1. `?level=medium` gives what it was; the size of the light still follows the speed.
 
 ### New
 - `ORC_STEP_PATIENCE` lets one step of a play take more than 15 seconds, for a game with large models on a computer without a graphics card, and `ORC_SIDE` says how many plays `orc check` runs side by side (`cli/README.md`, "A slow computer").
