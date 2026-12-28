@@ -150,7 +150,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = .Some(lens.Occlusion.new(LENS, mut out))
-    Painter { out, level, light, seen, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], were: [] }
+    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], were: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -243,58 +243,53 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     n
 }
 
-/// How much is spent on a picture. The level decides it, and on the medium level the pace of the computer may change it.
+/// How much is spent on a picture. The game says it with `Picture.effort`, or else the level does.
 @derive(Copy, Eq, Show)
 struct Ease {
-    /// How large the light is worked out: at most so many times the screen, and at most this many pixels high.
+    /// The size of the light, times the screen's. `settle.wgsl` makes it whole again.
     scale: f32
-    high: f32
-    /// 0 plain surfaces, 1 with relief.
+    /// 0 plain surfaces, 1 with relief, 2 with all of it.
     detail: f32
     lamps: u64
-    /// Looks into a shadow map.
+    /// Looks into a shadow.
     looks: u32
-    /// Whether corners get darker.
-    corners: bool
 }
-priv const LOW: Ease = Ease { scale: 1.0, high: 100000.0, detail: 0.0, lamps: 4, looks: 4, corners: false }
-priv const MEDIUM: Ease = Ease { scale: 1.5, high: 1080.0, detail: 1.0, lamps: 12, looks: 8, corners: true }
-priv const HIGH: Ease = Ease { scale: 1.5, high: 100000.0, detail: 2.0, lamps: 16, looks: 12, corners: true }
-/// The steps of the pace. On an Apple M4 in Slipstream the light takes about 3 ms for each million pixels, and what is done
-/// for each pixel changes little. The painter begins on the third.
-priv const STEPS: [Ease; 8] = [
-    Ease { scale: 1.0, high: 432.0, detail: 0.0, lamps: 3, looks: 3, corners: false },
-    Ease { scale: 1.0, high: 540.0, detail: 0.0, lamps: 4, looks: 4, corners: false },
-    Ease { scale: 1.0, high: 680.0, detail: 1.0, lamps: 6, looks: 5, corners: true },
-    Ease { scale: 1.0, high: 800.0, detail: 1.0, lamps: 8, looks: 6, corners: true },
-    Ease { scale: 1.25, high: 940.0, detail: 1.0, lamps: 12, looks: 8, corners: true },
-    Ease { scale: 1.5, high: 1080.0, detail: 1.0, lamps: 12, looks: 8, corners: true },
-    Ease { scale: 1.5, high: 1300.0, detail: 2.0, lamps: 16, looks: 10, corners: true },
-    // as sharp as a large sharp screen is
-    Ease { scale: 1.5, high: 1760.0, detail: 2.0, lamps: 16, looks: 10, corners: true },
+/// Surfaces and lamps by the level.
+priv const PLAIN_DETAIL: [f32; 3] = [0.0, 1.0, 2.0]
+priv const PLAIN_LAMPS: [u64; 3] = [4, 12, 16]
+/// And the light has the screen's size.
+fn Ease.plain(e: Ease, level: u64) -> Ease {
+    let out = e
+    out.scale = 1.0
+    out.detail = PLAIN_DETAIL[level]
+    out.lamps = PLAIN_LAMPS[level]
+    out
+}
+priv const EFFORTS: [Ease; 4] = [
+    Ease { scale: 0.62, detail: 1.0, lamps: 6, looks: 5 },
+    Ease { scale: 0.72, detail: 2.0, lamps: 8, looks: 8 },
+    Ease { scale: 1.0, detail: 2.0, lamps: 12, looks: 12 },
+    Ease { scale: 1.0, detail: 2.0, lamps: 16, looks: 20 },
 ]
-priv const FIRST_STEP: u32 = 2
+/// What is left of the size when the computer can't keep up. It begins on the fourth.
+priv const SHRUNK: [f32; 6] = [0.5, 0.58, 0.67, 0.77, 0.88, 1.0]
+priv const FIRST_STEP: u32 = 3
 
-/// How long pictures take on this computer. Only on the medium level, and only the page calls it, so written plays and
-/// pictures always look the same.
+/// How long pictures take on this computer. Only the page calls it, so written plays and pictures always look the same.
 fn Painter.took(mut p: Painter, between: f32, work: f32) {
-    if p.level != 1 { return }
-    if p.pace.is_none() {
-        p.pace = .Some(kit.pace(FIRST_STEP, STEPS.len().to_u32()))
-        p.ease = STEPS[FIRST_STEP.to_u64()]
-    }
+    if p.pace.is_none() { p.pace = .Some(kit.pace(FIRST_STEP, SHRUNK.len().to_u32())) }
     if p.pace is .Some(now) {
         let next = now.clone()
-        if next.took(between, work) { p.ease = STEPS[next.step.to_u64()] }
+        let _ = next.took(between, work)
         p.pace = .Some(move next)
     }
 }
-/// The size of the light for a screen of this size.
-fn Ease.size(e: Ease, wide: u32, high: u32) -> (u32, u32) {
-    let part = (e.high / high.to_f32()).min(e.scale)
-    // a little larger than the screen costs time and shows nothing
-    if part > 1.0 && part < 1.15 { part = 1.0 }
-    (std.num.clamp((wide.to_f32() * part).to_u32(), 1, 8192), std.num.clamp((high.to_f32() * part).to_u32(), 1, 8192))
+
+/// The size of the light for a screen of this size: `part` of it, and less while the computer can't keep up.
+fn Painter.light_size(p: Painter, part: f32, wide: u32, high: u32) -> (u32, u32) {
+    let share = part
+    if p.pace is .Some(now) { share = (part * SHRUNK[now.step.to_u64()]).max(0.4) }
+    (std.num.clamp((wide.to_f32() * share).to_u32(), 1, 8192), std.num.clamp((high.to_f32() * share).to_u32(), 1, 8192))
 }
 
 /// What depends on the size of the picture.
@@ -463,13 +458,14 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         let l = picture.lamps[i]
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite()) { p.says("Lamp number $i of the picture has a place, reach or brightness that is infinite or none at all (NaN). Something was divided by 0.") }
     }
-    let inner = p.ease.size(width, height)
-    if p.pace.is_none() {
-        // a level that somebody chose is never less than the screen
-        inner = (std.num.max(inner.0, std.num.min(width, 8192)), std.num.max(inner.1, std.num.min(height, 8192)))
-    }
-    let e = p.ease
-    let darkens = e.corners
+    let plain = std.num.min(level, 2).to_u64()
+    let e = EFFORTS[if picture.effort <= 3 { picture.effort.to_u64() } else { plain }]
+    e = e.plain(plain)
+    // corners get darker from the medium level on
+    let darkens = level > 0
+    p.ease = e
+    let part = if picture.sharp > 0.0 { picture.sharp.clamp(0.4, 1.0) } else { e.scale }
+    let inner = p.light_size(part, width, height)
     let aspect = width.to_f32() / height.to_f32()
     // nothing is kept of a picture from another place or moment: the game plays at most a tenth of a second between two
     let fresh = p.number == 0 || p.cut != picture.cut || c.at.minus(p.eye).length() > 2.0 || (picture.time - p.moment).abs() > 0.15
@@ -554,7 +550,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
 
     // where the sun doesn't come
     p.light.reach_to(reaches(p.level, reach_of(picture, others.stand())))
-    p.light.samples = e.looks
+    p.light.samples = std.num.min(e.looks, 12)
     let throws = p.light.step(day(picture), r3(c.at), r3(c.ahead), picture.time, 0, 0, mut p.out)
     for t in throws {
         p.light.begin(t, mut p.out)

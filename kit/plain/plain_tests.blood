@@ -277,14 +277,14 @@ test "depth comes first, and the light keeps it" {
     assert light[0][depth(light[0])] == 2 && light[0][depth(light[0]) + 1] == DEPTH && light[0][depth(light[0]) + 3] == 0
 }
 
-test "on the high level the light is larger than the screen, and the colours are not" {
-    let p = Painter.new(2)
+/// How large the light of this picture is made, on this level.
+fn light_of(level: u32, picture: kit.Picture, wide: u32, high: u32) -> (u32, u32) {
+    let p = Painter.new(level)
     p.prepare([])
-    let made = of(painted(mut p, a_picture(), 640, 360), 4)
-    for w in made {
-        if one_of(w[0], [LIGHT, DEPTH, NORMALS]) { assert w[1] == 960 && w[2] == 540 }
-        if w[0] == COLORS { assert w[1] == 640 && w[2] == 360 }
-    }
+    let made = of(painted(mut p, picture, wide, high), 4)
+    for w in made { if w[0] == COLORS { assert w[1] == wide && w[2] == high } }
+    let light = [w.clone() for w in made if w[0] == LIGHT]
+    (light[0][1], light[0][2])
 }
 test "what glows lights what is near it" {
     let q = kit.Picture.new()
@@ -398,41 +398,46 @@ test "a material's name says what a corner is made of, unless it has pictures" {
     assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Brick }, kit.Vec3 {}).is_some() && float(b.view_of(), 19) == 2.0
 }
 
-test "a level that is chosen has a size of its own, never less than the screen" {
-    for (level, wide, high, w, h) in [(0u32, 1280u32, 720u32, 1280u32, 720u32), (1, 1280, 720, 1920, 1080), (1, 2560, 1440, 2560, 1440), (2, 2560, 1440, 3840, 2160)] {
-        let p = Painter.new(level)
-        p.prepare([])
-        let made = [m.clone() for m in of(painted(mut p, a_picture(), wide, high), 4) if m[0] == LIGHT]
-        assert made[0][1] == w && made[0][2] == h
+test "the light has the screen's size on every level" {
+    for (level, wide, high) in [(0u32, 1280u32, 720u32), (1, 1280, 720), (2, 2560, 1440)] {
+        let (w, h) = light_of(level, a_picture(), wide, high)
+        assert w == wide && h == high
     }
 }
-test "the pace changes the size of the light and nothing else, and only on the medium level" {
+test "the pace makes the light smaller and nothing else" {
     let p = Painter.new(1)
     p.prepare([])
     let _ = painted(mut p, a_picture(), 1280, 720)
-    assert p.inner.0 == 1920 && p.inner.1 == 1080
+    assert p.inner.0 == 1280 && p.inner.1 == 720
     p.took(16.7, 5.0)
     let _ = painted(mut p, a_picture(), 1280, 720)
-    assert p.inner.1 == 680
+    assert p.inner.1 == 554
     // a slow computer
     for _ in 0..400u64 { p.took(50.0, 45.0) }
     let small = painted(mut p, a_picture(), 1280, 720)
-    assert p.inner.1 == 432 && !of(small, OP_DRAW_INDEXED).is_empty()
+    assert p.inner.1 == 360 && !of(small, OP_DRAW_INDEXED).is_empty() && p.ease == EFFORTS[1].plain(1)
     // and a fast one
     for _ in 0..4000u64 { p.took(16.7, 1.0) }
     let _ = painted(mut p, a_picture(), 1280, 720)
-    assert p.inner.0 == 1920 && p.inner.1 == 1080
-    let q = Painter.new(2)
-    q.prepare([])
-    for _ in 0..400u64 { q.took(50.0, 45.0) }
-    let _ = painted(mut q, a_picture(), 1280, 720)
-    assert q.inner.0 == 1920 && q.inner.1 == 1080
+    assert p.inner.0 == 1280 && p.inner.1 == 720
 }
 
 /// Numbers of the frame as the card gets it.
 fn frame_of(mut p: Painter, picture: kit.Picture, at: u64) -> f32 { std.f32.from_bits(of_id(painted(mut p, picture, 640, 360), FRAME)[3 + at]) }
 // where the struct `Frame` has them
+const LAMPS_AT: u64 = 55
 const NUMBER_AT: u64 = 231
+
+test "the lamps are those of the level" {
+    let q = a_picture()
+    q.camera = kit.camera(kit.Vec3 {}, kit.AHEAD, 50.0)
+    for i in 0..20u64 { q.lamp(kit.vec3(0.0, 0.0, -2.0 - i.to_f32()), kit.rgb(0xFFFFFF), 3.0, 1.0) }
+    for (level, lamps) in [(0u32, 4.0f32), (1, 12.0), (2, 16.0)] {
+        let p = ready([])
+        p.level = level
+        assert frame_of(mut p, q, LAMPS_AT) == lamps
+    }
+}
 
 test "nothing is kept of the picture before when the game is at another moment" {
     let p = ready([])
@@ -534,16 +539,16 @@ test "the sea is one step over the picture, and only from above" {
 
 test "a light game gets the whole sharpness of a sharp screen, a heavy one keeps its pace" {
     // a card that needs so many milliseconds for a million pixels of light, on a screen of 3024 by 1722
-    for (ms, least, most) in [(1.1f32, 1700u32, 1722u32), (3.0, 800, 1300), (9.0, 432, 680)] {
+    for (ms, least, most) in [(1.1f32, 1700u32, 1722u32), (3.0, 1100, 1520), (9.0, 860, 861)] {
         let p = Painter.new(1)
         p.prepare([])
         p.took(16.667, 0.0)
         for _ in 0..12000u64 {
-            let (w, h) = p.ease.size(3024, 1722)
+            let (w, h) = p.light_size(1.0, 3024, 1722)
             let work = 3.0 + 1.8 + ms * w.to_f32() * h.to_f32() / 1000000.0
             p.took(16.667 * (work / 16.667).ceil(), work)
         }
-        let (_, high) = p.ease.size(3024, 1722)
+        let (_, high) = p.light_size(1.0, 3024, 1722)
         assert high >= least && high <= most
     }
 }
@@ -553,25 +558,32 @@ test "on a small screen a heavy game after an easy title ends where sixty hold" 
     p.prepare([])
     p.took(16.667, 0.0)
     for _ in 0..2000u64 { p.took(16.667, 4.0) }
-    let (_, title) = p.ease.size(1280, 720)
-    assert title == 1080
+    let (_, title) = p.light_size(1.0, 1280, 720)
+    assert title == 720
     let late = 0u32
     for i in 0..3000u64 {
-        // 4 ms and 9 more for each million pixels: a computer much slower than those we know
-        let (w, h) = p.ease.size(1280, 720)
-        let work = 4.0 + 9.0 * w.to_f32() * h.to_f32() / 1000000.0
+        // 4 ms and 18 more for each million pixels: a computer much slower than those we know
+        let (w, h) = p.light_size(1.0, 1280, 720)
+        let work = 4.0 + 18.0 * w.to_f32() * h.to_f32() / 1000000.0
         let between = 16.667 * (work / 16.667).ceil().max(1.0)
         p.took(between, work)
         if i >= 1500 && between > 18.5 { late += 1 }
     }
-    let (_, game) = p.ease.size(1280, 720)
-    assert game == 720 && late == 0
+    let (_, game) = p.light_size(1.0, 1280, 720)
+    assert game < 720 && late == 0
 }
 test "each step is at least as large as the one before, on every screen" {
     for (wide, high) in [(360u32, 640u32), (640, 360), (1280, 720), (1440, 850), (1440, 900), (1920, 1080), (2560, 1440), (2560, 1600), (3024, 1722), (3840, 2160), (1, 1), (8192, 8192), (0, 0)] {
+        let p = Painter.new(1)
+        p.took(16.667, 0.0)
         let (before_w, before_h) = (0u32, 0u32)
-        for s in STEPS {
-            let (w, h) = s.size(wide, high)
+        for step in 0..SHRUNK.len() {
+            if p.pace is .Some(now) {
+                let next = now.clone()
+                next.step = step.to_u32()
+                p.pace = .Some(move next)
+            }
+            let (w, h) = p.light_size(1.0, wide, high)
             assert w >= 1 && w <= 8192 && h >= 1 && h <= 8192 && w >= before_w && h >= before_h
             before_w = w
             before_h = h

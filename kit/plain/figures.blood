@@ -261,7 +261,7 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, mut p: Painter) {
     if c.crew.parts().is_empty() { return }
     p.out.use_pipeline(FIGURE_PIPELINES + pipeline)
     p.out.use_group(0, FIGURE_GROUP)
-    if pipeline == 0 { p.out.use_group(3, if p.ease.corners { SEEN_GROUP } else { OPEN_GROUP }) }
+    if pipeline == 0 { p.out.use_group(3, SEEN_GROUP) }
     for part in c.crew.parts() {
         for r in c.roles {
             if r.guest.is_empty() || r.guest[0].kind != part.kind { continue }

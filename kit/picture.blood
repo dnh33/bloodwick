@@ -136,6 +136,11 @@ pub struct Picture {
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
     pub words: Words
+    /// How much work goes into a picture: 0 little, 1 middle, 2 much, 3 all there is. As it begins, and with any number above
+    /// 3, the level that was asked for says it: 0 on low, 1 on medium, 2 on high.
+    pub effort: u32 = 9
+    /// Share of the screen's size that the light is worked out in, 0.5 to 1. 0: as the effort says.
+    pub sharp: f32 = 0.0
     /// Another moment or place: nothing of the picture before is kept.
     pub cut: u32 = 0
 }

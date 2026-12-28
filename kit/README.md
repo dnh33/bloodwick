@@ -135,9 +135,11 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground. It is only a picture: whoever falls in is the game's business.
 
-**Speed:** played in the page, a game begins with a careful picture, and the kit makes it richer while the graphics card has room to spare, and cheaper when pictures come too late (`pace.blood`). It changes only the picture, never the game. Whoever puts `?level=low`, `medium` or `high` into the address gets that and nothing else, and so do the tools.
+**Speed:** played in the page without a `?level=`, a game is drawn as on `medium`, and the kit works its light out smaller while pictures come too late, and larger again when there is room (`pace.blood`). It changes only the picture, never the game. Whoever puts `?level=low`, `medium` or `high` into the address gets that and nothing else, and so do the tools.
 
 **Pictures settle:** one is worked out together with those before it, so what stands still gets smooth and sharp within a moment. `p.cut`, another number than before, says that this is another place, and nothing of the picture before is kept.
+
+**Effort:** `p.effort` says how much work goes into a picture, from 0 to 3, whatever the level; left alone, the level says it. `p.sharp` is the share of the screen's size that the light is worked out in, 0.5 to 1.
 
 **Mirrors:** smooth metal and glass mirror the sky with its clouds or nebula and the ground's colour. They don't mirror other things.
 
