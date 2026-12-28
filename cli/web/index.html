@@ -10,6 +10,7 @@
   canvas, #words { position: fixed; inset: 0; width: 100%; height: 100%; }
   canvas { display: block; touch-action: none; }
   #words { pointer-events: none; overflow: hidden; }
+  #pace { position: fixed; right: 12px; top: 10px; pointer-events: none; white-space: pre; text-align: right; font: 600 13px/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #e8dcc4; text-shadow: 0 0 3px #000, 0 1px 4px #000; }
   #words > * { position: absolute; box-sizing: border-box; }
   #words > .text { white-space: pre; line-height: 1; font-family: Letters, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.015em; text-shadow: 0 0.05em 0.1em #000a, 0 0 0.45em #0006; }      /* small letters read on bright ground too */
   #words > .title { letter-spacing: -0.005em; }
@@ -25,6 +26,7 @@
 </style>
 <canvas></canvas>
 <div id="words" aria-live="off"></div>
+<div id="pace" hidden></div>
 <div id="sound" role="status" hidden></div>
 <div id="stop" role="alert" hidden><h1></h1><p></p></div>
 <script type="module" src="main.js"></script>

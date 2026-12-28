@@ -137,7 +137,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground. It is only a picture: whoever falls in is the game's business.
 
-**Speed:** played in the page without a `?level=`, a game is drawn as on `medium`, and the kit works its light out smaller while pictures come too late, and larger again when there is room (`pace.blood`). It changes only the picture, never the game. Whoever puts `?level=low`, `medium` or `high` into the address gets that and nothing else, and so do the tools.
+**Speed:** played in the page without a `?level=`, a game is drawn as on `medium`, and the kit works its light out smaller while pictures come too late, and larger again when there is room (`pace.blood`). It changes only the picture, never the game. Whoever puts `?level=low`, `medium` or `high` into the address gets that and nothing else, and so do the tools. P shows how many pictures a second there are, and `?pace` in the address shows it from the start.
 
 **Pictures settle:** one is worked out together with those before it, so what stands still gets smooth and sharp within a moment. `p.cut`, another number than before, says that this is another place, and nothing of the picture before is kept.
 

@@ -213,6 +213,19 @@ function live({ game, host, module, words }, cover) {
   const tells = game.i.has('orc_took') && !Object.hasOwn(LEVELS, params.get('level') ?? '');
   let work = 0, waiting = false, paused = false, pauses = 0;
   document.addEventListener('visibilitychange', () => { paused = true; pauses += 1; work = 0; });
+  // How fast it runs, for whoever wants to know: P shows and hides it, ?pace shows it from the start.
+  const pace = document.querySelector('#pace'), times = [];
+  let told = 0;
+  if (pace && params.has('pace')) pace.hidden = false;
+  addEventListener('keydown', (e) => { if (pace && e.code === 'KeyP' && !e.repeat) { pace.hidden = !pace.hidden; told = 0; } });
+  const readout = (between, now) => {
+    if (between > 0 && between < 20000) times.push(between);
+    if (times.length > 120) times.shift();
+    if (!pace || pace.hidden || now - told < 400 || times.length < 2) return;
+    told = now;
+    const mean = times.reduce((a, b) => a + b, 0) / times.length, worst = Math.max(...times), [wide, high] = game.sharp();
+    pace.textContent = `${mean < 100 ? Math.round(1000 / mean) : (1000 / mean).toFixed(1)} pictures a second\n${mean.toFixed(1)} ms each, slowest ${worst.toFixed(1)} ms\ngraphics card ${work.toFixed(1)} ms\nscreen ${canvas.width} x ${canvas.height}${wide ? `, light ${wide} x ${high}` : ''}`;
+  };
   const measure = (between) => {
     // A pause says nothing about this computer: a hidden page, or one that stood still because the computer slept or the
     // window was dragged.
@@ -255,6 +268,7 @@ function live({ game, host, module, words }, cover) {
       paint(owed);
       sound?.look(() => game.camera());
       measure(between);
+      readout(between, now);
     } catch (e) { return wrong(e); }
     requestAnimationFrame(frame);
   };

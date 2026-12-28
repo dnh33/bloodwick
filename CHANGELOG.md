@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A page without `?level=` made surfaces and lamps cheaper or richer to keep its speed, and worked the light out at up to 1.5 times the screen's size. Now they stay as the level has them and only the size of the light follows the speed: it begins at 0.77 of the screen's size and never goes above it. With `?level=` and in the tools the light has the screen's size (was up to 1.5 times). Nothing to change in `game/`.
 - `kit.Picture` has a new field, `bones`. Only a game that writes `kit.Picture { .. }` out itself, not with `kit.Picture.new()`, has to add `bones: []`.
 - A word that begins with `skin`, `wax` or `hair` in the name of a model's material, with pictures or without, now means that: light goes into it, or runs along its strands, where it was drawn like anything else. To keep the old look, rename the material. `kit.Stuff` has four new values, `Skin`, `Wax`, `Hair` and `Eye` (by the word `eyeball`; drawn like plain paint so far): a `match` on a `Stuff` needs arms for them.
+- The page now uses the P key: it shows and hides how fast the game runs. A game that asks for `KeyP` gets both, so give its action another key.
 
 ### New
 - `ORC_STEP_PATIENCE` lets one step of a play take more than 15 seconds, for a game with large models on a computer without a graphics card, and `ORC_SIDE` says how many plays `orc check` runs side by side (`cli/README.md`, "A slow computer").
@@ -29,6 +30,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `p.film = kit.Film { .. }` develops the picture as film: the tone curve AgX in place of the kit's own, a little of every light strays in the glass, lamps are as strong near them as real ones (so set `exposure` and the lamps anew), there are 6, 8, 12 or 16 of them by effort, and it has `grain`, `corners`, `fringe`, `colour`, `hard` and two tints.
 - With a film, `focus` and `open` make what is nearer or farther soft and `shutter` draws out what moves, from effort 1 on.
 - `focus: 0.0` in `kit.Film` is sharp on what is in the middle of the picture.
+- `?pace` in the address shows the readout from the start. For the size of the light to stand in it, add this line to `game/web.blood` (new games have it): `@export("orc_sharp") pub fn orc_sharp(h: u64, mut out: [f32]) -> u32 { plain.sharp<Play>(h, mut out) }`
 
 ### Mended
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.
