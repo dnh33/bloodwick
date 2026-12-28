@@ -7,6 +7,7 @@
     "note": "the page that orc publish writes into a game, not a file here: these stand in the licence texts of the engine and of Blood 0.0.23",
     "addresses": ["ian@cygnus.com", "kpdecker@gmail.com"]
   },
+  "docs/pictures/low-lamp-before-after.jpg": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "kit/plain/surfaces/leaves.glb": { "from": "made here", "licence": "MIT OR Apache-2.0", "note": "made with Bloodshot for ORC BLOOD" },
   "kit/plain/surfaces/limestone.glb": { "from": "made here", "licence": "MIT OR Apache-2.0", "note": "made with Bloodshot for ORC BLOOD" },
   "cli/web/letters.ttf": { "from": "The Barlow Project Authors, github.com/jpt/barlow (Barlow Semi Condensed SemiBold)", "licence": "OFL-1.1" },
