@@ -30,6 +30,16 @@ const LOOKS = 28;
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   let here = textureSampleLevel(light, soft_, s.uv, 0.0).rgb;
   set_to = frame.film.x;
+  if (set_to < 0.05) {
+    // set to what is in the middle of the picture, the very middle most
+    var near = vec2f(0.0);
+    for (var i = 0; i < 24; i++) {
+      let r = sqrt((f32(i) + 0.5) / 24.0);
+      let a = f32(i) * 2.39996323;
+      near += vec2f(1.0 / max(deep_at(vec2f(0.5) + vec2f(cos(a) * frame.screen.y * frame.screen.z, sin(a)) * r * 0.13), 0.3), 1.0) * (1.25 - r);
+    }
+    set_to = near.y / near.x;
+  }
   let z = deep_at(s.uv);
   let own = soft_by(z);
   var way = textureLoad(normals, vec2i(s.uv * vec2f(textureDimensions(normals))), 0).xy * frame.film.z;
