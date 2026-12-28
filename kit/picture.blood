@@ -96,6 +96,15 @@ pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub brig
 @derive(Copy, Eq, Show)
 pub struct Bone { pub rest: Vec3, pub at: Vec3, pub turn: Turn }
 
+/// A closed room: what is smooth in it mirrors the room and not the sky, and its walls give light back.
+@derive(Copy, Eq, Show)
+pub struct Room {
+    pub low: Vec3
+    pub high: Vec3
+    /// Where the mirror stands that sees all of it. Nothing should be very near.
+    pub middle: Vec3
+}
+
 /// Water without an end, up to the horizon. What stands in it gets a shore.
 @derive(Copy, Eq, Show)
 pub struct Sea {
@@ -161,6 +170,8 @@ pub struct Picture {
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
     pub words: Words
+    /// With a room the picture is painted for indoors: see `Room`.
+    pub room: Option<Room> = .None
     /// The joints of all skeletons, 1365 at most: `Thing.bones` says where one begins.
     pub bones: Vec<Bone>
     /// How much work goes into a picture: 0 little, 1 middle, 2 much, 3 all there is. As it begins, and with any number above

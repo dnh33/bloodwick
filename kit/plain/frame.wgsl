@@ -36,7 +36,13 @@ struct Frame {
   moved: vec4f,
   // how far this picture is shifted, in clip space; z: pixels of a shadow cube's side
   shake: vec4f,
-  // x: looks into a shadow
+  // the room: its two corners and where its mirror stands; low.w: whether there is one, mid.w: 1 while the mirror itself is drawn
+  room_low: vec4f,
+  room_high: vec4f,
+  room_mid: vec4f,
+  // the eye of this view: the camera, or the mirror's middle
+  eye: vec4f,
+  // x: looks into a shadow, w: steps of a mirror ray
   work: vec4f,
   // width and height of the screen, and one divided by each
   screen: vec4f,

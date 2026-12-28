@@ -79,7 +79,7 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - **What is held** is any thing; `.Model(0)` is the first `.model(..)` of `about`, for figures have a list of their own. It has its place in metres from the joint, by the figure's axes: ahead is -z, its right +x, up +y. With `p.held` these turn with the joint from how it is at rest, so in a figure that rests with its arms out they lean when the arms hang down. With `p.hangs` they turn only as the figure does.
 - Somewhere else at once, after a fall or at the start of a round: `g.fox.jump_to(place)`. If the very next `step` has a way, it looks there at once, too; else it turns round as ever when it goes.
 - **How long a jump or a blow lasts is the game's own rule,** a number of steps, never the file's: the game doesn't know the file, and goes the same way before it has come. Nor does it know where a hand is. Let shots start from places of its own, and touch things with a `Walker` or a solid of its own, which the figure only follows.
-- No shadows from lamps.
+- No shadows from lamps, and a room's mirror doesn't see them.
 - Not in it: faces that change (a model that is no figure can: see Models), an arm that points.
 
 ## Sound
@@ -143,7 +143,9 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Effort:** `p.effort` says how much work goes into a picture, from 0 to 3, whatever the level; left alone, the level says it. `p.sharp` is the share of the screen's size that the light is worked out in, 0.5 to 1.
 
-**Mirrors:** smooth metal and glass mirror the sky with its clouds or nebula and the ground's colour. They don't mirror other things.
+**Mirrors:** smooth metal and glass mirror the sky with its clouds or nebula and the ground's colour. They don't mirror other things, except in a room.
+
+**A room:** `p.room = .Some(kit.Room { low, high, middle })` for a closed room: what is smooth in it mirrors the room and not the sky. `low` and `high` are two of its corners, `middle` is where the mirror stands that sees all of it, with nothing very near.
 
 **Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. The light grows with the size of what glows: a small lantern that is to light the ground needs a lamp beside it. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. With `bright` 1 its light has half its greatest strength 2.5 m away, with 2 at 3.6 m and with 4 at 5 m; it ends at `reach`, so make that at least twice as far. In a figure's hand it is `p.lamp_on(g.man, "hand.L", kit.Lamp { .. })`, because only the picture knows where the hand is; its `at` is by the same axes as in `p.hangs`. Put it 0.2 m further out from the body than the lantern, or the outer side of the arm stays dark. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. `p.lamp` throws no shadow. A flame does: `p.flame(at, color, reach, bright, 0.02)`, where the last number is how large the flame is, in metres; the ones that count most throw shadows: one on low, two on medium, three on high and four with `effort` 3.
 

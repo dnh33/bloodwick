@@ -13,6 +13,7 @@ Parts of ORC BLOOD are taken over from works by others and written anew in Blood
 | Blood 0.0.23 (`blood guide effects`, earlier example in git history) | `docs/blood.md` | MIT |
 | AMD FidelityFX CAS (contrast adaptive sharpening), in a short form | `fs` in `kit/plain/print.wgsl` | MIT |
 | MJP (TheRealMJP): Catmull-Rom weights for reading a picture with a few looks | `old_at` in `kit/plain/settle.wgsl` | MIT |
+| Brian Karis, "Physically Based Shading on Mobile": how much a surface mirrors of what is all around | `mirror_share` in `kit/plain/thing.wgsl` | free to use, no attribution asked |
 
 Not in this repo, but inside every game: Blood's standard library and its package `image` (MIT, Anomaly; the notices come with the compiler). The compiler fetches `image`, and `package.lock` pins it.
 
@@ -419,3 +420,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## A mirror's share of the surroundings
+
+`mirror_share` in `kit/plain/thing.wgsl`, and its copy in `kit/plain/shader.blood`, is the short form that Brian Karis gives in "Physically Based Shading on Mobile" (https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile), for Unreal Engine 4. The post says:
+
+> Epic Games, Inc. gives you permission to use, copy, modify, and distribute the code samples in this article as you see fit with no attribution required.

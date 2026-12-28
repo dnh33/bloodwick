@@ -187,10 +187,27 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
     }
   }
 }
-// A number for each dot of the picture, another in every picture.
-fn grain_at(at: vec2f) -> f32 {
-  let p = at + 5.588238 * (frame.moved.w % 64.0);
-  return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
+// How much a mirror of this roughness gives back of what is all around (Karis).
+fn mirror_share(f0: vec3f, rough: f32, nv: f32) -> vec3f {
+  let r = rough * vec4f(-1.0, -0.0275, -0.572, 0.022) + vec4f(1.0, 0.0425, 1.04, -0.04);
+  let a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+  return f0 * (a * -1.04 + r.z) + vec3f(a * 1.04 + r.w);
+}
+// The light of the room: from the walls to paint, and what is mirrored of it.
+fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
+  let given = room_shade(place, s.normal);
+  let ao = vec3f(s.occlusion);
+  let many = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
+  let f0 = select(mix(vec3f(0.04), s.albedo, s.metallic), vec3f(0.028), m.kind == SKIN);
+  let nv = saturate(dot(s.normal, view));
+  let share = mirror_share(f0, s.roughness, nv) * select(1.0, 0.5, m.kind == HAIR || m.kind == CLOTH);
+  var r = reflect(-view, s.normal);
+  // never into the surface itself
+  let under = dot(r, m.even);
+  if (under < 0.02) { r = normalize(r + m.even * (0.02 - under)); }
+  let there = room_light(place, r, s.roughness);
+  let open = saturate(pow(nv + s.occlusion, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.occlusion);
+  return s.albedo * (1.0 - s.metallic) * given * many + there * share * open;
 }
 // Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief,
 // and how steep a lamp has to stand for all of the relief to show.
@@ -203,7 +220,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   var bare = s;
   bare.albedo = s.albedo * s.metallic;
   let turn = grain_at(m.at) * 6.2831853;
-  let looks = i32(frame.work.x);
+  let looks = select(i32(frame.work.x), 5, frame.room_mid.w > 0.5);
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];
     let way = lamp.xyz - place;
@@ -246,6 +263,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   } else if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) {
     sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, select(1.0, 0.004, shade > 0.5), 0.009, 1.0);
   }
+  if (frame.room_low.w > 0.5) { return sum + from_room(s, m, view, place); }
   return sum + from_everywhere(s, view);
 }
 
@@ -299,14 +317,14 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
   s.metallic = p.surface.y * more.b;
   s.normal = n;
-  let seen = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
+  let seen = select(textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r, 1.0, frame.room_mid.w > 0.5);
   s.occlusion = more.r * seen;
   s.albedo = mix(s.albedo * made.tint, made.over.rgb, made.over.a);
   s.roughness = clamp(s.roughness + made.rough * smoothstep(0.0, 0.3, s.roughness), 0.045, 1.0);
   s.metallic = select(s.metallic * made.metal, s.metallic, s.metallic < 0.0);
   s.occlusion *= made.open;
 
-  let view = normalize(-p.place);
+  let view = normalize(frame.eye.xyz - p.place);
   // strands run along the picture's height
   var strand = -(down * uv_across.x - across * uv_down.x) * sign(area);
   strand = select(vec3f(0.0, 1.0, 0.0), normalize(strand), dot(strand, strand) > 1e-16);

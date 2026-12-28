@@ -354,8 +354,8 @@ test "glass is drawn last, over the sky, and throws no shadow" {
     let q = kit.Picture.new()
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     let drawn = [c.code for c in painted(mut p, q, 640, 360) if c.code == 17 || c.code == OP_DRAW_INDEXED]
-    // the solid part in the shadow and in the depth; the mirror's sky in its four sizes; the solid part, the sky, the glass
-    assert drawn[0] == OP_DRAW_INDEXED && drawn[1] == OP_DRAW_INDEXED && drawn[5] == 17 && drawn[6] == OP_DRAW_INDEXED && drawn[7] == 17 && drawn[8] == OP_DRAW_INDEXED
+    // the solid part in the shadow and in the depth; the mirror's sky in its five sizes; the solid part, the sky, the glass
+    assert drawn[0] == OP_DRAW_INDEXED && drawn[1] == OP_DRAW_INDEXED && drawn[6] == 17 && drawn[7] == OP_DRAW_INDEXED && drawn[8] == 17 && drawn[9] == OP_DRAW_INDEXED
 }
 
 /// A model of loose glowing triangles at these places.

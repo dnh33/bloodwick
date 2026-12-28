@@ -49,10 +49,11 @@ priv const AROUND: u32 = 96
 priv const AROUND_VIEWS: u32 = 100
 priv const AROUND_GROUPS: u32 = 110
 /// How large it is on each level, and how many sizes of it there are: 32 with 4, 64 with 5, 128 with 6.
-priv fn around_size(level: u32) -> u32 { 32 << level }
-priv fn around_sizes(level: u32) -> u32 { 4 + level }
-/// Pixels of a side of a lamp's cube.
+priv fn around_size(level: u32) -> u32 { 64 << level }
+priv fn around_sizes(level: u32) -> u32 { 5 + level }
+/// Pixels of a side of a lamp's cube, and of the mirror's.
 priv fn cube_size(level: u32) -> u32 { if level == 0 { 384 } else if level == 1 { 640 } else { 1024 } }
+priv fn side_size(level: u32) -> u32 { 64 << level }
 /// Pictures of models and their groups, one after the other.
 priv const PICTURES: u32 = 100000
 
@@ -85,6 +86,13 @@ priv const CUBE_SIDES: u32 = 140
 priv const CUBE_GROUPS: u32 = 170
 priv const MOST_CUBES: u64 = 4
 priv const CUBE_NEAR: f32 = 0.012
+/// The mirror in the middle of the room: six pictures, and the frame for each.
+priv const SIDES: u32 = 133
+priv const SIDES_DEPTH: u32 = 134
+priv const SIDES_LAYOUT: u32 = 135
+priv const SIDES_GROUP: u32 = 136
+priv const SIDE_FRAMES: u32 = 200
+priv const SIDE_FRAME_GROUPS: u32 = 210
 // These go by the size of the picture.
 priv const KEPT: u32 = 224
 /// Two of each, for the picture before is now in the one and now in the other.
@@ -98,11 +106,13 @@ priv const SETTLE_LAYOUT: u32 = 274
 // Shaders from here, and pipelines a hundred further on.
 priv const MORE: u32 = 300
 priv const LAMPSHADE: u32 = 0
+priv const FOLDED: u32 = 1
 priv const SETTLE: u32 = 7
 priv const DEVELOP: u32 = 9
 priv const PRINT: u32 = 10
+priv const IN_MIRROR: u32 = 11
 
-priv const FRAME_BYTES: u64 = 1296
+priv const FRAME_BYTES: u64 = 1360
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 176
@@ -169,8 +179,9 @@ struct Painter {
     eye: kit.Vec3 = kit.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
     matrix: [f32; 16] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     cubes: Vec<Cube>
-    /// Pictures so far.
+    /// Pictures so far, and which side of the mirror is next.
     count: u32 = 0
+    side: u32 = 0
 }
 /// The shadows around one lamp: where it stands in the world, which side is drawn next, and in which picture it was last wanted.
 @derive(Copy)
@@ -212,6 +223,14 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.buffer(CUBE_SIDES + i, 64, render.UNIFORM)
         p.out.group(CUBE_GROUPS + i, CUBE_LAYOUT, [(.Uniform, CUBE_SIDES + i)])
     }
+    p.out.texture(SIDES, side_size(level), side_size(level), 6, 1, .Rgba16Float, render.SAMPLED | render.TARGET)
+    p.out.texture(SIDES_DEPTH, side_size(level), side_size(level), 1, 1, .Depth32, render.TARGET)
+    p.out.layout(SIDES_LAYOUT, [.TextureArray, .Sampler])
+    p.out.group(SIDES_GROUP, SIDES_LAYOUT, [(.TextureArray, SIDES), (.Sampler, SMOOTH)])
+    for i in 0..6u32 {
+        p.out.buffer(SIDE_FRAMES + i, FRAME_BYTES, render.UNIFORM)
+        p.out.group(SIDE_FRAME_GROUPS + i, FRAME_LAYOUT, [(.Uniform, SIDE_FRAMES + i), (.Storage, POSES)])
+    }
     p.out.layout(SETTLE_LAYOUT, [.Texture, .Texture, .DepthTexture, .Texture, .Sampler])
     p.out.texture(AROUND, around_size(level), around_size(level), 1, around_sizes(level), .Rgba16Float, render.SAMPLED | render.TARGET)
     for n in 0..around_sizes(level) {
@@ -219,10 +238,10 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL$BEND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$CUBE_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL)] {
+    for (n, wgsl) in [(THING, "$FRAME_WGSL$BEND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL)] {
         p.out.shader(SHADERS + n, wgsl)
     }
-    for (n, wgsl) in [(LAMPSHADE, "$FRAME_WGSL$BEND_WGSL$LAMPSHADE_WGSL"),
+    for (n, wgsl) in [(LAMPSHADE, "$FRAME_WGSL$BEND_WGSL$LAMPSHADE_WGSL"), (FOLDED, FOLDED_WGSL),
         (SETTLE, "$FRAME_WGSL$SETTLE_WGSL"), (DEVELOP, "$FRAME_WGSL$TONE_WGSL$DEVELOP_WGSL"), (PRINT, "$FRAME_WGSL$PRINT_WGSL")] {
         p.out.shader(MORE + n, wgsl)
     }
@@ -233,6 +252,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(PIPELINES + THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
     p.out.pipeline(PIPELINES + GLASS, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
     if before { p.out.pipeline(PIPELINES + FORM, render.Pipeline { shader: SHADERS + FORM, layouts: [FRAME_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) }) }
+    p.out.pipeline(MORE + 100 + IN_MIRROR, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) })
     p.out.pipeline(MORE + 100 + LAMPSHADE, render.Pipeline { shader: MORE + LAMPSHADE, layouts: [FRAME_LAYOUT, CUBE_LAYOUT], slots: [corner.clone(), thing.clone()], depth: .Some(.Greater), cull: 0, has_fragment: false })
     p.out.pipeline(PIPELINES + SKY, render.Pipeline { shader: SHADERS + SKY, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0 })
     p.out.pipeline(PIPELINES + SHADE, render.Pipeline { shader: SHADERS + SHADE, layouts: [FRAME_LAYOUT, p.light.cast_layout()], slots: [corner, thing], depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
@@ -246,7 +266,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(PIPELINES + BRIGHT, render.Pipeline { shader: SHADERS + BRIGHT, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + SHRINK, render.Pipeline { shader: SHADERS + SHRINK, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + GROW, render.Pipeline { shader: SHADERS + GROW, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 2 })
-    for (n, layouts, target, blend) in [(SETTLE, [FRAME_LAYOUT, SETTLE_LAYOUT].to_vec(), render.Format.Rgba16Float, 0u32), (DEVELOP, [FRAME_LAYOUT, FINISH_LAYOUT].to_vec(), .Rgba8, 0), (PRINT, [FRAME_LAYOUT, ONE_LAYOUT].to_vec(), .Screen, 0)] {
+    for (n, layouts, target, blend) in [(FOLDED, [SIDES_LAYOUT].to_vec(), render.Format.Rgba16Float, 0u32), (SETTLE, [FRAME_LAYOUT, SETTLE_LAYOUT].to_vec(), .Rgba16Float, 0), (DEVELOP, [FRAME_LAYOUT, FINISH_LAYOUT].to_vec(), .Rgba8, 0), (PRINT, [FRAME_LAYOUT, ONE_LAYOUT].to_vec(), .Screen, 0)] {
         p.out.pipeline(MORE + 100 + n, render.Pipeline { shader: MORE + n, layouts: layouts.clone(), targets: [target], cull: 0, blend })
     }
     let sides = if level == 0 { 16u32 } else if level == 1 { 32 } else { 48 }
@@ -304,6 +324,9 @@ struct Ease {
     whole: u64
     /// Looks into a shadow.
     looks: u32
+    mirror: u32
+    /// Sides of the mirror in the middle of the room for each picture.
+    sides: u32
 }
 /// Surfaces and lamps by the level.
 priv const PLAIN_DETAIL: [f32; 3] = [0.0, 1.0, 2.0]
@@ -317,10 +340,10 @@ fn Ease.plain(e: Ease, level: u64) -> Ease {
     out
 }
 priv const EFFORTS: [Ease; 4] = [
-    Ease { scale: 0.62, detail: 1.0, lamps: 6, cubes: 1, whole: 1, looks: 5 },
-    Ease { scale: 0.72, detail: 2.0, lamps: 8, cubes: 2, whole: 1, looks: 8 },
-    Ease { scale: 1.0, detail: 2.0, lamps: 12, cubes: 3, whole: 1, looks: 12 },
-    Ease { scale: 1.0, detail: 2.0, lamps: 16, cubes: 4, whole: 4, looks: 20 },
+    Ease { scale: 0.62, detail: 1.0, lamps: 6, cubes: 1, whole: 1, looks: 5, mirror: 0, sides: 1 },
+    Ease { scale: 0.72, detail: 2.0, lamps: 8, cubes: 2, whole: 1, looks: 8, mirror: 12, sides: 1 },
+    Ease { scale: 1.0, detail: 2.0, lamps: 12, cubes: 3, whole: 1, looks: 12, mirror: 20, sides: 1 },
+    Ease { scale: 1.0, detail: 2.0, lamps: 16, cubes: 4, whole: 4, looks: 20, mirror: 32, sides: 3 },
 ]
 /// What is left of the size when the computer can't keep up. It begins on the fourth.
 priv const SHRUNK: [f32; 6] = [0.5, 0.58, 0.67, 0.77, 0.88, 1.0]
@@ -548,9 +571,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let (more, cubes, sides) = p.shadows_of(lamps, flames, c, e)
     let v = View { lamps: lamps.clone(), more, cubes, moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
         before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows,
-        cube: cube_size(level).to_f32() }
+        cube: cube_size(level).to_f32(), side: side_size(level).to_f32() }
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
-    if !frame_bytes(mut frame, picture, e, v) {
+    if !frame_bytes(mut frame, picture, e, v, .None) {
         p.says("The camera, the light or a setting of the picture is infinite or none at all (NaN). Something was divided by 0 in `draw` or in what it reads.")
         return
     }
@@ -683,13 +706,35 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         if darkens { o.draw(looks, mut p.out) }
     }
 
-    // the sky as a mirror sees it, and blurred for what is rough
-    p.out.pass(2, [render.ColorTarget { texture: AROUND, clear: black }], .None)
-    p.out.use_pipeline(PIPELINES + MIRROR)
-    p.out.use_group(0, FRAME_GROUP)
-    p.out.use_group(1, p.light.group())
-    p.out.draw(3, 1, 0, 0)
-    p.out.end_pass()
+    if picture.room is .Some(room) {
+        // the room as a mirror in its middle sees it: all of it at first, then side by side
+        let many = if number < 3 { 6u32 } else { e.sides }
+        for k in 0..many {
+            let side = (p.side + k) % 6
+            let look = Look { at: room.middle.minus(c.at), ahead: SIDE_AHEAD[side.to_u64()], up: SIDE_UP[side.to_u64()], right: SIDE_AHEAD[side.to_u64()].cross(SIDE_UP[side.to_u64()]), wide: 1.0, high: 1.0, reach: 1.0e6 }
+            let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+            let _ = frame_bytes(mut b, picture, e, v, .Some(look))
+            p.out.write_buffer(SIDE_FRAMES + side, 0, b.view_of())
+            p.out.pass(2, [render.ColorTarget { texture: SIDES, layer: side, clear: black }], .Some(render.DepthTarget { texture: SIDES_DEPTH, clear: .Some(0.0) }))
+            p.out.use_group(0, SIDE_FRAME_GROUPS + side)
+            p.out.use_group(1, p.light.group())
+            p.out.use_group(3, OPEN_GROUP)
+            p.out.use_pipeline(MORE + 100 + IN_MIRROR)
+            if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
+            for d in draws { p.draw_seen(d, d.count, balls, look, true) }
+            p.out.end_pass()
+        }
+        p.side = (p.side + many) % 6
+        p.layer(FOLDED, AROUND, [SIDES_GROUP], black)
+    } else {
+        // the sky as a mirror sees it, and blurred for what is rough
+        p.out.pass(2, [render.ColorTarget { texture: AROUND, clear: black }], .None)
+        p.out.use_pipeline(PIPELINES + MIRROR)
+        p.out.use_group(0, FRAME_GROUP)
+        p.out.use_group(1, p.light.group())
+        p.out.draw(3, 1, 0, 0)
+        p.out.end_pass()
+    }
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
@@ -767,6 +812,7 @@ struct View {
     screen: (f32, f32)
     glows: u32
     cube: f32
+    side: f32
 }
 /// Somebody who looks: from where, seen from the eye, and as wide and high as he sees one metre ahead.
 @derive(Copy)
@@ -958,7 +1004,8 @@ fn sprite_bytes(mut b: std.bytes.Bytes, s: kit.Sprite, eye: kit.Vec3) -> bool {
         match s.look { .Spark => 0.0, .Smoke => 1.0, .Dust => 2.0 }, s.fade.clamp(0.0, 1.0), s.kind.clamp(0.0, 1.0), s.size])
 }
 /// The struct `Frame` of the shaders.
-fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View) -> bool {
+/// `side`: not for the camera but for one side of the mirror in the room.
+fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, side: Option<Look>) -> bool {
     let c = p.camera
     let (detail, glows, aspect, wide, high) = (e.detail, v.glows, v.aspect, v.wide, v.high)
     // what follows would hide some of these
@@ -976,12 +1023,16 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View) -> bool
     let glow = 0.30 * p.bloom.clamp(0.0, 4.0) / glows.to_f32().max(1.0)
     let steady = c.matrix(aspect)
     // each picture is shifted by another part of a pixel
-    let (sx, sy) = ((halton(v.number % 16 + 1, 2) - 0.5) * 2.0 / wide, (halton(v.number % 16 + 1, 3) - 0.5) * 2.0 / high)
+    let (sx, sy) = if side.is_some() { (0.0f32, 0.0f32) } else { ((halton(v.number % 16 + 1, 2) - 0.5) * 2.0 / wide, (halton(v.number % 16 + 1, 3) - 0.5) * 2.0 / high) }
     let shaken = steady
     for i in 0..4u64 {
         shaken[i * 4] += sx * steady[i * 4 + 3]
         shaken[i * 4 + 1] += sy * steady[i * 4 + 3]
     }
+    let (eye, mirror) = if side is .Some(s) { (s.at, 1.0f32) } else { (kit.Vec3 {}, 0.0f32) }
+    if side is .Some(s) { shaken = s.matrix(0.02) }
+    let (low, top, mid, inside) = if p.room is .Some(o) { (o.low.minus(c.at), o.high.minus(c.at), o.middle.minus(c.at), 1.0f32) } else { (kit.Vec3 {}, kit.Vec3 {}, kit.Vec3 {}, 0.0f32) }
+    if !(low.is_finite() && top.is_finite() && mid.is_finite()) { return false }
     put(mut b, shaken) && put(mut b, [
         r.x, r.y, r.z, detail, u.x, u.y, u.z, 0.0, c.ahead.x, c.ahead.y, c.ahead.z, 0.0,
         sun.x, sun.y, sun.z, 0.0, tint.x, tint.y, tint.z, 0.0, sky.x, sky.y, sky.z, 0.0, horizon.x, horizon.y, horizon.z, 0.0,
@@ -993,7 +1044,8 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View) -> bool
     ]) && put(mut b, v.lamps) && put(mut b, Vec.filled(LAMPS * 8 - v.lamps.len(), 0.0f32)) && put(mut b, v.more) && put(mut b, Vec.filled(LAMPS * 4 - v.more.len(), 0.0f32))
         && put(mut b, v.cubes) && put(mut b, v.before) && put(mut b, steady) && put(mut b, [
         v.moved.x, v.moved.y, v.moved.z, v.number.to_f32(), sx, sy, v.cube, 0.0,
-        e.looks.to_f32(), 0.0, 0.0, 0.0, v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
+        low.x, low.y, low.z, inside, top.x, top.y, top.z, 0.0, mid.x, mid.y, mid.z, mirror, eye.x, eye.y, eye.z, 0.0,
+        e.looks.to_f32(), 0.0, 0.0, e.mirror.to_f32(), v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
     ])
 }
 priv fn halton(n: u32, base: u32) -> f32 {
