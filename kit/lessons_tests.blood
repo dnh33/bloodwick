@@ -39,6 +39,21 @@ test "skipping goes on, says so, and counts nothing as learnt" {
     assert !l.on() && l.learnt == 0
     assert l.step(0.0, true) == .Over && l.step(0.0, false) == .Goes
 }
+test "who skips because he is stuck begins the next one afresh" {
+    let l = lessons(2)
+    let _ = l.step(0.0, false)
+    let _ = until(mut l, 0.0, 700)
+    assert l.stuck() && l.step(0.0, true) == .Skipped(0)
+    assert !l.stuck() && l.age == 0
+}
+test "a long line stays on the panel" {
+    let w = Words.new()
+    let long = "Hold the button down until the door over there is all the way open"
+    assert w.fits(5.0, "Jump") == 5.0
+    let size = w.fits(5.0, long)
+    assert size < 5.0
+    if w.width(size, long) is .Some(n) { assert n < 76.1 && n > 70.0 } else { assert false }
+}
 test "it is over once when the last one was learnt" {
     let l = lessons(1)
     let overs: u32 = 0
