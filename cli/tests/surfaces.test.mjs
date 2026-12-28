@@ -100,7 +100,7 @@ test('a file that only a play\'s very last picture asks for is looked for, too',
   // Won after 68 steps: past the first second, and not one of the steps that are drawn on the way.
   const g = made(({ swap, write }) => { swap(BLOOD, 'if g.peeks { g.x += 0.25 }', 'if g.over == 1 && g.wants.len() == 1 { g.wants.push("engine/surfaces/nope.glb") }'); write('plays/last.play', 'hold left 10\nuntil state = won within 5s hold right\n'); });
   const { code, json } = await g.orc('play', 'last', '--json');
-  assert.equal(json.plays[0].steps, 68, JSON.stringify(json));
+  assert.equal(json.plays?.[0]?.steps, 68, JSON.stringify(json));
   assert.equal(code, 1);
   assert.ok(says(json, /^assets\/engine\/surfaces\/nope\.glb$/, /it has no such file/), JSON.stringify(json.problems));
 });

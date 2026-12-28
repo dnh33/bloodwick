@@ -18,11 +18,12 @@ import { Stage } from './stage.mjs';
 import { BLOOD, runBlood, systemClang } from './tools.mjs';
 import { VERSION, changesSince, engine as thisEngine, named as versionOf, newer, stands } from './version.mjs';
 
-export const help = `orc check [--quick] [--json]
+export const help = `orc check [--quick | --tests] [--json]
   Looks at everything a program can judge, and says for each mistake what it is, where it is and what to do:
   types, the rules of a game's folder, files, shaders, sounds, the game's own unit tests, and every play that passed once.
   In a game with figures also a LOOK for a clip or joint that none of them has, where its name stands plainly in a call.
-  --quick   only types, rules and those names, in a second or two. The rest is then named as not checked.`;
+  --quick   only types, rules and those names, in a second or two. The rest is then named as not checked.
+  --tests   only types, rules, those names and the game's own unit tests: for tuning numbers. The rest is named, too.`;
 
 /** What in engine/ isn't as it came, by its record. An open patch counts only with exactly its own sum, and with `folders`
  *  what lies beside them is the game's own. */
@@ -80,7 +81,7 @@ export function rules(game, quick = false) {
 
   if (sums) problems.push(...hand);
   else if (!problems.some((p) => p.where === 'engine/sums.json') && fs.existsSync(path.join(game, 'engine'))) notes.push('whether engine/ was changed by hand: it has no sums.json');
-  if (quick && unjudged(game)) notes.push('what the last upgrade was to check: it was ended before that was done. orc check without --quick does the same. The engine from before comes back with: orc upgrade --back');
+  if (quick && unjudged(game)) notes.push('what the last upgrade was to check: it was ended before that was done. A whole orc check does the same. The engine from before comes back with: orc upgrade --back');
   return { problems, notes, fit };
 }
 
@@ -140,8 +141,8 @@ async function unitTests(game) {
 }
 
 /** Everything orc check does, for whoever is in line for the game: { answer, made }. */
-export async function judge(game, quick) {
-  const { problems, notes, fit } = rules(game, quick), p = plays(game), checks = [], lines = [];
+export async function judge(game, quick, onlyTests = false) {
+  const { problems, notes, fit } = rules(game, quick || onlyTests), p = plays(game), checks = [], lines = [];
   problems.push(...p.problems);
   const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
   add('rules', [...problems], 'the folder, the engine\'s copy, the plays can be read');
@@ -161,6 +162,15 @@ export async function judge(game, quick) {
   add('types', types, 'Blood\'s own check');
   if (quick) return answer(rest('left out by --quick'));
   if (types.length) return answer(rest('the game doesn\'t build yet'));
+  // The unit tests run without the browser's module.
+  const clang = systemClang() >= 16, tests = filesIn(path.join(game, 'game')).filter((f) => f.endsWith('.blood') && /^\s*test\s+"/m.test(fs.readFileSync(path.join(game, 'game', f), 'utf8')));
+  const tested = (unit) => { problems.push(...unit); add('unit tests', unit, tests.map((f) => `game/${f}`).join(', ')); };
+  if (onlyTests) {
+    if (!tests.length) throw stopped('the game has no unit tests', 'Write one: test "NAME" { ... } in a file in game/. A unit test needs no picture and no browser.');
+    if (!clang) throw stopped('the game\'s unit tests need clang 16 or newer, and this computer has none', 'Install clang. Everything else works without it: orc check');
+    tested(await unitTests(game));
+    return answer([`files, shaders, sounds and ${p.good.length} kept plays: left out by --tests`, ...never]);
+  }
   made = await build(game);
   problems.push(...made.problems);
   add('build', made.problems, 'the browser\'s module and what it exports');
@@ -180,7 +190,6 @@ export async function judge(game, quick) {
   hints.push(...heard.hints.map((h) => ({ ...h, where: h.where.startsWith('assets/') ? h.where : `the sound ${h.where}` })));
 
   // These three don't touch each other's files, so they go side by side.
-  const clang = systemClang() >= 16, tests = filesIn(path.join(game, 'game')).filter((f) => f.endsWith('.blood') && /^\s*test\s+"/m.test(fs.readFileSync(path.join(game, 'game', f), 'utf8')));
   const [ran, seen, unit] = await Promise.all([
     some(p.good, Math.max(1, Math.floor(Number(process.env.ORC_SIDE)) || 4), (one) => runPlay(game, made.module, one, { name: one.name })),
     pictures(game, made.bytes).catch((e) => { if (e.name !== 'Stopped') throw e; return { stop: e }; }),
@@ -188,7 +197,7 @@ export async function judge(game, quick) {
   ]);
   if (seen.stop) notes.push(`shaders and files: ${seen.stop.message}. ${seen.stop.fix}`);
   else { problems.push(...seen.problems); add('picture', seen.problems, `shaders, files and the graphics card, at the start and after 1s${seen.drawn ? ` (${seen.drawn.triangles} triangles)` : ''}`); }
-  if (unit) { problems.push(...unit); add('unit tests', unit, tests.map((f) => `game/${f}`).join(', ')); } else notes.push(tests.length ? 'the game\'s unit tests: this computer has no clang 16 or newer' : 'unit tests: the game has none');
+  if (unit) tested(unit); else notes.push(tests.length ? 'the game\'s unit tests: this computer has no clang 16 or newer' : 'unit tests: the game has none');
   // The same mistake shows in every play: say it once.
   const told = new Set(problems.map((x) => `${x.where} ${x.what}`));
   ran.forEach((r, i) => {
@@ -201,13 +210,14 @@ export async function judge(game, quick) {
 }
 
 export async function check(argv) {
-  const { named, plain } = options(argv, { quick: false });
+  const { named, plain } = options(argv, { quick: false, tests: false });
   if (plain.length) throw stopped(`check takes no "${plain[0]}"`, 'Run it inside the game\'s folder: orc check');
+  if (named.quick && named.tests) throw stopped('--quick and --tests don\'t go together', '--quick looks at types and rules, --tests at those and the unit tests.');
   const game = findGame();
   return inLine(game, 'orc check', async () => {
-    const { answer } = await judge(game, named.quick);
+    const { answer } = await judge(game, named.quick, named.tests);
     // What an upgrade was ended before is done now.
-    if (!named.quick && unjudged(game)) setAside(game, { ...asideState(game), state: answer.verdict === 'pass' ? 'done' : 'kept' });
+    if (!named.quick && !named.tests && unjudged(game)) setAside(game, { ...asideState(game), state: answer.verdict === 'pass' ? 'done' : 'kept' });
     return answer;
   });
 }

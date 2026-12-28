@@ -43,7 +43,7 @@ A starter is a whole game with its models and its plays. For another game, let g
 |---|---|
 | `doctor` | What is missing on this computer; `--install` brings it |
 | `new` | Begins a game from a starter |
-| `check` | Types, files, shaders, sounds, unit tests and all kept plays. `--quick` only looks at types and rules, in seconds |
+| `check` | Types, files, shaders, sounds, unit tests and all kept plays. `--quick` only looks at types and rules, in seconds; `--tests` at those and the unit tests, for tuning numbers |
 | `see` | Pictures, a strip of pictures or a film, without a window |
 | `play` | Plays written input from `plays/`, the same every time, and says whether what you expect came true |
 | `sound` | Makes the game's sounds and measures them |

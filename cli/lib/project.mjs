@@ -58,6 +58,15 @@ function fixFor(code) {
   return fixes.get(code);
 }
 
+/** What Blood calls a mistake of the form: names that such a file declares are then missing everywhere else. */
+const FORM = ['syntax_error', 'unclosed_delimiter', 'unterminated_string', 'old_syntax'];
+/** The mistakes of form first, and behind the last of them that the missing names may only follow from it. */
+function causesFirst(problems) {
+  const form = problems.filter((p) => FORM.includes(p.code)), rest = problems.filter((p) => !FORM.includes(p.code)), missing = rest.filter((p) => p.code === 'unbound_name').length;
+  if (form.length && missing) form.push({ ...form.pop(), after: missing });
+  return [...form, ...rest].map(({ after, ...p }) => (after ? { ...p, fix: `${p.fix.replace(/[.]$/, '')}. Then check again before you mend anything below: ${after === 1 ? 'a name that is' : `${after} names that are`} said to be missing there may only follow from this` } : p));
+}
+
 /** Blood's messages in our form. They come as text: `[stage] rejected code: what (file) at file:line:column`, then the
  *  line of the program and sometimes help. */
 export function fromBlood(game, r) {
@@ -73,7 +82,7 @@ export function fromBlood(game, r) {
     return { ...(at && { where: `${short(game, at[1])}:${at[2]}` }), what: `${what}${near ? `, in: ${near}` : ''}`, ...(m && { code: m[1] }), fix: fix ? fix[0].toUpperCase() + fix.slice(1) : 'Read the message; `orc blood guide traps` explains the common ones.' };
   });
   if (!problems.length && r.code !== 0) problems.push({ what: `Blood stopped: ${(said || r.err || r.out).trim().split('\n').slice(-6).join('\n').slice(0, 1200)}`, fix: 'Read its message. If it speaks of a missing tool, run: orc doctor' });
-  return problems;
+  return causesFirst(problems);
 }
 
 /** Some of the engine's packages use one of Blood's own, which is fetched once for all games of a computer. package.lock

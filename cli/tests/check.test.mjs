@@ -48,6 +48,32 @@ test('types and syntax: file, line, and what Blood says to do', async () => {
   assert.ok(p && p.fix.length > 10, JSON.stringify(a.json.problems));
   const b = await broken(({ write }) => write('game/more.blood', 'namespace game\npub fn more(n: u32) -> u32 {\n    n +\n}\n'), '--quick');
   assert.ok(says(b.json, /^game\/more\.blood:4$/, /right operand/), JSON.stringify(b.json.problems));
+  // One mistake of form, and all that its file declares is missing in the others: the cause comes first and says so.
+  const c = await broken(({ write }) => {
+    write('game/a.blood', 'namespace game\npub fn near(n: u32) -> u32 { lost(n) + lost(n + 1) }\n');
+    write('game/z.blood', 'namespace game\npub fn lost(n: u32) -> u32 { n + 1 }\npub fn more(n: u32) -> u32 {\n    n +\n}\n');
+  }, '--quick');
+  assert.match(c.json.problems[0].where, /^game\/z\.blood:/, JSON.stringify(c.json.problems));
+  assert.match(c.json.problems[0].fix, /check again before you mend anything below: .* may only follow from this/, JSON.stringify(c.json.problems));
+  assert.ok(says(c.json, /^game\/a\.blood:2$/, /lost/), JSON.stringify(c.json.problems));
+});
+
+test('--tests: the unit tests alone, without a picture and without the plays', async () => {
+  const [good, bad, none, both] = await Promise.all([
+    broken(() => {}, '--tests'),
+    broken(({ swap }) => swap('game/game_tests.blood', 'g.over == 1', 'g.over == 2'), '--tests'),
+    broken(({ write }) => write('game/game_tests.blood', 'namespace game\n'), '--tests'),
+    broken(() => {}, '--tests', '--quick'),
+  ]);
+  assert.equal(none.code, 2, JSON.stringify(none.json));
+  assert.match(JSON.stringify(none.json), /the game has no unit tests/);
+  assert.equal(both.code, 2, JSON.stringify(both.json));
+  if (/needs? clang 16/.test(JSON.stringify(good.json))) return assert.deepEqual([good.code, bad.code], [2, 2]);
+  assert.equal(good.code, 0, JSON.stringify(good.json));
+  assert.deepEqual(good.json.checks.map((c) => c.name).filter((n) => n !== 'engine'), ['rules', 'types', 'unit tests']);
+  assert.ok(good.json.unchecked.some((u) => / 0 kept plays: left out by --tests/.test(u)), JSON.stringify(good.json.unchecked));
+  assert.equal(bad.code, 1);
+  assert.ok(says(bad.json, /^game\/game_tests\.blood:\d+$/, /"the square wins on the right" failed/), JSON.stringify(bad.json.problems));
 });
 
 test('rules: another Blood, caps, an engine changed by hand, a missing export', async () => {
