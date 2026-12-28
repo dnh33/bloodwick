@@ -49,10 +49,16 @@ test "who skips because he is stuck begins the next one afresh" {
 test "a long line stays on the panel" {
     let w = Words.new()
     let long = "Hold the button down until the door over there is all the way open"
-    assert w.fits(5.0, "Jump") == 5.0
-    let size = w.fits(5.0, long)
+    assert w.fits(5.0, "Jump", 76.0) == 5.0
+    let size = w.fits(5.0, long, 76.0)
     assert size < 5.0
     if w.width(size, long) is .Some(n) { assert n < 76.1 && n > 70.0 } else { assert false }
+}
+test "with letters of the game's own a line is measured by its letters, not its bytes" {
+    let w = Words.new()
+    w.own_letters = true
+    assert near(w.fits(5.0, "abcdefghijklmnopqrst", 76.0), 3.8)
+    assert near(w.fits(5.0, "абвгдежзийклмнопрсту", 76.0), 3.8)
 }
 test "it is over once when the last one was learnt" {
     let l = lessons(1)

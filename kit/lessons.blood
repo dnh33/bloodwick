@@ -85,21 +85,23 @@ pub fn aside(eyes: Vec3, yaw: f32, place: Vec3) -> f32 {
     if to.length() < 0.01 { 0.0 } else { -turn_between(yaw, yaw_of(to)) }
 }
 
-/// The size at which a line stays on the panel. With letters of the game's own nobody knows their width: then as if each were
-/// as wide as the kit's widest small ones.
-fn Words.fits(w: Words, size: f32, says: str) -> f32 {
-    let wide = match w.width(size, says) { .Some(n) => n, .None => 0.6 * size * says.len().to_f32() }
-    if wide > 76.0 { size * 76.0 / wide } else { size }
+/// The size at which a line stays inside so much room. How wide letters of the game's own are, nobody knows: then as if each
+/// were as wide as it is high, so that it can only come out too small.
+fn Words.fits(w: Words, size: f32, says: str, room: f32) -> f32 {
+    let many = 0.0f32
+    for _ in says.chars() { many += 1.0 }
+    let wide = w.width(size, says) ?? size * many
+    if wide > room { size * room / wide } else { size }
 }
 /// The plain way to draw it: what to do, with which key, how far it is, and how many there are. A game with a page of its own
-/// takes `at`, `of`, `part` and `done()` and draws them itself. A long line gets smaller letters, so keep `what` under 40 or so.
+/// takes `at`, `of`, `part` and `done()` and draws them itself. A long line gets smaller letters: keep `what` under 30, `skip` under 14.
 pub fn Lessons.show(l: Lessons, mut w: Words, what: str, keys: str, skip: str) {
     if !l.on() { return }
     let (paper, ink, gold) = (rgb(0x14110E).faded(0.82), rgb(0xF2E9D8), rgb(0xFFC65E))
     w.box(.Bottom, 0.0, 6.0, 84.0, 24.0, 2.0, paper)
-    w.text(.Bottom, 0.0, 17.0, w.fits(5.0, what), if l.done() { gold } else { ink }, what)
-    w.text(.Bottom, 0.0, 10.5, w.fits(4.0, keys), gold, if l.done() { "Done" } else { keys })
+    w.text(.Bottom, 0.0, 17.0, w.fits(5.0, what, 76.0), if l.done() { gold } else { ink }, what)
+    w.text(.Bottom, 0.0, 10.5, w.fits(4.0, keys, 76.0), gold, if l.done() { "Done" } else { keys })
     w.bar(.Bottom, 0.0, 7.5, 76.0, 1.2, if l.done() { 1.0 } else { l.part }, gold)
     w.text(.Bottom, -29.0, 24.5, 4.0, ink.faded(0.8), "${l.at + 1} of ${l.of}")
-    w.text(.Bottom, 29.0, 24.5, 4.0, ink.faded(0.8), skip)
+    w.text(.Bottom, 27.0, 24.5, w.fits(4.0, skip, 26.0), ink.faded(0.8), skip)
 }
