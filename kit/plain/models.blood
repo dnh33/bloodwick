@@ -5,6 +5,8 @@ namespace plain
 struct Piece { material: Option<u64>, glass: bool, corners: std.bytes.Bytes, indices: Vec<u32>, count: u32,
     /// Its poses, one after the other: for each corner where it goes and how its normal turns, as place and normal of a corner.
     poses: Vec<Vec<f32>>,
+    /// For each corner three joints as one number and how much each counts. Empty without a skeleton.
+    skin: Vec<f32>,
     /// The middle of all corners, and how far the furthest is from it.
     low: kit.Vec3 = kit.Vec3 { x: 1.0e9, y: 1.0e9, z: 1.0e9 }, high: kit.Vec3 = kit.Vec3 { x: -1.0e9, y: -1.0e9, z: -1.0e9 } }
 /// So many poses of a model are used.
@@ -45,13 +47,27 @@ fn pieces(m: model.Model) -> Vec<Piece> {
             let shows: Option<u64> = if part.material is .Some(i) && has_pictures(m, i) { .Some(i) } else { .None }
             let glass = if part.material is .Some(i) { m.materials[i].alpha == .Blend } else { false }
             let k = out.view_of().find_index { p => p.material == shows && p.glass == glass } ?? out.len()
-            if k == out.len() { out.push(Piece { material: shows, glass, corners: std.bytes.Bytes.new(), indices: [], count: 0, poses: [] }) }
+            if k == out.len() { out.push(Piece { material: shows, glass, corners: std.bytes.Bytes.new(), indices: [], count: 0, poses: [], skin: [] }) }
             let s = surface(m, part.material)
             for v in part.first_vertex..part.first_vertex + part.vertex_count {
                 corner(mut out[k].corners, mesh, v, place, s, shows.is_some())
                 let at = place.point(model.Vec3 { x: mesh.verts[v * model.VERT_FLOATS], y: mesh.verts[v * model.VERT_FLOATS + 1], z: mesh.verts[v * model.VERT_FLOATS + 2] })
                 out[k].low = kit.vec3(out[k].low.x.min(at.x), out[k].low.y.min(at.y), out[k].low.z.min(at.z))
                 out[k].high = kit.vec3(out[k].high.x.max(at.x), out[k].high.y.max(at.y), out[k].high.z.max(at.z))
+            }
+            if !mesh.skin.is_empty() {
+                while out[k].skin.len() < out[k].count.to_u64() * 4 { out[k].skin.push(0.0) }
+                for v in part.first_vertex..part.first_vertex + part.vertex_count {
+                    // the three of its four joints that count most
+                    let all: Vec<(u32, u32)> = []
+                    for n in 0..4u64 {
+                        let o = v * 12 + 4 + n * 2
+                        all.push((mesh.skin[o].to_u32() + mesh.skin[o + 1].to_u32() * 256, mesh.skin[v * 12 + n].to_u32()))
+                    }
+                    all.sort_by { (a: (u32, u32), b: (u32, u32)) -> std.Ordering => b.0.cmp(a.0) }
+                    let sum = (all[0].0 + all[1].0 + all[2].0).to_f32().max(1.0)
+                    for f in [(all[0].1 + all[1].1 * 256 + all[2].1 * 65536).to_f32(), all[0].0.to_f32() / sum, all[1].0.to_f32() / sum, all[2].0.to_f32() / sum] { out[k].skin.push(f) }
+                }
             }
             for n in 0..std.num.min(mesh.morphs.len(), MOST_POSES) {
                 // a part before this one may have had fewer

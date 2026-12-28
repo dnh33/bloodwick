@@ -24,7 +24,9 @@ struct Point {
   out.at = frame.matrix * vec4f(place, 1.0);
   out.normal = a * (own.normal.x / dot(a, a)) + b * (own.normal.y / dot(b, b)) + d * (own.normal.z / dot(d, d));
   out.now = (frame.steady * vec4f(place, 1.0)).xyw;
-  out.was = (frame.before * vec4f(dot(old_x, c), dot(old_y, c), dot(old_z, c), 1.0)).xyw;
+  var o = c;
+  if ((u32(how.z) >> 4u) > 0u) { o = vec4f(bent_by(vertex, corner, normal, much, more, how, max(-shine.r, 0.0), 8192u).place, 1.0); }
+  out.was = (frame.before * vec4f(dot(old_x, o), dot(old_y, o), dot(old_z, o), 1.0)).xyw;
   return out;
 }
 

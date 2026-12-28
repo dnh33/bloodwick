@@ -69,11 +69,17 @@ pub struct Thing {
     pub bends: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     /// How far what is loose on it sways, metres. Loose is what the alpha of the model's corner colours says.
     pub sways: f32 = 0.0
+    /// For a model with a skeleton: the first of its joints in `Picture.bones`, one for each joint of its skin. None: as it was made.
+    pub bones: Option<u32> = .None
 }
 
 /// A coloured light that reaches so many metres. It throws no shadow.
 @derive(Copy, Eq, Show)
 pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub bright: f32 = 1.0 }
+
+/// A joint of a skeleton: where it is in the model as it was made, where it goes, and how it turns there. All in the model's own metres.
+@derive(Copy, Eq, Show)
+pub struct Bone { pub rest: Vec3, pub at: Vec3, pub turn: Turn }
 
 /// Water without an end, up to the horizon. What stands in it gets a shore.
 @derive(Copy, Eq, Show)
@@ -140,6 +146,8 @@ pub struct Picture {
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
     pub words: Words
+    /// The joints of all skeletons, 1365 at most: `Thing.bones` says where one begins.
+    pub bones: Vec<Bone>
     /// How much work goes into a picture: 0 little, 1 middle, 2 much, 3 all there is. As it begins, and with any number above
     /// 3, the level that was asked for says it: 0 on low, 1 on medium, 2 on high.
     pub effort: u32 = 9
@@ -149,7 +157,7 @@ pub struct Picture {
     pub cut: u32 = 0
 }
 
-pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], borne: [], lamps: [], sprites: [], words: Words.new() } }
+pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], borne: [], lamps: [], sprites: [], words: Words.new(), bones: [] } }
 /// The sixteen that count most for what the camera sees are used, twelve on the medium level and four on low.
 pub fn Picture.lamp(mut p: Picture, at: Vec3, color: Color, reach: f32, bright: f32) { p.lamps.push(Lamp { at, color, reach, bright }) }
 

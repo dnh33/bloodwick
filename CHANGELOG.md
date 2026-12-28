@@ -12,6 +12,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Each picture had its edges smoothed by itself. Now it settles over the pictures before it and is then sharpened, so the same game looks a little different. Nothing to change in `game/`. Only if the picture jumps to another place while the camera and the clock don't, give `p.cut` another number there, or the old picture shows through for a moment.
 - Every picture that `orc` takes was one drawing of its moment. Now it is 12 drawings, so that it has come together as it does for a player, and pictures take much longer without a graphics card. Nothing to change in `game/`; `ORC_WARM` sets another number.
 - A page without `?level=` made surfaces and lamps cheaper or richer to keep its speed, and worked the light out at up to 1.5 times the screen's size. Now they stay as the level has them and only the size of the light follows the speed: it begins at 0.77 of the screen's size and never goes above it. With `?level=` and in the tools the light has the screen's size (was up to 1.5 times). Nothing to change in `game/`.
+- `kit.Picture` has a new field, `bones`. Only a game that writes `kit.Picture { .. }` out itself, not with `kit.Picture.new()`, has to add `bones: []`.
 
 ### New
 - `ORC_STEP_PATIENCE` lets one step of a play take more than 15 seconds, for a game with large models on a computer without a graphics card, and `ORC_SIDE` says how many plays `orc check` runs side by side (`cli/README.md`, "A slow computer").
@@ -19,6 +20,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `p.effort` (0 to 3) says how much work goes into a picture, whatever the level, and `p.sharp` (0.5 to 1) how large the light is worked out.
 - Things that the camera can't see are no longer drawn, so the triangle counts that the tools report are lower.
 - `kit.Thing` has `bends`, how much of each of a model's first eight shape keys, and `sways`, how far what is loose on it moves by itself. Loose is what the alpha of the model's corner colours says (`kit/README.md`, "What bends by the game's numbers").
+- A model with a skeleton can be posed by the game: push one `kit.Bone` for each joint into `p.bones` and give the thing `bones: .Some(first)`. 1365 joints in one picture at most.
 
 ### Mended
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.
