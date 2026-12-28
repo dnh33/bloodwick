@@ -484,24 +484,25 @@ priv fn Painter.let_groups_go(mut p: Painter) {
     if p.uses.air { for id in [DUST_GROUPS, DUST_GROUPS + 1, DUSTY_GROUP] { p.out.free(id) } }
     if p.uses.lens { for id in [FILM_GROUPS, FILM_GROUPS + 1, LENSED_GROUP, DEVELOP_LAST] { p.out.free(id) } }
 }
-/// The pictures of `Uses` that go by the size of the picture: given back, and made.
+/// The pictures of `Uses` that go by the size of the light: given back, and made. The lens has the screen's size and is seen to
+/// by itself.
 priv fn Painter.let_uses_go(mut p: Painter) {
     p.out.free(BOUNCED)
     if p.uses.bounce { for id in [RAW, RAW + 1, CALMER] { p.out.free(id) } }
     if p.uses.air { p.out.free(DUSTS) }
-    if p.uses.lens { p.out.free(LENSED) }
 }
 priv fn Painter.make_uses(mut p: Painter) {
     let use = render.SAMPLED | render.TARGET
     let (w, h) = (std.num.max(p.inner.0 / 2, 1), std.num.max(p.inner.1 / 2, 1))
     if p.uses.bounce { for id in [RAW, RAW + 1, CALMER, BOUNCED] { p.out.texture(id, w, h, 1, 1, .Rgba16Float, use) } } else { p.out.texture(BOUNCED, 1, 1, 1, 1, .Rgba16Float, use) }
     if p.uses.air { p.out.texture(DUSTS, w, h, 1, 1, .Rgba16Float, use) }
-    if p.uses.lens { p.out.texture(LENSED, p.wide, p.high, 1, 1, .Rgba16Float, use) }
 }
+priv fn Painter.let_lens_go(mut p: Painter) { if p.uses.lens { p.out.free(LENSED) } }
+priv fn Painter.make_lens(mut p: Painter) { if p.uses.lens { p.out.texture(LENSED, p.wide, p.high, 1, 1, .Rgba16Float, render.SAMPLED | render.TARGET) } }
 /// From now on there is room for these as well. What was kept of the picture before stays.
 priv fn Painter.take_on(mut p: Painter, u: Uses) {
     let sized = p.wide > 0
-    if sized { p.let_groups_go() ; p.let_uses_go() }
+    if sized { p.let_groups_go() ; p.let_uses_go() ; p.let_lens_go() }
     if u.flames != p.uses.flames || u.closes != p.uses.closes { p.out.free(CUBES) ; p.cube_pictures(u) }
     if u.room && !p.uses.room {
         let size = side_size(p.level)
@@ -510,30 +511,41 @@ priv fn Painter.take_on(mut p: Painter, u: Uses) {
         p.out.group(SIDES_GROUP, SIDES_LAYOUT, [(.TextureArray, SIDES), (.Sampler, SMOOTH)])
     }
     p.uses = u
-    if sized { p.make_uses() ; p.make_groups() }
+    if sized { p.make_uses() ; p.make_lens() ; p.make_groups() }
 }
 
-/// What depends on the size of the picture.
+/// What depends on the size of the picture. When only the light has another size, the pictures of the screen's size stay, and with them
+/// what was seen before. So a step of the pace neither shows nor holds the card up with a hundred megabytes of new memory.
 priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) {
-    let level = p.level
+    let whole = wide != p.wide || high != p.high
     if p.wide > 0 {
         // groups before what is in them, views before their textures
         p.let_groups_go()
-        for n in 0..p.glows { p.out.free(GLOW_GROUPS + n) }
-        for n in 0..p.glows { p.out.free(GLOW_VIEWS + n) }
         if p.seen is .Some(o) { let gone = o ; gone.let_go(mut p.out) ; p.seen = .Some(gone) ; p.out.free(NORMALS) }
-        for id in [GLOW, COLORS, LIGHT, DEPTH, KEPT, KEPT + 1] { p.out.free(id) }
+        for id in [LIGHT, DEPTH] { p.out.free(id) }
         p.let_uses_go()
+        if whole {
+            for n in 0..p.glows { p.out.free(GLOW_GROUPS + n) }
+            for n in 0..p.glows { p.out.free(GLOW_VIEWS + n) }
+            for id in [GLOW, COLORS, KEPT, KEPT + 1] { p.out.free(id) }
+            p.let_lens_go()
+        }
     }
     p.wide = wide
     p.high = high
     p.inner = inner
+    if whole { p.make_screen(wide, high) }
+    p.make_light(inner)
+}
+/// What has the size of the screen, whatever that of the light.
+priv fn Painter.make_screen(mut p: Painter, wide: u32, high: u32) {
     let use = render.SAMPLED | render.TARGET
     p.out.texture(COLORS, wide, high, 1, 1, .Rgba8, use)
     for id in [KEPT, KEPT + 1] { p.out.texture(id, wide, high, 1, 1, .Rgba16Float, use) }
+    p.make_lens()
     let (w, h) = (std.num.max(wide / 2, 1), std.num.max(high / 2, 1))
     // each size reaches twice as far; the last is still a few pixels high
-    let most = if level == 0 { 5u32 } else { 7 }
+    let most = if p.level == 0 { 5u32 } else { 7 }
     p.glows = 1
     while p.glows < most && std.num.min(w, h) >> p.glows >= 4 { p.glows += 1 }
     p.out.texture(GLOW, w, h, 1, p.glows, .Rgba16Float, use)
@@ -541,7 +553,10 @@ priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) 
         p.out.view(GLOW_VIEWS + n, GLOW, n, 0)
         p.out.group(GLOW_GROUPS + n, ONE_LAYOUT, [(.Texture, GLOW_VIEWS + n), (.Sampler, SMOOTH)])
     }
-    // from here on the size of the light
+}
+/// What has the size of the light, and all groups.
+priv fn Painter.make_light(mut p: Painter, inner: (u32, u32)) {
+    let use = render.SAMPLED | render.TARGET
     let (wide, high) = inner
     p.out.texture(DEPTH, wide, high, 1, 1, .Depth32, use)
     p.out.texture(LIGHT, wide, high, 1, 1, .Rgba16Float, use)
@@ -760,9 +775,11 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let uses = p.uses.and(Uses { flames: lit, closes: lit && picture.closeup.is_some() && e.closes > 0, room: picture.room.is_some(), bounce: picture.room.is_some() && e.rays > 0,
         air: picture.air.thick > 0.0 && e.air > 0, lens: through })
     if uses != p.uses { p.take_on(uses) }
-    if width != p.wide || height != p.high || inner != p.inner {
+    let whole = width != p.wide || height != p.high
+    if whole || inner != p.inner {
         p.resize(width, height, inner)
-        fresh = true
+        // with a light of another size alone, what was seen before still fits
+        if whole { fresh = true }
     }
     let number = if fresh { 0u32 } else { p.number }
     p.cut = picture.cut

@@ -55,6 +55,9 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- On a graphics card that can't keep up, three or four pictures waited in a row, so the view followed the mouse that much later. Now two at most are on their way. The readout under P gives the card's own time for one picture, without the waiting, and the size of the light goes by that number too.
+- When the size of the light changed to keep the speed, all pictures of the screen's size were made anew as well, and what was seen before was lost: a hitch, then rough edges for a moment. Now only the light's own pictures are made anew.
+- With `shutter`, a quick turn blurred the whole screen with 28 looks for each dot. Now it takes as many as the blur is long, 9 at least.
 - A game with many large pictures could end with a trap while it loaded, most of all on `high`: all of them waited in the game's memory for the first picture. Now the page hands them to the graphics card on the way.
 - `orc see PLAY --strip N` of such a game ended with "the object number .. is taken", because the play is begun twice and the first game's pictures still lay on the card. And drawing commands that make no sense now also stop the page with a message when they come while the game loads.
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.

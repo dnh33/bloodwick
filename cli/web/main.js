@@ -136,6 +136,7 @@ function sounds({ game, module }) {
   return s;
 }
 
+const AWAY = 2;      // pictures that may wait for the card: one it works on, and the next
 const PAUSE = 1500;      // milliseconds between two pictures
 /** A quiet page over everything while the game's files come: its name, and a line for how many are there. */
 function curtain(name) {
@@ -216,7 +217,7 @@ function live({ game, host, module, words }, cover) {
   let last = null, owed = 0;
   // Whoever names a level gets that one, fixed. Else the game may choose by how long its pictures really take.
   const tells = game.i.has('orc_took') && !Object.hasOwn(LEVELS, params.get('level') ?? '');
-  let work = 0, waiting = false, paused = false, pauses = 0;
+  let work = 0, away = 0, ended = 0, paused = false, pauses = 0;
   document.addEventListener('visibilitychange', () => { paused = true; pauses += 1; work = 0; });
   // How fast it runs, for whoever wants to know: P shows and hides it, ?pace shows it from the start.
   const pace = document.querySelector('#pace'), times = [];
@@ -235,11 +236,11 @@ function live({ game, host, module, words }, cover) {
     // A pause says nothing about this computer: a hidden page, or one that stood still because the computer slept or the
     // window was dragged.
     if (between >= PAUSE) { pauses += 1; work = 0; }
-    if (!waiting) {
-      const from = performance.now(), before = pauses, done = () => { waiting = false; };
-      waiting = true;
-      host.device.queue.onSubmittedWorkDone().then(() => { if (before === pauses) work = performance.now() - from; }, () => {}).then(done);
-    }
+    // The card's own time for this picture: from when it was handed over, or from when the one before it was done if that was
+    // later. Else a picture that only waits in the row would seem to take two or three times as long as it does.
+    const from = performance.now(), before = pauses;
+    away += 1;
+    host.device.queue.onSubmittedWorkDone().then(() => { const now = performance.now(); if (before === pauses) work = now - Math.max(from, ended); ended = now; }, () => {}).then(() => { away -= 1; });
     if (between > 0 && between < PAUSE && !paused && !document.hidden) { window.orcTook = { between, work }; if (tells) game.took(between, work); }
     if (!document.hidden) paused = false;
   };
@@ -255,6 +256,9 @@ function live({ game, host, module, words }, cover) {
   const paint = (between) => { drawn = host.run(game.draw(...fit(), between)); words.show(game.words(), innerWidth, innerHeight); };
   const frame = (now) => {
     if (!running) return;
+    // A card that can't keep up gets no third picture. A browser lets them pile up, and then the view follows the mouse three
+    // pictures late. What the mouse does meanwhile counts for the next one.
+    if (away >= AWAY) { requestAnimationFrame(frame); return; }
     try {
       // After a pause the game goes on where it was, it doesn't run after the clock.
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);

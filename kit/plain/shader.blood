@@ -770,6 +770,8 @@ var<private> set_to: f32;
 fn soft_by(z: f32) -> f32 { return clamp((z - set_to) / z * frame.film.y * select(1.0, 0.25, z < set_to), -1.0, 1.0) * frame.screen.y * 0.0105; }
 
 const LOOKS = 28;
+// Where only the turning eye blurs, so many are enough: a quick turn blurs the whole screen at once.
+const FEWEST = 9.0;
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   let here = textureSampleLevel(light, soft_, s.uv, 0.0).rgb;
   set_to = frame.film.x;
@@ -798,10 +800,12 @@ const LOOKS = 28;
   }
   if (most < 0.6 && far < 0.7) { return vec4f(here, 1.0); }
   let turn = fract(52.9829189 * fract(dot(s.at.xy, vec2f(0.06711056, 0.00583715)))) * 6.2831853;
+  // one look for each dot that the blur is long
+  let looks = select(i32(clamp(far, FEWEST, f32(LOOKS))), LOOKS, most >= 0.6);
   var sum = vec4f(here, 1.0) * (1.0 + 1.0 / max(own * own, 0.5));
   var dir = vec2f(cos(turn), sin(turn));
-  for (var i = 0; i < LOOKS; i++) {
-    let r = sqrt((f32(i) + 0.5) / f32(LOOKS)) * most;
+  for (var i = 0; i < looks; i++) {
+    let r = sqrt((f32(i) + 0.5) / f32(looks)) * most;
     let along = fract((f32(i) + 0.5) * 0.61803399 + turn) - 0.5;
     let uv = clamp(s.uv + dir * r * frame.screen.zw + way * along, vec2f(0.0), vec2f(1.0));
     let there = deep_at(uv);

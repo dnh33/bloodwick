@@ -536,6 +536,23 @@ test "nothing is kept of the picture before when the game is at another moment" 
     for i in 0..a.len() { assert (i, a[i]) == (i, b[i]) }
 }
 
+test "a step of the pace makes only the light's pictures anew, and keeps what was seen before" {
+    let p = Painter.new(2)
+    p.prepare([])
+    let q = a_picture()
+    q.film = kit.Film { open: 0.2 }
+    for _ in 0..3u64 { let _ = painted(mut p, q.clone(), 1280, 720) }
+    let (before, number) = (p.inner, p.number)
+    for _ in 0..400u64 { p.took(50.0, 45.0) }
+    let step = painted(mut p, q.clone(), 1280, 720)
+    assert p.inner != before && p.number == number + 1
+    let made = [m[0] for m in of(step, 4)]
+    assert one_of(LIGHT, made)
+    for id in [KEPT, KEPT + 1, COLORS, GLOW, LENSED] { assert !one_of(id, made) ; assert !one_of(id, [m[0] for m in of(step, OP_FREE)]) }
+    // another screen begins anew
+    let other = painted(mut p, q, 640, 360)
+    assert p.number == 1 && one_of(KEPT, [m[0] for m in of(other, 4)])
+}
 test "what is given back is given back in order: groups before what is in them" {
     for level in [0u32, 1, 2] {
         let p = Painter.new(level)
