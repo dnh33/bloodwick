@@ -10,11 +10,15 @@ import zlib from 'node:zlib';
 const guard = path.join(import.meta.dirname, 'guard.mjs'), hooks = path.join(import.meta.dirname, '../.githooks'), base = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-test-'));
 const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x\nred fox\nonly in texts: q8y\nOnly in text:quillfeather';
 let bad = 0, many = 0;
+// Windows links folders for everybody and files only with a special right. The mode of a file says nothing there, and so
+// the guard uses no private file with grants.
+const WINDOWS = process.platform === 'win32', NOT_THERE = 'on Windows nobody can say';
+const link = (to, from) => fs.symlinkSync(to, from, WINDOWS ? 'junction' : undefined);
 // Put together here, so that the guard doesn't find them in this very file.
 const at = (a, b) => `${a}@${b}`, folder = ['', 'Users', 'somebody', 'x'].join('/'), key = `gh${'p'}_${'a'.repeat(36)}`;
 
 function repo(files, { mail = ME, name = 'a', message = 'one', then } = {}) {
-  const dir = fs.mkdtempSync(path.join(base, 'r')), env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: name, GIT_COMMITTER_NAME: name, GIT_AUTHOR_EMAIL: mail, GIT_COMMITTER_EMAIL: mail, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS };
+  const dir = fs.mkdtempSync(path.join(base, 'r')), env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: name, GIT_COMMITTER_NAME: name, GIT_AUTHOR_EMAIL: mail, GIT_COMMITTER_EMAIL: mail, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS };
   for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[k];
   const git = (...a) => execFileSync('git', a, { cwd: dir, env, stdio: 'pipe' }).toString().trim();
   const put = (fs_) => { for (const [n, c] of Object.entries(fs_)) { fs.mkdirSync(path.dirname(path.join(dir, n)), { recursive: true }); if (c === null) fs.rmSync(path.join(dir, n)); else fs.writeFileSync(path.join(dir, n), c); } git('add', '-A'); };
@@ -53,7 +57,7 @@ try {
   fs.mkdirSync(path.join(r.dir, 'out')); want('an empty built folder', r.run('--built', 'out'), 2);
   fs.writeFileSync(path.join(r.dir, 'out/game.wasm'), Buffer.concat([Buffer.from([0, 255]), Buffer.from('zorgblatt')])); want('a private word in a built game', r.run('--built', 'out'), 1, 'line 2 of the list');
   fs.writeFileSync(path.join(r.dir, 'out/game.wasm'), Buffer.from([0, 255, 3])); want('a clean built game', r.run('--built', 'out'), 0);
-  const none = { ...r.env, ORC_BLOOD_PRIVATE_WORDS: '', HOME: r.dir };
+  const none = { ...r.env, ORC_BLOOD_PRIVATE_WORDS: '', HOME: r.dir, USERPROFILE: r.dir };
   want('no list, but it is needed', spawnSync('node', [guard, '--need-words'], { cwd: r.dir, env: none, encoding: 'utf8' }), 2, 'no list');
   want('no list says so', spawnSync('node', [guard], { cwd: r.dir, env: none, encoding: 'utf8' }), 0, 'not checked');
 
@@ -149,8 +153,8 @@ try {
   { const q = repo({ ...pic, ...listed('a.png') }); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), '{}'); q.git('add', '-A'); want('a picture that loses its line', q.run('--staged'), 1, 'a.png: not a kind'); }
 
   // 7 and 8: links, and another repo inside
-  { const q = repo({ 'a.md': 'x' }); fs.symlinkSync('/etc/hosts', path.join(q.dir, 'l.md')); q.git('add', 'l.md'); want('a link, before the commit', q.run('--staged'), 1, 'l.md: a link'); q.git('commit', '-qm', 'l'); want('a link, in the history', q.run(), 1, 'l.md: a link'); }
-  { const d = built('a clean page', { 'a.html': 'x' }, 0); fs.symlinkSync(r.dir, path.join(d, 'there')); fs.symlinkSync('/nowhere', path.join(d, 'gone')); want('links in a built game', r.run('--built', d), 1, 'there: a link'); }
+  { const q = repo({ 'a.md': 'x' }); fs.writeFileSync(path.join(q.dir, 'to'), '/etc/hosts'); q.git('update-index', '--add', '--cacheinfo', `120000,${q.git('hash-object', '-w', 'to')},l.md`); want('a link, before the commit', q.run('--staged'), 1, 'l.md: a link'); q.git('commit', '-qm', 'l'); want('a link, in the history', q.run(), 1, 'l.md: a link'); }
+  { const d = built('a clean page', { 'a.html': 'x' }, 0); link(r.dir, path.join(d, 'there')); link(path.join(base, 'nowhere'), path.join(d, 'gone')); want('links in a built game', r.run('--built', d), 1, 'there: a link'); }
   { const q = repo({ 'a.md': 'x' }); q.git('update-index', '--add', '--cacheinfo', `160000,${q.git('rev-parse', 'HEAD')},sub`); want('another repo inside, before the commit', q.run('--staged'), 1, 'another repo'); q.git('commit', '-qm', 's'); want('another repo inside, in the history', q.run(), 1, 'another repo'); }
 
   // 9: ways to write it
@@ -239,7 +243,7 @@ try {
     want('nor when the picture is in the texts', use({ texts: { ...g.texts, 'pics/zorgblatt.webp': { 'by zorgblatt': 1, zorgblatt: 1 } } }), 1, 'line 2 of the list'); put('pics/zorgblatt.webp', Buffer.from([1, 0, 2]));
     const copy = fs.mkdtempSync(path.join(base, 'c')); fs.cpSync(d, copy, { recursive: true });
     want('a copy of the folder', use({}, copy), 2, 'another folder'); want('a folder inside it', use({}, path.join(d, 'pics')), 2, 'another folder');
-    fs.symlinkSync(d, path.join(base, 'link')); want('a link to the folder', use({}, path.join(base, 'link')), 2, 'another folder'); want('a link to it with a / at the end', use({}, `${path.join(base, 'link')}/`), 2, 'another folder');
+    link(d, path.join(base, 'link')); want('a link to the folder', use({}, path.join(base, 'link')), 2, 'another folder'); want('a link to it with a / at the end', use({}, `${path.join(base, 'link')}/`), 2, 'another folder');
     want('a grant for a link', use({ folder: path.join(base, 'link') }), 2, 'another folder'); want('a grant for a link with a / at the end', use({ folder: `${path.join(base, 'link')}/` }), 2, 'another folder');
     want('a grant for a folder that isn\'t there', use({ folder: path.join(base, 'gone') }), 2, 'another folder'); want('the folder with a / at the end', use({}, `${d}/`), 0, '4 finds covered');
     want('an empty grant list doesn\'t fall back to the file', go('', '--built', d, '--grant', 'page'), 2, 'no grants');
@@ -249,12 +253,14 @@ try {
     want('grants that can\'t be read', go('{ "zorgblatt', '--built', d, '--grant', 'page'), 2, 'no grants');
     for (const [n, x] of [['no folder', { folder: undefined }], ['a folder without its beginning', { folder: 'out' }], ['a text by itself', { texts: { 'index.html': 'Zorgblatt Quest' } }], ['a list without numbers', { texts: { 'index.html': ['Zorgblatt Quest'] } }], ['an empty text', { texts: { 'index.html': { '': 1 } } }], ['no real number', { texts: { 'index.html': { 'Zorgblatt Quest': true } } }], ['a letter written as a number', { texts: { 'index.html': { 'Z&#111;rgblatt Quest': 1 } } }], ['a word too many', { all: true }]]) want(`a grant with ${n}`, use(x), 2, 'isn\'t written as');
     // the file itself: yours alone, or nothing
-    const house = fs.mkdtempSync(path.join(base, 'h')), file = path.join(house, '.config/orc-blood/grants.json'), { ORC_BLOOD_GRANTS: _, ...env } = r.env, atHome = () => spawnSync('node', [guard, '--need-words', '--built', d, '--grant', 'page'], { cwd: r.dir, env: { ...env, HOME: house }, encoding: 'utf8' });
+    const house = fs.mkdtempSync(path.join(base, 'h')), file = path.join(house, '.config/orc-blood/grants.json'), { ORC_BLOOD_GRANTS: _, ...env } = r.env, atHome = () => spawnSync('node', [guard, '--need-words', '--built', d, '--grant', 'page'], { cwd: r.dir, env: { ...env, HOME: house, USERPROFILE: house }, encoding: 'utf8' });
     want('no file with grants', atHome(), 2, 'no grants'); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ page: g }), { mode: 0o600 });
+    if (WINDOWS) want('a file of one\'s own', atHome(), 2, NOT_THERE); else {
     want('a file of one\'s own', atHome(), 0, '4 finds covered');
-    for (const mode of [0o640, 0o604, 0o620, 0o602, 0o644]) { fs.chmodSync(file, mode); want(`a file with mode ${mode.toString(8)}`, atHome(), 2, 'chmod 600'); }
-    fs.chmodSync(file, 0o600); fs.renameSync(file, `${file}.real`); fs.symlinkSync(`${file}.real`, file); want('a link to such a file', atHome(), 2, 'chmod 600');
-    fs.rmSync(file); fs.writeFileSync(file, '{ "zorgblatt', { mode: 0o600 }); want('a broken file', atHome(), 2, 'no grants');
+      for (const mode of [0o640, 0o604, 0o620, 0o602, 0o644]) { fs.chmodSync(file, mode); want(`a file with mode ${mode.toString(8)}`, atHome(), 2, 'chmod 600'); }
+      fs.chmodSync(file, 0o600); fs.renameSync(file, `${file}.real`); fs.symlinkSync(`${file}.real`, file); want('a link to such a file', atHome(), 2, 'chmod 600');
+    }
+    fs.rmSync(file); fs.writeFileSync(file, '{ "zorgblatt', { mode: 0o600 }); want('a broken file', atHome(), 2, WINDOWS ? NOT_THERE : 'no grants');
     // never for the repo, whatever is asked for
     const q = repo({ 'index.html': page, ...listed('x') }), repoGrant = JSON.stringify({ page: { ...g, folder: q.dir } }), ask = (...a) => spawnSync('node', [guard, ...a], { cwd: q.dir, env: { ...q.env, ORC_BLOOD_GRANTS: repoGrant }, encoding: 'utf8', input: '' });
     fs.writeFileSync(path.join(r.dir, 'm'), 'for Zorgblatt Quest'); fs.appendFileSync(path.join(q.dir, 'index.html'), '\n'); q.git('add', '-A');
@@ -302,9 +308,9 @@ try {
     want('one after the other', run(gives({ 'README.md': [older, line] })), 0); want('and without the older one', run(gives()), ...no); want('what was clean is looked at again without the grant', run('{}'), ...no);
     const copy = path.join(base, 'copy'); execFileSync('git', ['clone', '-q', q.dir, copy], { env: q.env, stdio: 'pipe' }); want('a clone is the same repo', spawnSync('node', [guard, '--need-words'], { cwd: copy, env: { ...q.env, ORC_BLOOD_GRANTS: gives({ 'README.md': [older, line] }) }, encoding: 'utf8' }), 0);
     // The file itself, as it lies in somebody's home
-    const house = fs.mkdtempSync(path.join(base, 'h')), file = path.join(house, '.config/orc-blood/grants.json'), { ORC_BLOOD_GRANTS: _, ...env } = q.env, atHome = () => spawnSync('node', [guard, '--need-words'], { cwd: q.dir, env: { ...env, HOME: house }, encoding: 'utf8' });
-    want('no private file', atHome(), ...no); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, gives({ 'README.md': [older, line] }), { mode: 0o600 }); want('the private file', atHome(), 0);
-    fs.chmodSync(file, 0o644); want('one that others can read', atHome(), ...no); want('and it says why', atHome(), 1, 'chmod 600');
+    const house = fs.mkdtempSync(path.join(base, 'h')), file = path.join(house, '.config/orc-blood/grants.json'), { ORC_BLOOD_GRANTS: _, ...env } = q.env, atHome = () => spawnSync('node', [guard, '--need-words'], { cwd: q.dir, env: { ...env, HOME: house, USERPROFILE: house }, encoding: 'utf8' });
+    want('no private file', atHome(), ...no); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, gives({ 'README.md': [older, line] }), { mode: 0o600 }); if (!WINDOWS) want('the private file', atHome(), 0);
+    fs.chmodSync(file, 0o644); want('one that others can read', atHome(), ...no); want('and it says why', atHome(), 1, WINDOWS ? NOT_THERE : 'chmod 600');
   }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);

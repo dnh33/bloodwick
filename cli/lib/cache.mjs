@@ -2,12 +2,13 @@
 // also not when the folder is gone; its own limit, BLOOD_CACHE_MAX_GB, only counts what all folders share.
 import fs from 'node:fs';
 import path from 'node:path';
+import { remove } from './move.mjs';
 import { bloodEnv } from './tools.mjs';
 
 /** What is in a folder; nothing when somebody else has just removed it. */
 const list = (folder) => { try { return fs.readdirSync(folder); } catch (e) { if (['ENOENT', 'ENOTDIR'].includes(e.code)) return []; throw e; } };
 /** A folder of the cache, or null when it isn't there or the way to it leads through a link. */
-const ownFolder = (cache, name) => { const at = path.join(cache, name); try { return fs.realpathSync(at) === path.join(fs.realpathSync(cache), name) ? at : null; } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+const ownFolder = (cache, name) => { const at = path.join(cache, name); try { return fs.realpathSync.native(at) === path.join(fs.realpathSync.native(cache), name) ? at : null; } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 
 /** The stores in a cache: [{ key, at, folder }]. Only what is surely one: a real folder with Blood's kind of name and a
  *  note that says which folder it belongs to. Nothing at all when the way there leads through a link. */
@@ -27,14 +28,14 @@ export function storesIn(cache = bloodEnv().BLOOD_CACHE_DIR) {
  *  Only for whoever made the folder and has nothing running in it any more. */
 export function throwAway(folder, cache = bloodEnv().BLOOD_CACHE_DIR) {
   if (!fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
-  const real = fs.realpathSync(folder), gone = { recursive: true, force: true, maxRetries: 3 }, locks = ownFolder(cache, 'v1/locks');
+  const real = fs.realpathSync.native(folder), locks = ownFolder(cache, 'v1/locks');
   // The folder goes last: if this is ended halfway, it can be done again.
   for (const s of storesIn(cache)) {
     if (s.folder !== real && !s.folder.startsWith(real + path.sep)) continue;
     // The note goes last: if this is ended halfway, one still sees whose the rest is.
-    for (const f of list(s.at)) if (f !== 'origin') fs.rmSync(path.join(s.at, f), gone);
-    fs.rmSync(s.at, gone);
-    if (locks) fs.rmSync(path.join(locks, `${s.key}.lock`), { force: true });
+    for (const f of list(s.at)) if (f !== 'origin') remove(path.join(s.at, f));
+    remove(s.at);
+    if (locks) remove(path.join(locks, `${s.key}.lock`));
   }
-  fs.rmSync(folder, gone);
+  remove(folder);
 }

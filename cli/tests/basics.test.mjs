@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { options } from '../lib/say.mjs';
+import { APART, WINDOWS, importable, interrupt } from './windows.mjs';
 
 const CLI = path.join(import.meta.dirname, '..'), ORC = path.join(CLI, 'orc.mjs');
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'orc-test-'));
@@ -68,16 +69,16 @@ test('doctor without any tools: fail, exit code 1, and each missing thing with t
   fs.rmSync(home, { recursive: true });
 });
 
-const waiter = `import { inLine } from ${JSON.stringify(path.join(CLI, 'lib/line.mjs'))}; import fs from 'node:fs'; import { setTimeout as wait } from 'node:timers/promises';
+const waiter = `import { inLine } from ${importable(path.join(CLI, 'lib/line.mjs'))}; import fs from 'node:fs'; import { setTimeout as wait } from 'node:timers/promises';
 const [, folder, name, ms] = process.argv; await inLine(folder, name, async () => { fs.appendFileSync(folder + '/log', '(' ); await wait(+ms); fs.appendFileSync(folder + '/log', ')'); });`;
-const run = (folder, name, ms) => { const c = spawn(process.execPath, ['--input-type=module', '-e', waiter, folder, name, String(ms)], { stdio: ['ignore', 'ignore', 'pipe'] }); c.err = ''; c.stderr.on('data', (d) => { c.err += d; }); c.over = new Promise((r) => c.on('close', r)); return c; };
+const run = (folder, name, ms) => { const c = spawn(process.execPath, ['--input-type=module', '-e', waiter, folder, name, String(ms)], { ...APART, stdio: ['ignore', 'ignore', 'pipe'] }); c.err = ''; c.stderr.on('data', (d) => { c.err += d; }); c.over = new Promise((r) => c.on('close', r)); return c; };
 
 test('what to run is called as one calls it here: without an installed orc, node and the file', () => {
   const home = temp(), env = { ...process.env, ORC_HOME: home, PATH: home }, text = orc(['doctor'], { env }).stdout, short = JSON.parse(orc(['doctor', '--json'], { env }).stdout);
-  assert.match(text, /Do: Run: node '?\/.*\/orc\.mjs'? doctor --install\n/);
+  assert.match(text, /Do: Run: node ['"]?(?:\/|[A-Z]:\/).*\/orc\.mjs['"]? doctor --install\n/);
   assert.ok(!/: orc doctor/.test(text));
   assert.equal(short.problems.find((p) => p.where === 'blood').fix, 'Run: orc doctor --install');
-  fs.symlinkSync(ORC, path.join(home, 'orc'));
+  if (WINDOWS) fs.writeFileSync(path.join(home, 'orc.cmd'), `"node"  "${ORC}" %*\r\n`); else fs.symlinkSync(ORC, path.join(home, 'orc'));
   assert.match(orc(['doctor'], { env }).stdout, /Do: Run: orc doctor --install\n/);
   fs.rmSync(home, { recursive: true });
 });
@@ -113,10 +114,10 @@ test('the line: an empty file and many dead ones hold nobody up, and still one a
 });
 
 test('the line: ended from outside it leaves, with the code everybody expects', async () => {
-  for (const [signal, code] of [['SIGTERM', 143], ['SIGINT', 130]]) {
+  for (const [signal, code] of WINDOWS ? [['SIGBREAK', 149]] : [['SIGTERM', 143], ['SIGINT', 130]]) {
     const folder = temp(), c = run(folder, 'long', 60000);
     while (!fs.existsSync(path.join(folder, 'log'))) await new Promise((r) => { setTimeout(r, 20); });
-    c.kill(signal);
+    interrupt(c, signal);
     assert.equal(await c.over, code);
     assert.deepEqual(fs.readdirSync(path.join(folder, '.orc/line')), []);
     fs.rmSync(folder, { recursive: true });

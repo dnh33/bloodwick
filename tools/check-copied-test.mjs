@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'copied-test-')), game = path.join(base, 'game'), ours = path.join(base, 'ours');
-const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'a', GIT_COMMITTER_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_EMAIL: 'a@example.com' };
+const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'a', GIT_COMMITTER_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_EMAIL: 'a@example.com' };
 for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[k];
 const run = (dir, cmd, ...a) => spawnSync(cmd, a, { cwd: dir, env, encoding: 'utf8' }), git = (dir, ...a) => { const r = run(dir, 'git', ...a); if (r.status) throw Error(r.stderr); return r.stdout.trim(); };
 const put = (dir, name, text) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
@@ -27,7 +27,7 @@ try {
   change('a line by hand', () => put(ours, 'packages/a/deep/x.blood', 'y'), 'packages/a isn\'t what was copied');
   change('a file more', () => put(ours, 'packages/a/z.blood', 'z'), 'packages/a isn\'t what was copied');
   change('a file less', () => fs.rmSync(path.join(ours, 'packages/a/deep/x.blood')), 'packages/a isn\'t what was copied');
-  change('a file that may be run', () => fs.chmodSync(path.join(ours, 'packages/a/package.blood'), 0o755), 'packages/a isn\'t what was copied');
+  change('a file that may be run', () => { fs.chmodSync(path.join(ours, 'packages/a/package.blood'), 0o755); git(ours, 'update-index', '--chmod=+x', 'packages/a/package.blood'); }, 'packages/a isn\'t what was copied');
   change('a file beside the packages', () => put(ours, 'packages/hack.blood', 'h'), 'packages/hack.blood lies beside');
   change('the whole package gone', () => fs.rmSync(path.join(ours, 'packages/a'), { recursive: true }), 'packages/a isn\'t what was copied');
   change('a package of our own among them', () => put(ours, 'packages/new/package.blood', 'n'), 'packages/new isn\'t in');

@@ -11,14 +11,14 @@ You write the game, look at pictures of it, play it and check it, all from files
 **Inside a game, its own `AGENTS.md` comes first.** It was written for the engine that lies in that game. This page only brings you there.
 
 ## What it needs
-- Linux on x86-64, or a Mac with Apple silicon. Windows isn't supported.
+- Linux on x86-64, a Mac with Apple silicon, or Windows on x86-64.
 - Node 22 or newer, and Git.
 - To play: a browser with WebGPU, such as a current Chrome or Edge.
 
 ## Begin a game
 ```sh
 git clone https://github.com/TheOrcDev/orc-blood
-node orc-blood/cli/orc.mjs doctor --install            # once: fetches 470 MB into one folder, tries everything
+node orc-blood/cli/orc.mjs doctor --install            # once: fetches 470 MB (Windows: 940 MB) into one folder, tries everything
 node orc-blood/cli/orc.mjs new my-game --from space    # or: --from arena
 cd my-game
 ```

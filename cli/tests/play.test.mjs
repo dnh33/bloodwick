@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
+import { inLine } from '../lib/line.mjs';
 import { game, says } from './kit.mjs';
 
 const g = game(({ write }) => {
@@ -95,9 +96,12 @@ test('a step that never ends is stopped', async () => {
 });
 
 test('two at once in one folder wait for each other and both pass', async () => {
-  const both = await Promise.all([g.orc('play', 'win'), g.orc('play', 'win')]);
+  // A play that was built before is over in a moment, so somebody else is at work until both of them stand in line.
+  let both;
+  await inLine(g.at, 'a test', async () => { both = Promise.all([g.orc('play', 'win'), g.orc('play', 'win')]); await new Promise((done) => { setTimeout(done, 2000); }); });
+  both = await both;
   assert.deepEqual(both.map((b) => b.code), [0, 0]);
-  assert.ok(both.some((b) => /waiting: orc play works in this folder/.test(b.said)));
+  for (const b of both) assert.match(b.said, /waiting: .* works in this folder/);
   assert.ok(!fs.readdirSync(g.file('.orc/line')).length);
 });
 

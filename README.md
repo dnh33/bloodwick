@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://blood-lang.org/"><img alt="Made with Blood" src="https://shieldcn.dev/badge/made_with-Blood-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Droplet&amp;logoColor=ff6b63"></a>
   <a href="https://caniuse.com/webgpu"><img alt="Runs in the browser, with WebGPU" src="https://shieldcn.dev/badge/runs_in-the_browser-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Gamepad2&amp;logoColor=ff6b63"></a>
-  <a href="#from-nothing-to-a-game"><img alt="Works on Linux and Mac" src="https://shieldcn.dev/badge/works_on-Linux_and_Mac-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Monitor&amp;logoColor=ff6b63"></a>
+  <a href="#from-nothing-to-a-game"><img alt="Works on Linux, Mac and Windows" src="https://shieldcn.dev/badge/works_on-Linux%2C_Mac_and_Windows-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Monitor&amp;logoColor=ff6b63"></a>
   <a href="#what-doesnt-yet"><img alt="State: early" src="https://shieldcn.dev/badge/state-early-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Sprout&amp;logoColor=ff6b63"></a>
   <a href="#licence"><img alt="Licence: MIT or Apache 2.0" src="https://shieldcn.dev/badge/licence-MIT_or_Apache_2.0-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Scale&amp;logoColor=ff6b63"></a>
   <a href="https://github.com/TheOrcDev/orc-blood"><img alt="Stars on GitHub" src="https://shieldcn.dev/github/stars/TheOrcDev/orc-blood.svg?color=a80f16&amp;size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Star&amp;logoColor=ff6b63"></a>
@@ -48,19 +48,19 @@ cp -r orc-blood/skills/orc-blood ~/.agents/skills/   # Codex, Cursor, Gemini CLI
 ```
 
 ## From nothing to a game
-You need Linux on x86-64 or a Mac with Apple silicon, Node 22 or newer, and Git.
+You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-64, and Node 22 or newer, and Git.
 
 ```sh
 git clone https://github.com/TheOrcDev/orc-blood
 cd orc-blood
 npm install -g ./cli             # makes the command `orc`; keep this folder
-orc doctor --install             # fetches 470 MB into one folder of yours
+orc doctor --install             # fetches 470 MB (Windows: 940 MB) into one folder of yours
 cd ..
 orc new my-game --from space     # or: --from arena
 orc open my-game                 # play it in your browser, Ctrl+C ends it
 ```
 
-ORC BLOOD comes from this repo only, not from npm: `npm install -g ./cli` just puts the command on your own computer. If npm may not write there (EACCES), leave that line out and write `node orc-blood/cli/orc.mjs` wherever it says `orc`, or `node cli/orc.mjs` inside the repo.
+ORC BLOOD comes from this repo only, not from npm: `npm install -g ./cli` just puts the command on your own computer. If npm may not write there (EACCES), leave that line out and write `node orc-blood/cli/orc.mjs` wherever it says `orc`, or `node cli/orc.mjs` inside the repo. If PowerShell says that running scripts is disabled, write `orc.cmd` instead of `orc`.
 
 `orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play you need a browser with WebGPU, such as a current Chrome or Edge. Slipstream also ran well in Safari 26.5 on a Mac, with picture and sound; Firefox is untried. Without WebGPU the page says what to do.
 
@@ -88,7 +88,7 @@ Games have models, figures that move by the clips in their file, light and shado
 ## What doesn't, yet
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **Speed is hardly measured.** Our tests draw in software and say nothing about it. The only real graphics chip we have tried is in an Apple M4. It drew both games and our figures, and 203 light figures at once at 60 pictures a second. Dense models, weaker chips and Safari are not measured.
-- **We have tried it on one Mac only**, that one, with macOS 26. Windows isn't supported.
+- **We have tried it on one Mac only**, that one, with macOS 26, **and on one Windows computer only**, with Windows 11: there `orc doctor`, the tests and both games run in software, and Slipstream has been played in Brave on a real graphics card, where it ran smoothly. Its speed is not measured.
 - **A program can measure sounds, but whether they are beautiful takes ears.**
 - There is no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.

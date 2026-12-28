@@ -8,6 +8,7 @@ import { CLI } from './browser.mjs';
 import { HEIGHT, LENS, MOST_CLIPS, WIDTH, hold, strips } from './clips.mjs';
 import { atRest, moments, numbered } from './figure.mjs';
 import { inLine } from './line.mjs';
+import { move, remove } from './move.mjs';
 import { assemble } from './new.mjs';
 import { png } from './png.mjs';
 import { Instance } from '../web/game.js';
@@ -48,14 +49,14 @@ const FRONTS = ['+z', '-z', '+x', '-x'];
 async function viewer(kind) {
   const home = path.join(HOME, 'viewer', kind), stage = path.join(home, 'new'), game = path.join(home, 'game');
   const web = path.join(process.env.ORC_REPO ? path.resolve(process.env.ORC_REPO) : path.join(CLI, '..'), 'kit/example/game/web.blood');
-  fs.rmSync(stage, { recursive: true, force: true });
+  remove(stage);
   fs.mkdirSync(stage, { recursive: true });
   try {
     assemble(path.join(CLI, 'viewer', kind), stage, 'viewer');
     fs.copyFileSync(web, path.join(stage, 'game/web.blood'));      // the same in every game
   } catch (e) { throw fault(`the engine is not complete: ${e.message}`); }
   // The files go over the old ones, so that Blood builds only what is new.
-  for (const f of ['engine', 'game']) fs.rmSync(path.join(game, f), { recursive: true, force: true });
+  for (const f of ['engine', 'game']) remove(path.join(game, f));
   fs.cpSync(stage, game, { recursive: true });
   const made = await build(game);
   if (!made.module) throw fault(`its viewer doesn't build: ${made.problems[0].where ?? ''} ${made.problems[0].what}`);
@@ -189,7 +190,7 @@ export async function model(argv) {
     if (paper) try {
       fs.mkdirSync(path.dirname(out), { recursive: true });
       // Whole or not at all: two may look at the same model.
-      const put = async (to, pictures, how) => { const next = `${to}.${process.pid}`; fs.writeFileSync(next, await paper.sheet(pictures, { width: WIDTH, height: HEIGHT, ...how })); fs.renameSync(next, to); };
+      const put = async (to, pictures, how) => { const next = `${to}.${process.pid}`; fs.writeFileSync(next, await paper.sheet(pictures, { width: WIDTH, height: HEIGHT, ...how })); move(next, to); };
       await put(out, all, { columns: 4 });
       sheet = shown;
       if (seen.moved.length) {

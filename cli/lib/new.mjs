@@ -1,6 +1,7 @@
 // orc new: a small game that runs, copied from a starter, with a copy of the engine's packages it needs beside it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { WINDOWS, move, remove } from './move.mjs';
 import { filesIn, sum } from './project.mjs';
 import { me, options, quoted, stopped } from './say.mjs';
 import { BLOOD } from './tools.mjs';
@@ -45,8 +46,9 @@ const FORBIDDEN = 'Use letters, digits, spaces, - and _, and begin with a letter
 // Letters of every script: a folder that somebody already has is often called in their own language.
 const GOOD = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._ '()+,&!-]*(?<![. ])$/u;
 /** What is in the way in a folder that has to be empty. Hidden things are not, as long as a new game brings none of that
- *  name: an agent puts its own settings there before anything else (.claude), and a Mac its .DS_Store. */
-const inTheWay = (folder) => fs.readdirSync(folder).filter((f) => !f.startsWith('.') || ['.gitignore', '.orc', '.blood'].includes(f)).sort();
+ *  name: an agent puts its own settings there before anything else (.claude), and a Mac its .DS_Store. On Windows and
+ *  most Macs .GITIGNORE is the same file as .gitignore. */
+const inTheWay = (folder) => fs.readdirSync(folder).filter((f) => !f.startsWith('.') || ['.gitignore', '.gitattributes', '.orc', '.blood'].includes(f.toLowerCase())).sort();
 
 /** Stands in a new game's CREDITS.md until somebody writes who made it. `orc publish` looks for it. */
 export const NOBODY = 'Nobody has written it here yet. Write the name you want to be known by; everybody who plays can read it.';
@@ -104,6 +106,9 @@ export const textsFor = (name, { lock }, entry) => ({
   ...(lock !== null && { 'package.lock': lock }),
 });
 
+/** Git on Windows changes the ends of lines, and then no file of the engine has its sum any more. */
+const LINE_ENDS = '# Every file stays as it is, also with Git on Windows: orc check compares engine/ to the byte.\n* text=auto eol=lf\n/engine/** -text\n';
+
 /** Puts a game together in `stage`: what lies in `from`, the engine's packages it needs, and what an agent reads. */
 export function assemble(from, stage, name) {
   const engine = engineFor(from), { names } = engine, web = path.join(from, 'game/web.blood'), entry = engine.files.get(ENTRY);
@@ -119,6 +124,7 @@ export function assemble(from, stage, name) {
   const credits = path.join(from, 'CREDITS.md'), began = fs.existsSync(credits) ? fs.readFileSync(credits, 'utf8').replace(/^#.*\n+/, '').trim() : 'A starter of the ORC BLOOD engine.';
   write('CREDITS.md', `# Credits of ${name}\n\n## Who made this game\n${NOBODY}\n\n## What is by others\nNothing yet. For each file in \`assets/\` that somebody else made: the file, who made it, where it is from, and its licence. Each sound, model, picture and font needs its line in just this form, also one you made yourself: \`- assets/NAME.glb: WHO MADE IT, LICENCE\`.\n\n## What it began from\nThe starter \`${path.basename(from)}\` of the ORC BLOOD engine. ${began}\n`);
   write('.gitignore', '/.orc/\n/publish/\n/publish.html\n.blood/\n');
+  write('.gitattributes', LINE_ENDS);
   const { version, commit } = JSON.parse(about);
   return { names, version, commit };
 }
@@ -131,6 +137,7 @@ export async function create(argv) {
   if (plain.length !== 1) throw stopped('it needs one name for the new folder', `For example: orc new my-game --from ${named.from}`);
   const to = path.resolve(plain[0]), name = path.basename(to), from = path.join(REPO, 'starters', named.from), here = to === process.cwd(), taken = (there = []) => stopped(`${here ? 'this folder' : plain[0]} is there already and not empty${there.length ? `: it holds ${there.slice(0, 3).join(', ')}${there.length > 3 ? ` and ${there.length - 3} more` : ''}` : ''}`, 'Take an empty folder, or name one that is not there yet.');
   if (!GOOD.test(name) || /\s$/.test(plain[0])) throw stopped(`"${name}" is no good name for a folder`, FORBIDDEN);
+  if (WINDOWS && /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)) throw stopped(`Windows keeps the name "${name}" for itself`, 'Take another name.');
   const there = fs.lstatSync(to, { throwIfNoEntry: false });
   if (there?.isSymbolicLink()) throw stopped(`${plain[0]} is a link to somewhere else`, 'Name the folder itself.');
   if (there && !there.isDirectory()) throw stopped(`${plain[0]} is a file`, 'Take another name.');
@@ -145,8 +152,8 @@ export async function create(argv) {
     ({ names, version, commit } = assemble(from, stage, name));
     fs.mkdirSync(to, { recursive: true });
     // engine/ first: of two that make the same game at once, only one can move it there.
-    for (const f of ['engine', ...fs.readdirSync(stage).filter((x) => x !== 'engine')]) try { fs.renameSync(path.join(stage, f), path.join(to, f)); } catch (e) { if (['ENOTEMPTY', 'EEXIST'].includes(e.code)) throw taken(); throw e; }
-  } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+    for (const f of ['engine', ...fs.readdirSync(stage).filter((x) => x !== 'engine')]) try { move(path.join(stage, f), path.join(to, f)); } catch (e) { if (['ENOTEMPTY', 'EEXIST'].includes(e.code) || (WINDOWS && fs.existsSync(path.join(to, f)))) throw taken(); throw e; }
+  } finally { remove(stage); }
   return {
     verdict: 'pass', folder: plain[0], starter: named.from, engine: names, version, commit,
     lines: [`Made ${here ? 'the game in this folder' : plain[0]} from the starter ${named.from}, with ORC BLOOD ${version}: ${names.join(', ') || 'nothing'}.`, 'Next:', ...(here ? [] : [`  cd ${quoted(plain[0])}`]), '  read AGENTS.md there: the rules, and how to make this starter your own', `  ${me()} check        # is all well?`, `  ${me()} see          # what does it look like?`, 'To play it, a person runs this and stops it with Ctrl+C:', `  ${me()} open ${quoted(to)}`], play: `${me()} open ${quoted(to)}`,

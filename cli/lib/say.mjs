@@ -8,6 +8,7 @@
 //   unchecked  sentences: what nobody looked at. Only pass or fail need them
 import fs from 'node:fs';
 import path from 'node:path';
+import { WINDOWS } from './move.mjs';
 
 export const CODES = { pass: 0, fail: 1, void: 2 };
 
@@ -26,12 +27,35 @@ export function mayWrite(folder) {
     throw stopped(`orc may not write into ${folder} (${e.code})`, 'If an agent runs this in a sandbox, let it run orc outside of it. The folder for orc\'s tools can also be another one, if it stays there: name it in ORC_HOME, the same one every time.', 'a closed folder');
   }
 }
-export const quoted = (f) => (/^[\w./-]+$/.test(f) ? f : `'${f.replaceAll('\'', '\'\\\'\'')}'`);
+/** A path for a line that somebody copies. On Windows in the form that cmd, PowerShell and Git's bash all read. Only a $ or
+ *  a ` has none: between " both shells would put something else there, and cmd knows no '. So that one is for the shells. */
+export const quoted = (f, windows = WINDOWS) => {
+  if (windows && /[$`]/.test(f)) {
+    // Its beginning, at least ./ or C:/, stands before the ': only then PowerShell takes what is quoted in pieces for one
+    // word, as bash does.
+    const way = f.replaceAll('\\', '/'), all = /^([a-z]:|\.{0,2})\//i.test(way) ? way : `./${way}`, [plain] = /^[\w./:]+/.exec(all);
+    return `${plain}'${all.slice(plain.length).replaceAll('\'', '\'"\'"\'')}'`;
+  }
+  if (windows) return /^[\w.-]+$/.test(f) ? f : `"${f.replaceAll('\\', '/')}"`;
+  return /^[\w./-]+$/.test(f) ? f : `'${f.replaceAll('\'', '\'\\\'\'')}'`;
+};
+/** The file that an installed `orc` runs, or null: elsewhere it is a link to it. On Windows npm writes a small orc.cmd that
+ *  names it, and some that stand in for npm write one more, that names the first. */
+const behind = (found) => {
+  if (!WINDOWS) return fs.realpathSync(found);
+  for (let at = found, n = 0; n < 4 && fs.existsSync(at); n++) {
+    if (!/\.cmd$/i.test(at)) return fs.realpathSync.native(at);
+    const named = /"([^"]*orc\.(?:mjs|cmd))"/i.exec(fs.readFileSync(at, 'utf8'))?.[1].replace(/^%(?:~dp0|dp0%)/, () => `${path.dirname(at)}/`);
+    if (!named) return null;
+    at = path.resolve(named);
+  }
+  return null;
+};
 /** How this very command is called on this computer, for a line that somebody copies. */
 export function me(env = process.env) {
-  const own = fs.realpathSync(path.join(import.meta.dirname, '../orc.mjs'));
-  const found = (env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, 'orc')).find((f) => fs.existsSync(f));
-  return found && fs.realpathSync(found) === own ? 'orc' : `node ${quoted(own)}`;
+  const own = fs.realpathSync.native(path.join(import.meta.dirname, '../orc.mjs'));
+  const found = (env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, WINDOWS ? 'orc.cmd' : 'orc')).find((f) => fs.existsSync(f));
+  return found && behind(found) === own ? 'orc' : `node ${quoted(own)}`;
 }
 /** Whoever copies "Run: orc doctor" gets nowhere when no `orc` is installed. In --json it stays the short name. */
 const callable = (fix) => fix?.replace(/: orc (?=[a-z])/g, () => `: ${me()} `);

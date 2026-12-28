@@ -33,10 +33,15 @@ For those who change the engine: whoever changes something that a game notices w
 - With a film, `focus` and `open` make what is nearer or farther soft and `shutter` draws out what moves, from effort 1 on.
 - `focus: 0.0` in `kit.Film` is sharp on what is in the middle of the picture.
 - `?pace` in the address shows the readout from the start. For the size of the light to stand in it, add this line to `game/web.blood` (new games have it): `@export("orc_sharp") pub fn orc_sharp(h: u64, mut out: [f32]) -> u32 { plain.sharp<Play>(h, mut out) }`
+- `orc` runs on Windows 10 and 11 (x86-64), with the same commands. It is tried on one computer with Windows 11, where Slipstream has also been played in Brave. Its tools lie in `%LOCALAPPDATA%\orc-blood`.
+- A new game has a `.gitattributes`, so that Git on Windows leaves every file as it is. A folder that has one already counts as not empty for `orc new`. In an older game that is also worked on with Windows, write the two lines `* text=auto eol=lf` and `/engine/** -text` into that file.
 
 ### Mended
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.
 - A model with a normal picture could show bright and black blotches where a lamp only grazed it: there its own shape decides now, not the picture.
+- `orc check` says it when Git changed the ends of the lines in `engine/`, once for all files, and no longer calls each of them changed by hand.
+- `orc publish` also finds the folder of somebody whose name has letters beyond a to z.
+- `orc new` takes a `.GITIGNORE` in capitals for what it is on Windows and most Macs, the same file as `.gitignore`, and doesn't write over it.
 
 ## 0.1.0 (2026-12-27)
 

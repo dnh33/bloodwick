@@ -7,6 +7,7 @@ import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
 import { cameras } from '../lib/see.mjs';
 import { game, says } from './kit.mjs';
+import { APART, WINDOWS, importable, interrupt } from './windows.mjs';
 
 const g = game(({ write }) => {
   write('plays/smudge.play', 'wait 5\ntap smudge\nwait 5\n');
@@ -138,9 +139,9 @@ async function played(film) {
 }
 /** Begins orc see in a group of its own, sends `signal` as soon as `when` says so, and gives what it said until then. */
 const ended = (args, signal, when, whole) => new Promise((done) => {
-  const c = spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'see', ...args], { cwd: g.at, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  const c = spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'see', ...args], { cwd: g.at, stdio: ['ignore', 'pipe', 'pipe'], ...(WINDOWS ? APART : { detached: true }) });
   let out = '', err = '', sent = false;
-  const look = setInterval(() => { if (!sent && when(err)) { sent = true; if (whole) process.kill(-c.pid, signal); else c.kill(signal); } }, 20);
+  const look = setInterval(() => { if (!sent && when(err)) { sent = true; if (WINDOWS) { if (signal === 'SIGKILL') c.kill(); else interrupt(c).catch(() => {}); } else if (whole) process.kill(-c.pid, signal); else c.kill(signal); } }, 20);
   c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
   c.on('close', (code) => { clearInterval(look); done({ code, out, err }); });
 });
@@ -198,7 +199,7 @@ test('a black picture under words is still a finding, and so is a strip that beg
 
 test('without a browser it says so and ends', async () => {
   const { spawnSync } = await import('node:child_process'), path = await import('node:path');
-  const text = `import { Stage } from ${JSON.stringify(path.join(import.meta.dirname, '../lib/stage.mjs'))}; await Stage.open('.', new Uint8Array(0), { width: 64, height: 64 }).catch((e) => console.log(e.name));`;
+  const text = `import { Stage } from ${importable(path.join(import.meta.dirname, '../lib/stage.mjs'))}; await Stage.open('.', new Uint8Array(0), { width: 64, height: 64 }).catch((e) => console.log(e.name));`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', text], { encoding: 'utf8', timeout: 10000, env: { ...process.env, ORC_HOME: g.at } });
   assert.equal(r.signal, null, 'it ended by itself');
   assert.equal(r.stdout, 'Stopped\n');

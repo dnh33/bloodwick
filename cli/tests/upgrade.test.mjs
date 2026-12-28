@@ -11,6 +11,7 @@ import { PARTS, wrong } from '../lib/tools.mjs';
 import { workspaceFor } from '../lib/upgrade.mjs';
 import { engine } from './engines.mjs';
 import { says } from './kit.mjs';
+import { WINDOWS, link } from './windows.mjs';
 
 const tools = Object.keys(PARTS).some((p) => wrong(p)) ? { skip: 'the tools are not here: orc doctor --install' } : {};
 const KIT = 'namespace kit\n/// How far a step goes, by a number.\npub fn pace() -> f32 { 1.0 / 16.0 }\npub fn slow() -> f32 { 0.01 }\n';
@@ -80,7 +81,7 @@ test('it refuses with 2: an engine changed by hand, a newer or unknown one, a pa
     fs.writeFileSync(e.in('gone', 'game/package.blood'), e.read('gone', 'game/package.blood').replace('{ name: "kit" }', '{ name: "kit" }, Dep { name: "voxels" }'));
     await refuses('gone', /package\.blood/, /needs the package voxels/);
     fs.renameSync(e.in('link', 'engine'), e.in('.', 'elsewhere'));
-    fs.symlinkSync(e.in('.', 'elsewhere'), e.in('link', 'engine'));
+    link(e.in('.', 'elsewhere'), e.in('link', 'engine'));
     await refuses('link', /engine/, /is a link/);
     for (const a of [['--keep'], ['--back', '--yes'], ['--back'], ['there']]) assert.equal((await e.orc('hand', ['upgrade', ...a])).code, 2, String(a));
   } finally { e.end(); }
@@ -111,6 +112,13 @@ test('a record with folders and open patches: only these are compared, a patch b
     assert.match(odd({ patches: [brings, gone] })[0], /took this file away, and it is there/);
     fs.rmSync(file('kit/kit.blood'));
     assert.deepEqual(odd({ patches: [brings, gone] }), []);
+
+    // Git on Windows: one finding for all of them, with its cause, and never for a real change.
+    fs.writeFileSync(file('kit/kit.blood'), text.replaceAll('\n', '\r\n'));
+    assert.deepEqual(odd({ patches: [brings] }).map((l) => /ends of the lines/.test(l)), [true]);
+    fs.writeFileSync(file('kit/kit.blood'), `${text}// mine\n`.replaceAll('\n', '\r\n'));
+    assert.match(odd({ patches: [brings] })[0], /changed by hand/);
+    fs.rmSync(file('kit/kit.blood'));
 
     e.release({ version: '0.2.0', kit: KIT });
     for (const more of [{ folders: ['kit'] }, { patches: [brings, gone] }]) {
@@ -192,7 +200,7 @@ test('killed before any step of its work: the old engine or the new one, never a
     const killer = e.in('.', 'killer.mjs');
     fs.writeFileSync(killer, `import fs from 'node:fs';
 let n = Number(process.env.KILL_AT);
-for (const name of ['renameSync', 'rmSync', 'writeFileSync']) { const f = fs[name]; fs[name] = (...a) => { if (/upgrade|\\/engine$|AGENTS\\.md/.test(a.slice(0, 2).join(' ')) && n-- === 0) process.kill(process.pid, 'SIGKILL'); return f(...a); }; }\n`);
+for (const name of ['renameSync', 'rmSync', 'writeFileSync']) { const f = fs[name]; fs[name] = (...a) => { if (/upgrade|\\/engine$|AGENTS\\.md/.test(a.slice(0, 2).join(' ').replaceAll('\\\\', '/')) && n-- === 0) process.kill(process.pid, 'SIGKILL'); return f(...a); }; }\n`);
     const orc = (name, args, at) => e.orc(name, args, { KILL_AT: String(at), NODE_OPTIONS: `--import=${pathToFileURL(killer)}` });
     const kills = async (from, args, ends, sound) => {
       let n = 0;
@@ -200,7 +208,7 @@ for (const name of ['renameSync', 'rmSync', 'writeFileSync']) { const f = fs[nam
         const name = `${args.length}-${n}`;
         e.copy(from, name);
         const r = await orc(name, ['upgrade', ...args], n);
-        if (r.signal !== 'SIGKILL') { ends(r); return n; }
+        if (WINDOWS ? r.json : r.signal !== 'SIGKILL') { ends(r); return n; }
         if (args.includes('--yes') && JSON.parse(fs.readFileSync(e.in(name, '.orc/before-upgrade/state.json'), { encoding: 'utf8', flag: 'a+' }) || '{}').state === 'checking') return n;
         // Any command that looks for the game says it; this one needs no compiler.
         const seen = JSON.stringify(e.all(name)), next = (await e.orc(name, ['play', '--forget', 'none'])).json.problems[0], told = /broken off halfway/.test(next.what);

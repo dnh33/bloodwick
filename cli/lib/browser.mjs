@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { stopped } from './say.mjs';
-import { PARTS, folderOf, pins, programOf, systemName, wrong } from './tools.mjs';
+import { PARTS, SYSTEMS, folderOf, pins, programOf, systemName, wrong } from './tools.mjs';
 
 export const CLI = path.join(import.meta.dirname, '..');
 const FLAGS = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--force-color-profile=srgb', '--disable-lcd-text',
@@ -26,7 +26,7 @@ export function bringsLibrary(library, has = (f) => fs.existsSync(f)) {
 
 /** `ownEnd`: whoever calls it ends the browser itself after Ctrl+C or a kill, and has something to save before. */
 export async function launch({ ownEnd = false } = {}) {
-  if (!pins) throw stopped(`orc knows no browser for ${systemName}`, 'Use Linux on x86-64 or a Mac with Apple silicon.', 'system');
+  if (!pins) throw stopped(`orc knows no browser for ${systemName}`, SYSTEMS, 'system');
   for (const part of ['playwright', 'browser']) { const w = wrong(part); if (w) throw stopped(`${PARTS[part].name} ${w}`, 'Run: orc doctor --install', part); }
   let chromium;
   try { ({ chromium } = await import(pathToFileURL(path.join(folderOf('playwright'), 'index.mjs')).href)); } catch (e) { throw stopped(`Playwright can't be read: ${e.message.split('\n')[0]}`, ANEW, 'playwright'); }

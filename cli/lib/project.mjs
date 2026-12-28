@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Game, lacks } from '../web/game.js';
 import { wholeGame } from './aside.mjs';
 import { inLine } from './line.mjs';
+import { move } from './move.mjs';
 import { stopped, tell } from './say.mjs';
 import { HOME, folderOf, runBlood } from './tools.mjs';
 
@@ -46,7 +47,9 @@ function fixFor(code) {
   if (!fixes) {
     fixes = new Map();
     try {
-      for (const l of fs.readFileSync(path.join(folderOf('blood'), 'share/skill/references/errors.md'), 'utf8').split('\n')) {
+      // Blood's archive for Windows is laid out a little differently.
+      const at = ['share/skill', 'share/blood/skill'].map((d) => path.join(folderOf('blood'), d, 'references/errors.md')).find((f) => fs.existsSync(f));
+      for (const l of fs.readFileSync(at, 'utf8').split(/\r?\n/)) {
         const m = /^\| `(\w+)` \| (.*) \| (.*) \|$/.exec(l);
         if (m) fixes.set(m[1], m[3]);
       }
@@ -96,7 +99,7 @@ export async function build(game) {
   await bringPackages(game);
   const r = await runBlood(['--json', '--all-errors', 'build', 'game', '--release', '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '-o', next], { cwd: game, wasm: true });
   if (r.code !== 0 || !fs.existsSync(next)) return { problems: fromBlood(game, { ...r, code: r.code || 1 }) };
-  fs.renameSync(next, file);
+  move(next, file);
   const bytes = fs.readFileSync(file), module = new WebAssembly.Module(bytes);
   const wrong = lacks(module).map((w) => ({ ...w, where: 'game/web.blood' }));
   return wrong.length ? { problems: wrong, bytes } : { module, bytes, problems: [] };
@@ -150,4 +153,4 @@ export const asProblem = (e, where) => ({ what: e.message, fix: e.fix ?? 'Look a
 export const isGameError = (e) => e?.name === 'GameError';
 
 export const newGame = (module, play) => new Game(module, { seed: play.seed, level: play.level });
-export const sum = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+export const sum = (bytes, letters) => crypto.createHash('sha256').update(bytes, letters).digest('hex');

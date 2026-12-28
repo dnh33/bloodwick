@@ -7,7 +7,7 @@ import { launch } from './browser.mjs';
 import { inLine } from './line.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { engine, inWords } from './version.mjs';
-import { BLOOD, HOME, PARTS, bringAll, installs, llvmTogether, pins, runBlood, systemClang, systemName, wrong } from './tools.mjs';
+import { BLOOD, HOME, PARTS, SYSTEMS, bringAll, installs, llvmTogether, pins, runBlood, systemClang, systemName, wrong } from './tools.mjs';
 
 export const help = `orc doctor [--install [--again]] [--json]
   What is missing on this computer. --install brings everything that orc can bring by itself, and anew what is damaged:
@@ -81,7 +81,7 @@ export async function doctor(argv) {
   };
   const answer = () => ({ verdict: problems.length ? 'fail' : 'pass', checks, tools: HOME, problems, lines: [...checks.filter((c) => c.ok || !c.needed).map((c) => `${c.ok ? 'ok     ' : 'without'}  ${c.name}: ${c.what}`), `Everything lies in ${HOME}`] });
   add('orc', true, inWords(engine()));
-  add('system', !!pins, pins ? systemName : `orc has no pinned tools for ${systemName}`, 'Use Linux on x86-64 or a Mac with Apple silicon.');
+  add('system', !!pins, pins ? systemName : `orc has no pinned tools for ${systemName}`, SYSTEMS);
   const node = Number(process.versions.node.split('.')[0]);
   add('node', node >= 22, `Node ${process.versions.node}${node >= 22 ? '' : ', and orc needs 22 or newer'}`, 'Install a newer Node: https://nodejs.org');
   if (problems.length) return answer();      // nothing is fetched for a computer it can't work on

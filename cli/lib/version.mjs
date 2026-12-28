@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLI } from './browser.mjs';
+import { program } from './find.mjs';
 import { BLOOD } from './tools.mjs';
 
 export const REPO = process.env.ORC_REPO ? path.resolve(process.env.ORC_REPO) : path.join(CLI, '..');
@@ -11,9 +12,9 @@ const number = [REPO, path.join(CLI, '..')].map((r) => path.join(r, 'cli/package
 export const VERSION = JSON.parse(fs.readFileSync(number, 'utf8')).version;
 
 /** Git in the engine's own folder: its answer, or null when it says no or isn't on this computer. */
-const git = (...args) => { const r = spawnSync('git', ['-C', REPO, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 }); return r.status === 0 ? r.stdout.trim() : null; };
+const git = (...args) => { const r = spawnSync(program('git'), ['-C', REPO, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 }); return r.status === 0 ? r.stdout.trim() : null; };
 /** Whether the engine's folder is a checkout: not one unpacked from a .zip, also when that lies in somebody else's repository. */
-const isRepo = () => { const top = git('rev-parse', '--show-toplevel'); return top !== null && fs.realpathSync(top) === fs.realpathSync(REPO); };
+const isRepo = () => { const top = git('rev-parse', '--show-toplevel'); return top !== null && fs.realpathSync.native(top) === fs.realpathSync.native(REPO); };
 
 /** [0, 2, 0] of "0.2.0", or null. No other form is used here: no -beta, no +build. */
 export const numbers = (v) => /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(v ?? '')?.slice(1).map(Number) ?? null;

@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { faults } from '../lib/check.mjs';
+import { WINDOWS, below, link } from './windows.mjs';
 
 const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-new-')), repo = path.join(at, 'engine'), put = (f, t) => { fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true }); fs.writeFileSync(path.join(repo, f), t); };
 after(() => fs.rmSync(at, { recursive: true }));
@@ -41,8 +43,8 @@ test('a new game has the starter, the packages it needs and theirs, sums and AGE
   const { code, json } = orc('my-game', '--from', 'tiny'), read = (f) => fs.readFileSync(path.join(at, 'my-game', f), 'utf8');
   assert.equal(code, 0, JSON.stringify(json));
   assert.deepEqual(json.engine, ['kit', 'plain']);
-  const all = fs.readdirSync(path.join(at, 'my-game'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(path.join(at, 'my-game'), path.join(e.parentPath, e.name))).sort();
-  assert.deepEqual(all, ['.gitignore', 'AGENTS.md', 'CLAUDE.md', 'CREDITS.md', 'GEMINI.md', 'engine/LICENSE-APACHE', 'engine/LICENSE-MIT', 'engine/THIRD-PARTY-NOTICES.md', 'engine/cli/CONTRACT.md', 'engine/docs/blood.md', 'engine/docs/first-page.md', 'engine/kit/README.md', 'engine/kit/example/game/package.blood', 'engine/kit/package.blood', 'engine/kit/vec.blood', 'engine/plain/a.wgsl', 'engine/plain/package.blood', 'engine/sums.json', 'game/package.blood', 'plays/win.play', 'workspace.blood']);
+  const all = fs.readdirSync(path.join(at, 'my-game'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => below(path.join(at, 'my-game'), path.join(e.parentPath, e.name))).sort();
+  assert.deepEqual(all, ['.gitattributes', '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'CREDITS.md', 'GEMINI.md', 'engine/LICENSE-APACHE', 'engine/LICENSE-MIT', 'engine/THIRD-PARTY-NOTICES.md', 'engine/cli/CONTRACT.md', 'engine/docs/blood.md', 'engine/docs/first-page.md', 'engine/kit/README.md', 'engine/kit/example/game/package.blood', 'engine/kit/package.blood', 'engine/kit/vec.blood', 'engine/plain/a.wgsl', 'engine/plain/package.blood', 'engine/sums.json', 'game/package.blood', 'plays/win.play', 'workspace.blood']);
   assert.match(read('workspace.blood'), /members: \["game", "engine\/kit", "engine\/plain"\]/);
   assert.match(read('AGENTS.md'), /^# my-game: for agents/);
   assert.deepEqual([read('CLAUDE.md'), read('GEMINI.md')], ['@AGENTS.md\n', '@./AGENTS.md\n']);
@@ -50,7 +52,7 @@ test('a new game has the starter, the packages it needs and theirs, sums and AGE
   assert.equal(read('engine/kit/README.md').trim(), '# Kit\n\nSee `engine/plain` and `engine/sun`.');
   // What to do next works as it stands there, also when orc isn't on the PATH, and reading comes first.
   const said = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', 'said', '--from', 'tiny'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_REPO: repo, PATH: path.dirname(process.execPath) } }).stdout;
-  assert.match(said, /Next:\n  cd said\n  read AGENTS\.md there[^\n]*\n  \S.*orc(?:\.mjs)?'? check /, said);
+  assert.match(said, /Next:\n  cd said\n  read AGENTS\.md there[^\n]*\n  \S.*orc(?:\.mjs)?['"]? check /, said);
 });
 
 test('credits: whose the starter is stays, whose the game is nobody guesses', () => {
@@ -94,11 +96,11 @@ test('a path is taken as it is said, an odd name and a link are not, and nothing
   assert.equal(orc('deep/er/game', '--from', 'tiny').code, 0);
   assert.deepEqual(fs.readdirSync(path.join(at, 'deep/er')), ['game']);
   fs.mkdirSync(path.join(at, 'real'));
-  fs.symlinkSync(path.join(at, 'real'), path.join(at, 'link'));
+  link(path.join(at, 'real'), path.join(at, 'link'));
   for (const [name, what] of [['link', /is a link/], ['my game ', /no good name/], [' x', /no good name/], ['a/..', /not empty|no good name/]]) { const r = orc(name, '--from', 'tiny'); assert.equal(r.code, 2, name); assert.match(r.json.problems[0].what, what); }
   assert.deepEqual(fs.readdirSync(path.join(at, 'real')), []);
   const text = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', 'my space', '--from', 'tiny'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_REPO: repo } }).stdout;
-  assert.match(text, /cd 'my space'/);
+  assert.match(text, WINDOWS ? /cd "my space"/ : /cd 'my space'/);
   fs.mkdirSync(path.join(at, 'inside'));
   const here = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', '.', '--from', 'tiny'], { cwd: path.join(at, 'inside'), encoding: 'utf8', env: { ...process.env, ORC_REPO: repo } }).stdout;
   assert.match(here, /^Made the game in this folder from the starter tiny/);
@@ -112,9 +114,11 @@ test('hidden things of an agent or a Mac are not in the way and stay; what a new
   for (const f of ['.claude/settings.local.json', '.DS_Store', '.git/HEAD']) assert.equal(fs.readFileSync(path.join(to, f), 'utf8'), 'mine');
   assert.ok(fs.existsSync(path.join(to, 'game/package.blood')));
   in_('ignores', ['.gitignore']);
+  in_('shouts', ['.GITATTRIBUTES']);
   in_('filled', ['a.txt', 'b.txt', 'c.txt', 'd.txt']);
-  for (const [name, what] of [['ignores', /not empty: it holds \.gitignore$/], ['filled', /it holds a\.txt, b\.txt, c\.txt and 1 more/]]) { const r = orc(name, '--from', 'tiny'); assert.equal(r.code, 2); assert.match(r.json.problems[0].what, what); }
+  for (const [name, what] of [['ignores', /not empty: it holds \.gitignore$/], ['shouts', /it holds \.GITATTRIBUTES$/], ['filled', /it holds a\.txt, b\.txt, c\.txt and 1 more/]]) { const r = orc(name, '--from', 'tiny'); assert.equal(r.code, 2); assert.match(r.json.problems[0].what, what); }
   assert.equal(fs.readFileSync(path.join(at, 'ignores/.gitignore'), 'utf8'), 'mine');
+  assert.equal(fs.readFileSync(path.join(at, 'shouts/.GITATTRIBUTES'), 'utf8'), 'mine');
 });
 
 test('a folder may be called in any language', () => {
@@ -122,10 +126,46 @@ test('a folder may be called in any language', () => {
   for (const name of ['a\nb', '-x', 'x.', 'a"b', 'a$b']) assert.equal(orc(name, '--from', 'tiny').code, 2, name);
 });
 
+test('names that Windows keeps for itself', { skip: !WINDOWS }, () => {
+  for (const name of ['con', 'NUL', 'com1', 'aux.game']) { const r = orc(name, '--from', 'tiny'); assert.equal(r.code, 2, name); assert.match(r.json.problems[0].what, /for itself/); }
+});
+
+test('Git on Windows leaves a new game as it is, to the byte', () => {
+  assert.equal(orc('kept', '--from', 'tiny').code, 0);
+  const git = (...a) => { const r = spawnSync('git', ['-c', 'core.autocrlf=true', '-c', 'core.safecrlf=false', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'user.name=test', '-c', 'user.email=test@example.com', ...a], { cwd: at, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
+  git('init', '-q', 'kept');
+  git('-C', 'kept', 'add', '-A');
+  git('-C', 'kept', 'commit', '-q', '-m', 'x');
+  git('clone', '-q', 'kept', 'cloned');
+  for (const f of ['AGENTS.md', 'engine/kit/vec.blood', 'engine/kit/README.md', 'plays/win.play']) assert.ok(fs.readFileSync(path.join(at, 'kept', f)).equals(fs.readFileSync(path.join(at, 'cloned', f))), f);
+});
+
+test('an older game whose line ends Git changed: what orc check says mends it, and nothing of one\'s own is lost', () => {
+  assert.equal(orc('older', '--from', 'tiny').code, 0);
+  const git = (...a) => { const r = spawnSync('git', ['-c', 'core.autocrlf=true', '-c', 'core.safecrlf=false', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'user.name=test', '-c', 'user.email=test@example.com', ...a], { cwd: at, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
+  fs.rmSync(path.join(at, 'older/.gitattributes'));
+  git('init', '-q', 'older');
+  git('-C', 'older', 'add', '-A');
+  git('-C', 'older', 'commit', '-q', '-m', 'x');
+  git('clone', '-q', 'older', 'bent');
+  const its = (...f) => path.join(at, 'bent', ...f), odd = () => faults(its(), JSON.parse(fs.readFileSync(its('engine/sums.json'), 'utf8')));
+  fs.mkdirSync(its('engine/view'));
+  fs.writeFileSync(its('engine/view/own.blood'), 'mine');
+  const { what, fix } = odd()[0];
+  assert.match(what, /Git changed the ends of the lines/);
+  assert.match(fix, /Write the line "\/engine\/\*\* -text" into \.gitattributes .* move the folder engine to \.orc\/engine-before .*: git checkout -- engine\./);
+  fs.writeFileSync(its('.gitattributes'), '/engine/** -text\n');
+  fs.mkdirSync(its('.orc'), { recursive: true });
+  fs.renameSync(its('engine'), its('.orc/engine-before'));
+  git('-C', 'bent', 'checkout', '--', 'engine');
+  assert.deepEqual(odd(), []);
+  assert.equal(fs.readFileSync(its('.orc/engine-before/view/own.blood'), 'utf8'), 'mine');
+});
+
 test('five at once make one game, whole', async () => {
   const codes = await Promise.all(Array.from({ length: 5 }, () => new Promise((done) => { spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', 'same', '--from', 'tiny'], { cwd: at, stdio: 'ignore', env: { ...process.env, ORC_REPO: repo } }).on('close', done); })));
   assert.deepEqual(codes.sort(), [0, 2, 2, 2, 2]);
-  assert.deepEqual(fs.readdirSync(path.join(at, 'same')).sort(), ['.gitignore', 'AGENTS.md', 'CLAUDE.md', 'CREDITS.md', 'GEMINI.md', 'engine', 'game', 'plays', 'workspace.blood']);
+  assert.deepEqual(fs.readdirSync(path.join(at, 'same')).sort(), ['.gitattributes', '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'CREDITS.md', 'GEMINI.md', 'engine', 'game', 'plays', 'workspace.blood']);
   assert.ok(!fs.readdirSync(at).some((f) => f.startsWith('.same')));
 });
 

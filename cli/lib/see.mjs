@@ -4,6 +4,7 @@ import path from 'node:path';
 import { STEPS } from '../web/game.js';
 import { LEVELS, longest, steps as readSteps } from '../web/play.js';
 import { inLine } from './line.mjs';
+import { move } from './move.mjs';
 import { badLines, loadPlay } from './play.mjs';
 import { build, findGame, short } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
@@ -152,7 +153,7 @@ async function look(stage, { game, play, eyes, width, height, count, film, plain
     const reel = film ? await stage.film({ width, height, rate: STEPS / 2 }) : null, coded = [], all = Math.floor((most - begin) / 2) + 1;
     // The film so far lies there whole at any time: a kill that nobody can hear leaves it, too.
     let kept = 0, saved = 0, halted = false;
-    const save = () => { fs.writeFileSync(`${file}.new`, webm(coded, { width, height, long: coded.length * 2000 / STEPS })); fs.renameSync(`${file}.new`, file); [kept, saved] = [coded.length, performance.now()]; };
+    const save = () => { fs.writeFileSync(`${file}.new`, webm(coded, { width, height, long: coded.length * 2000 / STEPS })); move(`${file}.new`, file); [kept, saved] = [coded.length, performance.now()]; };
     const cut = film && new Promise((done) => { ended(() => { if (coded.length) save(); halted = true; done('cut'); }); });
     let whole = most, expected = null;
     if (count && play) {

@@ -3,7 +3,7 @@
 The one command of ORC BLOOD. It is written in Node, without packages. It brings what it works with itself: Blood, clang and the linker, and Playwright with Chrome's build without a window, which draws in software.
 
 ```sh
-node cli/orc.mjs doctor --install    # once: 470 MB to fetch, about 850 MB on the disk after the first game
+node cli/orc.mjs doctor --install    # once: 470 MB to fetch, about 850 MB on the disk after the first game (Windows: 940 MB and 1.2 GB)
 npm install -g ./cli                # once, if you like: then it is just `orc`; keep this folder
 orc help
 ```
@@ -21,7 +21,9 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 | `web/` | The page of every game, and what plays its drawing commands. `game.js` and `play.js` run in Node too |
 | `tests/` | `npm test --prefix cli`; `tests/fresh.sh` tries everything on a bare Linux |
 
-Everything it brings, and everything it keeps, lies in one folder: `~/.local/share/orc-blood`, or what `ORC_HOME` names. Each part is one file from its maker, pinned by SHA-256 in `lib/tools.mjs`. To be rid of it, delete that folder. Linux on x86-64 and Macs with Apple silicon.
+Everything it brings, and everything it keeps, lies in one folder: `~/.local/share/orc-blood`, on Windows `%LOCALAPPDATA%\orc-blood`, or what `ORC_HOME` names. Each part is one file from its maker, pinned by SHA-256 in `lib/tools.mjs`. To be rid of it, delete that folder. Linux on x86-64, Macs with Apple silicon, and Windows on x86-64.
+
+On Windows a game's own unit tests need two things that `orc` doesn't bring: clang 16 or newer (`winget install LLVM.LLVM`) and "Desktop development with C++" from Visual Studio's installer. All else works without them. `lib/move.mjs` says what is different there with files that several programs use, and `tests/windows.mjs` what a test has to do differently.
 
 ## A slow computer
 

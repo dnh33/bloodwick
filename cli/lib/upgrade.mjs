@@ -5,6 +5,7 @@ import path from 'node:path';
 import { ASIDE, asideState, put, setAside } from './aside.mjs';
 import { faults, fits, judge } from './check.mjs';
 import { inLine } from './line.mjs';
+import { move, remove } from './move.mjs';
 import { ENTRY, record, textsFor } from './new.mjs';
 import { findGame, sum } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
@@ -24,7 +25,6 @@ orc upgrade --back
 
 const NEXT = '.orc/upgrade';
 const readIf = (file) => { try { return fs.readFileSync(file); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
-const remove = (at) => fs.rmSync(at, { recursive: true, force: true });
 const refused = (problems) => ({ verdict: 'void', problems, lines: ['Nothing was changed.'] });
 
 /** workspace.blood with this Blood and these packages of the engine. The rest of it stays as it is. */
@@ -87,8 +87,8 @@ function goBack(game) {
   setAside(game, { ...state, state: 'swapping', pid: process.pid, mine });
   if (fs.existsSync(path.join(at, 'engine'))) {
     fs.mkdirSync(path.join(game, NEXT), { recursive: true });
-    if (fs.existsSync(now)) { remove(path.join(game, AWAY)); fs.renameSync(now, path.join(game, AWAY)); }
-    fs.renameSync(path.join(at, 'engine'), now);
+    if (fs.existsSync(now)) { remove(path.join(game, AWAY)); move(now, path.join(game, AWAY)); }
+    move(path.join(at, 'engine'), now);
   }
   for (const [f, { was, is }] of Object.entries(state.small)) {
     const here = readIf(path.join(game, f)), old = readIf(path.join(at, 'small', f));
@@ -117,8 +117,8 @@ function swap(game, { fit, had, small, aside, record: about }) {
   }
   const say = (s) => setAside(game, { ...state, state: s });
   say('swapping');
-  fs.renameSync(path.join(game, 'engine'), path.join(at, 'engine'));
-  fs.renameSync(path.join(next, 'engine'), path.join(game, 'engine'));
+  move(path.join(game, 'engine'), path.join(at, 'engine'));
+  move(path.join(next, 'engine'), path.join(game, 'engine'));
   for (const [f, bytes] of Object.entries(small)) put(game, f, bytes);
   say('checking');
   return say;

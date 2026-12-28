@@ -11,8 +11,9 @@ import { after, before, test } from 'node:test';
 import zlib from 'node:zlib';
 import { bringsLibrary } from '../lib/browser.mjs';
 import { inLine } from '../lib/line.mjs';
-import { PARTS, bloodEnv, fetchPart, installs, judgeLlvm, pins, sweep, wrongWith } from '../lib/tools.mjs';
+import { PARTS, TAR, bloodEnv, fetchPart, installs, judgeLlvm, pins, sweep, wrongWith } from '../lib/tools.mjs';
 import { unzip } from '../lib/unzip.mjs';
+import { WINDOWS, importable, link } from './windows.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-tools-')), ORC = path.join(import.meta.dirname, '../orc.mjs');
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -33,16 +34,16 @@ const problem = (r, where) => r.json.problems.find((p) => p.where.startsWith(whe
 
 test('doctor: empty, cut, missing and forbidden programs are each a finding with its part, never a crash', () => {
   const at = home(), file = (part, f) => path.join(at, PARTS[part].folder, f);
-  fs.writeFileSync(file('blood', 'blood'), '');
-  fs.rmSync(file('llvm', 'bin/clang'));
+  fs.writeFileSync(file('blood', PARTS.blood.programs[0]), '');
+  fs.rmSync(file('llvm', PARTS.llvm.programs[0]));
   fs.writeFileSync(file('playwright', 'package.json'), '{"na');
-  fs.chmodSync(file('browser', 'chrome-headless-shell'), 0o644);
+  fs.chmodSync(file('browser', PARTS.browser.programs[0]), 0o644);
   const r = doctor(at);
   assert.equal(r.code, 1);
-  assert.match(problem(r, 'blood').what, /damaged: blood has 0 bytes/);
-  assert.match(problem(r, 'llvm').what, /damaged: bin\/clang is gone/);
+  assert.match(problem(r, 'blood').what, /damaged: (blood|bin\/blood\.exe) has 0 bytes/);
+  assert.match(problem(r, 'llvm').what, /damaged: bin\/clang(\.exe)? is gone/);
   assert.match(problem(r, 'playwright').what, /damaged: package\.json/);
-  assert.match(problem(r, 'browser').what, /may not be run/);
+  if (!WINDOWS) assert.match(problem(r, 'browser').what, /may not be run/);      // there a file has no such mark
   for (const p of r.json.problems) assert.equal(p.fix, 'Run: orc doctor --install');
 });
 
@@ -75,7 +76,7 @@ test('clang and wasm-ld: an older linker, a clang without WebAssembly, and what 
   assert.match(judgeLlvm({ clang: 'clang version 23.1.6', ld: '', targets }), /wasm-ld doesn't say/);
 });
 
-test('the way out is a command of this computer', { skip: process.platform === 'darwin' }, () => {
+test('the way out is a command of this computer', { skip: process.platform !== 'linux' }, () => {
   const only = (f) => (x) => x === f;
   assert.equal(installs('clang', only('/usr/bin/apt-get')), 'sudo apt-get install -y clang');
   assert.equal(installs('clang', only('/usr/bin/dnf')), 'sudo dnf install clang');
@@ -90,7 +91,7 @@ const packed = (() => {
   fs.mkdirSync(path.join(top, 'bin'), { recursive: true });
   fs.writeFileSync(path.join(top, 'bin/tool'), '#!/bin/sh\necho works\n', { mode: 0o755 });
   fs.writeFileSync(path.join(top, 'more'), crypto.randomBytes(200000));
-  spawnSync('tar', ['-czf', path.join(at, 'p.tar.gz'), '-C', at, 'tool-1']);
+  spawnSync(TAR, ['-czf', path.join(at, 'p.tar.gz'), '-C', at, 'tool-1']);
   return fs.readFileSync(path.join(at, 'p.tar.gz'));
 })();
 const sha = crypto.createHash('sha256').update(packed).digest('hex'), PART = { name: 'Tool 1', size: 'small', programs: ['bin/tool'], wanted: (f) => f.slice(f.indexOf('/') + 1) || null };
@@ -105,10 +106,12 @@ const quiet = () => {}, piece = `.part-${sha.slice(0, 16)}`;
 test('a folder that may not be written to: said in plain words, and nothing is orc\'s fault', { skip: process.getuid?.() === 0 }, async () => {
   const at = temp(), locked = path.join(at, 'locked');
   fs.mkdirSync(locked, { mode: 0o555 });
+  // For everybody: no new files (WD) and no new folders (AD) in it.
+  if (WINDOWS) assert.equal(spawnSync('icacls', [locked, '/deny', '*S-1-1-0:(WD,AD)']).status, 0);
   for (const home of [locked, path.join(locked, 'below')]) {
     const r = spawnSync(process.execPath, [ORC, 'doctor', '--install', '--json'], { encoding: 'utf8', env: { ...process.env, ORC_HOME: home } }), [p] = JSON.parse(r.stdout).problems;
     assert.equal(r.status, 2);
-    assert.match(p.what, /orc may not write into .*locked.* \(EACCES\)/);
+    assert.match(p.what, /orc may not write into .*locked.* \((EACCES|EPERM)\)/);
     assert.match(p.fix, /sandbox.*ORC_HOME/);
     assert.equal(r.stderr, '');
   }
@@ -130,7 +133,7 @@ test('fetching: what comes whole is there, and what doesn\'t leaves nothing behi
   assert.equal(wrongWith(to, PART, sha), null);
   assert.equal(told[0], 'fetching Tool 1, small');
   assert.ok(told.length > 1 && told.slice(1).every((l) => /^ {2}Tool 1: \d+%$/.test(l)), 'four come at once, so each line says which it speaks of');
-  assert.equal(spawnSync(path.join(to, 'bin/tool'), { encoding: 'utf8' }).stdout, 'works\n');
+  if (!WINDOWS) assert.equal(spawnSync(path.join(to, 'bin/tool'), { encoding: 'utf8' }).stdout, 'works\n');
   assert.match(wrongWith(to, PART, 'other'), /another version/);
   fs.writeFileSync(path.join(to, 'more'), 'cut');
   assert.match(wrongWith(to, PART, sha), /damaged: more/);
@@ -189,11 +192,11 @@ test('of a link the sweep takes the link and never what it leads to', () => {
   const at = temp(), far = temp();
   fs.mkdirSync(path.join(far, 'folder'));
   for (const f of ['folder/mine', 'file']) fs.writeFileSync(path.join(far, f), 'mine');
-  fs.symlinkSync(path.join(far, 'folder'), path.join(at, '.new-link'));
-  fs.symlinkSync(path.join(far, 'file'), path.join(at, '.part-0123456789abcdef'));
+  link(path.join(far, 'folder'), path.join(at, '.new-link'));
+  link(path.join(far, 'file'), path.join(at, '.part-0123456789abcdef'));
   fs.mkdirSync(path.join(at, '.new-old/out'), { recursive: true });
-  fs.symlinkSync(path.join(far, 'folder'), path.join(at, '.new-old/out/folder'));
-  fs.symlinkSync(path.join(far, 'file'), path.join(at, '.new-old/file'));
+  link(path.join(far, 'folder'), path.join(at, '.new-old/out/folder'));
+  link(path.join(far, 'file'), path.join(at, '.new-old/file'));
   for (const f of fs.readdirSync(at)) old(path.join(at, f));
   sweep(at, [sha]);
   assert.deepEqual(fs.readdirSync(at), []);
@@ -204,9 +207,9 @@ test('doctor --install clears nothing while another install is in line, never be
   const at = home(), outside = temp(), keep = path.join(outside, 'keep'), left = ['.new-old', '.new-link', '.part-0123456789abcdef'], young = '.new-young';
   fs.writeFileSync(keep, 'mine');
   fs.mkdirSync(path.join(at, '.new-old'));
-  fs.symlinkSync(outside, path.join(at, '.new-old/within'));
-  fs.symlinkSync(outside, path.join(at, '.new-link'));
-  fs.symlinkSync(keep, path.join(at, '.part-0123456789abcdef'));
+  link(outside, path.join(at, '.new-old/within'));
+  link(outside, path.join(at, '.new-link'));
+  if (!link(keep, path.join(at, '.part-0123456789abcdef'))) left.pop();
   for (const f of left) old(path.join(at, f));
   fs.mkdirSync(path.join(at, young));      // of an install in another sandbox, which the line doesn't see
   const there = () => fs.readdirSync(at).filter((f) => [...left, young].includes(f)).sort();
@@ -249,7 +252,7 @@ test('a sweep beside an install that is in the middle of its download takes noth
 
 test('fetching: four processes at once, and each finds it whole', async () => {
   const at = temp(), lib = path.join(import.meta.dirname, '../lib');
-  const text = `import { inLine } from ${JSON.stringify(`${lib}/line.mjs`)}; import { fetchPart, wrongWith } from ${JSON.stringify(`${lib}/tools.mjs`)};
+  const text = `import { inLine } from ${importable(path.join(lib, 'line.mjs'))}; import { fetchPart, wrongWith } from ${importable(path.join(lib, 'tools.mjs'))};
     const part = { name: 'Tool 1', size: 'small', programs: ['bin/tool'], wanted: (f) => f.slice(f.indexOf('/') + 1) || null }, to = ${JSON.stringify(path.join(at, 'tool'))};
     await inLine(${JSON.stringify(at)}, 'install', async () => { if (wrongWith(to, part, '${sha}')) { await fetchPart(to, part, { url: '${base}/fine.tar.gz', sha: '${sha}' }, () => {}); console.log('fetched'); } });
     if (wrongWith(to, part, '${sha}')) process.exit(1);`;
@@ -268,7 +271,7 @@ function zip(name, text, { how = 8, mode = 0o100755 } = {}) {
 }
 test('unzip: files and who may run them, and never outside the folder', async () => {
   const at = temp(), file = path.join(at, 'a.zip'), to = path.join(at, 'out'), put = (...a) => { fs.writeFileSync(file, zip(...a)); return unzip(file, to, (f) => f.slice(f.indexOf('/') + 1)); };
-  for (const how of [0, 8]) { await put(`top/dir/run${how}`, 'hello hello hello', { how }); const f = path.join(to, `dir/run${how}`); assert.equal(fs.readFileSync(f, 'utf8'), 'hello hello hello'); assert.ok(fs.statSync(f).mode & 0o100); }
+  for (const how of [0, 8]) { await put(`top/dir/run${how}`, 'hello hello hello', { how }); const f = path.join(to, `dir/run${how}`); assert.equal(fs.readFileSync(f, 'utf8'), 'hello hello hello'); assert.ok(WINDOWS || fs.statSync(f).mode & 0o100); }
   await assert.rejects(put('top/../../bad', 'x'), /no plain file inside/);
   await assert.rejects(put('top/link', '/etc', { mode: 0o120777 }), /no plain file inside/);
   fs.writeFileSync(file, zip('top/a', 'x').subarray(0, 40));

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { programOf } from '../cli/lib/tools.mjs';
 
 const REQUIRED_VERSION = '0.0.23';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -31,9 +32,7 @@ function findBlood() {
   if (process.env.BLOOD) candidates.push(process.env.BLOOD);
   candidates.push(path.join(repoRoot, 'tools', 'blood'));
   candidates.push(path.join(repoRoot, '.toolchain', `blood-${REQUIRED_VERSION}`, 'blood'));
-  const orcHome = process.env.ORC_HOME
-    || path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'orc-blood');
-  candidates.push(path.join(orcHome, `blood-${REQUIRED_VERSION}`, 'blood'));
+  candidates.push(programOf('blood'));
   if (process.env.HOME) {
     candidates.push(path.join(process.env.HOME, '.blood', 'bin', 'blood'));
     candidates.push(path.join(process.env.HOME, '.local', 'blood', 'blood'));

@@ -9,6 +9,7 @@ import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
 import { me, opener, quoted } from '../lib/open.mjs';
 import { game } from './kit.mjs';
+import { APART, WINDOWS, interrupt, link } from './windows.mjs';
 
 const ORC = path.join(import.meta.dirname, '../orc.mjs'), running = new Set();
 after(() => { for (const c of running) c.kill('SIGKILL'); });
@@ -17,13 +18,13 @@ async function start(g, ...args) {
   const fake = g.file('fake');
   fs.mkdirSync(fake, { recursive: true });
   for (const name of ['xdg-open', 'open']) fs.writeFileSync(path.join(fake, name), `#!/bin/sh\necho "$1" >> '${g.file('opened')}'\n`, { mode: 0o755 });
-  const c = spawn(process.execPath, [ORC, 'open', ...args, '--json'], { cwd: g.at, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: fake, DISPLAY: ':none', ORC_NO_BROWSER: '', CI: '', SSH_CONNECTION: '', SSH_TTY: '' } });
+  const c = spawn(process.execPath, [ORC, 'open', ...args, '--json'], { cwd: g.at, ...APART, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: fake, DISPLAY: ':none', ORC_NO_BROWSER: '', CI: '', SSH_CONNECTION: '', SSH_TTY: '' } });
   running.add(c);
   let out = '', err = '';
   c.stderr.on('data', (d) => { err += d; });
   const over = new Promise((done) => { c.on('close', (code, signal) => { running.delete(c); done([code, signal]); }); });
   const first = await new Promise((done, fail) => { c.stdout.on('data', (d) => { out += d; try { done(JSON.parse(out)); } catch { /* not all of it yet */ } }); over.then((r) => fail(Error(`it ended: ${r} ${out} ${err}`))); });
-  return { first, url: first.url, said: () => err, end: (signal = 'SIGINT') => { c.kill(signal); return over; } };
+  return { first, url: first.url, said: () => err, end: (signal) => { interrupt(c, signal); return over; } };
 }
 const ask = (url, more = {}) => new Promise((done, fail) => { const r = http.request(url, more, (a) => { let t = ''; a.on('data', (d) => { t += d; }); a.on('end', () => done({ code: a.statusCode, text: t, type: a.headers['content-type'] })); }); r.on('error', fail); r.end(); });
 const until = async (what, long = 20000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 100); }); } return false; };
@@ -32,26 +33,42 @@ test('a window only for a person who sits there', () => {
   const at = { asked: false, tty: true, env: { DISPLAY: ':0' }, platform: 'linux' };
   assert.deepEqual(opener(at), { program: 'xdg-open' });
   assert.deepEqual(opener({ ...at, env: {}, platform: 'darwin' }), { program: 'open' });
-  for (const less of [{ asked: true }, { json: true }, { json: true, platform: 'darwin' }, { tty: false }, { env: {} }, { env: { DISPLAY: ':0', CI: '1' } }, { env: { DISPLAY: ':0', SSH_CONNECTION: 'x' } }, { env: { DISPLAY: ':0', ORC_NO_BROWSER: '1' } }, { platform: 'darwin', tty: false }, { platform: 'darwin', env: { ORC_NO_BROWSER: '1' } }]) assert.ok(opener({ ...at, ...less }).why, JSON.stringify(less));
+  assert.equal(opener({ ...at, env: { SystemRoot: 'D:\\Win' }, platform: 'win32' }).program, 'D:\\Win\\System32\\rundll32.exe');
+  for (const less of [{ asked: true }, { json: true }, { json: true, platform: 'darwin' }, { tty: false }, { env: {} }, { env: { DISPLAY: ':0', CI: '1' } }, { env: { DISPLAY: ':0', SSH_CONNECTION: 'x' } }, { env: { DISPLAY: ':0', ORC_NO_BROWSER: '1' } }, { platform: 'darwin', tty: false }, { platform: 'win32', tty: false }, { platform: 'win32', json: true }, { platform: 'darwin', env: { ORC_NO_BROWSER: '1' } }]) assert.ok(opener({ ...at, ...less }).why, JSON.stringify(less));
 });
 
 test('the line to copy works where orc is on the path and where it isn\'t', () => {
   const g = game();
   try {
-    assert.match(me({ PATH: '' }), /^node .*orc\.mjs'?$/);
-    fs.symlinkSync(ORC, g.file('orc'));
-    assert.equal(me({ PATH: g.at }), 'orc');
-    assert.equal(quoted('/a b/it\'s'), '\'/a b/it\'\\\'\'s\'');
-    assert.equal(spawnSync('sh', ['-c', `printf %s ${quoted('/a b/it\'s')}`], { encoding: 'utf8' }).stdout, '/a b/it\'s');
+    assert.match(me({ PATH: '' }), /^node .*orc\.mjs['"]?$/);
+    if (WINDOWS) {
+      // As npm writes it, and as some that stand in for npm write one more before it.
+      const put = (name, to) => { fs.mkdirSync(g.file(name)); fs.writeFileSync(g.file(`${name}/orc.cmd`), `@ECHO off\r\nSET dp0=%~dp0\r\n"%_prog%"  "${to}" %*\r\n`); return me({ PATH: g.file(name) }); };
+      link(path.dirname(ORC), g.file('cli'));
+      assert.equal(put('npm', '%dp0%\\..\\cli\\orc.mjs'), 'orc');
+      assert.equal(put('before', `${g.file('npm')}\\orc.cmd`), 'orc');
+      assert.match(put('another', '%dp0%\\gone\\orc.mjs'), /^node /);
+    } else {
+      fs.symlinkSync(ORC, g.file('orc'));
+      assert.equal(me({ PATH: g.at }), 'orc');
+    }
+    assert.equal(quoted('/a b/it\'s', false), '\'/a b/it\'\\\'\'s\'');
+    assert.equal(spawnSync('sh', ['-c', `printf %s ${quoted('/a b/it\'s', false)}`], { encoding: 'utf8' }).stdout, '/a b/it\'s');
+    assert.deepEqual(['game', 'C:\\a b\\it\'s', 'a/b'].map((f) => quoted(f, true)), ['game', '"C:/a b/it\'s"', '"a/b"']);
+    // A $ in a name stays one, in both shells that would read it as the beginning of a variable.
+    const odd = ['C:\\a\\$HOME `b', 'C:\\a\\$HOME it\'s', '$HOME/it\'s', '..\\$HOME\'s', '.$HOME\'s', '5$HOME\'s', '\\\\srv\\$HOME\'s', 'a b\\\'$HOME\''], meant = ['C:/a/$HOME `b', 'C:/a/$HOME it\'s', './$HOME/it\'s', '../$HOME\'s', './.$HOME\'s', './5$HOME\'s', '//srv/$HOME\'s', './a b/\'$HOME\''];
+    fs.writeFileSync(g.file('said.mjs'), 'console.log(JSON.stringify(process.argv.slice(2)))');
+    fs.writeFileSync(g.file('line.ps1'), `node said.mjs ${odd.map((f) => quoted(f, true)).join(' ')}\n`);
+    for (const [shell, ...how] of [['sh', 'line.ps1'], ...(WINDOWS ? [['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'line.ps1']] : [])]) { const r = spawnSync(shell, how, { cwd: g.at, encoding: 'utf8' }); assert.deepEqual(JSON.parse(r.stdout || 'null'), meant, `${shell}: ${r.stderr}`); }
   } finally { g.end(); }
 });
 
 test('it serves this game to this computer and nothing else, opens nothing by itself, and ends cleanly', async () => {
   const g = game(({ write }) => write('elsewhere/secret.txt', 'secret'));
   try {
-    fs.symlinkSync(g.file('elsewhere'), g.file('assets/linked'));
-    fs.symlinkSync(g.file('elsewhere/secret.txt'), g.file('assets/secret.txt'));
-    fs.symlinkSync('/etc', g.file('assets/etc'));
+    link(g.file('elsewhere'), g.file('assets/linked'));
+    link(g.file('elsewhere/secret.txt'), g.file('assets/secret.txt'));
+    link(WINDOWS ? process.env.SystemRoot : '/etc', g.file('assets/etc'));
     const o = await start(g), second = await start(g, g.at);
     assert.match(o.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
     assert.notEqual(o.url, second.url, 'two at once have an address each');
@@ -63,7 +80,7 @@ test('it serves this game to this computer and nothing else, opens nothing by it
     assert.equal((await ask(`${o.url}game.wasm`)).type, 'application/wasm');
     for (const f of fs.readdirSync(path.join(import.meta.dirname, '../web'))) assert.notEqual((await ask(o.url + f)).type, 'application/octet-stream', `${f} has a type of its own`);
     assert.equal((await ask(`${o.url}assets/colours.txt`)).text, 'red\n');
-    for (const p of ['workspace.blood', '..%2f..%2fetc%2fpasswd', 'assets/..%2fworkspace.blood', 'assets/../../workspace.blood', 'game/game.blood', '%E0%A4%A', 'assets/linked/secret.txt', 'assets/secret.txt', 'assets/etc/passwd']) assert.ok((await ask(o.url + p)).code >= 400, p);
+    for (const p of ['workspace.blood', '..%2f..%2fetc%2fpasswd', 'assets/..%2fworkspace.blood', 'assets/../../workspace.blood', 'game/game.blood', '%E0%A4%A', 'assets/linked/secret.txt', 'assets/secret.txt', 'assets/etc/passwd', 'assets/etc/win.ini', '..%5c..%5cworkspace.blood', 'assets/..%5cworkspace.blood', 'assets/colours.txt::$DATA', 'assets/colours.txt.']) assert.ok((await ask(o.url + p)).code >= 400, p);
     assert.equal((await ask(o.url, { headers: { host: 'example.com' } })).code, 403, 'a foreign name that leads here');
     assert.equal((await ask(o.url, { method: 'POST' })).code, 405);
     const page = (site, mode, dest) => ({ headers: { 'sec-fetch-site': site, 'sec-fetch-mode': mode, 'sec-fetch-dest': dest } });
@@ -84,7 +101,7 @@ test('it serves this game to this computer and nothing else, opens nothing by it
 test('assets/ that is a link itself: nothing behind it is served, and the game is told why', async () => {
   const g = game(({ write }) => write('elsewhere/colours.txt', 'secret'));
   fs.rmSync(g.file('assets'), { recursive: true });
-  fs.symlinkSync(g.file('elsewhere'), g.file('assets'));
+  link(g.file('elsewhere'), g.file('assets'));
   const o = await start(g);
   try {
     assert.equal((await ask(`${o.url}assets/colours.txt`)).code, 404);
@@ -246,7 +263,7 @@ test('the game begins when its files are there and what is made of them, and wha
     fs.writeFileSync(g.file('game/game.blood'), g.read('game/game.blood').toString().replace('"colours.txt"', '"colours.txt", "gone.txt", "empty.txt"'));
     assert.ok(await until(async () => (await ask(`${o.url}game.wasm`)).text.includes('gone.txt') && (await ask(o.url)).text.includes('"assets/empty.txt":0')), o.said());
     const code = Number((await ask(`${o.url}game.wasm`)).text.length > 0 && fs.statSync(g.file('.orc/game.wasm')).size);
-    const slow = http.createServer((ask, answer) => { http.request(o.url + ask.url.slice(1), { headers: { host: new URL(o.url).host } }, (r) => { const { 'content-length': _, ...head } = r.headers; answer.writeHead(r.statusCode, head); if (ask.url === '/assets/colours.txt') { answer.flushHeaders(); line = answer; r.resume(); } else r.pipe(answer); }).end(); });
+    const slow = http.createServer((ask, answer) => { http.request(o.url + ask.url.slice(1), { headers: { host: new URL(o.url).host } }, (r) => { const { 'content-length': _, ...head } = r.headers; answer.writeHead(r.statusCode, head); if (ask.url === '/assets/colours.txt') { answer.flushHeaders(); line = answer; r.resume(); } else r.pipe(answer); }).on('error', () => answer.destroy()).end(); });
     await new Promise((done) => { slow.listen(0, '127.0.0.1', done); });
     try {
       const p = await browser.newPage({ viewport: { width: 640, height: 360 } });

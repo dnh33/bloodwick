@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { game, says } from './kit.mjs';
+import { link } from './windows.mjs';
 
 const broken = async (change, ...args) => { const g = game(change); try { return await g.orc('check', '--json', ...args); } finally { g.end(); } };
 
@@ -75,7 +76,7 @@ test('files, unit tests and an empty picture', async () => {
   assert.deepEqual(file.json.problems.filter((p) => /Colours/.test(p.where)).map((p) => p.fix), ['There is assets/colours.txt. Give both the same name.'], JSON.stringify(file.json.problems));
   const linked = game();
   try {
-    (await import('node:fs')).symlinkSync(linked.file('plays'), linked.file('assets/sub'));
+    link(linked.file('plays'), linked.file('assets/sub'));
     (await import('node:fs')).writeFileSync(linked.file('game/game.blood'), linked.read('game/game.blood').toString().replace('"colours.txt"', '"sub/win.play"'));
     const r = await linked.orc('play', 'win', '--json');
     assert.ok(says(r.json, /assets\/sub\/win\.play/, /behind a link/), JSON.stringify(r.json.problems));

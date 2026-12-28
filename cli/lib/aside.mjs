@@ -2,11 +2,12 @@
 // command that works in a game asks here first, so that nobody works on half an upgrade.
 import fs from 'node:fs';
 import path from 'node:path';
+import { move } from './move.mjs';
 import { stopped } from './say.mjs';
 
 export const ASIDE = '.orc/before-upgrade';
 /** Writes a file of a game: never half of it, whatever happens, and nothing beside it either. */
-export const put = (game, file, bytes) => { const to = path.join(game, file), half = path.join(game, '.orc/upgrade.half'); for (const f of [to, half]) fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(half, bytes); fs.renameSync(half, to); };
+export const put = (game, file, bytes) => { const to = path.join(game, file), half = path.join(game, '.orc/upgrade.half'); for (const f of [to, half]) fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(half, bytes); move(half, to); };
 /** About the last upgrade, or null: { state, from, to, pid, small }. `state` is 'swapping' while files change places,
  *  'checking' while orc check runs, then 'done', or 'kept' when the game doesn't pass yet. */
 export const asideState = (game) => { try { return JSON.parse(fs.readFileSync(path.join(game, ASIDE, 'state.json'), 'utf8')); } catch { return null; } };

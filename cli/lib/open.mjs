@@ -7,6 +7,7 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Game } from '../web/game.js';
 import { CLI } from './browser.mjs';
+import { ofWindows } from './find.mjs';
 import { inLine } from './line.mjs';
 import { asProblem, assetsOf, build, filesIn, findGame, isGameError, pageOf, sizesOf } from './project.mjs';
 import { options, print, stopped, tell } from './say.mjs';
@@ -32,6 +33,7 @@ export function opener({ asked, json, tty, env, platform }) {
   if (!tty) return { why: 'nobody sits at a terminal here' };
   if (env.CI || env.SSH_CONNECTION || env.SSH_TTY) return { why: 'this is not the computer you sit at' };
   if (platform === 'darwin') return { program: 'open' };
+  if (platform === 'win32') return { program: ofWindows('rundll32', env), before: ['url.dll,FileProtocolHandler'] };
   if (env.DISPLAY || env.WAYLAND_DISPLAY) return { program: 'xdg-open' };
   return { why: 'there is no screen here' };
 }
@@ -112,7 +114,7 @@ export async function open(argv, { json = false } = {}) {
   // From the first moment on, Ctrl+C ends it and leaves nothing behind.
   let server = null, over = false, end;
   const ended = new Promise((done) => { end = done; }), leave = () => { if (over) return; over = true; server?.close(); server?.closeAllConnections(); tell('\nstopped'); end(); process.exit(0); };
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.prependListener(signal, leave);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.prependListener(signal, leave);
 
   tell('building');
   let seen = state(game, everything), built = state(game, code);
@@ -125,7 +127,7 @@ export async function open(argv, { json = false } = {}) {
   if (json) print('open', { verdict: 'pass', url, name: about.name, keys, browser: way.program ? 'opened' : `not opened: ${way.why}` }, true);
   else process.stdout.write(`${[`${about.name}: ${url}`, ...(keys.length ? [`  ${keys.join(', ')}`] : []), way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`);
   if (way.program) {
-    const child = spawn(way.program, [url], { stdio: 'ignore', detached: true });
+    const child = spawn(way.program, [...way.before ?? [], url], { stdio: 'ignore', detached: true });
     child.on('error', () => tell(`${way.program} is not here. Open the address yourself: ${url}`));
     child.unref();
   }

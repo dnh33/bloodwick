@@ -5,12 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { throwAway } from '../lib/cache.mjs';
+import { below } from './windows.mjs';
 
 const HERE = import.meta.dirname, ORC = path.join(HERE, '../orc.mjs');
 export function engine() {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-engine-')), repo = path.join(at, 'engine');
   const file = (f) => path.join(repo, f), put = (f, t) => { fs.mkdirSync(path.dirname(file(f)), { recursive: true }); fs.writeFileSync(file(f), t); };
-  const git = (...a) => { const r = spawnSync('git', ['-C', repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' }); if (r.status !== 0) throw Error(r.stderr); return r.stdout.trim(); };
+  const git = (...a) => { const r = spawnSync('git', ['-C', repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' }); if (r.status !== 0) throw Error(r.stderr); return r.stdout.trim(); };
   /** The engine's next state, committed: { version, pace, log, more }. */
   const release = ({ version, kit = 'namespace kit\n/// How far a step goes.\npub fn pace() -> f32 { 0.0625 }\n', log = '', more = {} }) => {
     put('cli/package.json', JSON.stringify({ version }));
@@ -49,7 +50,7 @@ export function engine() {
     in: (name, f) => path.join(at, name, f),
     read: (name, f) => fs.readFileSync(path.join(at, name, f), 'utf8'),
     /** Every file of a game with its text, without what orc keeps for itself. */
-    all: (name) => Object.fromEntries(fs.readdirSync(path.join(at, name), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(path.join(at, name), path.join(e.parentPath, e.name))).filter((f) => !/^(\.orc|\.blood)\//.test(f)).sort().map((f) => [f, fs.readFileSync(path.join(at, name, f), 'latin1')])),
+    all: (name) => Object.fromEntries(fs.readdirSync(path.join(at, name), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => below(path.join(at, name), path.join(e.parentPath, e.name))).filter((f) => !/^(\.orc|\.blood)\//.test(f)).sort().map((f) => [f, fs.readFileSync(path.join(at, name, f), 'latin1')])),
     end: () => throwAway(at),
   };
 }

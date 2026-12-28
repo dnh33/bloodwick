@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { wholeGame } from './aside.mjs';
+import { patiently, remove } from './move.mjs';
 import { mayWrite, tell } from './say.mjs';
 
-const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+const read = (file) => { try { return patiently(() => fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 /** Whether the process that wrote this still lives. An empty or broken file is nobody's. */
 const alive = (text) => {
   const pid = /^(\d+) /.exec(text ?? '')?.[1];
@@ -18,14 +19,14 @@ const alive = (text) => {
 const claim = (file, text) => {
   const whole = path.join(path.dirname(file), `.${process.pid}-${Math.random().toString(36).slice(2)}`);
   fs.writeFileSync(whole, text);
-  try { fs.linkSync(whole, file); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } finally { fs.rmSync(whole, { force: true }); }
+  try { patiently(() => fs.linkSync(whole, file)); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } finally { remove(whole); }
 };
 /** Clears away what a dead process left. Two may see it at the same time, and one of them may already have taken the
  *  place anew; so only who holds `clears` looks again and removes. */
 const clear = (file) => {
   const broom = path.join(path.dirname(file), 'clears'), me = `${process.pid} ${Math.random()}`;
-  if (!claim(broom, me)) { const who = read(broom); if (who !== null && !alive(who)) fs.rmSync(broom, { force: true }); return; }
-  try { const text = read(file); if (text !== null && !alive(text)) fs.rmSync(file, { force: true }); } finally { fs.rmSync(broom, { force: true }); }
+  if (!claim(broom, me)) { const who = read(broom); if (who !== null && !alive(who)) remove(broom); return; }
+  try { const text = read(file); if (text !== null && !alive(text)) remove(file); } finally { remove(broom); }
 };
 
 /** Runs `work` when nobody else works in `folder` any more. `name` is what the others are told. `work` gets a function: what it
@@ -37,10 +38,10 @@ export async function inLine(folder, name, work) {
   let mine, me;
   do { mine = String(Number(tickets().at(-1) ?? 0) + 1); me = `${process.pid} ${mine} ${name}`; } while (!claim(path.join(line, mine), me));
   const ticket = path.join(line, mine);
-  const leave = () => { fs.rmSync(ticket, { force: true }); if (read(works) === me) fs.rmSync(works, { force: true }); };
+  const leave = () => { remove(ticket); if (read(works) === me) remove(works); };
   let first = null;
   const end = (code) => () => { const f = first; first = null; if (f) f(); else { leave(); process.exit(code); } };
-  const on = { exit: leave, SIGINT: end(130), SIGTERM: end(143) };
+  const on = { exit: leave, SIGINT: end(130), SIGTERM: end(143), SIGBREAK: end(149) };      // the last one comes only on Windows: Ctrl+Break, and what other programs send there
   for (const [event, f] of Object.entries(on)) process.on(event, f);
   try {
     for (let told = false; ; await wait(150)) {

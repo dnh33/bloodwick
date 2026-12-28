@@ -11,15 +11,16 @@ import { NOBODY } from '../lib/new.mjs';
 import { folderOf } from '../lib/tools.mjs';
 import { visit } from '../lib/visit.mjs';
 import { game, says } from './kit.mjs';
+import { WINDOWS, below, link } from './windows.mjs';
 
-const files = (g) => fs.readdirSync(g.file('publish'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(g.file('publish'), path.join(e.parentPath, e.name))).sort();
+const files = (g) => fs.readdirSync(g.file('publish'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => below(g.file('publish'), path.join(e.parentPath, e.name))).sort();
 
 test('a game without a fault: the folder, its licences, and what others put there stays', async () => {
   const g = game(({ write, swap }) => { swap('game/game.blood', '"Test square"', '"Test <square> & more"'); write('CREDITS.md', 'Made by <nobody> & friends, me@example.com.'); write('assets/extra.txt', 'x'); });
   try {
     fs.mkdirSync(g.file('elsewhere/deep'), { recursive: true });
     fs.writeFileSync(g.file('elsewhere/deep/secret.txt'), 'secret');
-    fs.symlinkSync(g.file('elsewhere'), g.file('assets/linked'));      // what is behind a link never goes along
+    link(g.file('elsewhere'), g.file('assets/linked'));      // what is behind a link never goes along
     const { code, json } = await g.orc('publish', '--json');
     assert.equal(code, 0, JSON.stringify(json.problems));
     const web = fs.readdirSync(path.join(import.meta.dirname, '../web'));
@@ -61,7 +62,7 @@ test('a game without a fault: the folder, its licences, and what others put ther
 
 test('not published: a folder of somebody\'s computer in it, a game that stops when played, and a place that holds something else', async () => {
   const [secret, stops, taken] = [
-    game(({ write }) => write('assets/model.txt', `made in ${path.join('/', 'home', 'somebody', 'secret')}/file`)),
+    game(({ write }) => write('assets/model.txt', `made in ${path.posix.join('/', 'home', 'somebody', 'secret')}/file`)),
     // Without its unit test, which would find it before.
     game(({ swap, remove }) => { swap('game/game.blood', 'if held & RIGHT != 0 { g.x += 0.0625 }', 'if held & RIGHT != 0 { g.over = g.wants[9].len().to_u32() }'); remove('game/game_tests.blood'); }),
     game(({ write }) => write('site/diary.txt', 'mine')),
@@ -83,7 +84,7 @@ test('not published: a folder of somebody\'s computer in it, a game that stops w
 test('--out never writes into the game itself, through a link, or over something else', async () => {
   const g = game(({ write }) => write('elsewhere/x', 'x'));
   try {
-    fs.symlinkSync(g.file('elsewhere'), g.file('link'));
+    link(g.file('elsewhere'), g.file('link'));
     fs.mkdirSync(g.file('empty'));
     for (const [to, what] of [['.orc/publish', /part of the game/], ['plays', /part of the game/], ['assets/site', /part of the game/], ['Game', /part of the game/], ['.', /own folder/], ['..', /own folder/], ['link', /is a link/], ['elsewhere', /holds something else/]]) {
       const { code, json } = await g.orc('publish', '--out', to, '--json');
@@ -95,12 +96,15 @@ test('--out never writes into the game itself, through a link, or over something
 });
 
 test('private things: folders, keys, and words packed into a picture, each by its place and never repeated', async () => {
-  const chunk = (kind, data) => { const b = Buffer.alloc(data.length + 12); b.writeUInt32BE(data.length, 0); b.write(kind, 4, 'latin1'); data.copy(b, 8); return b; }, folder = (...p) => path.join('/', ...p, 'model.blend');
+  const chunk = (kind, data) => { const b = Buffer.alloc(data.length + 12); b.writeUInt32BE(data.length, 0); b.write(kind, 4, 'latin1'); data.copy(b, 8); return b; }, folder = (...p) => path.posix.join('/', ...p, 'model.blend');
   const g = game(() => {});
   try {
     const put = (f, b) => fs.writeFileSync(g.file(`assets/${f}`), b);
     fs.writeFileSync(g.file('CREDITS.md'), '- assets/words.png: Jo Doe, CC0\n');
     put('low.txt', folder('users', 'alice', 'work'));
+    put('umlaut.txt', folder('users', 'Ünal'));
+    put('kana.txt', `C:${folder('Users', '花子').replaceAll('/', '\\')}`);
+    put('kana.bin', Buffer.from(folder('home', '花子'), 'utf16le'));
     put('wide.bin', Buffer.from(folder('home', 'alice'), 'utf16le'));
     put('key.txt', `-----BEGIN ${'PRIVATE KEY'}-----`);
     put('token.txt', `gh${'p_'}${'a1B2'.repeat(9)}`);
@@ -108,9 +112,9 @@ test('private things: folders, keys, and words packed into a picture, each by it
     put('words.png', Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('zTXt', Buffer.concat([Buffer.from('from\0\0'), zlib.deflateSync(Buffer.from(folder('home', 'alice')))])), chunk('IEND', Buffer.alloc(0))]));
     const { code, json } = await g.orc('publish', '--json');
     assert.equal(code, 1);
-    assert.deepEqual(json.problems.map((p) => p.where).sort(), ['assets/key.txt', 'assets/low.txt', 'assets/token.txt', 'assets/wide.bin', 'assets/words.png']);
+    assert.deepEqual(json.problems.map((p) => p.where).sort(), ['assets/kana.bin', 'assets/kana.txt', 'assets/key.txt', 'assets/low.txt', 'assets/token.txt', 'assets/umlaut.txt', 'assets/wide.bin', 'assets/words.png']);
     assert.ok(json.hints.some((h) => h.where === 'assets/mail.txt'));
-    assert.ok(!/alice|a1B2/.test(JSON.stringify(json)));
+    assert.ok(!/alice|Ünal|花子|a1B2/.test(JSON.stringify(json)));
   } finally { g.end(); }
 });
 
@@ -136,12 +140,14 @@ test('a first visit finds other places, addresses from the top, missing files an
   } finally { fs.rmSync(at, { recursive: true }); }
 });
 
+// Windows allows no " in a name.
+const ODD = WINDOWS ? 'a \'b\' & c.png' : 'a "b" & c.png';
 test('--one-file: the whole game in one page, by a double click and inside somebody else\'s page that can\'t hold the mouse', async () => {
   const g = game(({ write, swap }) => {
     swap('game/game.blood', '"mouse": "none"', '"mouse": "look"');
     swap('game/web.blood', '_look_x: f32', 'look_x: f32'); swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    if look_x > 0.0 { g.x += 0.5 }');
     swap('game/game.blood', '"Test square"', '"Test </script> <!-- square"');
-    write('CREDITS.md', 'Made by <nobody> & friends.\n- assets/a "b" & c.png: Jo Doe, CC0\n'); write('assets/a "b" & c.png', 'x');
+    write('CREDITS.md', `Made by <nobody> & friends.\n- assets/${ODD}: Jo Doe, CC0\n`); write(`assets/${ODD}`, 'x');
   });
   let server = null, browser = null;
   try {

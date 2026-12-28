@@ -28,12 +28,13 @@ export const help = `orc check [--quick] [--json]
  *  what lies beside them is the game's own. */
 export function faults(game, { files = {}, folders = null, patches = [] }) {
   const here = new Set(filesIn(path.join(game, 'engine')).filter((f) => !folders || Object.hasOwn(files, f) || folders.some((d) => f.startsWith(`${d}/`)) || patches.some((p) => p.file === f)));
-  const again = 'Bring it back from Git. What your game needs differently belongs into game/.', out = [], want = new Map([...Object.entries(files), ...patches.map((p) => [p.file, p.sha256])]);
+  const again = 'Bring it back from Git. What your game needs differently belongs into game/.', out = [], ends = [], want = new Map([...Object.entries(files), ...patches.map((p) => [p.file, p.sha256])]);
   for (const [f, s] of want) {
     const there = here.delete(f);
     if (s === null) { if (there) out.push({ where: `engine/${f}`, what: 'an open patch took this file away, and it is there', fix: 'Take it away again, or take the patch out of engine/sums.json.' }); } else if (!there) out.push({ where: `engine/${f}`, what: 'this file of the engine is gone', fix: again });
-    else if (sum(fs.readFileSync(path.join(game, 'engine', f))) !== s) out.push({ where: `engine/${f}`, what: 'the engine\'s copy was changed by hand', fix: again });
+    else if (sum(fs.readFileSync(path.join(game, 'engine', f))) !== s) if (sum(fs.readFileSync(path.join(game, 'engine', f), 'latin1').replaceAll('\r\n', '\n'), 'latin1') === s) ends.push(f); else out.push({ where: `engine/${f}`, what: 'the engine\'s copy was changed by hand', fix: again });
   }
+  if (ends.length) out.push({ where: ends.length === 1 ? `engine/${ends[0]}` : 'engine', what: `Git changed the ends of the lines in ${ends.length === 1 ? 'this file' : `${ends.length} files`} of the engine, as it does on Windows`, fix: 'Write the line "/engine/** -text" into .gitattributes in the game\'s folder. Then move the folder engine to .orc/engine-before and bring it back: git checkout -- engine. If something in it was changed or is your own, it lies in .orc/engine-before: copy only that back.' });
   here.delete('sums.json');
   for (const f of here) out.push({ where: `engine/${f}`, what: 'this file is not the engine\'s', fix: 'Move it into game/.' });
   return out;

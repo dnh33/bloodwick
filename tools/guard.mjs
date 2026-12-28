@@ -242,6 +242,8 @@ function grantsFile() {
   if (process.env.ORC_BLOOD_GRANTS === undefined) {
     const s = fs.lstatSync(at, { throwIfNoEntry: false });
     if (!s) return { none: true, why: 'there are no grants that can be read. They stand in ~/.config/orc-blood/grants.json; the head of tools/guard.mjs says how.' };
+    // Node says of every file there that everybody may write it.
+    if (process.platform === 'win32') return { why: 'on Windows nobody can say here who may read or write ~/.config/orc-blood/grants.json, so it isn\'t used. Put what stands in it into ORC_BLOOD_GRANTS' };
     if (!s.isFile() || s.uid !== os.userInfo().uid || s.mode & 0o077) return { why: '~/.config/orc-blood/grants.json has to be a file of your own that nobody else can read or write: chmod 600' };
   }
   try { return { all: JSON.parse(process.env.ORC_BLOOD_GRANTS ?? fs.readFileSync(at, 'utf8')) ?? {} }; } catch { return { why: 'there are no grants that can be read. They stand in ~/.config/orc-blood/grants.json; the head of tools/guard.mjs says how.' }; }
@@ -297,7 +299,7 @@ if (has('--message')) {
   // have in them: each one by itself in the list, and in no other file.
   const kept = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, path.basename(LIST)), 'utf8'))['publish/licences.html']?.addresses ?? [];
   for (const e of all) {
-    const f = path.join(e.parentPath, e.name), name = path.relative(folder, f);
+    const f = path.join(e.parentPath, e.name), name = path.relative(folder, f).split(path.sep).join('/');
     look(`name of ${name}`, name, false, [], words, placesOf(grant.names.includes(name) ? { [name]: 1 } : {}));
     if (!e.isFile()) { say(name, 'a link, or no file at all', 'Put the file itself here'); continue; }
     const bytes = fs.readFileSync(f);

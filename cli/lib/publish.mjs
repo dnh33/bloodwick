@@ -8,6 +8,7 @@ import { Game } from '../web/game.js';
 import { CLI } from './browser.mjs';
 import { judge } from './check.mjs';
 import { inLine } from './line.mjs';
+import { remove } from './move.mjs';
 import { NOBODY } from './new.mjs';
 import { oneFile, SIGN } from './onefile.mjs';
 import { assetsOf, filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
@@ -77,8 +78,9 @@ function writeFolder(game, to, bytes, about) {
   return hints;
 }
 
+// Names of people are in every script, and a letter beyond ASCII is two or more signs here: see readable.
 const PRIVATE = [
-  ['the name of a folder on somebody\'s computer', /(?<![\w.-])(?:\/home|\/users|[a-z]:[\\/]{1,2}users)[\\/]{1,2}[\w.-]{2,}/i],
+  ['the name of a folder on somebody\'s computer', /(?<![\w.-])(?:\/home|\/users|[a-z]:[\\/]{1,2}users)[\\/]{1,2}[\w.\u0080-\uffff-]{2,}/i],
   ['a private key', /-----BEGIN [A-Z ]{0,40}PRIVATE KEY/],
   ['a key to some service', /gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}|npm_[A-Za-z0-9]{36}|xox[abeoprs]-[A-Za-z0-9-]{10}|AIza[A-Za-z0-9_-]{30}|(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20}/],
 ];
@@ -117,7 +119,7 @@ function bringOver(stage, to, files, record) {
   for (const f of old) if (!files.includes(f)) fs.rmSync(path.join(to, f), { force: true });
   for (const f of [...files.filter((x) => x !== 'index.html'), 'index.html']) { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.copyFileSync(path.join(stage, f), path.join(to, f)); }
   fs.writeFileSync(record, JSON.stringify({ folder: to, files }));
-  fs.rmSync(stage, { recursive: true, force: true });
+  remove(stage);
   return fs.readdirSync(to, { withFileTypes: true }).map((e) => e.name).filter((f) => !files.some((x) => x === f || x.startsWith(`${f}/`)));
 }
 
@@ -141,7 +143,7 @@ export async function publish(argv) {
     if (answer.verdict !== 'pass') return { ...answer, lines: [...answer.lines, 'Nothing was published: first the game has to be without a fault.'] };
     const { about, sounds } = new Game(made.module), whose = uncredited(game);
     if (whose.length) return { ...answer, verdict: 'fail', problems: whose, lines: [...answer.lines, 'Nothing was published: first CREDITS.md has to say whose the files in assets/ are.'] };
-    fs.rmSync(stage, { recursive: true, force: true });
+    remove(stage);
     const hints = [...(answer.hints ?? []), ...writeFolder(game, stage, made.bytes, about)], files = filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size })), total = files.reduce((n, f) => n + f.bytes, 0);
     const own = privacy(stage), { problems } = own;
     hints.push(...own.hints);
