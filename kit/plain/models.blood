@@ -2,7 +2,9 @@
 namespace plain
 
 /// A part of a model that is one draw: corners as thing.wgsl reads them, 64 bytes each, and the indices.
-struct Piece { material: Option<u64>, glass: bool, corners: std.bytes.Bytes, indices: Vec<u32>, count: u32 }
+struct Piece { material: Option<u64>, glass: bool, corners: std.bytes.Bytes, indices: Vec<u32>, count: u32,
+    /// The middle of all corners, and how far the furthest is from it.
+    low: kit.Vec3 = kit.Vec3 { x: 1.0e9, y: 1.0e9, z: 1.0e9 }, high: kit.Vec3 = kit.Vec3 { x: -1.0e9, y: -1.0e9, z: -1.0e9 } }
 
 /// So many corners a buffer holds that every card takes: 256 MiB.
 const MOST_CORNERS: u64 = 4194304
@@ -41,7 +43,12 @@ fn pieces(m: model.Model) -> Vec<Piece> {
             let k = out.view_of().find_index { p => p.material == shows && p.glass == glass } ?? out.len()
             if k == out.len() { out.push(Piece { material: shows, glass, corners: std.bytes.Bytes.new(), indices: [], count: 0 }) }
             let s = surface(m, part.material)
-            for v in part.first_vertex..part.first_vertex + part.vertex_count { corner(mut out[k].corners, mesh, v, place, s, shows.is_some()) }
+            for v in part.first_vertex..part.first_vertex + part.vertex_count {
+                corner(mut out[k].corners, mesh, v, place, s, shows.is_some())
+                let at = place.point(model.Vec3 { x: mesh.verts[v * model.VERT_FLOATS], y: mesh.verts[v * model.VERT_FLOATS + 1], z: mesh.verts[v * model.VERT_FLOATS + 2] })
+                out[k].low = kit.vec3(out[k].low.x.min(at.x), out[k].low.y.min(at.y), out[k].low.z.min(at.z))
+                out[k].high = kit.vec3(out[k].high.x.max(at.x), out[k].high.y.max(at.y), out[k].high.z.max(at.z))
+            }
             for t in 0..part.index_count / 3 {
                 for e in 0..3u64 {
                     // a mirrored part has its triangles the wrong way round

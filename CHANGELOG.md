@@ -17,6 +17,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `ORC_STEP_PATIENCE` lets one step of a play take more than 15 seconds, for a game with large models on a computer without a graphics card, and `ORC_SIDE` says how many plays `orc check` runs side by side (`cli/README.md`, "A slow computer").
 - `p.cut` says that this is another place. `ORC_MOVING=1` lets the game play on between the drawings of one picture, which shows what smears.
 - `p.effort` (0 to 3) says how much work goes into a picture, whatever the level, and `p.sharp` (0.5 to 1) how large the light is worked out.
+- Things that the camera can't see are no longer drawn, so the triangle counts that the tools report are lower.
 
 ### Mended
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.

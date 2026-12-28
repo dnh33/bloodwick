@@ -135,6 +135,8 @@ struct Painter {
     seen: Option<lens.Occlusion> = .None
     /// Why the picture can't be painted. Empty while it can.
     wrong: str = ""
+    /// Corners of each mesh: their middle and how far they reach.
+    balls: Vec<(kit.Vec3, f32)>
     /// Which of the two kept pictures is the one before, how many there have been since the last cut, and which cut that was.
     turn: u32 = 0
     number: u32 = 0
@@ -146,11 +148,14 @@ struct Painter {
     eye: kit.Vec3 = kit.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
     matrix: [f32; 16] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 }
+/// A thing as a ball around it, seen from the eye: which mesh, and which of the things.
+@derive(Copy)
+struct Ball { at: kit.Vec3, r: f32, casts: bool }
 fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = .Some(lens.Occlusion.new(LENS, mut out))
-    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], were: [] }
+    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], balls: [], were: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -220,7 +225,11 @@ priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
         // no place in a picture, white, and a roughness of -1: the thing says it
         for v in [0.0f32, 0.0, 1.0, 1.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
     }
-    p.mesh(b.view_of(), m.indices)
+    let far: f32 = 0.0
+    for c in m.corners { far = far.max((c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt()) }
+    let n = p.mesh(b.view_of(), m.indices)
+    p.balls[n.to_u64()] = (kit.Vec3 {}, far)
+    n
 }
 priv fn Painter.surface_group(mut p: Painter, id: u32, pictures: [u32; 4]) {
     p.out.group(id, SURFACE_LAYOUT, [(.Texture, pictures[0]), (.Texture, pictures[1]), (.Texture, pictures[2]), (.Texture, pictures[3]), (.Sampler, REPEAT)])
@@ -232,6 +241,7 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     p.counts.push(indices.len().to_u32())
     p.sets_of.push(.None)
     p.glassy.push(false)
+    p.balls.push((kit.Vec3 {}, 1.0e6))
     p.were.push([])
     if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; return n }
     let b = std.bytes.Bytes.with_capacity(indices.len() * 4)
@@ -364,6 +374,10 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
         let mesh = p.mesh(piece.corners.view_of(), piece.indices)
         p.models[n].push(mesh)
         p.glassy[mesh.to_u64()] = piece.glass
+        if piece.count > 0 {
+            let far = piece.high.minus(piece.low).length() * 0.5
+            p.balls[mesh.to_u64()] = (piece.low.mix(piece.high, 0.5), far)
+        }
         let .Some(material) = piece.material else { continue }
         p.sets_of[mesh.to_u64()] = .Some(p.set_for(m, material, n, mut tickets))
     }
@@ -496,6 +510,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let bytes = std.bytes.Bytes.with_capacity(picture.things.len() * THING_BYTES.to_u64())
     let draws: Vec<Draw> = []
     let panes: Vec<Draw> = []
+    let balls: Vec<Ball> = []
     let first: u32 = 0
     for m in 0..sorted.len() {
         let (count, casting) = (0u32, 0u32)
@@ -518,6 +533,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                         if x * x + y * y + z * z < 0.16 { was = o }
                     }
                     let _ = put(mut bytes, was)
+                    let (mid, r) = p.balls[m]
+                    let big = t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs())
+                    balls.push(Ball { at: t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size))), r: r * big + 0.002, casts })
                     now.push(rows)
                     count += 1
                 } else {
@@ -564,11 +582,12 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
 
     let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
     let edge = (c.lens * 0.5).tan()
+    let eye = Look { at: kit.Vec3 {}, ahead: c.ahead, up: c.up, right: c.right(), wide: edge * aspect * 1.02, high: edge * 1.02, reach: 1.0e6 }
     p.out.pass(1, [render.ColorTarget { texture: NORMALS, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: .Some(0.0) }))
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_pipeline(PIPELINES + FORM)
     if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
-    for d in draws { p.mesh_draw(d.mesh, d.count, d.first) }
+    for d in draws { p.draw_seen(d, d.count, balls, eye, false) }
     others.form(mut p)
     p.out.end_pass()
     if p.seen is .Some(o) {
@@ -593,7 +612,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(3, if darkens { SEEN_GROUP } else { OPEN_GROUP })
         p.out.vertices(1, THINGS, 0)
     }
-    for d in draws { p.surface_draw(d) }
+    for d in draws { p.draw_seen(d, d.count, balls, eye, true) }
     others.light(mut p)
     // only where nothing else is
     p.out.use_pipeline(PIPELINES + SKY)
@@ -618,7 +637,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(1, p.light.group())
         p.out.vertices(1, THINGS, 0)
         p.out.use_group(3, OPEN_GROUP)
-        for d in panes { p.surface_draw(d) }
+        for d in panes { p.draw_seen(d, d.count, balls, eye, true) }
         p.out.end_pass()
     }
     if smoke + sparks > 0 {
@@ -656,8 +675,36 @@ struct View {
     screen: (f32, f32)
     glows: u32
 }
+/// Somebody who looks: from where, seen from the eye, and as wide and high as he sees one metre ahead.
+@derive(Copy)
+struct Look { at: kit.Vec3, ahead: kit.Vec3, up: kit.Vec3, right: kit.Vec3, wide: f32, high: f32, reach: f32 }
+fn Look.sees(l: Look, b: Ball) -> bool {
+    let v = b.at.minus(l.at)
+    let z = v.dot(l.ahead)
+    if z < -b.r || v.length() - b.r > l.reach { return false }
+    v.dot(l.right).abs() <= z * l.wide + b.r * (1.0 + l.wide * l.wide).sqrt() && v.dot(l.up).abs() <= z * l.high + b.r * (1.0 + l.high * l.high).sqrt()
+}
 @derive(Copy)
 priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32 }
+/// The first so many of a shape, but only those that somebody sees. With their pictures if `surface`.
+priv fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], look: Look, surface: bool) {
+    let (from, begun) = (0u32, false)
+    let ready = false
+    for i in 0..count + 1 {
+        let on = i < count && look.sees(balls[(d.first + i).to_u64()])
+        if on && !begun { from = i ; begun = true }
+        if !on && begun {
+            begun = false
+            if !ready {
+                ready = true
+                if surface { p.out.use_group(2, if p.sets_of[d.mesh.to_u64()] is .Some(set) { p.sets[set].group } else { NO_PICTURES }) }
+                p.out.vertices(0, MESHES + d.mesh * 2, 0)
+                p.out.indices(MESHES + d.mesh * 2 + 1, 0)
+            }
+            p.out.draw_indexed(p.counts[d.mesh.to_u64()], i - from, 0, 0, d.first + from)
+        }
+    }
+}
 /// One step over a whole picture with one of the indoor shaders.
 priv fn Painter.layer(mut p: Painter, n: u32, to: u32, groups: [u32], clear: Option<[f32; 4]>) {
     p.out.pass(if n >= SETTLE && n <= PRINT { 3 } else { 2 }, [render.ColorTarget { texture: to, clear }], .None)
@@ -665,11 +712,6 @@ priv fn Painter.layer(mut p: Painter, n: u32, to: u32, groups: [u32], clear: Opt
     for i in 0..groups.len() { p.out.use_group(i.to_u32(), groups[i]) }
     p.out.draw(3, 1, 0, 0)
     p.out.end_pass()
-}
-/// With its pictures, in the light.
-priv fn Painter.surface_draw(mut p: Painter, d: Draw) {
-    p.out.use_group(2, if p.sets_of[d.mesh.to_u64()] is .Some(set) { p.sets[set].group } else { NO_PICTURES })
-    p.mesh_draw(d.mesh, d.count, d.first)
 }
 priv fn Painter.mesh_draw(mut p: Painter, mesh: u32, count: u32, first: u32) {
     p.out.vertices(0, MESHES + mesh * 2, 0)
