@@ -52,6 +52,12 @@ test('sound files are read as the page reads them, and what is wrong with one is
     fs.writeFileSync(g.file('CREDITS.md'), '# Credits\n- `assets/gate.wav`: by numbers\n- assets/sky/: Jo Doe, CC0\n- assets/left/OVER.WAV: Jo Doe, CC0\n');
     r = (await g.orc('publish', '--json')).json;
     assert.equal(r.verdict, 'pass', JSON.stringify(r.problems)); assert.ok(['assets/gate.wav', 'assets/sky/rain.wav'].every((f) => r.firstVisit.files.includes(f)), JSON.stringify(r.firstVisit)); assert.ok(r.unchecked.some((u) => /licences/.test(u)));
+    // In the folder they are packed, and the first visit above read them as sounds all the same: the page put them together.
+    assert.ok(r.packed.after < r.packed.before, JSON.stringify(r.packed));
+    assert.equal(g.read('publish/assets/gate.wav').readUInt16BE(0), 0x1f8b);
+    r = (await g.orc('publish', '--no-pack', '--json')).json;
+    assert.equal(r.verdict, 'pass', JSON.stringify(r.problems)); assert.equal(r.packed, undefined);
+    assert.ok(g.read('publish/assets/gate.wav').equals(fs.readFileSync(g.file('assets/gate.wav'))));
   } finally { g.end(); }
 });
 test('only files that every browser reads, and only from assets/', () => {

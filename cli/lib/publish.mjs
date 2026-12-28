@@ -11,13 +11,14 @@ import { inLine } from './line.mjs';
 import { remove } from './move.mjs';
 import { NOBODY } from './new.mjs';
 import { oneFile, SIGN } from './onefile.mjs';
+import { namedIn, pack } from './pack.mjs';
 import { assetsOf, filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
 import { options, stopped } from './say.mjs';
 import { uncredited, WHOSE } from './credits.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
 import { visit } from './visit.mjs';
 
-export const help = `orc publish [--out FOLDER] [--json]
+export const help = `orc publish [--out FOLDER] [--no-pack] [--json]
 orc publish --one-file [--out FILE.html]     the whole game as one page: publish.html
   Checks the game (all of orc check), puts it into the folder publish/ as plain files, and opens it once like a visitor who
   has never been there. A game with a fault is not published.
@@ -27,6 +28,9 @@ orc publish --one-file [--out FILE.html]     the whole game as one page: publish
   file or for a folder below assets/:  - assets/rain.wav: WHO MADE IT, LICENCE
   Nothing is put online. Upload what is in the folder to any web host that has https, for example Vercel, Netlify or
   GitHub Pages; no special settings are needed.
+  Models and sounds in the folder are packed: hosts send them as they are, so what several of them have in common is kept
+  once, in packed/, and all is gzipped. The page puts every file together again, to the byte, before the game sees it.
+  --no-pack    the files as they are in assets/, for example to look into them or to serve them to something else
   --one-file   everything in one .html, the licences too: it opens by a double click, without a web host, and can be shown inside
                another page. Where that page may not hold the mouse, moving it over the picture turns the view. The folder is
                better for a game of its own on the web: its pieces load one by one and are kept.`;
@@ -124,7 +128,7 @@ function bringOver(stage, to, files, record) {
 }
 
 export async function publish(argv) {
-  const { named, plain } = options(argv, { out: true, 'one-file': false }), one = named['one-file'];
+  const { named, plain } = options(argv, { out: true, 'one-file': false, 'no-pack': false }), one = named['one-file'];
   if (plain.length) throw stopped(`publish takes no "${plain[0]}"`, 'Another folder: orc publish --out FOLDER');
   const game = findGame(), to = path.resolve(named.out ?? path.join(game, one ? 'publish.html' : 'publish')), stage = path.join(game, '.orc/publish'), record = path.join(game, '.orc/published.json');
   const inside = path.relative(game, to).split(path.sep), name = named.out ?? (one ? 'publish.html' : 'publish/'), another = 'Name another one with --out, or leave --out away.';
@@ -144,9 +148,18 @@ export async function publish(argv) {
     const { about, sounds } = new Game(made.module), whose = uncredited(game);
     if (whose.length) return { ...answer, verdict: 'fail', problems: whose, lines: [...answer.lines, 'Nothing was published: first CREDITS.md has to say whose the files in assets/ are.'] };
     remove(stage);
-    const hints = [...(answer.hints ?? []), ...writeFolder(game, stage, made.bytes, about)], files = filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size })), total = files.reduce((n, f) => n + f.bytes, 0);
+    const hints = [...(answer.hints ?? []), ...writeFolder(game, stage, made.bytes, about)], sizes = () => filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size }));
+    // What is private is looked for before anything is packed: then nobody could read it any more.
     const own = privacy(stage), { problems } = own;
     hints.push(...own.hints);
+    // In one file everything is packed by its own way, below.
+    let packed = null;
+    if (!one && !named['no-pack'] && !problems.length) {
+      packed = pack(stage, filesIn(stage).filter((f) => f.startsWith('assets/')));
+      const page = path.join(stage, 'index.html');
+      if (packed.before) fs.writeFileSync(page, namedIn(fs.readFileSync(page, 'utf8'), packed.list));
+    }
+    const files = sizes(), total = files.reduce((n, f) => n + f.bytes, 0);
     const keys = about.actions.flatMap((a) => a.keys.slice(0, 1)).slice(0, 8), more = files.some((f) => /^assets\/(?!engine\/)/.test(f.file) && WHOSE.test(f.file)) ? ['whether what CREDITS.md says of the files in assets/ is true, and whether their licences allow this game'] : [];
     if (one) {
       // What is private is looked for above, in the folder: packed into the page nobody could read it any more.
@@ -183,7 +196,8 @@ export async function publish(argv) {
     const kept = bringOver(stage, to, files.map((f) => f.file), record);
     const shown = named.out ?? short(game, to);
     if (kept.length) lines.push(`Left as they were, because orc didn't write them: ${kept.slice(0, 5).join(', ')}${kept.length > 5 ? `, and ${kept.length - 5} more` : ''}`);
+    if (packed?.before) lines.push(`Packed: ${MB(packed.before)} of models and sounds are ${MB(packed.after)} in the folder, and the page puts them together again`);
     lines.push(`${shown}/: ${files.length} files, ${MB(total)}; a visitor's first visit asks for ${MB(seen.bytes)}, and the first picture was there`, 'Nothing is online yet. Upload what is in this folder to any web host with https, for example Vercel, Netlify or GitHub Pages; it needs no settings.');
-    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'your web host itself: open the address once when it is there'], lines };
+    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(packed?.before && { packed: { before: packed.before, after: packed.after } }), ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'your web host itself: open the address once when it is there'], lines };
   });
 }
