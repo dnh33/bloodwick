@@ -748,7 +748,21 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.light.reach_to(reaches(p.level, reach_of(picture, others.stand())))
     p.light.samples = std.num.min(e.looks, 12)
     let throws = p.light.step(day(picture), r3(c.at), r3(c.ahead), picture.time, 0, 0, mut p.out)
+    let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
+    let edge = (c.lens * 0.5).tan()
+    let eye = Look { at: kit.Vec3 {}, ahead: c.ahead, up: c.up, right: c.right(), wide: edge * aspect * 1.02, high: edge * 1.02, reach: 1.0e6 }
+    // the sides of the room's mirror that this picture draws: all of them at first, then side by side
+    let mirrors: Vec<(u32, Look)> = []
+    if picture.room is .Some(room) {
+        for k in 0..if number < 3 { 6u32 } else { e.sides } {
+            let side = (p.side + k) % 6
+            mirrors.push((side, Look { at: room.middle.minus(c.at), ahead: SIDE_AHEAD[side.to_u64()], up: SIDE_UP[side.to_u64()], right: SIDE_AHEAD[side.to_u64()].cross(SIDE_UP[side.to_u64()]), wide: 1.0, high: 1.0, reach: 1.0e6 }))
+        }
+    }
+    let read = p.maps_read(throws, picture, e, aspect, eye, mirrors, others.stand())
     for t in throws {
+        // nothing looks into it: see `maps_read`
+        if t.map >= read { continue }
         p.light.begin(t, mut p.out)
         p.out.use_group(0, FRAME_GROUP)
         p.out.use_pipeline(PIPELINES + SHADE)
@@ -773,9 +787,6 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.end_pass()
     }
 
-    let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
-    let edge = (c.lens * 0.5).tan()
-    let eye = Look { at: kit.Vec3 {}, ahead: c.ahead, up: c.up, right: c.right(), wide: edge * aspect * 1.02, high: edge * 1.02, reach: 1.0e6 }
     p.out.pass(1, [render.ColorTarget { texture: NORMALS, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: .Some(0.0) }))
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_pipeline(PIPELINES + FORM)
@@ -788,12 +799,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         if darkens { o.draw(looks, mut p.out) }
     }
 
-    if picture.room is .Some(room) {
-        // the room as a mirror in its middle sees it: all of it at first, then side by side
-        let many = if number < 3 { 6u32 } else { e.sides }
-        for k in 0..many {
-            let side = (p.side + k) % 6
-            let look = Look { at: room.middle.minus(c.at), ahead: SIDE_AHEAD[side.to_u64()], up: SIDE_UP[side.to_u64()], right: SIDE_AHEAD[side.to_u64()].cross(SIDE_UP[side.to_u64()]), wide: 1.0, high: 1.0, reach: 1.0e6 }
+    if picture.room.is_some() {
+        // the room as a mirror in its middle sees it
+        for (side, look) in mirrors {
             let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
             let _ = frame_bytes(mut b, picture, e, v, .Some(look))
             p.out.write_buffer(SIDE_FRAMES + side, 0, b.view_of())
@@ -806,7 +814,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             for d in draws { p.draw_seen(d, d.count, balls, look, true) }
             p.out.end_pass()
         }
-        p.side = (p.side + many) % 6
+        p.side = (p.side + mirrors.len().to_u32()) % 6
         p.layer(FOLDED, AROUND, [SIDES_GROUP], black)
     } else {
         // the sky as a mirror sees it, and blurred for what is rough
@@ -1027,6 +1035,54 @@ priv fn Painter.draw_patches(mut p: Painter, d: Draw, count: u32, balls: [Ball],
             many = 0
         }
     }
+}
+/// How many of the sun's maps, from the nearest on, are looked into. A shader takes the first map that holds a place well inside
+/// it (`sun_shadow_by`), so when all that is shaded or lit in the air of this picture lies well inside one, those behind it are
+/// never read and need not be drawn. Shaded is only what the camera or a side of the mirror sees. The sea goes on for ever.
+priv fn Painter.maps_read(p: Painter, throws: [sun.Throw], picture: kit.Picture, e: Ease, aspect: f32, eye: Look, mirrors: [(u32, Look)], standing: [(kit.Vec3, f32)]) -> u64 {
+    let all: u64 = 4
+    if picture.sea.is_some() { return all }
+    // one that throws no shadow is shaded all the same, and isn't among the `standing`: nothing says where it is
+    for a in picture.actors { if !a.casts { return all } }
+    let c = picture.camera
+    for t in throws {
+        let b = std.bytes.Bytes.with_capacity(64)
+        t.from.put(r3(c.at), 0, mut b)
+        let v: [f32; 12] = [0.0; 12]
+        for i in 0..12u64 { v[i] = word_of(b.view_of(), i * 4) }
+        // to the sides and up as shares of the map, and how deep
+        let (x, y, z) = (kit.vec3(v[0], v[1], v[2]), kit.vec3(v[4], v[5], v[6]), kit.vec3(v[8], v[9], v[10]))
+        let inside = true
+        for q in p.boxes {
+            if well_inside(q, x, y, z, v) { continue }
+            let seen = eye.sees_box(q)
+            if !seen { for (_, look) in mirrors { if look.sees_box(q) { seen = true ; break } } }
+            if seen { inside = false ; break }
+        }
+        if !inside { continue }
+        for (at, size) in standing { if !well_inside(Box3 { at: at.minus(c.at), half: kit.vec3(size, size, size) }, x, y, z, v) { inside = false ; break } }
+        if !inside { continue }
+        // the air is lit along every look, 9 metres far at most (dust.wgsl)
+        if picture.air.thick > 0.0 && e.air > 0 {
+            let spot = kit.vec3(0.05, 0.05, 0.05)
+            if !well_inside(Box3 { at: kit.Vec3 {}, half: spot }, x, y, z, v) { inside = false }
+            for i in 0..81u32 {
+                let (across, up) = ((i % 9).to_f32() / 4.0 - 1.0, (i / 9).to_f32() / 4.0 - 1.0)
+                let way = c.ahead.plus(c.right().times(across * eye.wide)).plus(c.up.times(up * eye.high)).unit_or(c.ahead)
+                if !well_inside(Box3 { at: way.times(9.0), half: spot }, x, y, z, v) { inside = false ; break }
+            }
+        }
+        if inside { return t.map + 1 }
+    }
+    all
+}
+/// Whether all of a box lies where a sun map is read alone: `x`, `y`, `z` and the fourth of each four of `v` as `struct Cascade` has them.
+priv fn well_inside(b: Box3, x: kit.Vec3, y: kit.Vec3, z: kit.Vec3, v: [f32; 12]) -> bool {
+    let wide = (x.dot(b.at) + v[3]).abs() + x.x.abs() * b.half.x + x.y.abs() * b.half.y + x.z.abs() * b.half.z
+    let high = (y.dot(b.at) + v[7]).abs() + y.x.abs() * b.half.x + y.y.abs() * b.half.y + y.z.abs() * b.half.z
+    let deep = z.dot(b.at) + v[11] + z.x.abs() * b.half.x + z.y.abs() * b.half.y + z.z.abs() * b.half.z
+    // the shader mixes two maps over a tenth, from 0.87 on
+    wide < 0.865 && high < 0.865 && deep < 0.998
 }
 /// One step over a whole picture with one of the indoor shaders.
 priv fn Painter.layer(mut p: Painter, n: u32, to: u32, groups: [u32], clear: Option<[f32; 4]>) {
