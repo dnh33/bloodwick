@@ -101,7 +101,8 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
 }
 
 /** Seconds that one step may take. A good one takes less than a hundredth; the rest is for a busy computer. */
-const PATIENCE = 15;
+// A game with many large models needs a while before its first step on a computer without a graphics card.
+const PATIENCE = Number(process.env.ORC_STEP_PATIENCE) || 15;
 
 /** The same in a thread. { verdict, problems, judged, steps, numbers, watched, inputs, memory } */
 export function runPlay(game, module, play, options) {

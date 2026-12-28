@@ -8,6 +8,9 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+- `ORC_STEP_PATIENCE` lets one step of a play take more than 15 seconds, for a game with large models on a computer without a graphics card, and `ORC_SIDE` says how many plays `orc check` runs side by side (`cli/README.md`, "A slow computer").
+
 ## 0.1.0 (2026-12-27)
 
 **Early version. ORC BLOOD is experimental and not stable yet, and its graphics are still growing.** Not stable means: things may change from one version to the next, also how the same game looks. This file then says what changed, and `orc upgrade` brings a game along.

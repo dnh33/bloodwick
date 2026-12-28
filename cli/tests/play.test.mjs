@@ -82,11 +82,16 @@ test('a step that never ends is stopped', async () => {
     swap('game/game.blood', 'if held & CRASH != 0 { g.over = g.wants[7].len().to_u32() }', 'if held & CRASH != 0 { while g.steps > 0 { g.got = g.got ^ g.steps } }');
     write('plays/hang.play', 'wait 3\ntap crash\nexpect x = 0\n');
   });
+  // a slow computer may have said a patience of its own: here first without one, then with the test's
+  const set = process.env.ORC_STEP_PATIENCE, say = (seconds) => { if (seconds === undefined) delete process.env.ORC_STEP_PATIENCE; else process.env.ORC_STEP_PATIENCE = seconds; };
   try {
-    const { code, json } = await h.orc('play', 'hang', '--json');
-    assert.equal(code, 1);
-    assert.ok(says(json, /hang/, /did not end within 15 seconds/), JSON.stringify(json.problems));
-  } finally { h.end(); }
+    for (const [said, seconds] of [[undefined, 15], ['3', 3]]) {
+      say(said);
+      const { code, json } = await h.orc('play', 'hang', '--json');
+      assert.equal(code, 1);
+      assert.ok(says(json, /hang/, new RegExp(`did not end within ${seconds} seconds`)), JSON.stringify(json.problems));
+    }
+  } finally { say(set); h.end(); }
 });
 
 test('two at once in one folder wait for each other and both pass', async () => {

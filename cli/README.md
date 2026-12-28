@@ -22,3 +22,13 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 | `tests/` | `npm test --prefix cli`; `tests/fresh.sh` tries everything on a bare Linux |
 
 Everything it brings, and everything it keeps, lies in one folder: `~/.local/share/orc-blood`, or what `ORC_HOME` names. Each part is one file from its maker, pinned by SHA-256 in `lib/tools.mjs`. To be rid of it, delete that folder. Linux on x86-64 and Macs with Apple silicon.
+
+## A slow computer
+
+Settings, as environment variables. Without a graphics card one picture can take minutes.
+
+| Variable | What | Without it |
+|---|---|---|
+| `ORC_PATIENCE` | Seconds that the page may take to answer | 90 |
+| `ORC_STEP_PATIENCE` | Seconds that one step of a play may take | 15 |
+| `ORC_SIDE` | How many plays `orc check` runs side by side | 4 |

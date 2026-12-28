@@ -181,7 +181,7 @@ export async function judge(game, quick) {
   // These three don't touch each other's files, so they go side by side.
   const clang = systemClang() >= 16, tests = filesIn(path.join(game, 'game')).filter((f) => f.endsWith('.blood') && /^\s*test\s+"/m.test(fs.readFileSync(path.join(game, 'game', f), 'utf8')));
   const [ran, seen, unit] = await Promise.all([
-    some(p.good, 4, (one) => runPlay(game, made.module, one, { name: one.name })),
+    some(p.good, Math.max(1, Math.floor(Number(process.env.ORC_SIDE)) || 4), (one) => runPlay(game, made.module, one, { name: one.name })),
     pictures(game, made.bytes).catch((e) => { if (e.name !== 'Stopped') throw e; return { stop: e }; }),
     clang && tests.length ? unitTests(game) : null,
   ]);
