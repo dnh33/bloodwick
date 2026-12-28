@@ -99,6 +99,62 @@ fn bent_by(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: 
 }
 "#
 
+pub const BOUNCE_WGSL: str = r#"// What walls and things give back: rays from each point through the depth of the picture. Where they meet something its light of the
+// picture before counts, else what the mirror in the room's middle saw there. Mixed with what was found before. Half the size. Behind
+// frame.wgsl, room.wgsl and lens' NORMAL_WGSL. After a change: node kit/plain/make-shader.mjs
+
+@group(1) @binding(0) var depth_seen: texture_depth_2d;
+@group(1) @binding(1) var normals: texture_2d<f32>;
+@group(1) @binding(2) var light_before: texture_2d<f32>;
+@group(1) @binding(3) var around: texture_2d<f32>;
+@group(1) @binding(4) var kept: texture_2d<f32>;
+@group(1) @binding(5) var soft_: sampler;
+
+struct Spot {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
+  // one triangle over the whole picture; uv from the top left
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
+}
+
+@fragment fn fs(s: Spot) -> @location(0) vec4f {
+  let z = far_at(s.uv);
+  if (z > 1000.0) { return vec4f(0.0, 0.0, 0.0, 1000.0); }
+  let p = s.uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
+  let place = (frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y) * z;
+  let n = unpack_normal(textureLoad(normals, vec2i(s.uv * vec2f(textureDimensions(normals))), 0).zw);
+  let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9)));
+  let b = cross(n, t);
+  let rays = i32(frame.work.y);
+  var sum = vec3f(0.0);
+  let one = grain_at(s.at.xy);
+  let two = grain_at(s.at.yx + 23.0);
+  for (var i = 0; i < rays; i++) {
+    let k = fract(one + (f32(i) + 0.5) * 0.61803399);
+    let a = 6.2831853 * fract(two + (f32(i) + 0.5) * 0.75487767);
+    let r = sqrt(k);
+    let way = normalize(t * (r * cos(a)) + b * (r * sin(a)) + n * sqrt(max(1.0 - k, 0.02)));
+    let hit = traced(place + n * (0.004 + z * 0.002), way, 1.6, i32(frame.work.z), fract(one * 7.0 + f32(i) * 0.37));
+    // one bright spot isn't let through whole: it would twinkle
+    let seen = hit.rgb / (1.0 + max(hit.r, max(hit.g, hit.b)) * 0.12);
+    sum += select(room_light(place, way, 0.5), seen, hit.a > 0.0);
+  }
+  let now = sum / f32(max(rays, 1));
+  let old = was_at(place);
+  var much = 1.0;
+  var was = vec4f(0.0);
+  if (frame.moved.w > 0.5 && all(old.xy > vec2f(0.0)) && all(old.xy < vec2f(1.0))) {
+    was = textureSampleLevel(kept, soft_, old.xy, 0.0);
+    much = select(1.0, max(0.07, 1.0 / (frame.moved.w + 1.0)), abs(was.a - old.z) < 0.06 * old.z + 0.02);
+  }
+  return vec4f(max(mix(was.rgb, now, much), vec3f(0.0)), z);
+}
+"#
+
 pub const BRIGHT_WGSL: str = r#"// Glow, the first step: what is brighter than white, in half the size. After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -127,6 +183,46 @@ fn part(uv: vec2f) -> vec4f {
   let one = 1.0 / vec2f(textureDimensions(picture));
   let sum = part(p.uv + one * vec2f(-1.0, -1.0)) + part(p.uv + one * vec2f(1.0, -1.0)) + part(p.uv + one * vec2f(-1.0, 1.0)) + part(p.uv + one);
   return vec4f(sum.rgb / sum.a, 1.0);
+}
+"#
+
+pub const CALM_WGSL: str = r#"// Takes the grain out of bounce.wgsl's light, but not across edges. Twice: near neighbours, then further ones. Behind frame.wgsl and lens' NORMAL_WGSL. After a change: node kit/plain/make-shader.mjs
+
+@group(1) @binding(0) var light: texture_2d<f32>;
+@group(1) @binding(1) var normals: texture_2d<f32>;
+@group(1) @binding(2) var soft_: sampler;
+
+const STRIDE = 2.0;
+
+struct Spot {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
+  // one triangle over the whole picture; uv from the top left
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
+}
+
+@fragment fn fs(s: Spot) -> @location(0) vec4f {
+  let size = vec2f(textureDimensions(light));
+  let full = vec2f(textureDimensions(normals));
+  let mid = textureSampleLevel(light, soft_, s.uv, 0.0);
+  let n = unpack_normal(textureLoad(normals, vec2i(s.uv * full), 0).zw);
+  var sum = vec4f(mid.rgb, 1.0);
+  for (var y = -2; y <= 2; y++) {
+    for (var x = -2; x <= 2; x++) {
+      if (x == 0 && y == 0) { continue; }
+      let uv = s.uv + vec2f(f32(x), f32(y)) * STRIDE / size;
+      if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { continue; }
+      let c = textureSampleLevel(light, soft_, uv, 0.0);
+      let m = unpack_normal(textureLoad(normals, vec2i(uv * full), 0).zw);
+      let w = exp(-f32(x * x + y * y) * 0.22) * exp(-abs(c.a - mid.a) / (0.025 * mid.a + 0.004) * 0.7) * pow(saturate(dot(n, m)), 10.0);
+      sum += vec4f(c.rgb, 1.0) * w;
+    }
+  }
+  return vec4f(sum.rgb / sum.a, mid.a);
 }
 "#
 
@@ -572,7 +668,7 @@ struct Frame {
   room_mid: vec4f,
   // the eye of this view: the camera, or the mirror's middle
   eye: vec4f,
-  // x: looks into a shadow, w: steps of a mirror ray
+  // looks into a shadow, rays for the light that walls give back, steps of each, steps of a mirror ray
   work: vec4f,
   // width and height of the screen, and one divided by each
   screen: vec4f,
@@ -829,8 +925,8 @@ fn dot_of(p: vec2u, t: u32) -> f32 {
 }
 "#
 
-pub const ROOM_WGSL: str = r#"// What the room gives back: its picture as a mirror in its middle sees it. Whoever takes this in has `around` and `soft_`.
-// Behind frame.wgsl. After a change: node kit/plain/make-shader.mjs
+pub const ROOM_WGSL: str = r#"// What the room gives back: its picture as a mirror in its middle sees it, and what stands in the picture before. Whoever takes this in has
+// `around`, `soft_`, `light_before` and `depth_seen`. Behind frame.wgsl. After a change: node kit/plain/make-shader.mjs
 
 fn fold(way: vec3f) -> vec2f {
   var q = way.xz / (abs(way.x) + abs(way.y) + abs(way.z));
@@ -860,6 +956,49 @@ fn room_shade(place: vec3f, n: vec3f) -> vec3f {
 fn grain_at(at: vec2f) -> f32 {
   let p = at + 5.588238 * (frame.moved.w % 64.0);
   return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
+}
+fn far_at(uv: vec2f) -> f32 {
+  let size = vec2f(textureDimensions(depth_seen));
+  let d = textureLoad(depth_seen, vec2i(clamp(uv * size, vec2f(0.0), size - 1.0)), 0);
+  return select(1e6, frame.matrix[3].z / d, d > 0.0);
+}
+// Where a place stood in the picture before: uv, and how far ahead.
+fn was_at(place: vec3f) -> vec3f {
+  let c = frame.before * vec4f(place + frame.moved.xyz, 1.0);
+  return vec3f(c.xy / max(c.w, 0.0001) * vec2f(0.5, -0.5) + 0.5, c.w);
+}
+// A ray through the depth of the picture. Colour of what it meets, and how sure that is.
+fn traced(place: vec3f, way: vec3f, longest: f32, steps: i32, start: f32) -> vec4f {
+  if (steps < 1 || frame.moved.w < 0.5) { return vec4f(0.0); }
+  var before = 0.0;
+  for (var i = 0; i < steps; i++) {
+    let k = (f32(i) + start) / f32(steps);
+    let t = longest * k * k + 0.01;
+    let p = place + way * t;
+    let c = frame.matrix * vec4f(p, 1.0);
+    if (c.w < frame.matrix[3].z) { return vec4f(0.0); }
+    let uv = c.xy / c.w * vec2f(0.5, -0.5) + 0.5;
+    if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return vec4f(0.0); }
+    let there = far_at(uv);
+    let deep = c.w - there;
+    if (deep > 0.004 + c.w * 0.002) {
+      if (deep > 0.05 + (t - before) * 1.4) { before = t; continue; }
+      // back and forth between the last two steps
+      var a = before;
+      var b = t;
+      for (var j = 0; j < 5; j++) {
+        let m = (a + b) * 0.5;
+        let cm = frame.matrix * vec4f(place + way * m, 1.0);
+        if (cm.w > far_at(cm.xy / cm.w * vec2f(0.5, -0.5) + 0.5) + 0.002) { b = m; } else { a = m; }
+      }
+      let old = was_at(place + way * b);
+      if (any(old.xy < vec2f(0.002)) || any(old.xy > vec2f(0.998))) { return vec4f(0.0); }
+      let edge = min(min(old.x, 1.0 - old.x), min(old.y, 1.0 - old.y));
+      return vec4f(min(textureSampleLevel(light_before, soft_, old.xy, 0.0).rgb, vec3f(30.0)), smoothstep(0.0, 0.08, edge));
+    }
+    before = t;
+  }
+  return vec4f(0.0);
 }
 "#
 
@@ -1598,9 +1737,12 @@ pub const THING_WGSL: str = r#"// The things. Behind frame.wgsl, the sun's funct
 @group(3) @binding(1) var soft_: sampler;
 // what a mirror sees, blurred more in each smaller size (around.wgsl)
 @group(3) @binding(2) var around: texture_2d<f32>;
-// what stands between the lamps and it (cube.wgsl)
-@group(3) @binding(3) var lamp_depths: texture_depth_2d_array;
-@group(3) @binding(4) var lamp_sampler: sampler_comparison;
+// what the walls give back to each point (bounce.wgsl), what stands between the lamps and it (cube.wgsl), the picture before
+@group(3) @binding(3) var bounced: texture_2d<f32>;
+@group(3) @binding(4) var lamp_depths: texture_depth_2d_array;
+@group(3) @binding(5) var lamp_sampler: sampler_comparison;
+@group(3) @binding(6) var light_before: texture_2d<f32>;
+@group(3) @binding(7) var depth_seen: texture_depth_2d;
 
 // A file says at most 1 for a light; this is what it means.
 const MADE_TO_SHINE = 4.0;
@@ -1780,9 +1922,15 @@ fn mirror_share(f0: vec3f, rough: f32, nv: f32) -> vec3f {
   let a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
   return f0 * (a * -1.04 + r.z) + vec3f(a * 1.04 + r.w);
 }
-// The light of the room: from the walls to paint, and what is mirrored of it.
+// The light that the room gives back: from the walls to paint, and what is mirrored, seen in the picture itself where it is there.
 fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
-  let given = room_shade(place, s.normal);
+  let own = frame.room_mid.w > 0.5;
+  var given: vec3f;
+  if (own || frame.work.y < 0.5) { given = room_shade(place, s.normal); } else {
+    given = textureSampleLevel(bounced, soft_, m.at * frame.size.zw, 0.0).rgb;
+    // the relief sees a little more of one side than of the other
+    given *= clamp(1.0 + 0.55 * (dot(s.normal, normalize(m.even + vec3f(0.0, 0.35, 0.0))) - dot(m.even, normalize(m.even + vec3f(0.0, 0.35, 0.0)))), 0.5, 1.4);
+  }
   let ao = vec3f(s.occlusion);
   let many = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
   let f0 = select(mix(vec3f(0.04), s.albedo, s.metallic), vec3f(0.028), m.kind == SKIN);
@@ -1792,7 +1940,16 @@ fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   // never into the surface itself
   let under = dot(r, m.even);
   if (under < 0.02) { r = normalize(r + m.even * (0.02 - under)); }
-  let there = room_light(place, r, s.roughness);
+  var there = room_light(place, r, s.roughness);
+  if (!own && frame.work.w > 0.5 && s.roughness < 0.62) {
+    let a = grain_at(m.at + 17.0) * 6.2831853;
+    let k = grain_at(m.at.yx + 41.0);
+    let t = normalize(cross(r, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(r.y) > 0.9)));
+    let spread = s.roughness * s.roughness * sqrt(k / (1.02 - k)) * 0.6;
+    let way = normalize(r + (t * cos(a) + cross(r, t) * sin(a)) * min(spread, 0.8));
+    let hit = traced(place + m.even * 0.004, way, 4.0, i32(frame.work.w), grain_at(m.at + 5.0));
+    there = mix(there, hit.rgb, hit.a * smoothstep(0.62, 0.42, s.roughness));
+  }
   let open = saturate(pow(nv + s.occlusion, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.occlusion);
   return s.albedo * (1.0 - s.metallic) * given * many + there * share * open;
 }

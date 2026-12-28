@@ -11,9 +11,12 @@
 @group(3) @binding(1) var soft_: sampler;
 // what a mirror sees, blurred more in each smaller size (around.wgsl)
 @group(3) @binding(2) var around: texture_2d<f32>;
-// what stands between the lamps and it (cube.wgsl)
-@group(3) @binding(3) var lamp_depths: texture_depth_2d_array;
-@group(3) @binding(4) var lamp_sampler: sampler_comparison;
+// what the walls give back to each point (bounce.wgsl), what stands between the lamps and it (cube.wgsl), the picture before
+@group(3) @binding(3) var bounced: texture_2d<f32>;
+@group(3) @binding(4) var lamp_depths: texture_depth_2d_array;
+@group(3) @binding(5) var lamp_sampler: sampler_comparison;
+@group(3) @binding(6) var light_before: texture_2d<f32>;
+@group(3) @binding(7) var depth_seen: texture_depth_2d;
 
 // A file says at most 1 for a light; this is what it means.
 const MADE_TO_SHINE = 4.0;
@@ -193,9 +196,15 @@ fn mirror_share(f0: vec3f, rough: f32, nv: f32) -> vec3f {
   let a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
   return f0 * (a * -1.04 + r.z) + vec3f(a * 1.04 + r.w);
 }
-// The light of the room: from the walls to paint, and what is mirrored of it.
+// The light that the room gives back: from the walls to paint, and what is mirrored, seen in the picture itself where it is there.
 fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
-  let given = room_shade(place, s.normal);
+  let own = frame.room_mid.w > 0.5;
+  var given: vec3f;
+  if (own || frame.work.y < 0.5) { given = room_shade(place, s.normal); } else {
+    given = textureSampleLevel(bounced, soft_, m.at * frame.size.zw, 0.0).rgb;
+    // the relief sees a little more of one side than of the other
+    given *= clamp(1.0 + 0.55 * (dot(s.normal, normalize(m.even + vec3f(0.0, 0.35, 0.0))) - dot(m.even, normalize(m.even + vec3f(0.0, 0.35, 0.0)))), 0.5, 1.4);
+  }
   let ao = vec3f(s.occlusion);
   let many = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
   let f0 = select(mix(vec3f(0.04), s.albedo, s.metallic), vec3f(0.028), m.kind == SKIN);
@@ -205,7 +214,16 @@ fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   // never into the surface itself
   let under = dot(r, m.even);
   if (under < 0.02) { r = normalize(r + m.even * (0.02 - under)); }
-  let there = room_light(place, r, s.roughness);
+  var there = room_light(place, r, s.roughness);
+  if (!own && frame.work.w > 0.5 && s.roughness < 0.62) {
+    let a = grain_at(m.at + 17.0) * 6.2831853;
+    let k = grain_at(m.at.yx + 41.0);
+    let t = normalize(cross(r, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(r.y) > 0.9)));
+    let spread = s.roughness * s.roughness * sqrt(k / (1.02 - k)) * 0.6;
+    let way = normalize(r + (t * cos(a) + cross(r, t) * sin(a)) * min(spread, 0.8));
+    let hit = traced(place + m.even * 0.004, way, 4.0, i32(frame.work.w), grain_at(m.at + 5.0));
+    there = mix(there, hit.rgb, hit.a * smoothstep(0.62, 0.42, s.roughness));
+  }
   let open = saturate(pow(nv + s.occlusion, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.occlusion);
   return s.albedo * (1.0 - s.metallic) * given * many + there * share * open;
 }

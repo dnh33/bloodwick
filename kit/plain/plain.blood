@@ -94,19 +94,29 @@ priv const SIDES_GROUP: u32 = 136
 priv const SIDE_FRAMES: u32 = 200
 priv const SIDE_FRAME_GROUPS: u32 = 210
 // These go by the size of the picture.
+priv const RAW: u32 = 220
+priv const CALMER: u32 = 222
+priv const BOUNCED: u32 = 223
 priv const KEPT: u32 = 224
 /// Two of each, for the picture before is now in the one and now in the other.
-priv const SEEN_GROUP: u32 = 59
-/// The same where nothing gets darker in corners.
-priv const OPEN_GROUP: u32 = 49
+priv const SEEN_GROUPS: u32 = 240
+priv const OPEN_GROUPS: u32 = 242
+priv const BOUNCE_GROUPS: u32 = 244
+priv const CALM_GROUPS: u32 = 246
 priv const SETTLE_GROUPS: u32 = 250
 priv const KEPT_GROUPS: u32 = 254
 priv const DEVELOP_GROUPS: u32 = 256
+priv const CALM_LAST: u32 = 258
+priv const BOUNCE_LAYOUT: u32 = 270
+priv const CALM_LAYOUT: u32 = 271
 priv const SETTLE_LAYOUT: u32 = 274
 // Shaders from here, and pipelines a hundred further on.
 priv const MORE: u32 = 300
 priv const LAMPSHADE: u32 = 0
 priv const FOLDED: u32 = 1
+priv const BOUNCE: u32 = 2
+priv const CALM: u32 = 3
+priv const CALM_WIDE: u32 = 4
 priv const SETTLE: u32 = 7
 priv const DEVELOP: u32 = 9
 priv const PRINT: u32 = 10
@@ -215,7 +225,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.texture(id, 1, 1, 1, 1, .Rgba8, render.SAMPLED)
         p.out.write_texture(id, 0, 0, 1, 1, 4, color)
     }
-    p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture, .DepthArray, .CompareSampler])
+    p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture, .Texture, .DepthArray, .CompareSampler, .Texture, .DepthTexture])
     p.out.texture(CUBES, cube_size(level), cube_size(level), 6 * MOST_CUBES.to_u32(), 1, .Depth32, render.SAMPLED | render.TARGET)
     p.out.sampler(NEARER, true, false, .Some(.GreaterEqual), 1)
     p.out.layout(CUBE_LAYOUT, [.Uniform])
@@ -231,6 +241,8 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.buffer(SIDE_FRAMES + i, FRAME_BYTES, render.UNIFORM)
         p.out.group(SIDE_FRAME_GROUPS + i, FRAME_LAYOUT, [(.Uniform, SIDE_FRAMES + i), (.Storage, POSES)])
     }
+    p.out.layout(BOUNCE_LAYOUT, [.DepthTexture, .Texture, .Texture, .Texture, .Texture, .Sampler])
+    p.out.layout(CALM_LAYOUT, [.Texture, .Texture, .Sampler])
     p.out.layout(SETTLE_LAYOUT, [.Texture, .Texture, .DepthTexture, .Texture, .Sampler])
     p.out.texture(AROUND, around_size(level), around_size(level), 1, around_sizes(level), .Rgba16Float, render.SAMPLED | render.TARGET)
     for n in 0..around_sizes(level) {
@@ -241,7 +253,8 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     for (n, wgsl) in [(THING, "$FRAME_WGSL$BEND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL)] {
         p.out.shader(SHADERS + n, wgsl)
     }
-    for (n, wgsl) in [(LAMPSHADE, "$FRAME_WGSL$BEND_WGSL$LAMPSHADE_WGSL"), (FOLDED, FOLDED_WGSL),
+    for (n, wgsl) in [(LAMPSHADE, "$FRAME_WGSL$BEND_WGSL$LAMPSHADE_WGSL"), (FOLDED, FOLDED_WGSL), (BOUNCE, "$FRAME_WGSL${lens.NORMAL_WGSL}$ROOM_WGSL$BOUNCE_WGSL"),
+        (CALM, "$FRAME_WGSL${lens.NORMAL_WGSL}$CALM_WGSL"), (CALM_WIDE, "$FRAME_WGSL${lens.NORMAL_WGSL}${CALM_WGSL.replace("const STRIDE = 2.0;", "const STRIDE = 5.0;")}"),
         (SETTLE, "$FRAME_WGSL$SETTLE_WGSL"), (DEVELOP, "$FRAME_WGSL$TONE_WGSL$DEVELOP_WGSL"), (PRINT, "$FRAME_WGSL$PRINT_WGSL")] {
         p.out.shader(MORE + n, wgsl)
     }
@@ -266,7 +279,8 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(PIPELINES + BRIGHT, render.Pipeline { shader: SHADERS + BRIGHT, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + SHRINK, render.Pipeline { shader: SHADERS + SHRINK, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + GROW, render.Pipeline { shader: SHADERS + GROW, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 2 })
-    for (n, layouts, target, blend) in [(FOLDED, [SIDES_LAYOUT].to_vec(), render.Format.Rgba16Float, 0u32), (SETTLE, [FRAME_LAYOUT, SETTLE_LAYOUT].to_vec(), .Rgba16Float, 0), (DEVELOP, [FRAME_LAYOUT, FINISH_LAYOUT].to_vec(), .Rgba8, 0), (PRINT, [FRAME_LAYOUT, ONE_LAYOUT].to_vec(), .Screen, 0)] {
+    for (n, layouts, target, blend) in [(FOLDED, [SIDES_LAYOUT].to_vec(), render.Format.Rgba16Float, 0u32), (BOUNCE, [FRAME_LAYOUT, BOUNCE_LAYOUT].to_vec(), .Rgba16Float, 0), (CALM, [FRAME_LAYOUT, CALM_LAYOUT].to_vec(), .Rgba16Float, 0),
+        (CALM_WIDE, [FRAME_LAYOUT, CALM_LAYOUT].to_vec(), .Rgba16Float, 0), (SETTLE, [FRAME_LAYOUT, SETTLE_LAYOUT].to_vec(), .Rgba16Float, 0), (DEVELOP, [FRAME_LAYOUT, FINISH_LAYOUT].to_vec(), .Rgba8, 0), (PRINT, [FRAME_LAYOUT, ONE_LAYOUT].to_vec(), .Screen, 0)] {
         p.out.pipeline(MORE + 100 + n, render.Pipeline { shader: MORE + n, layouts: layouts.clone(), targets: [target], cull: 0, blend })
     }
     let sides = if level == 0 { 16u32 } else if level == 1 { 32 } else { 48 }
@@ -324,6 +338,9 @@ struct Ease {
     whole: u64
     /// Looks into a shadow.
     looks: u32
+    /// Rays from each point for the light that walls give back, and steps of each.
+    rays: u32
+    steps: u32
     mirror: u32
     /// Sides of the mirror in the middle of the room for each picture.
     sides: u32
@@ -340,10 +357,10 @@ fn Ease.plain(e: Ease, level: u64) -> Ease {
     out
 }
 priv const EFFORTS: [Ease; 4] = [
-    Ease { scale: 0.62, detail: 1.0, lamps: 6, cubes: 1, whole: 1, looks: 5, mirror: 0, sides: 1 },
-    Ease { scale: 0.72, detail: 2.0, lamps: 8, cubes: 2, whole: 1, looks: 8, mirror: 12, sides: 1 },
-    Ease { scale: 1.0, detail: 2.0, lamps: 12, cubes: 3, whole: 1, looks: 12, mirror: 20, sides: 1 },
-    Ease { scale: 1.0, detail: 2.0, lamps: 16, cubes: 4, whole: 4, looks: 20, mirror: 32, sides: 3 },
+    Ease { scale: 0.62, detail: 1.0, lamps: 6, cubes: 1, whole: 1, looks: 5, rays: 0, steps: 0, mirror: 0, sides: 1 },
+    Ease { scale: 0.72, detail: 2.0, lamps: 8, cubes: 2, whole: 1, looks: 8, rays: 2, steps: 8, mirror: 12, sides: 1 },
+    Ease { scale: 1.0, detail: 2.0, lamps: 12, cubes: 3, whole: 1, looks: 12, rays: 3, steps: 10, mirror: 20, sides: 1 },
+    Ease { scale: 1.0, detail: 2.0, lamps: 16, cubes: 4, whole: 4, looks: 20, rays: 6, steps: 12, mirror: 32, sides: 3 },
 ]
 /// What is left of the size when the computer can't keep up. It begins on the fourth.
 priv const SHRUNK: [f32; 6] = [0.5, 0.58, 0.67, 0.77, 0.88, 1.0]
@@ -371,12 +388,12 @@ priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) 
     let level = p.level
     if p.wide > 0 {
         // groups before what is in them, views before their textures
-        for n in 0..2u32 { for id in [SETTLE_GROUPS, KEPT_GROUPS, DEVELOP_GROUPS] { p.out.free(id + n) } }
-        for id in [SEEN_GROUP, OPEN_GROUP, DEPTH_GROUP, COLORS_GROUP] { p.out.free(id) }
+        for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS, BOUNCE_GROUPS, CALM_GROUPS, SETTLE_GROUPS, KEPT_GROUPS, DEVELOP_GROUPS] { p.out.free(id + n) } }
+        for id in [CALM_LAST, DEPTH_GROUP, COLORS_GROUP] { p.out.free(id) }
         for n in 0..p.glows { p.out.free(GLOW_GROUPS + n) }
         for n in 0..p.glows { p.out.free(GLOW_VIEWS + n) }
         if p.seen is .Some(o) { let gone = o ; gone.let_go(mut p.out) ; p.seen = .Some(gone) ; p.out.free(NORMALS) }
-        for id in [GLOW, COLORS, LIGHT, DEPTH, KEPT, KEPT + 1] { p.out.free(id) }
+        for id in [GLOW, COLORS, LIGHT, DEPTH, RAW, RAW + 1, CALMER, BOUNCED, KEPT, KEPT + 1] { p.out.free(id) }
     }
     p.wide = wide
     p.high = high
@@ -398,6 +415,8 @@ priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) 
     let (wide, high) = inner
     p.out.texture(DEPTH, wide, high, 1, 1, .Depth32, use)
     p.out.texture(LIGHT, wide, high, 1, 1, .Rgba16Float, use)
+    let (w, h) = (std.num.max(wide / 2, 1), std.num.max(high / 2, 1))
+    for id in [RAW, RAW + 1, CALMER, BOUNCED] { p.out.texture(id, w, h, 1, 1, .Rgba16Float, use) }
     let sky: u32 = WHITE
     p.out.texture(NORMALS, wide, high, 1, 1, .Rgba16Float, use)
     if p.seen is .Some(o) {
@@ -409,12 +428,16 @@ priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) 
     for n in 0..2u32 {
         // the picture before is in the other one
         let old = 1 - n
+        for (id, shade) in [(SEEN_GROUPS, sky), (OPEN_GROUPS, WHITE)] {
+            p.out.group(id + n, SEEN_LAYOUT, [(.Texture, shade), (.Sampler, SMOOTH), (.Texture, AROUND), (.Texture, BOUNCED), (.DepthArray, CUBES), (.CompareSampler, NEARER), (.Texture, KEPT + old), (.DepthTexture, DEPTH)])
+        }
+        p.out.group(BOUNCE_GROUPS + n, BOUNCE_LAYOUT, [(.DepthTexture, DEPTH), (.Texture, NORMALS), (.Texture, KEPT + old), (.Texture, AROUND), (.Texture, RAW + old), (.Sampler, SMOOTH)])
+        p.out.group(CALM_GROUPS + n, CALM_LAYOUT, [(.Texture, RAW + n), (.Texture, NORMALS), (.Sampler, SMOOTH)])
         p.out.group(SETTLE_GROUPS + n, SETTLE_LAYOUT, [(.Texture, LIGHT), (.Texture, NORMALS), (.DepthTexture, DEPTH), (.Texture, KEPT + old), (.Sampler, SMOOTH)])
         p.out.group(KEPT_GROUPS + n, ONE_LAYOUT, [(.Texture, KEPT + n), (.Sampler, SMOOTH)])
         p.out.group(DEVELOP_GROUPS + n, FINISH_LAYOUT, [(.Texture, KEPT + n), (.Texture, GLOW_VIEWS), (.Sampler, SMOOTH)])
     }
-    p.out.group(OPEN_GROUP, SEEN_LAYOUT, [(.Texture, WHITE), (.Sampler, SMOOTH), (.Texture, AROUND), (.DepthArray, CUBES), (.CompareSampler, NEARER)])
-    p.out.group(SEEN_GROUP, SEEN_LAYOUT, [(.Texture, sky), (.Sampler, SMOOTH), (.Texture, AROUND), (.DepthArray, CUBES), (.CompareSampler, NEARER)])
+    p.out.group(CALM_LAST, CALM_LAYOUT, [(.Texture, CALMER), (.Texture, NORMALS), (.Sampler, SMOOTH)])
     p.out.group(DEPTH_GROUP, DEPTH_LAYOUT, [(.DepthTexture, DEPTH)])
     p.out.group(COLORS_GROUP, ONE_LAYOUT, [(.Texture, COLORS), (.Sampler, SMOOTH)])
 }
@@ -718,7 +741,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             p.out.pass(2, [render.ColorTarget { texture: SIDES, layer: side, clear: black }], .Some(render.DepthTarget { texture: SIDES_DEPTH, clear: .Some(0.0) }))
             p.out.use_group(0, SIDE_FRAME_GROUPS + side)
             p.out.use_group(1, p.light.group())
-            p.out.use_group(3, OPEN_GROUP)
+            p.out.use_group(3, OPEN_GROUPS + turn)
             p.out.use_pipeline(MORE + 100 + IN_MIRROR)
             if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
             for d in draws { p.draw_seen(d, d.count, balls, look, true) }
@@ -737,12 +760,18 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
+    if picture.room.is_some() && e.rays > 0 {
+        p.layer(BOUNCE, RAW + turn, [FRAME_GROUP, BOUNCE_GROUPS + turn], black)
+        p.layer(CALM, CALMER, [FRAME_GROUP, CALM_GROUPS + turn], black)
+        p.layer(CALM_WIDE, BOUNCED, [FRAME_GROUP, CALM_LAST], black)
+    }
+
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_group(1, p.light.group())
     if !draws.is_empty() {
         p.out.use_pipeline(PIPELINES + THING)
-        p.out.use_group(3, if darkens { SEEN_GROUP } else { OPEN_GROUP })
+        p.out.use_group(3, if darkens { SEEN_GROUPS + turn } else { OPEN_GROUPS + turn })
         p.out.vertices(1, THINGS, 0)
     }
     for d in draws { p.draw_seen(d, d.count, balls, eye, true) }
@@ -758,7 +787,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(0, FRAME_GROUP)
         p.out.use_group(1, p.light.group())
         p.out.use_group(2, DEPTH_GROUP)
-        p.out.use_group(3, OPEN_GROUP)
+        p.out.use_group(3, OPEN_GROUPS + turn)
         p.out.draw(3, 1, 0, 0)
         p.out.end_pass()
     }
@@ -769,7 +798,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(0, FRAME_GROUP)
         p.out.use_group(1, p.light.group())
         p.out.vertices(1, THINGS, 0)
-        p.out.use_group(3, OPEN_GROUP)
+        p.out.use_group(3, OPEN_GROUPS + turn)
         for d in panes { p.draw_seen(d, d.count, balls, eye, true) }
         p.out.end_pass()
     }
@@ -1045,7 +1074,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, side: O
         && put(mut b, v.cubes) && put(mut b, v.before) && put(mut b, steady) && put(mut b, [
         v.moved.x, v.moved.y, v.moved.z, v.number.to_f32(), sx, sy, v.cube, 0.0,
         low.x, low.y, low.z, inside, top.x, top.y, top.z, 0.0, mid.x, mid.y, mid.z, mirror, eye.x, eye.y, eye.z, 0.0,
-        e.looks.to_f32(), 0.0, 0.0, e.mirror.to_f32(), v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
+        e.looks.to_f32(), e.rays.to_f32(), e.steps.to_f32(), e.mirror.to_f32(), v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
     ])
 }
 priv fn halton(n: u32, base: u32) -> f32 {

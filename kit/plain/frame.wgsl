@@ -42,7 +42,7 @@ struct Frame {
   room_mid: vec4f,
   // the eye of this view: the camera, or the mirror's middle
   eye: vec4f,
-  // x: looks into a shadow, w: steps of a mirror ray
+  // looks into a shadow, rays for the light that walls give back, steps of each, steps of a mirror ray
   work: vec4f,
   // width and height of the screen, and one divided by each
   screen: vec4f,
