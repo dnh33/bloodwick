@@ -1,0 +1,158 @@
+/// The order of a mesh's triangles, its patches, and the boxes that say what a view can see of it.
+namespace plain
+
+priv const GRID: u64 = 80
+
+/// A flat square of 80 by 80 cells in the plane of the floor, one metre a cell, its 12800 triangles in a scattered order.
+fn a_grid() -> (Vec<u8>, Vec<u32>) {
+    let b = std.bytes.Bytes.with_capacity((GRID + 1) * (GRID + 1) * 64)
+    for z in 0..GRID + 1 {
+        for x in 0..GRID + 1 {
+            for v in [x.to_f32(), 0.0, z.to_f32(), 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
+        }
+    }
+    let tris = GRID * GRID * 2
+    let indices: Vec<u32> = []
+    for n in 0..tris {
+        let t = n * 7919 % tris
+        let cell = t / 2
+        let a = cell / GRID * (GRID + 1) + cell % GRID
+        let corners = if t % 2 == 0 { [a, a + GRID + 1, a + 1] } else { [a + 1, a + GRID + 1, a + GRID + 2] }
+        for v in corners { indices.push(v.to_u32()) }
+    }
+    let corners: Vec<u8> = [c for c in b.view_of()]
+    (corners, indices)
+}
+/// Each triangle as one number, its corners in the order it has them, from small to large.
+fn triangles(indices: [u32]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for t in 0..indices.len() / 3 { out.push(indices[t * 3].to_u64() * 100000000 + indices[t * 3 + 1].to_u64() * 10000 + indices[t * 3 + 2].to_u64()) }
+    out.sort_by { (a: u64, b: u64) -> std.Ordering => a.cmp(b) }
+    out
+}
+/// How often a card that keeps its last 16 corners would shade one.
+fn shaded(indices: [u32]) -> u64 {
+    let kept: Vec<u32> = []
+    let next = 0u64
+    let n = 0u64
+    for v in indices {
+        let has = false
+        for k in kept { if k == v { has = true } }
+        if has { continue }
+        n += 1
+        if kept.len() < 16 { kept.push(v) } else { kept[next] = v ; next = (next + 1) % 16 }
+    }
+    n
+}
+
+test "the same triangles come out, each as it was, in an order that shades far less" {
+    let (corners, indices) = a_grid()
+    let (order, patches) = arranged(corners, indices, [], [])
+    assert order.len() == indices.len()
+    assert triangles(order) == triangles(indices)
+    assert shaded(order) * 3 < shaded(indices)
+    // the patches lie one after another and hold all
+    assert patches.len() > 1
+    let next = 0u32
+    for q in patches {
+        assert q.first == next && q.count % 3 == 0 && q.count.to_u64() <= PATCH * 3
+        for k in q.first..q.first + q.count {
+            let at = place_of(corners, order[k.to_u64()].to_u64())
+            assert at.x >= q.low.x && at.x <= q.high.x && at.z >= q.low.z && at.z <= q.high.z
+        }
+        next += q.count
+    }
+    assert next.to_u64() == order.len()
+}
+test "glass keeps the order of its triangles" {
+    let (corners, indices) = a_grid()
+    let (order, patches) = as_it_is(corners, indices, [], [])
+    assert order == indices && patches.len() == 1 && patches[0].count.to_u64() == indices.len()
+}
+test "a mesh of nothing and a small one are one patch" {
+    let (corners, indices) = a_grid()
+    let (order, patches) = arranged(corners, [indices[0], indices[1], indices[2]], [], [])
+    assert order.len() == 3 && patches.len() == 1 && patches[0].count == 3
+    let (none, one) = arranged(corners, [], [], [])
+    assert none.is_empty() && one.len() == 1 && one[0].count == 0
+}
+test "a view leaves out what lies behind, beside or beyond it, and nothing else" {
+    // from the eye along -z, a quarter turn wide and high, 20 metres far
+    let l = Look { at: kit.Vec3 {}, ahead: kit.vec3(0.0, 0.0, -1.0), up: kit.vec3(0.0, 1.0, 0.0), right: kit.vec3(1.0, 0.0, 0.0), wide: 1.0, high: 1.0, reach: 20.0 }
+    let small = kit.vec3(0.5, 0.5, 0.5)
+    assert l.sees_box(Box3 { at: kit.vec3(0.0, 0.0, -5.0), half: small })
+    assert l.sees_box(Box3 { at: kit.vec3(5.4, 0.0, -5.0), half: small })      // over the edge
+    assert l.sees_box(Box3 { at: kit.Vec3 {}, half: small })                   // round the eye
+    assert !l.sees_box(Box3 { at: kit.vec3(0.0, 0.0, 5.0), half: small })
+    assert !l.sees_box(Box3 { at: kit.vec3(8.0, 0.0, -5.0), half: small })
+    assert !l.sees_box(Box3 { at: kit.vec3(0.0, -8.0, -5.0), half: small })
+    assert !l.sees_box(Box3 { at: kit.vec3(0.0, 0.0, -30.0), half: small })
+}
+test "the box of a patch holds it however the thing is turned, posed, swayed and held by joints" {
+    let q = Patch { first: 0, count: 0, low: kit.vec3(-1.0, 0.0, -1.0), high: kit.vec3(1.0, 2.0, 1.0), morph: [0.0; 24], loose: 0.0, joints: [], adrift: false }
+    q.morph[0] = 0.5
+    q.loose = 1.0
+    let t = kit.Thing { shape: .Own(0), at: kit.vec3(10.0, 0.0, 0.0), turn: kit.turn_about(kit.UP, 1.5707964) }
+    t.bends[0] = -2.0
+    t.sways = 0.25
+    let b = std.bytes.Bytes.with_capacity(THING_BYTES.to_u64())
+    let Some(rows) = thing_bytes(mut b, t, kit.Vec3 {}) else { assert false ; return }
+    let box = box_of_patch(q, t, rows, [])
+    // a corner of the patch, posed and swayed as far as it goes, and turned as the thing is
+    for x in [-2.25f32, 2.25] {
+        for z in [-1.25f32, 1.25] {
+            let at = t.turn.apply(kit.vec3(x, 1.0, z)).plus(t.at)
+            assert (at.x - box.at.x).abs() <= box.half.x && (at.y - box.at.y).abs() <= box.half.y && (at.z - box.at.z).abs() <= box.half.z
+        }
+    }
+    // and not much more than that
+    assert box.half.x < 1.3 && box.half.z < 2.3
+    // a joint that takes it three metres up takes the box along
+    let held = Patch { first: 0, count: 0, low: q.low, high: q.high, morph: [0.0; 24], loose: 0.0, joints: [0], adrift: false }
+    let still = kit.Thing { shape: .Own(0), at: kit.Vec3 {}, bones: .Some(0) }
+    let b2 = std.bytes.Bytes.with_capacity(THING_BYTES.to_u64())
+    let Some(rows2) = thing_bytes(mut b2, still, kit.Vec3 {}) else { assert false ; return }
+    let up = box_of_patch(held, still, rows2, [kit.Bone { rest: kit.Vec3 {}, at: kit.vec3(0.0, 3.0, 0.0), turn: kit.Turn {} }])
+    assert (up.at.y - 4.0).abs() < 0.01
+    // a joint past the end of the picture's: it may be anywhere
+    let past = Patch { first: 0, count: 0, low: q.low, high: q.high, morph: [0.0; 24], loose: 0.0, joints: [5], adrift: false }
+    assert box_of_patch(past, still, rows2, [kit.Bone { rest: kit.Vec3 {}, at: kit.Vec3 {}, turn: kit.Turn {} }]).half.x >= EVERYWHERE
+}
+/// How many indices of the first own shape each pass draws, for the passes that draw it at all.
+fn drawn_of_own(mut p: Painter, picture: kit.Picture) -> Vec<u32> {
+    p.out.clear()
+    p.paint(picture, 640, 360)
+    let out: Vec<u32> = []
+    let (bound, sum) = (0u32, 0u32)
+    for c in read(p.out.bytes()) {
+        if c.code == OP_PASS { if sum > 0 { out.push(sum) } ; sum = 0 }
+        if c.code == 15 { bound = c.words[1] }
+        if c.code == OP_DRAW_INDEXED && bound == MESHES + 8 { sum += c.words[0] * c.words[1] }
+    }
+    if sum > 0 { out.push(sum) }
+    out
+}
+test "of a large shape half out of view only what can be seen is drawn, and in view all of it" {
+    let m = kit.Mesh.new()
+    for z in 0..GRID + 1 { for x in 0..GRID + 1 { m.corners.push([x.to_f32() - 40.0, 0.0, z.to_f32() - 40.0, 0.0, 1.0, 0.0]) } }
+    let (_, indices) = a_grid()
+    m.indices = move indices
+    let whole = (GRID * GRID * 6).to_u32()
+    let p = ready([m])
+    let q = kit.Picture.new()
+    q.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {} })
+    q.camera = kit.camera(kit.vec3(0.0, 120.0, 1.0), kit.Vec3 {}, 60.0)
+    let all = drawn_of_own(mut p, q)
+    assert !all.is_empty()
+    for n in all { assert n == whole }
+    // from the middle, looking ahead: what is behind isn't in the passes of the view
+    q.camera = kit.camera(kit.vec3(0.0, 3.0, 0.0), kit.vec3(0.0, 2.0, -10.0), 50.0)
+    let some = drawn_of_own(mut p, q)
+    let least = whole
+    for n in some { least = std.num.min(least, n) }
+    assert least <= whole / 4 * 3 && least > 0
+    // the shadow of it is whole: what is out of view still throws into it
+    let most = 0u32
+    for n in some { most = std.num.max(most, n) }
+    assert most == whole
+}

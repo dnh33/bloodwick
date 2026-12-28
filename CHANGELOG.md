@@ -37,6 +37,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A new game has a `.gitattributes`, so that Git on Windows leaves every file as it is. A folder that has one already counts as not empty for `orc new`. In an older game that is also worked on with Windows, write the two lines `* text=auto eol=lf` and `/engine/** -text` into that file.
 - The same picture in several models of a game is decoded once and lies on the graphics card once. A game whose models share their pictures starts sooner and takes less of the card's memory, and looks the same.
 - `orc publish` packs a game's models and sounds. What several files have in common is kept once, in `packed/`, numbers are laid out so that gzip finds what repeats, and the page puts every file together again to the byte before the game sees it: a much smaller download, the same pictures. `--no-pack` leaves the files as they are.
+- A large mesh is drawn in patches, so that a view leaves out what it doesn't see, and the triangles of every mesh but glass come in an order in which the card shades each corner far less often. Pictures look as they did.
 
 ### Mended
 - A game with many large pictures could end with a trap while it loaded, most of all on `high`: all of them waited in the game's memory for the first picture. Now the page hands them to the graphics card on the way.

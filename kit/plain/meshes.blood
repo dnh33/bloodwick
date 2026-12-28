@@ -1,0 +1,293 @@
+/// What makes a mesh cheaper to draw and leaves it looking as it did: its triangles in an order that lets a card shade each corner
+/// as seldom as it can, and a large mesh in patches that lie together, so that a view leaves out the patches it doesn't see.
+namespace plain
+
+/// So many triangles a patch has at most, and from so many on a mesh is in patches at all.
+priv const PATCH: u64 = 6144
+priv const PATCHES_FROM: u64 = 12288
+/// So many corners a card is taken to keep once it has shaded them. Cards differ, and all gain when a corner comes again soon.
+priv const CACHED: u32 = 16
+priv const NONE: u32 = 0xFFFFFFFF
+
+/// A run of triangles that lie together: where its indices begin and how many they are, the box around its corners as the file has
+/// them, and all that can take one of them out of that box.
+struct Patch {
+    first: u32
+    count: u32
+    low: kit.Vec3
+    high: kit.Vec3
+    /// The furthest that each of the eight poses moves one of its corners, along each axis.
+    morph: [f32; 24]
+    /// The most that one of them sways.
+    loose: f32
+    /// The joints that move them.
+    joints: Vec<u32>
+    /// One of them is held by no joint: with a skeleton it lies at the model's middle.
+    adrift: bool
+}
+
+priv fn word_of(b: [u8], at: u64) -> f32 { std.f32.from_bits(b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)) }
+priv fn place_of(corners: [u8], v: u64) -> kit.Vec3 { kit.Vec3 { x: word_of(corners, v * 64), y: word_of(corners, v * 64 + 4), z: word_of(corners, v * 64 + 8) } }
+
+/// The indices in their new order, and the patches they lie in. Every triangle is there as it was, only at another time.
+/// `corners`: 64 bytes each, as thing.wgsl reads them. `skin`: four numbers a corner, or none. `poses`: eight numbers a corner.
+fn arranged(corners: [u8], indices: [u32], skin: [f32], poses: [Vec<f32>]) -> (Vec<u32>, Vec<Patch>) {
+    let many = corners.len() / 64
+    let places: Vec<kit.Vec3> = []
+    for v in 0..many { places.push(place_of(corners, v)) }
+    // the triangles patch by patch, in each in the order the file had them, or one would lose what order it had
+    let (order, ends) = patched(places, indices)
+    let out: Vec<u32> = []
+    let patches: Vec<Patch> = []
+    let local: Vec<u32> = Vec.filled(many, NONE)
+    let from = 0u64
+    for to in ends {
+        let names: Vec<u32> = []
+        let near: Vec<u32> = []
+        for k in from..to {
+            for e in 0..3u64 {
+                let v = indices[order[k].to_u64() * 3 + e].to_u64()
+                if local[v] == NONE { local[v] = names.len().to_u32() ; names.push(v.to_u32()) }
+                near.push(local[v])
+            }
+        }
+        let first = out.len().to_u32()
+        soon_again(near, names, mut out)
+        patches.push(patch_of(first, out.len().to_u32() - first, names, places, corners, skin, poses))
+        for v in names { local[v.to_u64()] = NONE }
+        from = to
+    }
+    // a mesh of nothing still has its place
+    if patches.is_empty() { patches.push(patch_of(0, 0, [], places, corners, skin, poses)) }
+    (out, patches)
+}
+
+/// Five bits, with two more between each.
+priv fn thirds(x: u32) -> u32 { (x & 1) | ((x & 2) << 2) | ((x & 4) << 4) | ((x & 8) << 6) | ((x & 16) << 8) }
+
+/// Which triangles make up each patch: their numbers one patch after another, and where each patch ends. Triangles go into cubes
+/// that fill the mesh, and the cubes are taken along a curve that stays near itself (Morton's). Without sorting, for this runs
+/// while a game loads.
+priv fn patched(places: [kit.Vec3], indices: [u32]) -> (Vec<u32>, Vec<u64>) {
+    let tris = indices.len() / 3
+    let parts = if tris < PATCHES_FROM { 1u64 } else { (tris + PATCH - 1) / PATCH }
+    let order: Vec<u32> = Vec.filled(tris, 0u32)
+    let ends: Vec<u64> = []
+    if parts == 1 {
+        for t in 0..tris { order[t] = t.to_u32() }
+        ends.push(tris)
+        return (order, ends)
+    }
+    let middles: Vec<kit.Vec3> = []
+    let (low, high) = (kit.vec3(1.0e30, 1.0e30, 1.0e30), kit.vec3(-1.0e30, -1.0e30, -1.0e30))
+    for t in 0..tris {
+        let m = places[indices[t * 3].to_u64()].plus(places[indices[t * 3 + 1].to_u64()]).plus(places[indices[t * 3 + 2].to_u64()])
+        low = kit.vec3(low.x.min(m.x), low.y.min(m.y), low.z.min(m.z))
+        high = kit.vec3(high.x.max(m.x), high.y.max(m.y), high.z.max(m.z))
+        middles.push(m)
+    }
+    let size = high.minus(low)
+    let step = 31.0 / size.x.max(size.y).max(size.z).max(1.0e-9)
+    let cube: fn(f32) -> u32 = { v => if v >= 0.0 && v < 32.0 { v.to_u32() } else { 0u32 } }
+    let at: Vec<u32> = []
+    let count: Vec<u64> = Vec.filled(32768, 0u64)
+    for m in middles {
+        let c = thirds(cube((m.x - low.x) * step)) | (thirds(cube((m.y - low.y) * step)) << 1) | (thirds(cube((m.z - low.z) * step)) << 2)
+        at.push(c)
+        count[c.to_u64()] += 1
+    }
+    let next = 0u64
+    for c in 0..count.len() { let n = count[c] ; count[c] = next ; next += n }
+    // the patch of each by its place along the curve, all patches of one size
+    let patch: Vec<u64> = []
+    for t in 0..tris {
+        let c = at[t].to_u64()
+        patch.push(count[c] * parts / tris)
+        count[c] += 1
+    }
+    let begin: Vec<u64> = Vec.filled(parts, 0u64)
+    for q in patch { begin[q] += 1 }
+    let next = 0u64
+    for q in 0..parts { let n = begin[q] ; begin[q] = next ; next += n ; ends.push(next) }
+    for t in 0..tris { order[begin[patch[t]]] = t.to_u32() ; begin[patch[t]] += 1 }
+    (order, ends)
+}
+
+/// The indices as they are, all in one patch: glass lays one triangle over another, and their order is part of how it looks.
+fn as_it_is(corners: [u8], indices: [u32], skin: [f32], poses: [Vec<f32>]) -> (Vec<u32>, Vec<Patch>) {
+    let places: Vec<kit.Vec3> = []
+    let names: Vec<u32> = []
+    for v in 0..corners.len() / 64 { places.push(place_of(corners, v)) ; names.push(v.to_u32()) }
+    let order: Vec<u32> = []
+    for i in indices { order.push(i) }
+    (order, [patch_of(0, indices.len().to_u32(), names, places, corners, skin, poses)])
+}
+
+priv fn patch_of(first: u32, count: u32, names: [u32], places: [kit.Vec3], corners: [u8], skin: [f32], poses: [Vec<f32>]) -> Patch {
+    let (low, high) = (kit.vec3(1.0e30, 1.0e30, 1.0e30), kit.vec3(-1.0e30, -1.0e30, -1.0e30))
+    let morph: [f32; 24] = [0.0; 24]
+    let loose: f32 = 0.0
+    let joints: Vec<u32> = []
+    let has: Vec<bool> = Vec.filled(256, false)
+    let adrift = false
+    for name in names {
+        let v = name.to_u64()
+        let at = places[v]
+        low = kit.vec3(low.x.min(at.x), low.y.min(at.y), low.z.min(at.z))
+        high = kit.vec3(high.x.max(at.x), high.y.max(at.y), high.z.max(at.z))
+        // a corner says that it is loose with a number below 0 where the glow would be
+        loose = loose.max(-word_of(corners, v * 64 + 48))
+        for k in 0..std.num.min(poses.len(), 8) {
+            if v * 8 + 2 >= poses[k].len() { continue }
+            for a in 0..3u64 { morph[k * 3 + a] = morph[k * 3 + a].max(poses[k][v * 8 + a].abs()) }
+        }
+        if skin.is_empty() { continue }
+        let held = false
+        if v * 4 + 3 < skin.len() {
+            let which = skin[v * 4].to_u32()
+            for j in 0..3u32 {
+                if !(skin[v * 4 + 1 + j.to_u64()] > 0.0) { continue }
+                held = true
+                let joint = (which >> (j * 8)) & 255
+                if !has[joint.to_u64()] { has[joint.to_u64()] = true ; joints.push(joint) }
+            }
+        }
+        if !held { adrift = true }
+    }
+    if names.is_empty() { low = kit.Vec3 {} ; high = kit.Vec3 {} }
+    Patch { first, count, low, high, morph, loose, joints, adrift }
+}
+
+/// Puts triangles in an order in which a corner comes again while the card still has it (Sander, Nehab and Barczak,
+/// "Fast triangle reordering for vertex locality and reduced overdraw", 2007). `tris` in corners of this patch, `names`: which
+/// corner of the mesh each of them is.
+priv fn soon_again(tris: [u32], names: [u32], mut out: Vec<u32>) {
+    let (n, many) = (names.len(), tris.len() / 3)
+    if n == 0 { return }
+    // for each corner the triangles it is in
+    let live: Vec<u32> = Vec.filled(n, 0u32)
+    for v in tris { live[v.to_u64()] += 1 }
+    let begins: Vec<u64> = Vec.filled(n + 1, 0u64)
+    for v in 0..n { begins[v + 1] = begins[v] + live[v].to_u64() }
+    let filled: Vec<u64> = Vec.filled(n, 0u64)
+    let of: Vec<u32> = Vec.filled(tris.len(), 0u32)
+    for t in 0..many {
+        for e in 0..3u64 {
+            let v = tris[t * 3 + e].to_u64()
+            of[begins[v] + filled[v]] = t.to_u32()
+            filled[v] += 1
+        }
+    }
+    let drawn: Vec<bool> = Vec.filled(many, false)
+    // when each corner was last shaded, counted in corners shaded
+    let when: Vec<u32> = Vec.filled(n, 0u32)
+    let now: u32 = CACHED + 1
+    let passed: Vec<u32> = []
+    let ring: Vec<u32> = []
+    let (fan, next) = (0u64, 1u64)
+    loop {
+        ring.clear()
+        for k in begins[fan]..begins[fan + 1] {
+            let t = of[k].to_u64()
+            if drawn[t] { continue }
+            drawn[t] = true
+            for e in 0..3u64 {
+                let v = tris[t * 3 + e]
+                out.push(names[v.to_u64()])
+                passed.push(v)
+                ring.push(v)
+                live[v.to_u64()] -= 1
+                if now - when[v.to_u64()] > CACHED { when[v.to_u64()] = now ; now += 1 }
+            }
+        }
+        // go on round the corner that has been shaded longest and will still be there when its triangles are done
+        let (best, rank) = (n, -1i64)
+        for v in ring {
+            let c = v.to_u64()
+            if live[c] == 0 { continue }
+            let age = now - when[c]
+            let p: i64 = if age + 2 * live[c] <= CACHED { age.to_i64() } else { 0 }
+            if p > rank { best = c ; rank = p }
+        }
+        // a dead end: the last corner passed that still has something, else the next in line
+        while best == n && passed.len() > 0 {
+            let v = passed[passed.len() - 1].to_u64()
+            passed.truncate(passed.len() - 1)
+            if live[v] > 0 { best = v }
+        }
+        while best == n && next < n {
+            if live[next] > 0 { best = next }
+            next += 1
+        }
+        if best == n { break }
+        fan = best
+    }
+}
+
+/// A box in space: its middle and half its sides.
+@derive(Copy)
+struct Box3 { at: kit.Vec3, half: kit.Vec3 }
+/// Larger than any room: what nothing is known of is seen by all.
+priv const EVERYWHERE: f32 = 1.0e9
+
+priv fn spread(x: kit.Vec3, y: kit.Vec3, z: kit.Vec3, half: kit.Vec3) -> kit.Vec3 {
+    kit.Vec3 { x: x.x.abs() * half.x + y.x.abs() * half.y + z.x.abs() * half.z, y: x.y.abs() * half.x + y.y.abs() * half.y + z.y.abs() * half.z, z: x.z.abs() * half.x + y.z.abs() * half.y + z.z.abs() * half.z }
+}
+
+/// Where the corners of a patch can be, with the thing as it is now, seen from the eye. `rows`: as `thing_bytes` gave them.
+/// The same sums as bend.wgsl, taken to the far side of each.
+fn box_of_patch(q: Patch, t: kit.Thing, rows: [f32; 12], bones: [kit.Bone]) -> Box3 {
+    let low = q.low
+    let high = q.high
+    for k in 0..8u64 {
+        let w = t.bends[k]
+        if w == 0.0 || !w.is_finite() { continue }
+        let far = kit.vec3(q.morph[k * 3], q.morph[k * 3 + 1], q.morph[k * 3 + 2]).times(w.abs())
+        low = low.minus(far)
+        high = high.plus(far)
+    }
+    let at = low.plus(high).times(0.5)
+    let half = high.minus(low).times(0.5)
+    if t.bones is .Some(first) && first.to_u64() < bones.len() {
+        // a model without joints that is given some moves in ways that nothing here tells
+        if q.joints.is_empty() && !q.adrift { return Box3 { at: kit.Vec3 {}, half: kit.vec3(EVERYWHERE, EVERYWHERE, EVERYWHERE) } }
+        let (lo, hi) = if q.adrift { (kit.Vec3 {}, kit.Vec3 {}) } else { (kit.vec3(1.0e30, 1.0e30, 1.0e30), kit.vec3(-1.0e30, -1.0e30, -1.0e30)) }
+        for j in q.joints {
+            let n = first.to_u64() + j.to_u64()
+            if n >= bones.len() { return Box3 { at: kit.Vec3 {}, half: kit.vec3(EVERYWHERE, EVERYWHERE, EVERYWHERE) } }
+            let o = bones[n]
+            let turn = o.turn.tidy()
+            let (x, y, z) = (turn.apply(kit.vec3(1.0, 0.0, 0.0)), turn.apply(kit.UP), turn.apply(kit.vec3(0.0, 0.0, 1.0)))
+            let shift = o.at.minus(turn.apply(o.rest))
+            let c = x.times(at.x).plus(y.times(at.y)).plus(z.times(at.z)).plus(shift)
+            let h = spread(x, y, z, half)
+            lo = kit.vec3(lo.x.min(c.x - h.x), lo.y.min(c.y - h.y), lo.z.min(c.z - h.z))
+            hi = kit.vec3(hi.x.max(c.x + h.x), hi.y.max(c.y + h.y), hi.z.max(c.z + h.z))
+        }
+        at = lo.plus(hi).times(0.5)
+        half = hi.minus(lo).times(0.5)
+    }
+    let sway: f32 = if t.sways.is_finite() { t.sways.abs() * q.loose } else { 0.0 }
+    half = half.plus(kit.vec3(sway, sway, sway))
+    let (x, y, z) = (kit.vec3(rows[0], rows[4], rows[8]), kit.vec3(rows[1], rows[5], rows[9]), kit.vec3(rows[2], rows[6], rows[10]))
+    let middle = x.times(at.x).plus(y.times(at.y)).plus(z.times(at.z)).plus(kit.vec3(rows[3], rows[7], rows[11]))
+    // and a little over for the rounding of the card
+    Box3 { at: middle, half: spread(x, y, z, half).plus(kit.vec3(0.003, 0.003, 0.003)) }
+}
+
+/// Whether any of the box can come into the view.
+fn Look.sees_box(l: Look, b: Box3) -> bool {
+    let v = b.at.minus(l.at)
+    let h = b.half
+    let z = v.dot(l.ahead)
+    if z < -(l.ahead.x.abs() * h.x + l.ahead.y.abs() * h.y + l.ahead.z.abs() * h.z) { return false }
+    for (side, open) in [(l.right, l.wide), (l.up, l.high)] {
+        let across = v.dot(side)
+        for way in [1.0f32, -1.0] {
+            let n = side.times(way).minus(l.ahead.times(open))
+            if across * way - z * open > n.x.abs() * h.x + n.y.abs() * h.y + n.z.abs() * h.z { return false }
+        }
+    }
+    let out = kit.vec3((v.x.abs() - h.x).max(0.0), (v.y.abs() - h.y).max(0.0), (v.z.abs() - h.z).max(0.0))
+    out.length() <= l.reach
+}

@@ -15,6 +15,7 @@ Parts of ORC BLOOD are taken over from works by others and written anew in Blood
 | AMD FidelityFX CAS (contrast adaptive sharpening), in a short form | `fs` in `kit/plain/print.wgsl` | MIT |
 | MJP (TheRealMJP): Catmull-Rom weights for reading a picture with a few looks | `old_at` in `kit/plain/settle.wgsl` | MIT |
 | Brian Karis, "Physically Based Shading on Mobile": how much a surface mirrors of what is all around | `mirror_share` in `kit/plain/thing.wgsl` | free to use, no attribution asked |
+| Sander, Nehab and Barczak, "Fast triangle reordering for vertex locality and reduced overdraw" (2007): the method as the paper tells it, no code of theirs | `kit/plain/meshes.blood` | our own code, MIT or Apache-2.0 |
 
 Not in this repo, but inside every game: Blood's standard library and its package `image` (MIT, Anomaly; the notices come with the compiler). The compiler fetches `image`, and `package.lock` pins it.
 

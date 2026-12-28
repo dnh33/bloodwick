@@ -194,6 +194,11 @@ struct Painter {
     wrong: str = ""
     /// Corners of each mesh: their middle and how far they reach, and where its poses lie, how many corners and poses.
     balls: Vec<(kit.Vec3, f32)>
+    /// The patches of each mesh, one for all of it unless it is large; and, for this picture, where each patch of each thing lies
+    /// and where those of thing number n begin.
+    patches: Vec<Vec<Patch>>
+    boxes: Vec<Box3>
+    begins: Vec<u64>
     poses: Vec<(u32, u32, u32)>
     pose_next: u64 = 0
     /// Which of the two kept pictures is the one before, how many there have been since the last cut, and which cut that was.
@@ -223,7 +228,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = .Some(lens.Occlusion.new(LENS, mut out))
-    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], known: [], made: [], balls: [], poses: [], were: [], bones_were: std.bytes.Bytes.with_capacity(0), cubes: [] }
+    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], known: [], made: [], balls: [], patches: [], boxes: [], begins: [], poses: [], were: [], bones_were: std.bytes.Bytes.with_capacity(0), cubes: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -322,15 +327,16 @@ priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
     }
     let far: f32 = 0.0
     for c in m.corners { far = far.max((c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt()) }
-    let n = p.mesh(b.view_of(), m.indices)
+    let n = p.mesh(b.view_of(), m.indices, [], [], false)
     p.balls[n.to_u64()] = (kit.Vec3 {}, far)
     n
 }
 priv fn Painter.surface_group(mut p: Painter, id: u32, pictures: [u32; 4]) {
     p.out.group(id, SURFACE_LAYOUT, [(.Texture, pictures[0]), (.Texture, pictures[1]), (.Texture, pictures[2]), (.Texture, pictures[3]), (.Sampler, REPEAT)])
 }
-/// Gives it to the card and says which one it is.
-priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
+/// Gives it to the card, its triangles in the order in which the card has least to do, and says which one it is. Glass keeps the
+/// order it has.
+priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32], skin: [f32], poses: [Vec<f32>], glass: bool) -> u32 {
     let n = p.counts.len().to_u32()
     let id = MESHES + n * 2
     p.counts.push(indices.len().to_u32())
@@ -339,9 +345,11 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     p.balls.push((kit.Vec3 {}, 1.0e6))
     p.poses.push((0, 0, 0))
     p.were.push([])
-    if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; return n }
-    let b = std.bytes.Bytes.with_capacity(indices.len() * 4)
-    for i in indices { b.push_u32_le(i) }
+    if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; p.patches.push([]) ; return n }
+    let (order, patches) = if glass { as_it_is(corners, indices, skin, poses) } else { arranged(corners, indices, skin, poses) }
+    p.patches.push(move patches)
+    let b = std.bytes.Bytes.with_capacity(order.len() * 4)
+    for i in order { b.push_u32_le(i) }
     p.out.buffer(id, corners.len(), render.VERTEX)
     p.out.write_buffer(id, 0, corners)
     p.out.buffer(id + 1, b.len(), render.INDEX)
@@ -493,7 +501,7 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
     // a picture that several materials show in the same way is decoded once: colours, normals, and all the others
     let tickets: Vec<Option<u64>> = Vec.filled(m.images.len() * 3, Option<u64>.None)
     for piece in pieces(m) {
-        let mesh = p.mesh(piece.corners.view_of(), piece.indices)
+        let mesh = p.mesh(piece.corners.view_of(), piece.indices, piece.skin, piece.poses, piece.glass)
         p.models[n].push(mesh)
         p.glassy[mesh.to_u64()] = piece.glass
         if piece.count > 0 {
@@ -658,6 +666,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let draws: Vec<Draw> = []
     let panes: Vec<Draw> = []
     let balls: Vec<Ball> = []
+    p.boxes.clear()
+    p.begins.clear()
     let first: u32 = 0
     for m in 0..sorted.len() {
         let (count, casting) = (0u32, 0u32)
@@ -686,6 +696,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                     let (mid, r) = p.balls[m]
                     let big = t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs())
                     balls.push(Ball { at: t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size))), r: r * big + tidy(t.sways).abs() * 2.0 + 0.002, casts })
+                    p.begins.push(p.boxes.len())
+                    for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) }
                     now.push(rows)
                     count += 1
                 } else {
@@ -971,6 +983,7 @@ priv fn Painter.shadows_of(mut p: Painter, lamps: [f32], flames: [f32], c: kit.C
 priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32 }
 /// The first so many of a shape, but only those that somebody sees. With their pictures if `surface`.
 priv fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], look: Look, surface: bool) {
+    if p.patches[d.mesh.to_u64()].len() > 1 { p.draw_patches(d, count, balls, look, surface) ; return }
     let (from, begun) = (0u32, false)
     let ready = false
     for i in 0..count + 1 {
@@ -985,6 +998,33 @@ priv fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], lo
                 p.out.indices(MESHES + d.mesh * 2 + 1, 0)
             }
             p.out.draw_indexed(p.counts[d.mesh.to_u64()], i - from, 0, 0, d.first + from)
+        }
+    }
+}
+/// The same for a large mesh: of each thing only the patches that are seen, those that follow on one another in one draw.
+priv fn Painter.draw_patches(mut p: Painter, d: Draw, count: u32, balls: [Ball], look: Look, surface: bool) {
+    let m = d.mesh.to_u64()
+    let ready = false
+    for i in 0..count {
+        let thing = (d.first + i).to_u64()
+        if !look.sees(balls[thing]) { continue }
+        let (from, many) = (0u32, 0u32)
+        for k in 0..p.patches[m].len() + 1 {
+            let on = k < p.patches[m].len() && look.sees_box(p.boxes[p.begins[thing] + k])
+            if on {
+                if many == 0 { from = p.patches[m][k].first }
+                many = p.patches[m][k].first + p.patches[m][k].count - from
+                continue
+            }
+            if many == 0 { continue }
+            if !ready {
+                ready = true
+                if surface { p.out.use_group(2, if p.sets_of[m] is .Some(set) { p.sets[set].group } else { NO_PICTURES }) }
+                p.out.vertices(0, MESHES + d.mesh * 2, 0)
+                p.out.indices(MESHES + d.mesh * 2 + 1, 0)
+            }
+            p.out.draw_indexed(many, 1, from, 0, d.first + i)
+            many = 0
         }
     }
 }
