@@ -55,6 +55,17 @@ export class Host {
     if (this.objects.has(id)) bad(`the object number ${id} is taken by a ${this.objects.get(id).kind}`, 'Free the old one first, or make it only once and not in every picture.');
     this.objects.set(id, o);
   }
+  free(id) {
+    const o = this.get(id);
+    o.buffer?.destroy();
+    if (o.own) o.texture.destroy();
+    this.objects.delete(id);
+  }
+  /** Frees all that a game made. The next one gives the same numbers again. */
+  clear() {
+    for (const id of this.objects.keys()) this.free(id);
+    this.results.clear();
+  }
   format(code) { return code === 0 ? this.screenFormat : FORMATS[code] ?? bad(`there is no texture format ${code}`); }
   layer(id, layer, mip = 0) {
     const o = this.get(id, 'texture');
@@ -93,13 +104,7 @@ export class Host {
         const payload = (at) => { if (w[at] > (a + n - at - 1) * 4) bad('its bytes are cut off'); return stream.subarray((at + 1) * 4, (at + 1) * 4 + w[at]); };
         switch (op) {
           case 1: this.put(id, { kind: 'buffer', buffer: device.createBuffer({ size: w[a + 1], usage: w[a + 2] | GPUBufferUsage.COPY_DST }) }); break;
-          case 2: {
-            const o = this.get(id);
-            o.buffer?.destroy();
-            if (o.own) o.texture.destroy();
-            this.objects.delete(id);
-            break;
-          }
+          case 2: this.free(id); break;
           case 3: {
             const data = payload(a + 2), { buffer } = this.get(id, 'buffer');
             if (w[a + 1] + data.length > buffer.size) bad(`it writes ${data.length} bytes at ${w[a + 1]} into buffer ${id}, which has ${buffer.size}`, 'Make the buffer bigger, or write less.');

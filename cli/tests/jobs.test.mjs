@@ -1,7 +1,11 @@
 // What finished jobs leave in a game: large pictures have to reach the graphics card before they fill the game's memory.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { test } from 'node:test';
+import { launch } from '../lib/browser.mjs';
 import { Game, WAITING } from '../web/game.js';
+import { game as folder } from './kit.mjs';
 
 /** A game whose module only keeps what it is given, until `orc_clear`. */
 function game() {
@@ -27,4 +31,50 @@ test('without a card they stay where they are', () => {
   const { g, waits } = game();
   for (let i = 0; i < 5; i++) g.jobDone(picture);
   assert.equal(waits(), 5 * picture.length);
+});
+
+/** The test game with four jobs whose results are 100 MB together, so that they reach the card while it loads. The first one
+ *  makes a buffer with the number `made`. */
+const heavy = (made) => folder(({ swap }) => {
+  swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub asked: u32 = 0\n    pub jobs: u32 = 0\n');
+  swap('game/web.blood', '@export("orc_words")', `@export("orc_job")
+pub fn c_job(h: u64, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let n = 0u32
+    if g.asked < 4 { n = copy_out(mut out, "work"); g.asked += 1 }
+    std.hot.box_put(h, move g)
+    n
+}
+@export("orc_run_job")
+pub fn c_run_job(_job: [u8], mut _out: [u8]) -> u32 { 25000000 }
+@export("orc_job_done")
+pub fn c_job_done(h: u64, _result: [u8]) {
+    let g = std.hot.box_take<Game>(h)
+    if g.jobs == 0 { for word in [1u32, 3, ${made}, 16, 0x40] { g.out.push_u32_le(word) } }
+    g.jobs += 1
+    std.hot.box_put(h, move g)
+}
+@export("orc_words")`);
+});
+
+test('a strip of a play begins anew on an empty card', async () => {
+  const g = heavy(50);
+  try {
+    const { code, json } = await g.orc('see', 'win', '--strip', '2', '--size', '160x90', '--json');
+    assert.equal(code, 0, JSON.stringify(json.problems));
+    assert.equal(json.pictures, 2);
+  } finally { g.end(); }
+});
+
+test('commands that make no sense stop the page while it loads, too', async () => {
+  const g = heavy(0), browser = await launch(), o = spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'open', '--json'], { cwd: g.at, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ORC_NO_BROWSER: '1' } });
+  const over = new Promise((done) => { o.on('close', done); });
+  try {
+    let said = '';
+    const url = await new Promise((done, fail) => { o.stdout.on('data', (d) => { said += d; try { done(JSON.parse(said).url); } catch { /* not all of it yet */ } }); over.then(() => fail(Error(`it ended: ${said}`))); });
+    const page = await browser.newPage();
+    await page.goto(url);
+    await page.locator('#stop').waitFor({ timeout: 20000 });
+    assert.match(await page.locator('#stop').innerText(), /The game stopped[\s\S]*the object number 0 is out of range/);
+  } finally { await browser.close(); o.kill(); await over; g.end(); }
 });

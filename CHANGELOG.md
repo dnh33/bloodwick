@@ -56,6 +56,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 
 - A game with many large pictures could end with a trap while it loaded, most of all on `high`: all of them waited in the game's memory for the first picture. Now the page hands them to the graphics card on the way.
+- `orc see PLAY --strip N` of such a game ended with "the object number .. is taken", because the play is begun twice and the first game's pictures still lay on the card. And drawing commands that make no sense now also stop the page with a message when they come while the game loads.
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.
 - A model with a normal picture could show bright and black blotches where a lamp only grazed it: there its own shape decides now, not the picture.
 - The effects of rooms, flames, smoky air and a film's lens, and the shapes of models that bend, took about 200 MB of the graphics card's memory on `high` in a window of 1920 x 1080, also in a game that uses none of them. Now each takes its place when a picture first uses it.
