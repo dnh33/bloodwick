@@ -22,6 +22,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
+| `spring.blood` | Numbers and places that follow a goal with weight, never with a jump | `g.lean.follow(goal, 0.06)` |
 | `sound.blood`, `tone.blood` | What is heard: once, or for as long as a step says it | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |

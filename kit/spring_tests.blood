@@ -1,0 +1,43 @@
+namespace kit
+
+test "a spring arrives, never jumps and never goes past" {
+    for half in [0.03f32, 0.05, 0.12, 0.5] {
+        let s = spring(0.0)
+        let (most, last) = (0.0f32, 0.0f32)
+        for _ in 0..600u32 {
+            s.follow(1.0, half)
+            assert s.at >= last - 0.000001 && s.at <= 1.00001
+            most = most.max(s.at - last)
+            last = s.at
+        }
+        assert near(s.at, 1.0) && near(s.speed, 0.0)
+        assert most < 0.011 / half
+    }
+}
+test "after its half-life it is about halfway" {
+    let s = spring(2.0)
+    for _ in 0..12u32 { s.follow(4.0, 0.2) }
+    assert s.at > 2.8 && s.at < 3.2
+}
+test "a goal that turns round gives no corner" {
+    let s = spring(0.0)
+    let speed: f32 = 0.0
+    for n in 0..200u32 {
+        s.follow(if n < 8 { 1.0 } else { 0.0 }, 0.05)
+        assert (s.speed - speed).abs() < 10.0
+        speed = s.speed
+    }
+    assert near(s.at, 0.0)
+}
+test "no half-life breaks it" {
+    for half in [0.0f32, -1.0, 0.0000001, 1000000.0] {
+        let s = spring(3.0)
+        for _ in 0..100u32 { s.follow(-5.0, half) ; assert s.at.is_finite() && s.speed.is_finite() && s.at <= 3.0 && s.at >= -5.001 }
+    }
+}
+test "a place does what three numbers do" {
+    let (a, x, z) = (spring3(vec3(1.0, 0.0, -2.0)), spring(1.0), spring(-2.0))
+    for _ in 0..20u32 { a.follow(vec3(3.0, 0.0, 5.0), 0.1) ; x.follow(3.0, 0.1) ; z.follow(5.0, 0.1) }
+    assert near3(a.at, vec3(x.at, 0.0, z.at)) && near(a.speed.x, x.speed)
+    assert near3(spring3(Vec3 {}).mix(a, 0.5).at, a.at.times(0.5)) && near(spring(0.0).mix(x, 0.5).at, x.at * 0.5)
+}

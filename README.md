@@ -74,6 +74,7 @@ Compared with the original as of its commit [3916e9b](https://github.com/TheOrcD
 | `bones` | A game made with the kit poses a skeleton itself, joint by joint |
 | `bends` | It also changes faces, by a model's first eight shape keys: a mouth that opens, a brow, an eyelid |
 | `sways` | Loose hair and cloth move by themselves |
+| `kit.spring` | A head, a hand or a camera follows its goal with weight, and never jumps |
 | `skin`, `wax`, `hair` | In a material's name: light goes into skin and wax, and runs along strands of hair |
 
 The original's own [figure package](figure/README.md) can turn joints and change faces too, for a game that brings its own drawing. Here the kit does it, with its light and shadows.

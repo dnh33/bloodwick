@@ -1,0 +1,48 @@
+/// Numbers and places that follow a goal with weight: they start softly, never jump and never swing past it from rest.
+///
+///     g.lean_was = g.lean
+///     g.lean.follow(if hit { 1.0 } else { 0.0 }, 0.06)            // in `step`: halfway there after a few hundredths of a second
+///     let lean = g.lean_was.mix(g.lean, p.between).at             // in `draw`: smooth on every screen
+///
+/// Let the rules read the raw value and only the picture this one: then the same game stays the same game.
+/// It is the critically damped spring, solved for a whole step, so no half-life makes it fly apart. Only + - * /, so every
+/// computer gets the same. More about such springs: https://theorangeduck.com/page/spring-roll-call
+namespace kit
+
+@derive(Copy, Eq, Show)
+pub struct Spring { pub at: f32 = 0.0, pub speed: f32 = 0.0 }
+@derive(Copy, Eq, Show)
+pub struct Spring3 { pub at: Vec3 = Vec3 {}, pub speed: Vec3 = Vec3 {} }
+
+/// One that rests at `at`.
+pub fn spring(at: f32) -> Spring { Spring { at } }
+pub fn spring3(at: Vec3) -> Spring3 { Spring3 { at } }
+
+/// How stiff it is for a half-life: twice ln 2, over the seconds.
+fn stiff(half: f32) -> f32 { 1.3862944 / half }
+/// e to the power of -x, for x from 0 up.
+fn fades(x: f32) -> f32 { 1.0 / (1.0 + x * (1.0 + x * (0.5 + x * (0.16666667 + x * 0.041666668)))) }
+
+/// One step towards `goal`. `half`: about the seconds until half the way is done; 0 or less is there at once.
+/// 0.05 is a blow (nine tenths in 0.14 s), 0.12 a limb that comes to rest, 0.3 is lazy.
+pub fn Spring.follow(mut s: Spring, goal: f32, half: f32) {
+    if !(half > 0.0) { s.at = goal ; s.speed = 0.0 ; return }
+    let y = stiff(half)
+    let k = fades(y * STEP)
+    let off = s.at - goal
+    let push = s.speed + off * y
+    s.at = goal + (off + push * STEP) * k
+    s.speed = (s.speed - push * y * STEP) * k
+}
+pub fn Spring3.follow(mut s: Spring3, goal: Vec3, half: f32) {
+    if !(half > 0.0) { s.at = goal ; s.speed = Vec3 {} ; return }
+    let y = stiff(half)
+    let k = fades(y * STEP)
+    let off = s.at.minus(goal)
+    let push = s.speed.plus(off.times(y))
+    s.at = goal.plus(off.plus(push.times(STEP)).times(k))
+    s.speed = s.speed.minus(push.times(y * STEP)).times(k)
+}
+/// Between the step before (0) and this one (1), for `draw`.
+pub fn Spring.mix(a: Spring, b: Spring, k: f32) -> Spring { Spring { at: a.at + (b.at - a.at) * k, speed: a.speed + (b.speed - a.speed) * k } }
+pub fn Spring3.mix(a: Spring3, b: Spring3, k: f32) -> Spring3 { Spring3 { at: a.at.mix(b.at, k), speed: a.speed.mix(b.speed, k) } }
