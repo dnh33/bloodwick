@@ -1,10 +1,10 @@
 ---
 name: orc-blood
-description: Build, change, check and publish small 3D browser games with ORC BLOOD, a game engine in the language Blood that is worked from files with one command, orc. Use when somebody wants a new 3D game for the browser made with ORC BLOOD, or when a folder has workspace.blood, game/game.blood and engine/kit in it. Not for other engines, 2D pages or games for several players.
+description: Build, change, check and publish small 3D browser games, above all horror, with Bloodwick, a fork of the game engine ORC BLOOD. It is written in the language Blood and worked from files with one command, orc. Use when somebody wants a new 3D game for the browser made with Bloodwick or ORC BLOOD, or when a folder has workspace.blood, game/game.blood and engine/kit in it. Not for other engines, 2D pages or games for several players.
 license: MIT OR Apache-2.0
 ---
 
-# ORC BLOOD
+# ORC BLOOD, the fork Bloodwick
 
 You write the game, look at pictures of it, play it and check it, all from files and with the command `orc`. A person plays it in their browser and says what should be different.
 

@@ -2,19 +2,24 @@
   <img src="docs/readme/bloodwick.webp" width="838" alt="Bloodwick, a fork of Orc Blood: the name in red and bone, its letter i a burning candle, and a pale face under a hood of red wax that looks into the flame">
 </p>
 
-<h3 align="center">A fork of ORC BLOOD, the game engine for coding agents,<br>with more for characters, animation, rooms, light and film.</h3>
+<h3 align="center">A new kind of horror engine for the age of AI agents, in the making.<br>A fork of ORC BLOOD.</h3>
 
 <p align="center">
   <a href="#from-nothing-to-a-game">Start</a> ·
   <a href="#what-this-fork-adds">What this fork adds</a> ·
+  <a href="#where-it-is-going">Where it is going</a> ·
   <a href="#what-comes-from-the-original">What comes from the original</a> ·
   <a href="#what-doesnt-yet">Limits</a> ·
   <a href="#licence">Licence</a>
 </p>
 
-Bloodwick is dnh33's fork of [ORC BLOOD](https://github.com/TheOrcDev/orc-blood) by [OrcDev](https://github.com/TheOrcDev), and not the official engine. The engine is written in [Blood](https://blood-lang.org/): a coding agent writes the game, looks at pictures of it, plays it and checks it, all from files and with one command, `orc`. The fork keeps all of that and adds what our own games need: figures that a game can pose, faces that move, skin and hair, closed rooms, light, film, and faster loading. It grows with what we build. It takes in the original's changes, and what is useful to everyone is meant to go back there.
+Bloodwick is for people who want to make horror games and have a coding agent build them. You say what should happen in the dark. The agent writes the game, looks at pictures of it, plays it and checks it, all from files and with one command, `orc`.
 
-**Early version.** The original is experimental, and so is this. The command and the folders keep their names, so guides for ORC BLOOD hold here too.
+The horror we are after happens in the player's head: walls that breathe while you stare at them, a figure you only ever see from the corner of your eye. The look follows the story, closer to a painting than to a photograph.
+
+**None of those mind effects is in here yet.** What works today is the room they will happen in: candles that throw shadows, faces that move, skin that lets light in, smoke that a lamp shows, and a picture developed as film. [What this fork adds](#what-this-fork-adds) lists it, and [Where it is going](#where-it-is-going) says what is still missing. Other small 3D games work too.
+
+Bloodwick is dnh33's fork of [ORC BLOOD](https://github.com/TheOrcDev/orc-blood) by [OrcDev](https://github.com/TheOrcDev), and not the official engine. It is written in [Blood](https://blood-lang.org/), as the original is. It takes in the original's changes, and what is useful to everyone is meant to go back there. The original is experimental, and so is this. The command and the folders keep their names, so guides for ORC BLOOD hold here too.
 
 ## The tech demo
 <p align="center">
@@ -31,7 +36,7 @@ It is where we push the engine: one woman who moves, struggles and speaks, in on
 ## One line to give your agent
 In an empty folder, start your coding agent and say:
 
-> Clone https://github.com/dnh33/orc-blood, read skills/orc-blood/SKILL.md in it, and make me a small 3D game: YOUR IDEA
+> Clone https://github.com/dnh33/orc-blood, read skills/orc-blood/SKILL.md in it, and make me a small 3D horror game: YOUR IDEA
 
 The skill tells it to set up what is missing, to begin from a starter, and to say at the end how to play. [orcblood.dev](https://www.orcblood.dev), the original's page, has a longer prompt and a hundred examples. Its prompt names the original's address: put this one in its place.
 
@@ -85,7 +90,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 
 | | |
 |---|---|
-| `p.flame` | Lamps that throw shadows, up to three at once |
+| `p.flame` | Lamps that throw shadows, three at once on high and four at most |
 | `p.closeup` | Fine shadows on one place, such as a face or a hand |
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
@@ -107,6 +112,16 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | Models | A picture that several models share is loaded once, and many large pictures no longer end a game while it loads |
 | Drawing | Large meshes are drawn in patches, and what the camera can't see is left out |
 | P and F9 | How fast a game runs, and what each part of a picture costs on your computer |
+
+## Where it is going
+Everything here is a plan, without dates. Some of it already runs in the tech demo, such as the shadow with wings in the first picture, but no other game can use it yet.
+
+| | |
+|---|---|
+| The mind | One dial for fear, fever and trance. Shadows have a will of their own, walls breathe, flames burn into your sight and drift, one figure falls out of step with time, stains gather into a face at the edge of sight. Players can turn each of these down |
+| The room | Blood, soot and frost mark a wall and spread. Lamps light drips, ash and flies. Figures throw shadows by candlelight and show in mirrors |
+| For makers | A haunted room to begin from, and a way to look at one effect alone |
+| A full engine | Doors, chains, things that fall and break, many rooms, something that hunts you through them, saved games and a gamepad |
 
 ## What comes from the original
 The rest, and that is most of it: the command `orc`, the kit, the starters Slipstream and Sun Court, the way games are tested by playing them, the sculptor, the guide to looks, stone, leaves and mist. That work is by OrcDev and those who help there. For the engine as they mean it, and for its news, go to [the original](https://github.com/TheOrcDev/orc-blood).
@@ -133,8 +148,9 @@ Games have models, figures that move by the clips in their file, light and shado
 ## What doesn't, yet
 - **Speed is hardly measured.** Our tests draw in software and say nothing about it. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer, and we take over its changes for both.
-- **At most three flames throw shadows at once**, and figures throw none in their light.
+- **At most four flames throw shadows at once**, and figures throw none in their light.
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
+- **Neither starter is a horror game.** One is a space flight, the other a sunny court. For now your agent has to build the haunted house itself.
 - There is no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
