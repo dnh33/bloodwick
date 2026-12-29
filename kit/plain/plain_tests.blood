@@ -303,6 +303,19 @@ test "a shadow without a body, or with the flame inside it, is not drawn" {
     for _ in 0..3u64 { q.shades.push(shade) }
     assert shades_of(q, c).len() == 2 && shades_told(shades_of(q, c), 24).len() == 32 && shades_told(shades_of(q, c), 24)[30] == 25.0
 }
+test "a shadow that can't be worked out is named" {
+    let good = kit.Shade { from: kit.Vec3 {}, at: kit.vec3(0.0, 0.0, -3.0), radius: 1.0 }
+    let none = 0.0f32 / 0.0
+    // a depth of 0 and a flame too near fade it, and are no mistake
+    for (n, shade, wrong) in [(0u32, good, false), (1, kit.Shade { deep: 0.0, ..good }, false), (2, kit.Shade { from: kit.vec3(0.0, 0.0, -2.5), ..good }, false), (3, kit.Shade { radius: 0.0, ..good }, true), (4, kit.Shade { at: kit.vec3(none, 0.0, 0.0), ..good }, true), (5, kit.Shade { deep: none, ..good }, true)] {
+        let p = ready([])
+        let q = a_picture()
+        q.shades.push(good)
+        q.shades.push(shade)
+        let _ = painted(mut p, q, 64, 64)
+        assert (n, p.wrong.contains("Shade number 1 ")) == (n, wrong) && (n, p.wrong.is_empty()) == (n, !wrong)
+    }
+}
 test "smoke comes before sparks, and from far to near" {
     let q = a_picture()
     q.camera = kit.camera(kit.Vec3 {}, kit.AHEAD, 50.0)

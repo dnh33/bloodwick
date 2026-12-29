@@ -773,6 +773,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         let l = picture.lamps[i]
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.flame.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness or flame that is infinite or none at all (NaN). Something was divided by 0.") }
     }
+    for i in 0..picture.shades.len() {
+        if !throwable(picture.shades[i]) { p.says("Shade number $i of the picture has a place, radius, depth, flame or `spares` that is infinite or none at all (NaN), or a radius that isn't above 0. Something was divided by 0, or the radius was left at nothing.") }
+    }
     if picture.closeup is .Some(o) && !(o.at.is_finite() && o.radius.is_finite() && o.radius > 0.0) { p.says("The picture's `closeup` needs a place and a radius above 0. Something was divided by 0, or the radius was left at nothing.") }
     let plain = std.num.min(level, 2).to_u64()
     let film = picture.film.on
@@ -1209,6 +1212,8 @@ priv fn told(closes: [Close]) -> Vec<f32> {
     while out.len() < MOST_CLOSES * 8 { for f in [0.0f32, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0] { out.push(f) } }
     out
 }
+/// Whether it can be worked out at all.
+priv fn throwable(s: kit.Shade) -> bool { s.from.is_finite() && s.at.is_finite() && s.radius.is_finite() && s.deep.is_finite() && s.flame.is_finite() && s.spares.is_finite() && s.radius > 0.0 }
 /// The shadow of what nobody sees: how its flame looks at it, seen from the eye.
 priv struct Thrown { look: Look, deep: f32, flame: f32, near: f32, spares: f32 }
 priv fn shades_of(p: kit.Picture, c: kit.Camera) -> Vec<Thrown> {
@@ -1217,7 +1222,7 @@ priv fn shades_of(p: kit.Picture, c: kit.Camera) -> Vec<Thrown> {
     if p.things.find_index({ t => t.unseen }) is .None { return out }
     for s in p.shades {
         if out.len() >= MOST_SHADES { break }
-        if !(s.from.is_finite() && s.at.is_finite() && s.radius.is_finite() && s.deep.is_finite() && s.flame.is_finite() && s.spares.is_finite()) || s.radius <= 0.0 { continue }
+        if !throwable(s) { continue }
         let way = s.at.minus(s.from)
         let far = way.length()
         // a flame that comes close to it would have to look all round: before that the shadow goes
