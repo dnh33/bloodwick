@@ -41,3 +41,9 @@ test "a place does what three numbers do" {
     assert near3(a.at, vec3(x.at, 0.0, z.at)) && near(a.speed.x, x.speed)
     assert near3(spring3(Vec3 {}).mix(a, 0.5).at, a.at.times(0.5)) && near(spring(0.0).mix(x, 0.5).at, x.at * 0.5)
 }
+
+test "a turn goes the short way round" {
+    let s = spring(0.2)
+    s.turn(6.1, 0.05)
+    assert(s.at < 0.2 && s.at > -0.4)
+}
