@@ -180,7 +180,7 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.looks.clear()
     c.shining.clear()
     c.standing.clear()
-    c.by_lamp = picture.figures_by_flame
+    c.by_lamp = picture.figures_by_flame || picture.sun_closeup.is_some()
     for l in picture.lamps { if l.casts { c.by_lamp = true } }
     for b in picture.borne { if b.lamp.casts { c.by_lamp = true } }
     c.crew.clear(m3(picture.camera.at))
