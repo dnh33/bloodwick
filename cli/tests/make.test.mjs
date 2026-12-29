@@ -17,7 +17,8 @@ const BOX = "from kit import *\nbox('block', (.1, .1, .1), (0, 0, .05), material
 const g = game(({ write }) => {
   write('models/lantern.py', shown('python'));
   write('models/warden.py', shown('python figure'));
-  write('models/wrong.py', "from kit import *\nprint('before it')\ndef build():\n    box('block', (.1, .1, .1), (0, 0, 0), material('iron', '#333333', 'iron'))\n");
+  write('models/icon.py', `from kit import *\n${/```python\n(def saint[^]*?)```/.exec(GUIDE)[1]}`);
+  write('models/wrong.py', "from kit import *\nprint('before it')\ndef build():\n    iron = material('iron', '#333333', 'iron')\n    box('block', (.1, .1, .1), (0, 0, 0), iron)\n    box('other', (.1, .1, .1), (0, 0, 0), None, colour=3)\n");
   write('models/taken.py', BOX);
   write('models/apart.py', `${BOX}box('far', (.1, .1, .1), (0, 0, 2), material('plain', '#888888'))\n`);
   write('assets/taken.glb', 'somebody\'s own');
@@ -60,6 +61,8 @@ test('a mistake in a script is told with its line, and no file is left', async (
   const { code, json } = await g.orc('make', 'wrong', '--json');
   assert.equal(code, 1);
   assert.ok(says(json, /models\/wrong\.py:4/, /use plain, wood, metal/), JSON.stringify(json));
+  assert.ok(says(json, /models\/wrong\.py:6/, /unexpected keyword.*colour/, /in box\(\)|The line is/), JSON.stringify(json));
+  assert.equal(json.problems.length, 2, 'both mistakes at once, and not the line that only misses what the first one didn\'t give');
   assert.deepEqual(json.said, ['before it']);
   assert.ok(!fs.existsSync(g.file('assets/wrong.glb')));
 });
@@ -68,6 +71,14 @@ test('a part that touches nothing is named', async () => {
   const { json } = await g.orc('make', 'apart', '--draft', '--json');
   assert.deepEqual(json.floating, ['far']);
   assert.match(json.hints[0].what, /touching nothing: far/);
+});
+
+test('the guide\'s painted icon has its paint in the picture of its colours', async () => {
+  const code = g.read('models/icon.py').toString(), [painted, bare] = await Promise.all([code, code.replace(/^ {4}c\..*\n/gm, '')].map((c) => makeModel(c, { name: 'x', size: 512, draft: true })));
+  assert.deepEqual([painted.wrong, bare.wrong], [undefined, undefined]);
+  const colours = ({ bytes }) => { const { json } = readGlb(bytes); return json.bufferViews[json.images[0].bufferView].byteLength; };
+  assert.ok(colours(painted) > colours(bare) * 1.4, `${colours(painted)} and ${colours(bare)} bytes`);
+  assert.match((await makeModel("from kit import *\nproject(box('a', (1, 1, 1), (0, 0, 0), material('glass', '#ffffff')), canvas(), (0, 0, 0), 1)\n", { name: 'x', size: 256, draft: true })).wrong[0].text, /glass and leaves take no picture/);
 });
 
 test('the same script gives the same file, to the byte', async () => {
@@ -94,7 +105,7 @@ test('a glow keeps its mask, glass can glow, and more triangles than asked for a
   const glow = (more) => `from kit import *\nm = material('rune', '#888888', mask={${more}}, emit=(1, .5, .1), strength=1, emit_mask='runes')\nbox('a', (.1, .1, .1), (0, 0, .05), m)\n`;
   const [bad, good, glass] = await Promise.all([glow("'a': '#111111', 'b': '#222222', 'c': '#333333'"), glow("'a': '#111111', 'b': '#222222'"),
     "from kit import *\nlathe('g', [(0, 0), (.1, .1), (0, .2)], material('glass', '#ffffff', var=0, emit=(1, .5, .1), strength=2), n=900)\n"].map((c) => makeModel(c, { name: 'x', size: 256, triangles: 400, draft: true })));
-  assert.match(bad.wrong.text, /its glow needs a mask of its own/);
+  assert.match(bad.wrong[0].text, /its glow needs a mask of its own/);
   assert.ok(good.bytes);
   assert.deepEqual(readGlb(glass.bytes).json.materials[0].emissiveFactor.map((v) => Math.round(v * 100)), [100, 50, 10]);
   assert.ok(glass.triangles > glass.asked * 1.1);

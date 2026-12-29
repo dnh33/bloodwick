@@ -1,6 +1,6 @@
 """The modelling kit of orc make. A script in models/ says `from kit import *` and builds a model out of parts.
 It needs numpy alone. Metres, Z up, the front looks to -Y. docs/models.md is its guide."""
-import math, zlib
+import ast, contextlib, io, math, zlib
 import numpy as np
 
 PARTS, MATERIALS, JOINTS, CLIPS = [], {}, [], {}
@@ -16,7 +16,7 @@ class Part:
         self.name, self.mat, self.smooth = str(name), mat, smooth
         self.P, self.F = np.asarray(P, 'f8').reshape(-1, 3), np.asarray(F, 'i8').reshape(-1, 3)
         self.location, self.rotation_euler, self.scale, self.masks, self.round = (0, 0, 0), (0, 0, 0), (1, 1, 1), {}, {40: 5, 50: 50}.get(smooth, 40)
-        self.joint = None
+        self.joint = self.pic = self.uv = None
         if mat is None or not isinstance(mat, Material):
             raise TypeError(f'part "{name}" needs a material made with material(...), got {mat!r}')
         if not np.isfinite(self.P).all():
@@ -191,21 +191,23 @@ def turn(o, angle, about=(0, 0, 0), axis='z'):
 
 def copy(o, name, loc=None, rot=None, scale=None):
     c = Part(name, o.P.copy(), o.F.copy(), o.mat, o.smooth); c.location, c.rotation_euler, c.scale = o.location, o.rotation_euler, o.scale
-    c.masks = {k: v.copy() for k, v in o.masks.items()}; return place(c, loc, rot, scale)
+    c.masks = {k: v.copy() for k, v in o.masks.items()}; c.pic, c.uv = o.pic, o.uv; return place(c, loc, rot, scale)
 
 
 def mirror(o, name, axis='x'):
     """a mirrored copy on the other side of the middle"""
     k = 'xyz'.index(axis); P = o.world(); P[:, k] *= -1; c = Part(name, P, o.F[:, ::-1].copy(), o.mat, o.smooth)
-    c.masks = {k: v.copy() for k, v in o.masks.items()}; return c
+    c.masks = {k: v.copy() for k, v in o.masks.items()}; c.pic, c.uv = o.pic, o.uv; return c
 
 
 def _flat(P, F): return np.ascontiguousarray(P, 'f4').ravel(), np.ascontiguousarray(F, 'u4').ravel()
 def _bool(op, o, others):
     P, F = o.world(), o.F
-    for t in others: P, F = (np.array(x) for x in _js_bool(op, *_flat(P, F), *_flat(t.world(), t.F))); P, F = P.reshape(-1, 3), F.reshape(-1, 3); PARTS.remove(t)
+    for t in others:
+        if t in PARTS: PARTS.remove(t)
+    for t in others: P, F = (np.array(x) for x in _js_bool(op, *_flat(P, F), *_flat(t.world(), t.F))); P, F = P.reshape(-1, 3), F.reshape(-1, 3)
     if not len(F): raise ValueError(f'nothing is left of "{o.name}" after {op}')
-    o.P, o.F, o.masks = P, F, {}; o.location, o.rotation_euler, o.scale = (0, 0, 0), (0, 0, 0), (1, 1, 1); return o
+    o.P, o.F, o.masks, o.pic, o.uv = P, F, {}, None, None; o.location, o.rotation_euler, o.scale = (0, 0, 0), (0, 0, 0), (1, 1, 1); return o
 
 
 def cut(o, *tools): return _bool('subtract', o, tools)            # the tools are used up. Cut before sculpt
@@ -308,6 +310,101 @@ def clip(name, seconds, turns=None, moves=None):
     CLIPS[str(name)] = dict(seconds=float(seconds), turns={k: rows(k, f) for k, f in (turns or {}).items()}, moves={k: rows(k, f) for k, f in (moves or {}).items()})
 
 
+# ---------- painted pictures
+class Canvas:
+    """a picture to paint on. x runs 0 to 1 from left to right, y from 0 at the bottom to c.top (height / width) at the top; every size is a share of the width"""
+    def __init__(self, w=640, h=640, color='#808080', metal=0., rough=.6):
+        self.w, self.h = int(min(max(w, 8), 1024)), int(min(max(h, 8), 1024)); self.top = self.h/self.w
+        self.rgb = np.empty((self.h, self.w, 3), 'f'); self.rgb[:] = _seen(color); self.lift = np.zeros((self.h, self.w), 'f'); self.metal = np.full((self.h, self.w), metal, 'f'); self.rough = np.full((self.h, self.w), rough, 'f'); self.cover = np.ones((self.h, self.w), 'f')
+        self.X, self.Y = np.meshgrid((np.arange(self.w)+.5)/self.w, (np.arange(self.h)+.5)/self.w)
+
+    def _part(self, lo, hi, soft):
+        m = soft+2/self.w; a = [int(np.clip((v-m)*self.w, 0, n)) for v, n in zip(lo, (self.w, self.h))]; b = [int(np.clip((v+m)*self.w+1, 0, n)) for v, n in zip(hi, (self.w, self.h))]
+        return slice(a[1], b[1]), slice(a[0], b[0])
+
+    def stamp(self, d, color=None, soft=0., alpha=1., lift=0., metal=None, rough=None, where=None):
+        """d: signed distance for each pixel, negative inside. The base of all other strokes"""
+        q = where or (slice(None), slice(None)); s = max(float(soft), .75/self.w); a = (1-step(np.asarray(d, 'f'), -s, s))*alpha
+        if color is not None: self.rgb[q] += (_seen(color)-self.rgb[q])*a[..., None]
+        if lift: self.lift[q] += lift*a
+        if metal is not None: self.metal[q] += (metal-self.metal[q])*a
+        if rough is not None: self.rough[q] += (rough-self.rough[q])*a
+        return self
+
+    def ellipse(self, at, radii, color=None, turn=0., **more):
+        rx, ry = (radii, radii) if np.isscalar(radii) else radii; rx, ry = max(rx, 1e-5), max(ry, 1e-5); R = max(rx, ry); q = self._part((at[0]-R, at[1]-R), (at[0]+R, at[1]+R), more.get('soft', 0)); x, y = self.X[q]-at[0], self.Y[q]-at[1]
+        c, s = math.cos(turn), math.sin(turn); x, y = x*c+y*s, y*c-x*s; k = np.hypot(x/rx, y/ry); g = np.hypot(x/rx**2, y/ry**2); return self.stamp(np.where(g > 1e-9, k*(k-1)/np.maximum(g, 1e-9), -min(rx, ry)), color, where=q, **more)
+
+    def poly(self, points, color=None, smooth=False, **more):
+        p = _curve(points, True) if smooth else np.asarray(points, 'f8').reshape(-1, 2)
+        if len(p) < 3: return self
+        q = self._part(p.min(0), p.max(0), more.get('soft', 0)); x, y = self.X[q], self.Y[q]; d = np.full(x.shape, 9., 'f'); odd = np.zeros(x.shape, bool)
+        for a, b in zip(p, np.roll(p, -1, 0)):
+            e = b-a; t = np.clip(((x-a[0])*e[0]+(y-a[1])*e[1])/max(e @ e, 1e-12), 0, 1); d = np.minimum(d, np.hypot(x-a[0]-t*e[0], y-a[1]-t*e[1]))
+            if a[1] != b[1]: odd ^= ((a[1] > y) != (b[1] > y)) & (x < e[0]*(y-a[1])/e[1]+a[0])
+        return self.stamp(np.where(odd, -d, d), color, where=q, **more)
+
+    def line(self, points, width, color=None, smooth=True, **more):
+        """a brush stroke through points; width is one number or one for each point"""
+        p = np.asarray(points, 'f8').reshape(-1, 2); w = np.full(len(p), float(width)) if np.isscalar(width) else np.asarray(width, 'f8')
+        if len(p) < 2: return self
+        if len(w) != len(p): w = np.interp(np.linspace(0, 1, len(p)), np.linspace(0, 1, len(w)), w)
+        if smooth and len(p) > 2: n = len(p); p = _curve(p, False); w = np.interp(np.linspace(0, n-1, len(p)), np.arange(n), w)
+        q = self._part(p.min(0)-w.max(), p.max(0)+w.max(), more.get('soft', 0)); x, y = self.X[q], self.Y[q]; d = np.full(x.shape, 9., 'f')
+        for a, b, u, v in zip(p, p[1:], w, w[1:]): e = b-a; t = np.clip(((x-a[0])*e[0]+(y-a[1])*e[1])/max(e @ e, 1e-12), 0, 1); d = np.minimum(d, np.hypot(x-a[0]-t*e[0], y-a[1]-t*e[1])-(u+(v-u)*t)/2)
+        return self.stamp(d, color, where=q, **more)
+
+    def rect(self, lo, hi, color=None, **more): return self.poly([lo, (hi[0], lo[1]), hi, (lo[0], hi[1])], color, **more)
+
+    def mottle(self, freq=12, amount=.15, seed=0, color=None):
+        """uneven paint: lighter and darker patches, or patches of a second colour"""
+        n = noise(np.stack([self.X, self.Y, 0*self.X+seed*3.7], -1), freq, 4, seed)
+        if color is None: self.rgb *= 1+amount*n[..., None]
+        else: self.rgb += (_seen(color)-self.rgb)*(step(n, -.1, .7)*amount)[..., None]
+        return self
+
+    def crackle(self, size=.05, color='#1A120B', alpha=.6, lift=-.0002, width=.0012, seed=0):
+        """the net of fine cracks in old paint; size = width of one flake"""
+        g = np.random.default_rng(seed); W = np.stack([noise(np.stack([self.X, self.Y, 0*self.X+k], -1), 2/size, 2, seed+k) for k in (1, 2)], -1)*.16; u = np.stack([self.X, self.Y], -1)/size+W+3; i = np.floor(u).astype(int); n = int(1/size*max(1, self.top))+9; J = g.uniform(.1, .9, (n, n, 2)); a = np.full(self.X.shape, 9.); b = a.copy()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1): c = np.clip(i+(dx, dy), 0, n-1); q = np.linalg.norm(c+J[c[..., 0], c[..., 1]]-u, axis=-1); b = np.minimum(b, np.maximum(a, q)); a = np.minimum(a, q)
+        return self.stamp((b-a)*size/2-width/2, color, alpha=alpha*np.clip(.55+noise(np.stack([self.X, self.Y, 0*self.X], -1), 5, 2, seed+9), .15, 1), lift=lift)
+
+    def copy(self):
+        c = Canvas.__new__(Canvas); c.__dict__.update({k: v.copy() if isinstance(v, np.ndarray) else v for k, v in self.__dict__.items()}); return c
+
+
+def _seen(c):
+    if callable(c): raise TypeError('a stroke needs one colour')
+    return np.array([int((c.lstrip('#')*2 if len(c.lstrip('#')) == 3 else c.lstrip('#'))[i:i+2], 16)/255 for i in (0, 2, 4)] if isinstance(c, str) and len(c.lstrip('#')) != 3 else [int(x*2, 16)/255 for x in c.lstrip('#')] if isinstance(c, str) else [x*12.92 if x <= .0031308 else 1.055*x**(1/2.4)-.055 for x in map(float, c[:3])], 'f')
+def _curve(p, closed, k=8):
+    p = np.asarray(p, 'f8').reshape(-1, 2); n = len(p)
+    if n < 3: return p
+    g = (lambda i: p[i % n]) if closed else (lambda i: p[min(max(i, 0), n-1)]); out = []
+    for i in range(n if closed else n-1):
+        a, b, c, d = g(i-1), g(i), g(i+1), g(i+2); t = np.arange(k)[:, None]/k; out.append(.5*(2*b+(c-a)*t+(2*a-5*b+4*c-d)*t*t+(3*b-a-3*c+d)*t**3))
+    return np.concatenate(out+([] if closed else [p[-1:]]))
+
+
+def canvas(w=640, h=640, color='#808080', metal=0., rough=.6): return Canvas(w, h, color, metal, rough)
+
+
+def project(o, c, center, width, axis=(0, -1, 0), up=(0, 0, 1), turn=0.):
+    """lay the picture c on a part, like a slide projector that shines from the side of axis: center and width in the model's own metres, where the part stands now. After sculpt"""
+    if o.mat.name.lower().startswith(('glass', 'leaf')): raise ValueError(f'"{o.name}": glass and leaves take no picture. Give it a material with another name')
+    if not isinstance(c, Canvas): raise TypeError(f'"{o.name}": the picture has to come from canvas()')
+    if not width > 0: raise ValueError(f'"{o.name}": the picture needs a width above 0')
+    n = np.asarray(axis, 'f8'); n = n/np.linalg.norm(n); u = np.asarray(up, 'f8'); u = u-n*(u @ n)
+    if np.linalg.norm(u) < 1e-6: u = np.array((0, 1, 0.))-n*n[1]
+    u = u/np.linalg.norm(u); r = np.cross(u, n); r, u = r*math.cos(turn)+u*math.sin(turn), u*math.cos(turn)-r*math.sin(turn); P = o.world(); q = P-np.asarray(center, 'f8'); N = _normals(P, o.F)
+    o.pic, o.uv = c, np.stack([(q @ r)/width+.5, (q @ u)/(width*c.top)+.5, step(N @ n, .12, .4)], 1).astype('f'); return o
+
+
+def picture(name, c, width, loc, mat, thick=.012, rot=(0, 0, 0)):
+    """a flat panel with the picture c on its front (-Y): a painting, a sign, a page. loc is its middle"""
+    o = sculpt(box(name, (width, thick, width*c.top), (0, 0, 0), mat, min(.0015, thick*.2)), 'smooth', max(width, width*c.top)/70, .4, .3); project(o, c, (0, 0, 0), width); o.location, o.rotation_euler = tuple(loc), tuple(rot); return o
+
+
 # ---------- worn surfaces
 def _weld(P, F, eps):
     _, i, k = np.unique(np.round(P/eps).astype('i8'), axis=0, return_index=True, return_inverse=True); F = k.ravel().astype('i8')[F]
@@ -356,7 +453,7 @@ def sculpt(o, style, res=.004, wear=1., depth=1., wide=0.):
     wide: so many metres round an edge its wear is felt. For soft shapes out of from_sdf, whose edges are round already: about three times res"""
     if isinstance(style, str): style = {'metal': 'forged', 'iron': 'forged', 'hammered': 'forged', 'brass': 'cast', 'bronze': 'cast', 'gold': 'cast', 'silver': 'cast', 'plain': 'smooth', 'leather': 'cloth', 'fabric': 'cloth', 'paint': 'smooth', 'rock': 'stone', 'clay': 'stone', 'bone': 'smooth', 'wax': 'smooth'}.get(style, style)
     if isinstance(style, str) and style not in ('wood', 'forged', 'cast', 'stone', 'smooth', 'cloth'): raise ValueError(f'sculpt style {style!r}: use wood, forged, cast, stone, cloth or smooth')
-    P = o.P*np.asarray(o.scale, 'f8'); o.scale = (1, 1, 1); q = np.cross(P[o.F[:, 1]]-P[o.F[:, 0]], P[o.F[:, 2]]-P[o.F[:, 0]])
+    P = o.P*np.asarray(o.scale, 'f8'); q = np.cross(P[o.F[:, 1]]-P[o.F[:, 0]], P[o.F[:, 2]]-P[o.F[:, 0]])
     room = max(3000, min(MOST, (ALL-sum(len(p.P) for p in PARTS if p is not o))/12))
     res = max(res, math.sqrt(np.linalg.norm(q, axis=1).sum()/2/room)); P, F = _weld(P, o.F, max(np.ptp(P, 0).max()*1e-6, 1e-9)); v, F = _even(P, F, res, o.round); n = len(v)
     a, b = F.ravel(), F[:, [1, 2, 0]].ravel(); k = np.unique(np.r_[a*n+b, b*n+a]); a, b = k//n, k % n; d = np.bincount(a, minlength=n); used = d > 0; at = np.r_[0, np.cumsum(d[used])[:-1]]
@@ -379,7 +476,7 @@ def sculpt(o, style, res=.004, wear=1., depth=1., wide=0.):
     elif style == 'stone': D += depth*(.006*nz(9, 5, 1)+.0016*nz(90, 3, 2)-.004*(1-step(np.abs(nz(7, 3, 3)), 0, .03)))
     if callable(style): D = D+depth*np.asarray(style(v.astype('f'), N), 'f8').ravel()
     thin = min(np.ptp(v, 0))*.22; D = np.clip(D, -thin, thin); v = v+N*D[:, None]; c2 = ((v-blur(v, 5))*N).sum(1)/size
-    o.P, o.F, o.masks, o.smooth = v, F, {}, 180; paint(o, 'edge', np.clip(edge*.75+step(c2, .15, .6)*.5, 0, 1)); paint(o, 'cavity', np.maximum(step(-c2, .08, .5), step(-C, .06, .3)*.8) if wide else step(-c2, .08, .5)); return o
+    o.P, o.F, o.masks, o.smooth, o.pic, o.uv, o.scale = v, F, {}, 180, None, None, (1, 1, 1); paint(o, 'edge', np.clip(edge*.75+step(c2, .15, .6)*.5, 0, 1)); paint(o, 'cavity', np.maximum(step(-c2, .08, .5), step(-C, .06, .3)*.8) if wide else step(-c2, .08, .5)); return o
 
 
 # ---------- running a script, for the page
@@ -393,9 +490,22 @@ def _shade(P, F, angle):
     _, at, inv = np.unique(np.c_[f, np.round(N*200).astype('i8')], axis=0, return_index=True, return_inverse=True); return f[at], inv.reshape(-1, 3), N[at]
 
 
+def _halve(o):
+    """large plain faces get corners in between, so that shade and dirt can fall on them"""
+    most = np.ptp(o.P*np.abs(o.scale), axis=0).max()/14
+    while len(o.F) < 5000:
+        P, F = o.P*np.abs(o.scale), np.asarray(o.F, 'i8'); e = np.stack([F, F[:, [1, 2, 0]]], -1); long = np.linalg.norm(P[e[..., 0]]-P[e[..., 1]], axis=-1)
+        if not len(F) or long.max() <= most: return
+        k, back = np.unique(np.sort(e.reshape(-1, 2), 1) @ (len(P), 1), return_inverse=True); a, b = k//len(P), k % len(P); m = back.reshape(-1, 3)+len(P); mid = lambda x: np.concatenate([x, (x[a]+x[b])/2])
+        o.F = np.concatenate([np.stack([F[:, 0], m[:, 0], m[:, 2]], 1), np.stack([F[:, 1], m[:, 1], m[:, 0]], 1), np.stack([F[:, 2], m[:, 2], m[:, 1]], 1), m]); o.masks = {q: mid(np.asarray(v)) for q, v in o.masks.items() if len(v) == len(P)}
+        if o.uv is not None and len(o.uv) == len(P): o.uv = mid(o.uv)
+        o.P = mid(np.asarray(o.P, 'f8'))
+
+
 def _collect():
-    out, boxes = [], []
+    out, boxes, painted = [], [], {}
     for o in PARTS:
+        if len(o.F) < 1200: _halve(o)
         P, F = o.world(), np.asarray(o.F, 'i8')
         if not len(F): continue
         flip = np.prod(np.sign(o.scale)) < 0; F = F[:, ::-1] if flip else F
@@ -403,12 +513,18 @@ def _collect():
         _, c = np.unique(e[:, 0]*len(P)+e[:, 1], return_counts=True); closed = bool((c % 2 == 0).all())
         if closed and np.einsum('ij,ij->i', P[F[:, 0]], np.cross(P[F[:, 1]], P[F[:, 2]])).sum() < 0: F = F[:, ::-1]      # inside out
         at, F, N = _shade(P, F, o.smooth); lp = grain(o.P*np.abs(o.scale), o.name)[at]; m = o.mat; z = np.zeros(len(P), 'f'); g = lambda k: o.masks.get(k, z)[at]
+        if o.pic is not None and o.uv is not None and len(o.uv) == len(o.P):
+            key = (m.name, id(o.pic))
+            if key not in painted:
+                c = o.pic; top = max(float(abs(c.lift).max()), 1e-6); b8 = lambda x: (np.clip(x, 0, 1)*255+.5).astype('u1'); painted[key] = Material(**{**m.__dict__, 'name': f'{m.name}, painted' + (f' {len(painted)+1}' if painted else '')})
+                painted[key].pic = dict(w=c.w, h=c.h, relief=top, rgba=np.dstack([b8(c.rgb), b8(c.cover)]).tobytes(), more=np.dstack([b8(c.lift/top/2+.5), b8(c.metal), b8(c.rough), b8(c.cover)]).tobytes())
+            m = painted[key]
         names = list(m.mask)[:3]
         if m.emit_mask and m.emit_mask not in names and len(names) < 3: names.append(m.emit_mask)
         W = P[at]; boxes.append((W.min(0), W.max(0)))
         out.append(dict(name=o.name, mat=m.name, joint=o.joint, closed=closed, pos=W.astype('<f4').tobytes(), nor=N.astype('<f4').tobytes(), loc=lp.astype('<f4').tobytes(), idx=F.astype('<u4').tobytes(),
                         aux=np.stack([g('edge'), g('cavity'), np.full(len(at), seed_of(o.name) % 997/997, 'f'), np.ones(len(at), 'f')], 1).astype('<f4').tobytes(),
-                        mask=np.stack([g(k) for k in names]+[z[at]]*(3-len(names)), 1).astype('<f4').tobytes()))
+                        mask=np.stack([g(k) for k in names]+[z[at]]*(3-len(names)), 1).astype('<f4').tobytes(), **({'pic': o.uv[at].astype('<f4').tobytes()} if hasattr(m, 'pic') else {})))
     if not out: raise ValueError('the script made no parts')
     lo, hi = (np.array(x) for x in zip(*boxes)); gap = max((hi.max(0)-lo.min(0)).max()*.004, .0015); far = []
     if len(out) > 1:
@@ -418,15 +534,68 @@ def _collect():
     for o in PARTS:
         if o.joint is not None and not any(j['name'] == o.joint for j in JOINTS): raise ValueError(f'"{o.name}" is held by "{o.joint}", and there is no such joint')
     return dict(parts=out, joints=[dict(j) for j in JOINTS], clips=dict(CLIPS), floating=far, size=[float(x) for x in hi.max(0)-lo.min(0)], low=[float(x) for x in lo.min(0)], high=[float(x) for x in hi.max(0)],
-                materials={m.name: {**m.__dict__, 'masks': list(m.mask), 'maskColors': [list(c) for c in m.mask.values()]} for m in MATERIALS.values()})
+                materials={m.name: {**m.__dict__, 'masks': list(m.mask), 'maskColors': [list(c) for c in m.mask.values()]} for m in [*MATERIALS.values(), *painted.values()]})
+
+
+class _Soft(ast.NodeTransformer):
+    """every step of build() and of helpers that give nothing back stands on its own, so that one mistake costs one part and not the model"""
+    def body(self, L): return [self.one(x) for x in L]
+    def one(self, x):
+        if isinstance(x, (ast.FunctionDef, ast.ClassDef)):
+            if isinstance(x, ast.FunctionDef) and not any(isinstance(y, (ast.Yield, ast.YieldFrom)) or (isinstance(y, ast.Return) and y.value is not None) for y in ast.walk(x)): x.body = self.body(x.body)
+            return x
+        if isinstance(x, (ast.Return, ast.Break, ast.Continue, ast.Pass, ast.Global, ast.Nonlocal, ast.Import, ast.ImportFrom)): return x
+        for k in ('body', 'orelse', 'finalbody'):
+            if isinstance(getattr(x, k, None), list) and isinstance(x, (ast.For, ast.While, ast.If, ast.With)): setattr(x, k, self.body(getattr(x, k)))
+        h = ast.ExceptHandler(type=ast.Name('Exception', ast.Load()), name='_wrong', body=[ast.Expr(ast.Call(ast.Name('_skipped', ast.Load()), [ast.Name('_wrong', ast.Load())], []))])
+        return ast.Try(body=[x], handlers=[h], orelse=[], finalbody=[])
+
+
+def _tell(e, code):
+    """what went wrong, where, and what the names on that line held"""
+    t, at, inside = e.__traceback__, None, None
+    while t:
+        f = t.tb_frame
+        if f.f_code.co_filename == 'model.py': at, inside = (t.tb_lineno, f), None
+        elif at and f.f_code.co_filename.endswith('kit.py') and not f.f_code.co_name.startswith(('_', '<')): inside = f.f_code.co_name
+        t = t.tb_next
+    line, held = at[0] if at else None, []
+    if at:
+        src = code.split('\n')[line-1] if line <= len(code.split('\n')) else ''; seen = {**at[1].f_globals, **at[1].f_locals}
+        try: names = [x.id for x in ast.walk(ast.parse(src.strip().rstrip(':') if not src.strip().startswith(('for', 'if', 'while', 'with', 'def')) else 'pass')) if isinstance(x, ast.Name)]
+        except SyntaxError: names = []
+        for k in dict.fromkeys(names):
+            v = seen.get(k); w = f'array of shape {v.shape}' if isinstance(v, np.ndarray) else repr(v)[:60] if isinstance(v, (int, float, str, tuple, list)) else None
+            if w: held.append(f'{k} = {w}')
+    return dict(text=f'{type(e).__name__}: {e}'[:500], line=line, inside=inside, held='; '.join(held[:8])[:400])
 
 
 def _run(code):
-    PARTS.clear(); MATERIALS.clear(); JOINTS.clear(); CLIPS.clear(); np.random.seed(1); space = {'__name__': 'asset'}
-    exec(compile(code, 'model.py', 'exec'), space)
-    make, tris = space.get('build'), space.get('TRIS') or 0
-    if callable(make): make(*(['high'] if make.__code__.co_argcount else []))
-    r = _collect(); r['tris'] = int(tris.get('game', 0) if isinstance(tris, dict) else tris); return r
+    """gives the model, or `wrong`: the first mistake. `all`: every one that could be found. `skipped` in a model: the mistakes that cost only one part each"""
+    def fresh(): PARTS.clear(); MATERIALS.clear(); JOINTS.clear(); CLIPS.clear(); np.random.seed(1); return {'__name__': 'asset'}
+    said = io.StringIO()      # what the run that counts has printed: a script with a mistake runs twice
+    def made(program, space):
+        said.seek(0); said.truncate(); exec(program, space); f, tris = space.get('build'), space.get('TRIS') or 0
+        if callable(f): f(*(['high'] if f.__code__.co_argcount else []))
+        r = _collect(); r['tris'] = int(tris.get('game', 0) if isinstance(tris, dict) else tris); return r
+    try:
+        with contextlib.redirect_stdout(said): return _twice(code, fresh, made)
+    finally: print(said.getvalue(), end='')
 
 
-__all__ = [k for k in globals() if not k.startswith('_') and k not in ('PARTS', 'MATERIALS', 'JOINTS', 'CLIPS', 'FINE', 'MOST', 'ALL', 'Part', 'Material')]
+def _twice(code, fresh, made):
+    try: return dict(made(compile(code, 'model.py', 'exec'), fresh()), skipped=[])
+    except SyntaxError: raise
+    except Exception as first: lost = _tell(first, code)
+    tree, soft, bad = ast.parse(code), _Soft(), []; known = {x.id for x in ast.walk(tree) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)}
+    for x in tree.body:
+        if isinstance(x, ast.FunctionDef): soft.one(x)
+    def skipped(e):
+        t = _tell(e, code); t['follows'] = isinstance(e, NameError) and any(w in known for w in str(e).split("'")[1:2])      # its name is missing only because an earlier line failed
+        if len(bad) < 40 and not any(b['line'] == t['line'] for b in bad): bad.append(t)
+    try: r = made(compile(ast.fix_missing_locations(tree), 'model.py', 'exec'), dict(fresh(), _skipped=skipped))
+    except Exception: r = None
+    return dict(r, skipped=bad[:6]) if r and bad else dict(wrong=lost, all=bad or [lost])
+
+
+__all__ = [k for k in globals() if not k.startswith('_') and k not in ('ast', 'contextlib', 'io', 'PARTS', 'MATERIALS', 'JOINTS', 'CLIPS', 'FINE', 'MOST', 'ALL', 'Part', 'Material')]

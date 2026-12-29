@@ -8,12 +8,13 @@ export const FINE = ['grain', 'cracks', 'pits', 'broken', 'weave', 'chisel', 'ha
 export const KINDS = ['plain', 'wood', 'metal', 'paint', 'stone', 'leather'];
 
 export const VARYINGS = /* glsl */`
-varying vec3 vR; varying vec3 vL; varying vec4 vAux; varying vec3 vMask; varying vec3 vUp;`;
+varying vec3 vR; varying vec3 vL; varying vec4 vAux; varying vec3 vMask; varying vec3 vUp; varying vec3 vPic;`;
 
 export const SURF = /* glsl */`
 uniform int uKind, uMasks, uGlowBy; uniform bool uSmooth, uEdged;
 uniform vec3 uBase, uBase2, uEdge, uGrime, uGlow; uniform vec3 uMaskColor[3];
 uniform float uRough, uMetal, uDirt, uDust, uVar, uScale, uBump;
+uniform sampler2D uPic, uPicMore; uniform bool uPainted; uniform float uRelief;
 uniform int uFines; uniform vec4 uFine[4];      // kind, how many a metre, how deep in metres, how much of the surface has it
 struct Surf { vec3 col; float rough; float metal; float height; vec3 glow; float open; vec2 slope; };      // slope: how much higher it is one pixel to the right and one up
 uvec3 mixed(uvec3 v) { v = v*1664525u+1013904223u; v.x += v.y*v.z; v.y += v.z*v.x; v.z += v.x*v.y; v ^= v >> 16u; v.x += v.y*v.z; v.y += v.z*v.x; v.z += v.x*v.y; return v; }
@@ -61,10 +62,10 @@ vec2 finely(int kind, vec3 q, vec3 n, float wide, float much) {
   vec3 d = strewn(q, own); return vec2(min(d.x*d.x*2.2, 1.)-.6, 0.)*seen*some;                             // hammered
 }
 vec2 fines(vec3 L, vec3 n, float px) { vec2 s = vec2(0.); for (int k = 0; k < 4; k++) if (k < uFines) { vec4 e = uFine[k]; vec2 d = finely(int(e.x), L*e.y+float(k)*7.7, n, px*e.y, e.w); s.x += d.x*e.z; s.y = max(s.y, d.y); } return s; }
-Surf surf(vec3 R, vec3 L, vec4 aux, vec3 mask, float up) {
+Surf surf(vec3 R, vec3 L, vec4 aux, vec3 mask, float up, vec3 pic) {
   Surf s; s.height = 0.; s.glow = uGlow; s.open = 1.; s.slope = vec2(0.);
   float px = max(length(dFdx(R)), length(dFdy(R))), ao = aux.w;
-  if (uSmooth) { s.col = uBase; s.rough = uRough; s.metal = uMetal; return s; }
+  if (uSmooth && !uPainted) { s.col = uBase; s.rough = uRough; s.metal = uMetal; return s; }
   float big = cloud(R*uScale, px*uScale, 5), mid = cloud(R*uScale*5., px*uScale*5., 5), fine = cloud(R*uScale*32., px*uScale*32., 3);
   vec3 col = mix(uBase*(1.-uVar*.7), min(uBase*(1.+uVar*.5), 1.), ramp(big, .3, .7)); float rough = uRough+(mid-.5)*uVar*.7, h = fine*.25, metal = uMetal, bare = 0.;
   if (uKind == 1) {
@@ -83,14 +84,19 @@ Surf surf(vec3 R, vec3 L, vec4 aux, vec3 mask, float up) {
   // The slope is measured for every single pixel: what the graphics card measures itself is one value for four of them, and small pits came out as squares.
   float deep = 0.;
   if (uFines > 0) { vec3 x = dFdx(L), y = dFdy(L), n = abs(cross(x, y)); vec2 at = fines(L, n, px); deep = at.y; s.slope = vec2(fines(L+x, n, px).x, fines(L+y, n, px).x)-at.x; }
+  float paint = 0., lift = 0.;
+  if (uPainted) {      // a picture painted on the part
+    vec4 q = texture(uPic, pic.xy), r = texture(uPicMore, pic.xy); vec2 inside = step(vec2(0.), pic.xy)*step(pic.xy, vec2(1.)); paint = q.a*pic.z*inside.x*inside.y;
+    col = mix(col, q.rgb*(1.-uVar*.25+uVar*.5*mid), paint); metal = mix(metal, r.g, paint); rough = mix(rough, r.b+(mid-.5)*.12, paint); h *= 1.-.75*paint; s.slope *= 1.-.75*paint; deep *= 1.-.75*paint; lift = (texture(uPicMore, pic.xy, 1.2).r*2.-1.)*uRelief*paint;
+  }
   // each part differs a little from its neighbour
-  float t = aux.z; col = mix(vec3(dot(col, vec3(.2126, .7152, .0722))), col, .85+.25*t)*(.95-.35*uVar+t*(.7*uVar+.1))*(1.+(t-.5)*uVar*vec3(.12, 0., -.12));
-  float cav = min(max(aux.y, 1.-ramp(ao, .35, .85))*mix(.5, 1., ramp(mid, .2, .6))*uDirt, 1.); cav = max(cav, deep*min(uDirt, 1.)*.85); s.open = 1.-.55*deep; col = mix(col, uGrime, cav); rough += cav*.3; if (uKind == 2) metal -= cav*.5;
-  if (uEdged && uKind != 3) { float w = aux.x*ramp(mid+fine*.3, .42, .72); col = mix(col, uEdge, w*.9); rough += w*(uKind == 2 ? -.12 : .05); }
+  float t = aux.z; col = mix(mix(vec3(dot(col, vec3(.2126, .7152, .0722))), col, .85+.25*t)*(.95-.35*uVar+t*(.7*uVar+.1))*(1.+(t-.5)*uVar*vec3(.12, 0., -.12)), col, paint);
+  float cav = min(max(aux.y, 1.-ramp(ao, .35, .85))*mix(.5, 1., ramp(mid, .2, .6))*uDirt*(1.-.6*paint), 1.); cav = max(cav, deep*min(uDirt, 1.)*.85); s.open = 1.-.55*deep; col = mix(col, uGrime, cav); rough += cav*.3; if (uKind == 2) metal -= cav*.5;
+  if (uEdged && uKind != 3) { float w = aux.x*ramp(mid+fine*.3, .42, .72)*(1.-.7*paint); col = mix(col, uEdge, w*.9); rough += w*(uKind == 2 ? -.12 : .05); }
   if (uDust > 0.) { float w = ramp(up, .4, 1.)*ramp(big, .35, .65)*uDust; col = mix(col, vec3(.30, .25, .19), w); rough += w*.3; if (uKind == 2) metal -= w; }
   for (int k = 0; k < 3; k++) if (k < uMasks) { float w = ramp(mask[k]+mix(-.25, .25, ramp(mid, .25, .75)), .40, .60); col = mix(col, uMaskColor[k]*mix(.6, 1.4, ramp(fine, .35, .65)), w); metal *= 1.-w; s.slope *= 1.-.85*w; s.open = mix(s.open, 1., w); }
   float open = clamp((ao-.25)/.55, 0., 1.);
-  s.col = clamp(col*(.45+.55*open), 0., 1.); s.rough = clamp(rough+.18*(1.-open), .06, 1.); s.metal = clamp(metal, 0., 1.); s.height = h*.00048*uBump;
+  s.col = clamp(col*(.45+.55*open), 0., 1.); s.rough = clamp(rough+.18*(1.-open), .06, 1.); s.metal = clamp(metal, 0., 1.); s.height = h*.00048*uBump+lift;
   if (uGlowBy >= 0) s.glow = uGlow*mix(.55, 1., ramp(mid, .3, .7))*mask[uGlowBy];
   return s;
 }
@@ -105,7 +111,9 @@ const v3 = (c) => new THREE.Vector3(...c), dark = (c, k) => c.map((x) => Math.mi
 export function uniforms(m) {
   const names = m.masks, by = m.emit_mask ? (names.includes(m.emit_mask) ? names.indexOf(m.emit_mask) : Math.min(names.length, 2)) : -1;
   const second = { wood: .35, metal: .5, stone: .55 }[m.kind];
+  const tex = (px, color) => { const t = new THREE.DataTexture(px, m.pic.w, m.pic.h, THREE.RGBAFormat); if (color) t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; };
   return {
+    uPainted: { value: !!m.pic }, uPic: { value: m.pic ? tex(m.pic.rgba, true) : null }, uPicMore: { value: m.pic ? tex(m.pic.more) : null }, uRelief: { value: m.pic?.relief ?? 0 },
     uKind: { value: KINDS.indexOf(m.kind) }, uSmooth: { value: m.kind === 'plain' && !m.var && !m.fine?.length },
     uBase: { value: v3(m.base) }, uBase2: { value: v3(m.base2 ?? (second ? dark(m.base, second) : [.055, .058, .062])) },
     uEdge: { value: v3(m.edge ?? [.45, .44, .42]) }, uEdged: { value: !!m.edge }, uGrime: { value: v3(m.grime ?? [.02, .014, .009]) },
@@ -127,15 +135,16 @@ export function live(m) {
   const own = uniforms(m);
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own);
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>${VARYINGS}\nattribute vec3 lpos, mask; attribute vec4 aux;`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = vec3(-position.x, position.z, position.y); vL = lpos; vAux = aux; vMask = mask; vUp = normal;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>${VARYINGS}\nattribute vec3 lpos, mask, pic; attribute vec4 aux;`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = vec3(-position.x, position.z, position.y); vL = lpos; vAux = aux; vMask = mask; vUp = normal; vPic = pic;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>${VARYINGS}${SURF}`)
-      .replace('#include <map_fragment>', 'Surf S = surf(vR, vL, vAux, vMask, normalize(vUp).y); diffuseColor.rgb = S.col;')
+      .replace('#include <map_fragment>', 'Surf S = surf(vR, vL, vAux, vMask, normalize(vUp).y, vPic); diffuseColor.rgb = S.col;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = S.rough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = S.metal;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = tilted(-vViewPosition, normal, S.height, S.slope);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = S.glow;')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vAux.w; reflectedLight.indirectSpecular *= mix(vAux.w, 1., .25*(1.-roughnessFactor));');
   };
   mat.customProgramCacheKey = () => 'surf';
+  mat.addEventListener('dispose', () => { own.uPic.value?.dispose(); own.uPicMore.value?.dispose(); });
   return mat;
 }

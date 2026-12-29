@@ -11,8 +11,9 @@ opened.catch(() => {});
 /** Runs the script, makes the model and hands its file to the server. Gives what there is to say about it, or { wrong }. */
 globalThis.make = async (code, { name, size, triangles, draft }) => {
   await opened;
-  const said = [], { model, wrong } = await new Promise((ok) => { python.addEventListener('message', ({ data }) => { if (data.id) ok(data); else if (data.print !== undefined && said.length < 40) said.push(String(data.print).slice(0, 300)); }); python.postMessage({ id: 1, code }); });
-  if (wrong) return { wrong, said };
+  const said = [], { model, wrong, all } = await new Promise((ok) => { python.addEventListener('message', ({ data }) => { if (data.id) ok(data); else if (data.print !== undefined && said.length < 40) said.push(String(data.print).slice(0, 300)); }); python.postMessage({ id: 1, code }); });
+  // a model with holes in it is no result here, and every mistake is told at once, but not what only follows from another
+  const bad = wrong ? all ?? [wrong] : model.skipped, first = bad.filter((b) => !b.follows); if (bad.length) return { wrong: first.length ? first : bad, said };
   model.name = name; const gl = new THREE.WebGLRenderer({ canvas: document.getElementById('card') }), took = {};
   const parts = model.parts.map((p) => ({ name: p.name, mat: p.mat, joint: p.joint, tris: p.idx.length / 3, mesh: { geometry: geometry(p) } }));
   const asked = Math.round((triangles || model.tris || 12000) / (draft ? 3 : 1)); let from = performance.now(); shade(gl, parts, ball(model), draft); took.shade = performance.now() - from; from = performance.now();

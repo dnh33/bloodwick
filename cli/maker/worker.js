@@ -76,10 +76,11 @@ onmessage = async ({ data: { id, code } }) => {
   try {
     out = py.pyimport('kit')._run(code);
     const r = out.toJs({ dict_converter: Object.fromEntries });
-    out.destroy();
+    out.destroy(); if (r.wrong) return postMessage({ id, wrong: r.wrong, all: r.all });
     const send = [];
     const own = (u8, T) => { const c = u8.slice().buffer; send.push(c); return new T(c); };
-    r.parts = r.parts.map((p) => ({ name: p.name, mat: p.mat, joint: p.joint ?? null, closed: p.closed, pos: own(p.pos, Float32Array), nor: own(p.nor, Float32Array), loc: own(p.loc, Float32Array), idx: own(p.idx, Uint32Array), aux: own(p.aux, Float32Array), mask: own(p.mask, Float32Array) }));
+    r.parts = r.parts.map((p) => ({ name: p.name, mat: p.mat, joint: p.joint ?? null, closed: p.closed, pos: own(p.pos, Float32Array), nor: own(p.nor, Float32Array), loc: own(p.loc, Float32Array), idx: own(p.idx, Uint32Array), aux: own(p.aux, Float32Array), mask: own(p.mask, Float32Array), ...(p.pic && { pic: own(p.pic, Float32Array) }) }));
+    for (const m of Object.values(r.materials)) if (m.pic) m.pic = { ...m.pic, rgba: own(m.pic.rgba, Uint8Array), more: own(m.pic.more, Uint8Array) };
     postMessage({ id, model: r, ms: performance.now() - from }, send);
   } catch (e) { postMessage({ id, wrong: brief(String(e.message ?? e)) }); }
 };

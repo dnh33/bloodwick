@@ -52,7 +52,7 @@ export function fileOf(address) {
   return /^js\/[a-z]+\.js$/.test(f) ? path.join(MAKER, f.slice(3)) : null;
 }
 
-/** code: a script for the kit. Gives { bytes, ... } or { wrong: { text, line, inside } }. */
+/** code: a script for the kit. Gives { bytes, ... } or { wrong: [{ text, line, inside, held }] }, every mistake that could be found at once. */
 export async function makeModel(code, { name, size, triangles = 0, draft = false, patience = 10 * 60000 }) {
   await bringMaker();
   let made = null; const rules = RULES();

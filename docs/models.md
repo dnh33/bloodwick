@@ -78,6 +78,42 @@ The details are `'grain'`, `'cracks'`, `'pits'`, `'broken'` (flat broken faces),
 
 A name that begins with `glass` is seen through, one that begins with `leaf` is a thin blade with two sides. In the engine, light goes into a material whose name begins with `skin` or `wax`, and runs along one that begins with `hair`.
 
+## Painted pictures
+
+An icon, a sign, a page, a worn label: paint it on a canvas, and hang it up or lay it on a part. Such a picture costs no triangles.
+
+```python
+def saint():
+    c = canvas(512, 640, '#A97F35', metal=.3, rough=.42)           # gilded ground
+    c.mottle(9, .22)
+    c.ellipse((.5, .82), .33, '#C79A3E', lift=.0006, metal=.45)    # the halo, raised by .6 mm
+    c.poly([(.1, 0), (.25, .45), (.75, .45), (.9, 0)], '#4A1713', smooth=True, metal=0, rough=.7)
+    c.ellipse((.5, .74), (.15, .20), '#B98A62', metal=0, soft=.004)
+    c.line([(.42, .76), (.46, .77), (.49, .76)], [.003, .010, .002], '#2A160C')
+    c.line([(.51, .76), (.54, .77), (.58, .76)], [.002, .010, .003], '#2A160C')
+    c.crackle(.045, alpha=.55)
+    return c
+
+def build():
+    gilt = material('gilding', '#B48A38', 'metal', .34, scale=20)
+    picture('icon', saint(), .30, (0, 0, .25), gilt)
+```
+
+On a canvas x runs from 0 to 1 to the right and y from 0 at the bottom to `c.top`, its height by its width. Every size is a share of the width. Up to 1024 points along a side.
+
+| | |
+|---|---|
+| `canvas(w, h, color, metal, rough)` | The ground |
+| `c.ellipse(at, radii, color, turn=0)`, `c.rect(lo, hi, color)`, `c.poly(points, color, smooth=False)` | Filled shapes |
+| `c.line(points, width, color, smooth=True)` | A stroke of the brush; `width` one number, or one for each point |
+| `c.stamp(d, color)` | Your own shape: how far each point `c.X`, `c.Y` is from it, below 0 inside |
+| `soft`, `alpha`, `lift`, `metal`, `rough` | Every shape and stroke takes them: a soft edge, how strongly it covers, how many metres it stands out or is scratched in, and what it is made of |
+| `c.mottle(freq, amount, seed, color)`, `c.crackle(size, color, alpha)`, `c.copy()` | Uneven paint; the net of cracks in old paint; one more to go on with |
+| `picture(name, c, width, loc, mat, thick=.012, rot=)` | A flat panel with the picture on its front |
+| `project(o, c, center, width, axis=(0, -1, 0), up=, turn=0)` | Shines it on any part from the side of `axis`, like a slide projector. After `sculpt` |
+
+Paint large shapes first, then shade with soft strokes at half `alpha`, then the few sharp ones that one looks at: eyes, mouth, letters. Glass and leaves take no picture.
+
 ## Carved out of formulas
 
 `from_sdf` makes the skin of `fn(P)`: how many metres each place `P[.., 3]` is from the thing, below 0 inside. It has to close within `lo` and `hi`. `res` is its size by about 60, and half of the thinnest place at most.

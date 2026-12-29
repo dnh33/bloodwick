@@ -7,7 +7,7 @@ export const turned = (a) => { const r = new Float32Array(a.length); for (let i 
 /** One part of the kit's model as a geometry. */
 export function geometry(p) {
   const g = new THREE.BufferGeometry(), set = (name, a, k) => g.setAttribute(name, new THREE.BufferAttribute(a, k));
-  set('position', turned(p.pos), 3); set('normal', turned(p.nor), 3); set('lpos', p.loc, 3); set('aux', p.aux, 4); set('mask', p.mask, 3);
+  set('position', turned(p.pos), 3); set('normal', turned(p.nor), 3); set('lpos', p.loc, 3); set('aux', p.aux, 4); set('mask', p.mask, 3); set('pic', p.pic ?? new Float32Array(p.loc.length), 3);
   g.setIndex(new THREE.BufferAttribute(p.idx, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g;
 }
 

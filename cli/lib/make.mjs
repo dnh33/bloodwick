@@ -50,8 +50,8 @@ export async function make(argv) {
   const made = await inLine(game, 'orc make', () => makeModel(code, { name, size, triangles, draft: !!named.draft }));
   const said = (made.said ?? []).map((l) => plainly(l)), heard = said.map((l) => `it says: ${l}`);
   if (made.wrong) {
-    const { text, line, inside } = made.wrong, at = line && code.split('\n')[line - 1]?.trim();
-    return { verdict: 'fail', lines: heard, ...(said.length && { said }), problems: [{ where: line ? `${where}:${line}` : where, what: `${plainly(text)}${inside ? `, in ${inside}()` : ''}`, fix: `${at ? `The line is: ${plainly(at)}. ` : ''}engine/docs/models.md says what each word of the kit takes.` }] };
+    const problems = made.wrong.map(({ text, line, inside, held }) => { const at = line && code.split('\n')[line - 1]?.trim(); return { where: line ? `${where}:${line}` : where, what: `${plainly(text)}${inside ? `, in ${inside}()` : ''}`, fix: `${at ? `The line is: ${plainly(at)}. ` : ''}${held ? `There, ${plainly(held)}. ` : ''}engine/docs/models.md says what each word of the kit takes.` }; });
+    return { verdict: 'fail', lines: heard, ...(said.length && { said }), problems };
   }
   own();      // once more, for making it took a while; and whole or not at all
   for (const f of ['assets', '.orc']) fs.mkdirSync(path.join(game, f), { recursive: true });

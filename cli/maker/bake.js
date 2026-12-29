@@ -9,11 +9,11 @@ import { lighten, unwrap } from './unwrap.js';
 
 const OUT = 'layout(location = 0) out vec4 oBase; layout(location = 1) out vec4 oOrm; layout(location = 2) out vec4 oNormal; layout(location = 3) out vec4 oGlow;';
 const FRAG = `precision highp float; precision highp int; ${OUT}
-in vec3 vR, vL, vMask, vN; in vec4 vAux; in float vD; uniform sampler2D ground; uniform vec3 ax, ay, an; uniform vec4 box; uniform float reach; uniform bool fine; ${SURF}
+in vec3 vR, vL, vMask, vN, vPic; in vec4 vAux; in float vD; uniform sampler2D ground; uniform vec3 ax, ay, an; uniform vec4 box; uniform float reach; uniform bool fine; ${SURF}
 vec3 srgb(vec3 c) { return mix(12.92*c, 1.055*pow(max(c, 0.), vec3(1./2.4))-.055, step(.0031308, c)); }
 void main() {
   vec4 g = texelFetch(ground, ivec2(gl_FragCoord.xy), 0); vec3 n = normalize(vN), pos = vec3(-vR.x, vR.z, vR.y);
-  Surf s = surf(vR, vL, vAux, vMask, n.y); n = tilted(pos, n, s.height, s.slope);
+  Surf s = surf(vR, vL, vAux, vMask, n.y, vPic); n = tilted(pos, n, s.height, s.slope);
   if (dot(g.xyz, g.xyz) < .1) discard; vec3 N = normalize(g.xyz);
   if (fine && (any(lessThan(gl_FragCoord.xy, box.xy)) || any(greaterThan(gl_FragCoord.xy, box.zw)) || abs(vD-g.w) > reach || dot(normalize(vN), an) < .05)) discard;
   vec3 T = normalize(ax-N*dot(ax, N)), B = cross(N, T); vec3 t = vec3(dot(n, T), dot(n, B), max(dot(n, N), .05));
@@ -32,10 +32,10 @@ export async function bake({ gl, parts }, model, { size = 1024, tris = 0, step =
     step('Painting the pictures'); await rest_();
     peak = Math.max(0, ...solid.map((p) => (p.kit.emit ? p.kit.strength * Math.max(...p.kit.emit) : 0)));
     const n = u.pos.length / 3, geo = new THREE.BufferGeometry(), take = (name, k) => { const r = new Float32Array(n * k); for (let i = 0; i < n; i++) { const a = solid[u.part[i]].geo.attributes[name].array, f = u.from[i]; for (let j = 0; j < k; j++) r[i * k + j] = a[f * k + j]; } geo.setAttribute(name, new THREE.BufferAttribute(r, k)); };
-    geo.setAttribute('position', new THREE.BufferAttribute(u.pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(u.nor, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(u.uv, 2)); take('lpos', 3); take('aux', 4); take('mask', 3); geo.setIndex(new THREE.BufferAttribute(u.idx, 1));
+    geo.setAttribute('position', new THREE.BufferAttribute(u.pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(u.nor, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(u.uv, 2)); take('lpos', 3); take('aux', 4); take('mask', 3); take('pic', 3); geo.setIndex(new THREE.BufferAttribute(u.idx, 1));
     const target = (count, type) => new THREE.WebGLRenderTarget(size, size, { count, type, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }), ground = target(1, THREE.FloatType), a = target(4, THREE.UnsignedByteType), b = target(4, THREE.UnsignedByteType);
     const shared = { ground: { value: ground.texture }, ax: { value: new THREE.Vector3() }, ay: { value: new THREE.Vector3() }, an: { value: new THREE.Vector3() }, box: { value: new THREE.Vector4() }, low: { value: new THREE.Vector4() }, reach: { value: 1 }, size: { value: size }, depth: { value: new THREE.Vector2(0, 1) } };
-    const base = { glslVersion: THREE.GLSL3, side: THREE.DoubleSide, blending: THREE.NoBlending }, head = 'in vec3 lpos, mask; in vec4 aux; out vec3 vR, vL, vMask, vN; out vec4 vAux; out float vD; uniform vec3 ax, ay, an; uniform vec4 low, box; uniform float size; uniform vec2 depth; void pass() { vR = vec3(-position.x, position.z, position.y); vL = lpos; vMask = mask; vAux = aux; vN = normal; vD = dot(position, an); }';
+    const base = { glslVersion: THREE.GLSL3, side: THREE.DoubleSide, blending: THREE.NoBlending }, head = 'in vec3 lpos, mask, pic; in vec4 aux; out vec3 vR, vL, vMask, vN, vPic; out vec4 vAux; out float vD; uniform vec3 ax, ay, an; uniform vec4 low, box; uniform float size; uniform vec2 depth; void pass() { vR = vec3(-position.x, position.z, position.y); vL = lpos; vMask = mask; vAux = aux; vPic = pic; vN = normal; vD = dot(position, an); }';
     const floor = new THREE.RawShaderMaterial({ ...base, uniforms: shared, vertexShader: 'precision highp float; in vec3 position, normal; in vec2 uv; uniform vec3 an; out vec4 v; void main() { v = vec4(normal, dot(position, an)); gl_Position = vec4(uv.x*2.-1., 1.-uv.y*2., 0., 1.); }', fragmentShader: 'precision highp float; in vec4 v; out vec4 o; void main() { o = vec4(normalize(v.xyz), v.w); }', depthTest: false });
     const paints = new Map(), paint = (p, fine) => { const k = p.mat + fine; if (!paints.has(k)) paints.set(k, new THREE.ShaderMaterial({ ...base, uniforms: { ...shared, ...uniforms(p.kit), fine: { value: fine } }, depthTest: fine, depthWrite: fine,
       vertexShader: `${head} void main() { pass(); ${fine ? 'vec2 q = (vec2(dot(position, ax), dot(position, ay))-low.xy)*low.z+box.xy+low.w; gl_Position = vec4(q/size*2.-1., clamp((depth.x-vD)/depth.y, -1., 1.), 1.);' : 'gl_Position = vec4(uv.x*2.-1., 1.-uv.y*2., 0., 1.);'} }`, fragmentShader: FRAG })); return paints.get(k); };
