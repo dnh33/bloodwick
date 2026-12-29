@@ -123,4 +123,11 @@ test('shader maths that an iPhone may work out differently is a LOOK with its li
   assert.equal(code, 0, JSON.stringify(json.problems));
   const hint = json.hints?.find((h) => /^smoothstep from 0\.5 down to 0\.2/.test(h.what));
   assert.ok(hint && /^game\/game\.blood:\d+$/.test(hint.where) && /1\.0 - smoothstep\(0\.2, 0\.5, x\)/.test(hint.fix), JSON.stringify(json.hints));
+test('a 25th action fails orc check right after build naming action #25', async () => {
+  const extra = [...Array.from({ length: 17 }, (_, i) => `{"name": "aux${i}", "keys": []}`), '{"name": "aux18", "keys": []}'].join(', ');
+  const { code, json } = await broken(({ swap }) => swap('game/game.blood', '{"name": "peek", "keys": []}]}', `{"name": "peek", "keys": []}, ${extra}]}`));
+  assert.equal(code, 1);
+  const p = says(json, /^orc_about$/, /25 actions.*24.*#25.*"aux18"/);
+  assert.ok(p && /24/.test(p.fix), JSON.stringify(json.problems));
+  assert.doesNotMatch(JSON.stringify(json.problems), /assert was not true/);
 });

@@ -171,7 +171,6 @@ fn About.own_sounds(a: About) -> Vec<(str, bool, bool)> { [(s.0.clone(), s.1.goe
 /// `const JUMP: u32 = 0`. A name begins with a small letter, has only small letters, digits, _ and -, and comes once;
 /// the page refuses others. `keys` are the browser's names (`KeyW`, `Space`, `ArrowUp`), or `Mouse0`, `Mouse1`, `Mouse2`.
 pub fn About.action(move a: About, name: str, keys: [str]) -> About {
-    assert a.actions.len() < 24
     a.actions.push((name.clone(), [k.clone() for k in keys]))
     a
 }

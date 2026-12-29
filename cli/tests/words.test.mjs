@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { webm } from '../lib/webm.mjs';
-import { Game, readNumbers } from '../web/game.js';
+import { Game, readAbout, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
 import { readWords } from '../web/words.js';
 
@@ -68,6 +68,21 @@ const about = (more) => Game.prototype.readAbout.call({ i: { text: () => JSON.st
 test('a font: a .ttf in assets/, and nothing else', () => {
   assert.deepEqual([about({}).font, about({ font: 'a/own.ttf' }).font], [undefined, 'a/own.ttf']);
   for (const font of ['../own.ttf', '/own.ttf', 'a\\own.ttf', 'own.woff2', 'own', '', 3, null]) assert.throws(() => about({ font }), (e) => e.name === 'GameError' && /has to be a \.ttf/.test(e.fix), String(font));
+});
+
+test('actions: 24 pass, 25+ name action #25 and the limit, duplicates and bad names say which', () => {
+  const mk = (names) => ({ text: () => JSON.stringify({ name: 'A', mouse: 'none', actions: names.map((name) => ({ name, keys: [] })) }) });
+  const twentyFour = Array.from({ length: 24 }, (_, i) => `a${i}`);
+  assert.equal(readAbout(mk(twentyFour)).actions.length, 24);
+  assert.throws(() => readAbout(mk([...twentyFour, 'aux18'])), (e) => e.name === 'GameError'
+    && /25 actions/.test(e.message) && /24/.test(e.message) && /#25/.test(e.message) && /"aux18"/.test(e.message)
+    && !/more/.test(e.message) && /24/.test(e.fix));
+  assert.throws(() => readAbout(mk([...twentyFour, 'aux18', 'aux19', 'aux20'])), (e) => e.name === 'GameError'
+    && /27 actions/.test(e.message) && /24/.test(e.message) && /"aux18"/.test(e.message) && /2 more/.test(e.message));
+  assert.throws(() => readAbout(mk(['jump', 'fire', 'jump'])), (e) => e.name === 'GameError'
+    && /two actions are called "jump"/.test(e.message) && e.fix.length > 10);
+  assert.throws(() => readAbout(mk(['Jump'])), (e) => e.name === 'GameError'
+    && /"Jump"/.test(e.message) && /small letter/.test(e.fix));
 });
 
 test('words: boxes and texts, and nothing else', () => {
