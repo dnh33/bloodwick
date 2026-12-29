@@ -7,6 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
+import { wav } from '../lib/sound.mjs';
 import { me, opener, quoted } from '../lib/open.mjs';
 import { game, narrow } from './kit.mjs';
 import { APART, WINDOWS, interrupt, link } from './windows.mjs';
@@ -621,4 +622,41 @@ test('without JavaScript the page says so, in the middle, and otherwise nobody s
     await on.goto(page);
     assert.doesNotMatch(await on.locator('body').innerText(), /JavaScript/);
   } finally { await browser.close(); }
+});
+
+test('a preloaded sound is waited for behind the loading page, the others aren\'t, and one that is missing stops no game', async () => {
+  const s = (name, more) => ({ name, loops: false, vary: 0, file: `${name}.wav`, ...more }), list = JSON.stringify([s('early', { preload: true }), s('gone', { preload: true }), s('late')]);
+  const g = game(({ write, swap }) => {
+    write('game/sounds.blood', `/// Sounds from files, and nothing else.
+namespace game
+
+@export("orc_sounds")
+pub fn c_sounds(mut out: [u8]) -> u32 { copy_out(mut out, std.bytes.of_str("${list.replaceAll('"', '\\"')}")) }
+@export("orc_sound")
+pub fn c_sound(_i: u32, mut _out: [f32]) -> u32 { 0 }
+@export("orc_heard")
+pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, std.bytes.of_str("play early 0.5 1\\n")) }
+`);
+    swap('game/web.blood', 'priv fn copy_out', 'fn copy_out');
+  });
+  const sound = wav(Float32Array.from({ length: 4800 }, (_, i) => Math.sin(i / 25) * 0.3));
+  for (const n of ['early', 'late']) fs.writeFileSync(g.file(`assets/${n}.wav`), sound);
+  const browser = await launch(), o = await start(g);
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), held = { early: Promise.withResolvers(), late: Promise.withResolvers() }, asked = [];
+    for (const n of ['early', 'late']) await page.route(`**/${n}.wav`, async (r) => { asked.push(n); await held[n].promise; await r.continue(); });
+    await page.goto(o.url);
+    assert.ok(await until(() => asked.includes('early')), 'it is asked for before the game begins');
+    await new Promise((done) => { setTimeout(done, 1000); });
+    assert.equal(await page.locator('#loading').count(), 1, 'the page waits for it');
+    assert.deepEqual(asked, ['early'], 'and for no other');
+    held.early.resolve();
+    assert.ok(await until(async () => await page.locator('#loading').count() === 0), 'the game begins without the missing one and without the late one');
+    assert.ok(await until(() => asked.includes('late')), 'which comes once the game stands');
+    await page.mouse.click(300, 200);
+    const told = () => page.evaluate(() => window.orcSound.stats());
+    assert.ok(await until(async () => (await told()).byName.early?.started > 0), JSON.stringify(await told()));
+    assert.deepEqual((await told()).preloaded, ['early', 'gone']);
+    assert.equal(await page.locator('#stopped').isVisible(), false);
+  } finally { await browser.close(); await o.end(); g.end(); }
 });

@@ -1419,3 +1419,9 @@ test "what draws thin ribbons is made when the first model with them comes, and 
     let again = read(p.out.bytes())
     assert of(again, OP_SHADER).is_empty() && of(again, OP_PIPELINE).is_empty()
 }
+test "orc_sounds writes preload only when asked, and reports an unknown preload" {
+    let plain_one = sounds_json(kit.about("t").sound_file("radio", "radio.mp3"))
+    assert !plain_one.contains("\"preload\"")
+    let pre = sounds_json(kit.about("t").sound_file("radio", "radio.mp3").preload("radio").preload("missing"))
+    assert pre.contains("\"file\":\"radio.mp3\",\"preload\":true") && pre.contains("{\"name\":\"missing\",\"wrong\":\"preload\"}")
+}

@@ -69,24 +69,73 @@ export const varied = (step, vary = 0.03) => { const x = Math.sin(step * 12.9898
 
 export class Sounds {
   /** `list`: what orc_sounds names. `make(i)`: a promise of its samples, { samples, channels }, or of a whole { buffer }, or null. It is asked for all of
-   *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. */
+   *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. Sounds with `preload: true` may be loaded earlier via `preload()`. */
   constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, keep = true, used = () => {}, store } = {}) {
-    Object.assign(this, { list, make, told: used, used: false, late: new Map(), Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false, rooms: new Map(), room: null });
+    const stats = { requested: 0, started: 0, droppedLate: 0, unavailable: 0, byName: Object.create(null), recentDrops: [] }, known = new Set(list.map((s) => s.name));
+    Object.assign(this, { list, make, known, stats, told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false, rooms: new Map(), room: null });
     // A game that uses M itself can't be unmuted, so it doesn't ask what another game on this address was told.
     this.store = !keep ? null : store ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
     try { this.off = this.store?.getItem('orc sound') === 'off'; } catch { this.off = false; }
   }
-  begins(first) {
-    this.used = true;
-    const all = this.list.map((s, i) => ({ s, i })), is = ({ s }) => first.has(s.name);
-    for (const { s, i } of [...all.filter(is), ...all.filter((x) => !is(x))]) Promise.resolve().then(() => this.make(i)).then((made) => {
-      if (!made?.samples?.length && !made?.buffer?.length) return;
+  ofName(name) { return this.stats.byName[name] ??= { requested: 0, started: 0, droppedLate: 0, unavailable: 0 }; }
+  count(name, field) { this.stats[field] += 1; this.ofName(name)[field] += 1; }
+  drop(name, reason, step, since = null) {
+    const field = reason === 'late' || reason === 'hidden' || reason === 'replaced' ? 'droppedLate' : 'unavailable';
+    this.count(name, field);
+    const waitMs = since !== null && this.ctx ? Math.round(Math.max(0, this.ctx.currentTime - since) * 1000) : 0;
+    this.stats.recentDrops.push({ name, reason, step, waitMs });
+    if (this.stats.recentDrops.length > 32) this.stats.recentDrops.shift();
+  }
+  fail(name) {
+    this.failed.add(name);
+    const l = this.late.get(name);
+    this.late.delete(name);
+    if (l) this.drop(name, 'unavailable', l.step, l.since);
+    for (const [key, w] of this.waitingHeld) if (w.name === name) { this.waitingHeld.delete(key); this.drop(name, 'unavailable', w.step); }
+  }
+  /** Host playback counts for debugging. Never fed back into the game. */
+  report() {
+    const byName = Object.create(null);
+    for (const [k, v] of Object.entries(this.stats.byName)) byName[k] = { ...v };
+    return {
+      requested: this.stats.requested,
+      started: this.stats.started,
+      droppedLate: this.stats.droppedLate,
+      unavailable: this.stats.unavailable,
+      preloaded: this.list.filter((s) => s.preload).map((s) => s.name),
+      byName,
+      recentDrops: this.stats.recentDrops.map((d) => ({ ...d })),
+    };
+  }
+  load(i) {
+    if (this.loading.has(i)) return this.loading.get(i);
+    const s = this.list[i];
+    const p = Promise.resolve().then(() => this.make(i)).then((made) => {
+      if (!made?.samples?.length && !made?.buffer?.length) { this.fail(s.name); return false; }
       this.ready.set(s.name, { ...made, ...s });
       // The very first one was asked for before it was there. A moment later it still belongs to what is seen.
       const l = this.late.get(s.name);
       this.late.delete(s.name);
-      if (l && this.ctx?.state === 'running' && this.ctx.currentTime - l.since < LATE) this.strike(l.a, l.chance);
-    }).catch(() => {});
+      if (l) {
+        if (this.ctx?.state === 'running' && this.ctx.currentTime - l.since < LATE) {
+          if (this.safe(() => this.strike(l.a, l.chance, l.step)) === undefined) this.drop(s.name, 'failed', l.step, l.since);
+        } else this.drop(s.name, this.ctx?.state === 'running' ? 'late' : 'locked', l.step, l.since);
+      }
+      return true;
+    }, () => { this.fail(s.name); return false; });
+    this.loading.set(i, p);
+    return p;
+  }
+  /** Loads sounds marked `preload: true` before the game begins, without marking sound as used. */
+  preload() {
+    const want = [];
+    for (let i = 0; i < this.list.length; i++) if (this.list[i].preload) want.push(this.load(i));
+    return want;
+  }
+  begins(first) {
+    this.used = true;
+    const all = this.list.map((s, i) => ({ s, i })), is = ({ s }) => first.has(s.name);
+    for (const { i } of [...all.filter(is), ...all.filter((x) => !is(x))]) if (!this.loading.has(i)) this.load(i);
     this.safe(() => this.told());
   }
   safe(work) { try { return work(); } catch { return undefined; } }
@@ -110,7 +159,11 @@ export class Sounds {
   }
   /** The game's page lets everything stand still, or go on in the middle of the sound. */
   rest(on) { if (this.resting === on) return; this.resting = on; this.sleep(!!this.page?.hidden); }
-  sleep(hidden) { this.safe(() => { if (this.ctx) (hidden || this.resting ? this.ctx.suspend() : this.ctx.resume())?.catch?.(() => {}); }); }
+  sleep(hidden) {
+    // The clock of the sounds stands still then, so one that waited would be played much too late.
+    if (hidden || this.resting) { for (const [name, l] of this.late) this.drop(name, 'hidden', l.step, l.since); this.late.clear(); }
+    this.safe(() => { if (this.ctx) (hidden || this.resting ? this.ctx.suspend() : this.ctx.resume())?.catch?.(() => {}); });
+  }
   /** Only a game with rooms has these: `world` is what the ears get, and can be dulled as a whole; `sent` is what the room gets. */
   house() {
     const { ctx } = this, world = ctx.createBiquadFilter(), sent = ctx.createGain();
@@ -159,12 +212,14 @@ export class Sounds {
     if (had || !made) return had;
     this.ready.delete(name);      // whatever happens: one that can't be used isn't tried again at every step
     if (made.buffer) { this.buffers.set(name, made.buffer); return made.buffer; }
-    // What folds has to have the device's own count of samples a second, or the browser refuses it; all else it brings over by itself.
-    const its = this.ctx.sampleRate, { samples, channels = 1 } = made.echo && its && its !== RATE ? { samples: counted(made.samples, made.channels, its), channels: made.channels } : made;
-    const n = samples.length / channels, b = this.ctx.createBuffer(channels, n, made.echo && its ? its : RATE);
-    for (let c = 0; c < channels; c++) { const to = b.getChannelData(c); if (channels === 1) to.set(samples); else for (let i = 0; i < n; i++) to[i] = samples[i * channels + c]; }
-    this.buffers.set(name, b);
-    return b;
+    try {
+      // What folds has to have the device's own count of samples a second, or the browser refuses it; all else it brings over by itself.
+      const its = this.ctx.sampleRate, { samples, channels = 1 } = made.echo && its && its !== RATE ? { samples: counted(made.samples, made.channels, its), channels: made.channels } : made;
+      const n = samples.length / channels, b = this.ctx.createBuffer(channels, n, made.echo && its ? its : RATE);
+      for (let c = 0; c < channels; c++) { const to = b.getChannelData(c); if (channels === 1) to.set(samples); else for (let i = 0; i < n; i++) to[i] = samples[i * channels + c]; }
+      this.buffers.set(name, b);
+      return b;
+    } catch { this.failed.add(name); return null; }
   }
   begin(name, one, loop) {
     const buffer = this.buffer(name);
@@ -209,36 +264,67 @@ export class Sounds {
   /** After every picture: where one hears from. Asked only by a game that puts sounds at places. */
   look(camera) { if (this.places) this.safe(() => { this.camera = camera(); }); }
   /** After every step of the game: `text` is what orc_heard gave. What goes wrong with one sound leaves the others alone. */
-  hear(text, step, camera) {
+  hear(text, step = 0, camera) {
     if (!this.used && !text) return;
     const asked = readHeard(text);
     if (!this.used && asked.length) this.begins(new Set([...asked.map((a) => a.name), asked.room?.name]));
-    if (!this.ctx || this.ctx.state !== 'running') return;
-    this.safe(() => this.enter(asked.room));
-    const still = new Set(), once = new Map();
-    if (asked.some((a) => a.at)) { this.places = true; if (!this.camera) this.look(camera); }
+    const running = this.ctx?.state === 'running', { known } = this, still = new Set(), once = new Map();
+    if (running) this.safe(() => this.enter(asked.room));
+    if (running && asked.some((a) => a.at)) { this.places = true; if (!this.camera) this.look(camera); }
     for (const a of asked) {
-      if (a.hold) { still.add(a.key); this.safe(() => this.go(a)); continue; }
+      if (a.hold) {
+        still.add(a.key);
+        const fresh = !this.wanting.has(a.key);
+        if (fresh && known.has(a.name)) {
+          this.count(a.name, 'requested');
+          if (this.failed.has(a.name)) this.drop(a.name, 'unavailable', step);
+          else this.waitingHeld.set(a.key, { name: a.name, step });
+        }
+        if (!running || this.failed.has(a.name)) continue;
+        this.safe(() => this.go(a));
+        continue;
+      }
       // The same twice in a step is one, the louder as it is heard from here.
-      const level = this.safe(() => a.loud * this.from(a).loud) || 0, other = once.get(a.name);
+      const level = running ? (this.safe(() => a.loud * this.from(a).loud) || 0) : a.loud, other = once.get(a.name);
       if (!other || other.level < level) once.set(a.name, { a, level });
     }
+    for (const [key, w] of this.waitingHeld) if (!still.has(key)) {
+      this.waitingHeld.delete(key);
+      this.drop(w.name, running ? 'late' : (this.Context ? 'locked' : 'no-device'), w.step);
+    }
+    this.wanting = still;
     let n = 0;
-    for (const { a } of once.values()) this.safe(() => this.strike(a, step * 64 + n++));
-    for (const [key, v] of this.held) if (!still.has(key)) { this.held.delete(key); this.end(v); }
+    for (const { a } of once.values()) {
+      if (!known.has(a.name)) continue;
+      this.count(a.name, 'requested');
+      if (!running) { this.drop(a.name, this.Context ? 'locked' : 'no-device', step); continue; }
+      if (this.failed.has(a.name)) { this.drop(a.name, 'unavailable', step); continue; }
+      if (this.safe(() => this.strike(a, step * 64 + n++, step)) === undefined) this.drop(a.name, 'failed', step);
+    }
+    if (running) for (const [key, v] of this.held) if (!still.has(key)) { this.held.delete(key); this.end(v); }
   }
   go(a) {
     const had = this.held.get(a.key);
     if (had) return this.set(had, a);
     const v = this.begin(a.name, a, true);
-    if (v) this.held.set(a.key, v);
+    if (v) { this.held.set(a.key, v); this.waitingHeld.delete(a.key); this.count(a.name, 'started'); }
   }
-  strike(a, chance) {
+  strike(a, chance, step = 0) {
     const v = this.begin(a.name, { ...a, pitch: a.pitch * varied(chance, this.list.find((s) => s.name === a.name)?.vary ?? 0.03) }, false);
-    if (!v) { if (!this.buffers.has(a.name)) this.late.set(a.name, { a, chance, since: this.ctx.currentTime }); return; }
+    if (!v) {
+      if (this.failed.has(a.name)) { this.drop(a.name, 'failed', step); return true; }
+      if (!this.buffers.has(a.name)) {
+        const prev = this.late.get(a.name);
+        if (prev) this.drop(a.name, 'replaced', prev.step, prev.since);
+        this.late.set(a.name, { a, chance, since: this.ctx.currentTime, step });
+      }
+      return true;
+    }
+    this.count(a.name, 'started');
     this.voices.add(v);
     if (this.voices.size > MOST) { const least = [...this.voices].reduce((x, y) => (y.level < x.level ? y : x)); this.voices.delete(least); this.end(least, 0.01); }
+    return true;
   }
   /** The game is over for good. */
-  close() { this.late.clear(); this.safe(() => { for (const v of [...this.held.values(), ...this.voices]) this.end(v); this.held.clear(); this.voices.clear(); }); }
+  close() { this.late.clear(); this.waitingHeld.clear(); this.safe(() => { for (const v of [...this.held.values(), ...this.voices]) this.end(v); this.held.clear(); this.voices.clear(); }); }
 }

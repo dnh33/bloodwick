@@ -85,6 +85,7 @@ For those who change the engine: whoever changes something that a game notices w
 - On the low level a colour picture without relief, something painted or written, is kept at 1280 dots and not 512, so that it can be read.
 - A thin thing close to a wall throws a whole shadow from a flame and no dots.
 - `docs/looks.md` shows how an opponent of stone or metal is made that moves, a golem, a statue or a robot: stiff parts that hang on each other, sculpted with Node alone. `AGENTS.md` of a game, `orc model --help` and the kit's README lead there. It says plainly that people and animals can't be made this way.
+- `.preload("NAME")` in `about`: the page fetches and reads that sound, or works it out, behind the loading page, so that the first word or a scare in the first second is heard in its step. Before, one that was asked for first and wasn't ready within a quarter of a second was left out. Without it nothing changes. In a browser `orcSound.stats()` counts what was asked for, begun, too late and missing.
 
 ### Mended
 
@@ -98,6 +99,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.
 - A model with a normal picture could show bright and black blotches where a lamp only grazed it: there its own shape decides now, not the picture.
 - The effects of rooms, flames, smoky air and a film's lens, and the shapes of models that bend, took about 200 MB of the graphics card's memory on `high` in a window of 1920 x 1080, also in a game that uses none of them. Now each takes its place when a picture first uses it.
+- A sound that was still being made when the tab was hidden or the game paused could be heard long after its moment. Now it is let go.
 - `orc publish --one-file` tells of the engine's surfaces that it leaves out only where the game may want one.
 - `CREDITS.md` of both starters says that "nothing by others" is about the game's own files, and Sun Court's says which ten models have pictures in them.
 - Without JavaScript a game's page says what is missing. Before, it stayed black.

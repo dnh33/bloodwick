@@ -165,9 +165,11 @@ async function keyboard({ actions }) {
 function sounds({ game, module }) {
   if (!game.sounds.length) return null;
   const made = new Map(), order = [], files = game.sounds.filter((s) => s.file).map((s) => s.file), bytes = new Map(), unread = [...files];
+  const tones = [...game.sounds.keys()].filter((i) => !game.sounds[i].file), early = tones.filter((i) => game.sounds[i].preload), before = new Set(game.sounds.filter((s) => s.file && s.preload).map((s) => s.file));
   // Files come once the game stands, so that it doesn't wait for them, and are there when the first sound is asked for. The waiting page hears nothing
-  // of them.
-  const fetched = (f) => bytes.get(f) ?? bytes.set(f, patiently(() => get(address(lighter(f))).then((a) => (a.ok ? a.arrayBuffer() : null))).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
+  // of them. Only what is preloaded comes behind it like the pictures, and one that doesn't come stops no game.
+  const later = (f) => patiently(() => get(address(lighter(f))).then((a) => (a.ok ? a.arrayBuffer() : null))).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; });
+  const fetched = (f) => bytes.get(f) ?? bytes.set(f, before.has(f) ? file(f, false).then((b) => b?.slice().buffer) : later(f)).get(f);
   // Many cuts of one file are one buffer: it is unpacked once.
   const whole = new Map(), read = (s) => { if (!s.long) return unpacked(s); if (whole.has(s.file)) unread.splice(unread.indexOf(s.file), 1); else whole.set(s.file, unpacked({ file: s.file, loops: true })); return whole.get(s.file); };
   const unpacked = async ({ file: f, loops }) => {
@@ -179,24 +181,37 @@ function sounds({ game, module }) {
     // a copy, for a file may be two sounds, and decoding takes the bytes away
     try { return { buffer: await decoded(new Uint8Array(b.slice(0)), !loops) }; } catch { note({ kind: 'file', text: `assets/${f} can't be read as a sound` }); return null; }
   };
-  const make = (i) => (game.sounds[i].file ? read(game.sounds[i]) : new Promise((done) => {
-    made.set(i, done);
-    order.push(i);
-    if (order.length < game.sounds.length - files.length) return;      // all of them are asked for at once, in the order in which they are wanted
+  let promised = null;
+  const startTones = (want) => {
+    promised = new Map();
+    for (const i of want) promised.set(i, made.has(i) ? null : new Promise((done) => { made.set(i, done); }));
     const w = maker = worker('sound-worker');
-    w.onmessage = ({ data }) => { if (data.done) w.terminate(); else made.get(data.i)(data.samples && { samples: data.samples, channels: game.sounds[data.i].echo ? 2 : 1 }); };
-    w.onerror = (e) => { e.preventDefault(); w.terminate(); };
-    w.postMessage({ module, order });
-  }));
+    const finish = () => { w.terminate(); for (const done of made.values()) done(null); };      // whatever didn't come by now never will
+    w.onmessage = ({ data }) => { if (data.done) finish(); else { coming.news = performance.now(); made.get(data.i)?.(data.samples && { samples: data.samples, channels: game.sounds[data.i].echo ? 2 : 1 }); } };
+    w.onerror = (e) => { e.preventDefault(); finish(); };
+    w.postMessage({ module, order: want });
+  };
+  const make = (i) => {
+    if (game.sounds[i].file) return read(game.sounds[i]);
+    if (!promised && early.length) startTones([...early, ...tones.filter((k) => !early.includes(k))]);
+    if (promised) return promised.get(i);
+    return new Promise((done) => {
+      made.set(i, done);
+      order.push(i);
+      if (order.length === tones.length) startTones(order);      // all of them are asked for at once, in the order in which they are wanted
+    });
+  };
   const own = game.about.actions.some((a) => a.keys.includes('KeyM')), sign = document.querySelector('#sound');
   let gone = 0;
   const show = () => { sign.textContent = s.off ? 'Sound off (M)' : 'Sound on (M)'; sign.hidden = false; clearTimeout(gone); gone = setTimeout(() => { sign.hidden = true; }, 1500); };
   // If it was turned off another day, nobody should look for the reason.
   const s = new Sounds(game.sounds, make, { keep: !own, used: () => { if (s.off) show(); } });
-  s.fetch = () => files.forEach(fetched);
+  s.before = [...before];
+  s.fetch = () => files.forEach((f) => before.has(f) || fetched(f));
   for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) addEventListener(e, () => s.wake(), { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => s.sleep(document.hidden));
   if (!own) addEventListener('keydown', (e) => { if (s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
+  window.orcSound = { stats: () => s.report() };
   return s;
 }
 
@@ -281,8 +296,12 @@ function live({ game, host, module, build, letters, words }, cover) {
   if (game.i.has('orc_job')) workers = hire(phone ? 2 : 4);
   let asked = 0, answered = 0;
   coming.wanted = [];
-  // Letters are waited for like the other files, or the first words would be set in ours.
+  // Letters and preloaded sounds are waited for like the other files, or the first words would be set in ours.
   if (game.about.font) { asked += 1; coming.wanted.push(`assets/${lighter(game.about.font)}`); letters.then(() => { answered += 1; }); }
+  if (sound) {
+    for (const f of sound.before) coming.wanted.push(`assets/${lighter(f)}`);
+    for (const p of sound.preload()) { asked += 1; p.then(() => { coming.news = performance.now(); answered += 1; }); }
+  }
   /** Sees to files and jobs. True when there was something new. */
   const background = () => {
     const before = asked;
