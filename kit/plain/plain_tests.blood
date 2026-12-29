@@ -1424,6 +1424,25 @@ test "a wet floor tells only the camera how wet it is, and broken numbers are dr
     }
     assert p.wrong.is_empty()
 }
+test "a longer reach of the air asks for more of the sun's maps, and the usual one for no more than were drawn before" {
+    let maps: Vec<u64> = []
+    for reach in [0.0f32, 9.0, 32.0] {
+        let p = Painter.new(2)
+        p.prepare([])
+        let last = 0u64
+        for t in 0..4u64 {
+            let q = kit.Picture.new()
+            q.time = t.to_f32() / 60.0
+            q.camera = kit.camera(kit.vec3(0.0, 1.0, 3.0), kit.vec3(0.0, 0.5, 0.0), 50.0)
+            q.box(kit.vec3(0.0, 0.5, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF))
+            q.film = kit.Film {}
+            if reach > 0.0 { q.air = kit.Air { thick: 0.03, reach } }
+            last = [w[0] for w in of(painted(mut p, q, 640, 360), OP_PASS) if w[w.len() - 4] >= SUN && w[w.len() - 4] < LENS].len()
+        }
+        maps.push(last)
+    }
+    assert maps == [1u64, 1, 2]
+}
 test "light shows in the air as far as the picture says, and 9 m when it says nothing or nonsense" {
     let p = Painter.new(1)
     p.prepare([])
@@ -1435,6 +1454,8 @@ test "light shows in the air as far as the picture says, and 9 m when it says no
         assert same(w[w.len() - 65], told)
     }
     assert kit.Air {}.reach == 9.0
+    // no sun where no map says whether it comes there, and far things keep their edges as far as the light shows
+    assert DUST_WGSL.contains("(t < 9.0 || sun_known(at))") && DUSTY_WGSL.contains("max(50.0, frame.finer.w)")
 }
 test "where water stands is the stone's own, and water calms the relief under it" {
     let text = thing_text()
