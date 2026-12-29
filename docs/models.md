@@ -71,7 +71,7 @@ Angles are radians. Parts touch what holds them: the answer names those that tou
 | `dirt`, `dust`, `var` | 0 to 1: dirt in corners, dust on what looks up, how much it varies |
 | `scale`, `bump` | Patches a metre, 8 for furniture and 20 for a thing in the hand; how strong its small relief is |
 | `mask={'moss': '#4A5226'}` | Up to three more colours, where you say: `paint(o, 'moss', values)` after `sculpt`, with 0 to 1 for each of `points(o)` |
-| `emit=(r, g, b)`, `strength`, `emit_mask` | It glows, all of it or only where that mask is |
+| `emit=(r, g, b)`, `strength`, `emit_mask` | It glows, all of it or only where that mask is. A file knows no more than full brightness, so more than 1 looks like 1 in a game: give it a `p.flame` or `p.lamp` that lights what is around |
 | `fine=[(what, how many a metre, how deep in metres, how much of it), ..]` | Up to four details that are finer than triangles, worked out for every point of the picture. They cost no triangles |
 
 The details are `'grain'`, `'cracks'`, `'pits'`, `'broken'` (flat broken faces), `'weave'`, `'chisel'` and `'hammered'`; the last number, 0 to 1, may be left out. Old stone: `[('cracks', 4.5, .004, .4), ('pits', 55, .0022, .45), ('chisel', 70, .0009, .5), ('grain', 160, .0009)]`. What is finer than two points of the picture isn't there: a metre of stone in a picture of 1024 shows about 3 mm.
@@ -145,6 +145,7 @@ def build():
 How many triangles: 1,000 for a small thing, 3,000 to 7,000 for a lamp or a chair, 9,000 for a pillar one stands before, 12,000 to 25,000 for a figure. A picture of 1024 makes a file of 0.4 to 1.2 MB. Without a graphics card a model takes half a minute to two minutes, and `--draft` a fraction of that.
 
 What it may say:
+- *.. triangles, and .. were asked for*: every part keeps a few, and glass and leaves are never thinned.
 - *touching nothing*: the part floats. Move it to what holds it, or leave it if it is meant.
 - *not closed*: one can look into it. Fine for cloth and leaves; for a solid, begin and end the `lathe` at radius 0.
 - *it is not a closed solid*: `cut`, `fuse` and `sculpt` need one.

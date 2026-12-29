@@ -55,6 +55,7 @@ def material(name, base, kind='plain', rough=.5, metal=None, base2=None, edge=No
         raise ValueError(f"material kind {kind!r}: use plain, wood, metal, paint, stone or leather")
     masks = {k: _col(c) for k, c in (mask or {}).items()}
     if len(masks) > 3: raise ValueError(f'material "{name}": three masks at most')
+    if emit_mask and emit_mask not in masks and len(masks) == 3: raise ValueError(f'material "{name}": its glow needs a mask of its own, "{emit_mask}", beside two colours at most')
     details = []
     for f in fine:
         f = tuple(f)

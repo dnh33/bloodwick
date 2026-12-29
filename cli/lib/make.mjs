@@ -22,7 +22,7 @@ export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [-
   makes models, about 20 MB, once for all games. A script runs shut in, without files, network or programs.
   --draft        pictures of 512 and a third of the triangles, for finding the shape
   --size         points along one side of its pictures, 256 to 2048. A game shows 512 on low, 1024 on medium and 2048 on high
-  --triangles    at most so many: 1000 for a small thing, 9000 for a pillar that one stands before, 25000 for a figure.
+  --triangles    about so many: 1000 for a small thing, 9000 for a pillar that one stands before, 25000 for a figure.
                  Without it, TRIS in the script`;
 
 const kindOf = (f) => fs.lstatSync(f, { throwIfNoEntry: false });
@@ -63,5 +63,6 @@ export async function make(argv) {
   // its own turn in the line: it draws with the viewer
   const answer = await model([target]);
   return { ...answer, file: `assets/${name}.glb`, floating: made.floating, open: made.open, ...(made.joints && { joints: made.joints, clips: made.clips }), ...(said.length && { said }), lines: [...lines, ...(answer.lines ?? [])],
-    hints: [...(made.floating.length ? [{ where, what: `touching nothing: ${names(made.floating)}`, fix: 'Move it to what holds it.' }] : []), ...(answer.hints ?? [])] };
+    hints: [...(made.floating.length ? [{ where, what: `touching nothing: ${names(made.floating)}`, fix: 'Move it to what holds it.' }] : []),
+      ...(made.triangles > made.asked * 1.1 ? [{ where, what: `${made.triangles} triangles, and ${made.asked} were asked for`, fix: 'Every part keeps a few, and glass and leaves are never thinned: make fewer or simpler ones.' }] : []), ...(answer.hints ?? [])] };
 }

@@ -15,8 +15,8 @@ globalThis.make = async (code, { name, size, triangles, draft }) => {
   if (wrong) return { wrong, said };
   model.name = name; const gl = new THREE.WebGLRenderer({ canvas: document.getElementById('card') }), took = {};
   const parts = model.parts.map((p) => ({ name: p.name, mat: p.mat, joint: p.joint, tris: p.idx.length / 3, mesh: { geometry: geometry(p) } }));
-  let from = performance.now(); shade(gl, parts, ball(model), draft); took.shade = performance.now() - from; from = performance.now();
-  const r = await bake({ gl, parts }, model, { size, tris: triangles || model.tris }); took.bake = performance.now() - from;
+  const asked = Math.round((triangles || model.tris || 12000) / (draft ? 3 : 1)); let from = performance.now(); shade(gl, parts, ball(model), draft); took.shade = performance.now() - from; from = performance.now();
+  const r = await bake({ gl, parts }, model, { size, tris: asked }); took.bake = performance.now() - from;
   const sent = await fetch('./made', { method: 'POST', body: r.bytes }); if (!sent.ok) throw Error('the file could not be handed over');
-  return { said, triangles: r.tris, fine: r.fine, pieces: r.charts, parts: parts.length, bytes: r.bytes.length, joints: model.joints.length, clips: Object.keys(model.clips), floating: model.floating, open: model.parts.filter((p) => !p.closed).map((p) => p.name), took };
+  return { said, asked, triangles: r.tris, fine: r.fine, pieces: r.charts, parts: parts.length, bytes: r.bytes.length, joints: model.joints.length, clips: Object.keys(model.clips), floating: model.floating, open: model.parts.filter((p) => !p.closed).map((p) => p.name), took };
 };

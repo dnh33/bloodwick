@@ -1,12 +1,15 @@
 // orc make, with the very examples of docs/models.md: what the guide shows has to work as it stands there.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { measure, readGlb } from '../lib/glb.mjs';
 import { isOurs } from '../lib/make.mjs';
 import { fileOf, makeModel } from '../lib/maker.mjs';
+import { HOME } from '../lib/tools.mjs';
 import { game, says } from './kit.mjs';
 
 const GUIDE = fs.readFileSync(path.join(import.meta.dirname, '../../docs/models.md'), 'utf8'), shown = (kind) => new RegExp(`\`\`\`${kind}\n([^]*?)\`\`\``).exec(GUIDE)[1];
@@ -35,7 +38,7 @@ test('the guide\'s lantern becomes a model with four pictures', async () => {
   assert.equal(code, 0, told);
   const file = readGlb(g.read('assets/lantern.glb')), { facts } = measure(file);
   assert.ok(isOurs(g.file('assets/lantern.glb')));
-  assert.ok(facts.triangles > 1500 && facts.triangles <= 7000, `${facts.triangles} triangles`);
+  assert.ok(facts.triangles > 1500 && facts.triangles <= 7000 / 3 * 1.1, `${facts.triangles} triangles`);
   assert.deepEqual(file.json.images.map((i) => i.mimeType), Array(4).fill('image/jpeg'));
   assert.ok(file.json.materials.some((m) => m.name === 'glass' && m.alphaMode === 'BLEND'), 'its glass is seen through');
   assert.deepEqual([json.floating, json.open], [[], []], told);
@@ -85,6 +88,24 @@ test('a script gets no file, no network and no JavaScript, and none runs for eve
     assert.deepEqual(hit, []);
     await assert.rejects(makeModel('while True: pass', { name: 'x', size: 256, draft: true, patience: 3000 }), /not finished after/);
   } finally { other.close(); }
+});
+
+test('a glow keeps its mask, glass can glow, and more triangles than asked for are told', async () => {
+  const glow = (more) => `from kit import *\nm = material('rune', '#888888', mask={${more}}, emit=(1, .5, .1), strength=1, emit_mask='runes')\nbox('a', (.1, .1, .1), (0, 0, .05), m)\n`;
+  const [bad, good, glass] = await Promise.all([glow("'a': '#111111', 'b': '#222222', 'c': '#333333'"), glow("'a': '#111111', 'b': '#222222'"),
+    "from kit import *\nlathe('g', [(0, 0), (.1, .1), (0, .2)], material('glass', '#ffffff', var=0, emit=(1, .5, .1), strength=2), n=900)\n"].map((c) => makeModel(c, { name: 'x', size: 256, triangles: 400, draft: true })));
+  assert.match(bad.wrong.text, /its glow needs a mask of its own/);
+  assert.ok(good.bytes);
+  assert.deepEqual(readGlb(glass.bytes).json.materials[0].emissiveFactor.map((v) => Math.round(v * 100)), [100, 50, 10]);
+  assert.ok(glass.triangles > glass.asked * 1.1);
+});
+
+test('without a browser it says so, and ends', () => {
+  const code = `import { makeModel } from ${JSON.stringify(new URL('../lib/maker.mjs', import.meta.url).href)}; import { HOME } from ${JSON.stringify(new URL('../lib/tools.mjs', import.meta.url).href)};
+    process.exitCode = await makeModel(${JSON.stringify(BOX)}, { name: 'x', size: 256 }).then(() => 0, (e) => (/Playwright|browser/.test(e.message) ? 3 : 4));`;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-home-'));
+  for (const f of fs.readdirSync(HOME).filter((n) => n.startsWith('maker-'))) fs.symlinkSync(path.join(HOME, f), path.join(home, f), 'junction');
+  try { assert.equal(spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, ORC_HOME: home }, timeout: 60000 }).status, 3); } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
 test('its server gives only the maker\'s own files', () => {

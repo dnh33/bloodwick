@@ -65,8 +65,9 @@ export async function makeModel(code, { name, size, triangles = 0, draft = false
     r.writeHead(200, { 'content-security-policy': rules, 'x-content-type-options': 'nosniff', 'content-type': KIND[path.extname(pathname)] ?? (pathname === '/' ? 'text/html' : 'application/octet-stream') }); fs.createReadStream(f).pipe(r);
   });
   await new Promise((ok, no) => { server.once('error', no); server.listen(0, '127.0.0.1', ok); });
-  const browser = await launch(); let late;
+  let browser, late;
   try {
+    browser = await launch();
     const page = await browser.newPage(), home = `http://127.0.0.1:${server.address().port}/`; let dead = null;
     await page.route((u) => !u.href.startsWith(home) && u.protocol !== 'blob:' && u.protocol !== 'data:', (x) => x.abort());
     page.on('pageerror', (e) => { dead ??= e.message; });
@@ -79,5 +80,5 @@ export async function makeModel(code, { name, size, triangles = 0, draft = false
     // the script could have sent something else in its place
     if (!made || made.length < 20 || made.toString('latin1', 0, 4) !== 'glTF' || made.readUInt32LE(8) !== made.length) throw stopped('what came out is no .glb file', 'Please report it with the script.', 'maker');
     return { ...said, bytes: made };
-  } finally { clearTimeout(late); await browser.close(); server.close(); }
+  } finally { clearTimeout(late); await browser?.close(); server.close(); }
 }

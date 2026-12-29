@@ -79,6 +79,8 @@ export async function bake({ gl, parts }, model, { size = 1024, tris = 0, step =
   return { ...file, tris: (u ? u.idx.length / 3 : 0) + kept, fine: meshes.reduce((n, p) => n + p.tris, 0), charts: u?.charts.length ?? 0, size, images };
 }
 
+/** A colour that glows, as a file can say it: no channel above 1, and the same hue. */
+const lit = ({ emit, strength }) => { const c = emit.map((v) => v * strength), k = Math.max(1, ...c); return c.map((v) => v / k); };
 const rest_ = () => new Promise((r) => setTimeout(r, 0));
 const join = (l) => { const r = new Uint32Array(l.reduce((n, a) => n + a.length, 0)); let i = 0; for (const a of l) { r.set(a, i); i += a.length; } return r; };
 const joinF = (l) => { const r = new Float32Array(l.reduce((n, a) => n + a.length, 0)); let i = 0; for (const a of l) { r.set(a, i); i += a.length; } return r; };
@@ -97,7 +99,7 @@ function write(name, u, prims, images, peak, extra, lift, fig) {
     const attributes = { POSITION: acc(raise(u.pos), 'VEC3', 5126, 34962, true), NORMAL: acc(way(u.nor), 'VEC3', 5126, 34962), TEXCOORD_0: even(acc(Uint16Array.from(u.uv, (v) => Math.round(Math.max(0, Math.min(1, v)) * 65535)), 'VEC2', 5123, 34962)), ...wear(u.worn) };
     for (const p of prims) { primitives.push({ attributes, indices: index(p.idx, u.pos.length / 3), material: materials.length }); materials.push({ name: p.name, pbrMetallicRoughness: { baseColorTexture: tex('base'), metallicRoughnessTexture: tex('orm') }, normalTexture: tex('normal'), occlusionTexture: tex('orm'), ...(peak && { emissiveTexture: tex('glow'), emissiveFactor: [1, 1, 1] }) }); }
   }
-  for (const e of extra) { const glass = isGlass(e.kit); primitives.push({ attributes: { POSITION: acc(raise(e.pos), 'VEC3', 5126, 34962, true), NORMAL: acc(way(e.nor), 'VEC3', 5126, 34962), ...wear(e.worn) }, indices: index(e.idx, e.pos.length / 3), material: materials.length }); materials.push({ name: e.kit.name, doubleSided: true, ...(glass && { alphaMode: 'BLEND' }), pbrMetallicRoughness: { baseColorFactor: [...e.kit.base, glass ? .26 : 1], metallicFactor: e.kit.metal, roughnessFactor: e.kit.rough } }); }
+  for (const e of extra) { const glass = isGlass(e.kit); primitives.push({ attributes: { POSITION: acc(raise(e.pos), 'VEC3', 5126, 34962, true), NORMAL: acc(way(e.nor), 'VEC3', 5126, 34962), ...wear(e.worn) }, indices: index(e.idx, e.pos.length / 3), material: materials.length }); materials.push({ name: e.kit.name, doubleSided: true, ...(glass && { alphaMode: 'BLEND' }), ...(e.kit.emit && e.kit.strength > 0 && { emissiveFactor: lit(e.kit) }), pbrMetallicRoughness: { baseColorFactor: [...e.kit.base, glass ? .26 : 1], metallicFactor: e.kit.metal, roughnessFactor: e.kit.rough } }); }
   if (fig) { doc.nodes[0].skin = 0; skeleton(doc, fig, (a, type, more = {}) => { const i = acc(a, type, 5126); accessors[i].count = a.length / { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 }[type]; Object.assign(accessors[i], more); return i; }); }
   doc.buffers = [{ byteLength: at }]; let json = new TextEncoder().encode(JSON.stringify(doc)); json = new Uint8Array([...json, ...new Array((4 - json.length % 4) % 4).fill(32)]);
   const all = new Uint8Array(12 + 8 + json.length + 8 + at), v = new DataView(all.buffer); v.setUint32(0, 0x46546c67, true); v.setUint32(4, 2, true); v.setUint32(8, all.length, true); v.setUint32(12, json.length, true); v.setUint32(16, 0x4e4f534a, true); all.set(json, 20); let o = 20 + json.length; v.setUint32(o, at, true); v.setUint32(o + 4, 0x004e4942, true); o += 8; for (const b of bin) { all.set(b, o); o += b.length; }
