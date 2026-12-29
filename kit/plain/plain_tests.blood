@@ -1802,3 +1802,81 @@ test "things with a surface picture are drawn by themselves, with their pictures
     assert bare.wrong.contains("surface picture") && !thing_text().contains("covered_on")
     assert with_coverings(thing_text()).contains("const COVERED = true;") && with_coverings(thing_text()).contains("let on = covered_on(")
 }
+/// What a picture writes into the place of the grounds: where each piece begins, from the first ground's first height on, and how many bytes.
+fn laid_down(all: [Command], p: Painter) -> Vec<(u64, u64)> {
+    let place = p.lies[0].place
+    [(w[1].to_u64() - place, (w.len() - 3) * 4) for w in of(all, OP_WRITE_BUFFER) if w[0] == POSES && w[1].to_u64() >= place && w[1].to_u64() < p.pose_bytes - POSE_END]
+}
+fn on_ground(g: [kit.Ground]) -> kit.Picture {
+    let q = a_picture()
+    for one in g { q.ground(one, kit.Thing { shape: .Plane, at: kit.vec3(0.0, 1.0, 0.0) }) }
+    q
+}
+test "of a ground only the rows that changed go to the card again" {
+    let p = ready([])
+    let g = kit.ground(8.0, 8.0, 64, 32)
+    assert laid_down(painted(mut p, on_ground([g.clone()]), 64, 64), p) == [(0, 64 * 32 * 4)]
+    assert laid_down(painted(mut p, on_ground([g.clone()]), 64, 64), p).is_empty()
+    g.set(5, 3, 0.2)
+    g.set(6, 4, -0.1)
+    g.set(0, 20, 0.1)
+    assert laid_down(painted(mut p, on_ground([g.clone()]), 64, 64), p) == [(3 * 256, 512), (20 * 256, 256)]
+    // its box holds every height, and the thing says that it is ground of so many corners
+    let mesh = p.pools[p.lies[0].pool].mesh.to_u64()
+    assert p.patches[mesh][0].low.y == -0.1 && p.patches[mesh][0].high.y == 0.2 && p.poses[mesh].1 == 64 + 1024 * 32 && p.poses[mesh].2 == GROUND
+    // another size: all of it
+    let other = kit.ground(8.0, 8.0, 32, 32)
+    assert laid_down(painted(mut p, on_ground([other]), 64, 64), p) == [(0, 32 * 32 * 4)]
+    assert p.wrong.is_empty()
+}
+test "grounds, liquids and a model that bends lie beside each other, and nothing is lost when the buffer grows" {
+    let p = ready([])
+    let (a, b) = (kit.ground(8.0, 8.0, 64, 32), kit.ground(30.0, 30.0, 512, 512))
+    a.set(1, 1, 0.5)
+    let q = on_ground([a.clone(), a.clone(), b.clone()])
+    q.liquid(kit.liquid(1.0, 1.0, 8, 8), kit.Thing { shape: .Plane, at: kit.Vec3 {} })
+    let _ = painted(mut p, q, 64, 64)
+    assert p.wrong.is_empty() && p.lies.len() == 3 && p.lies[0].pool != p.lies[1].pool
+    // each begins where the one behind it ends, and the liquid lies before all of them
+    assert p.lies[0].place == p.lies[1].place + 8192 && p.lies[1].place == p.lies[2].place + 1048576
+    assert p.poses[p.pools[p.skins[0]].mesh.to_u64()].0.to_u64() * 16 + 8 * 8 * 64 == p.lies[2].place
+    // four more of the largest don't fit into the first buffer: a larger one gets all of them anew
+    let more = on_ground([a.clone(), b.clone(), b.clone(), b.clone(), b.clone()])
+    let before = p.pose_bytes
+    let all = painted(mut p, more, 64, 64)
+    let written: u64 = 0
+    for w in of(all, OP_WRITE_BUFFER) { if w[0] == POSES && w[1].to_u64() < p.pose_bytes - POSE_END { written += (w.len() - 3) * 4 } }
+    assert p.wrong.is_empty() && p.pose_bytes > before && written == 8192 + 4 * 1048576
+    // the heights stay when the liquids and grounds behind go
+    assert laid_down(painted(mut p, on_ground([a]), 64, 64), p).is_empty()
+}
+test "a liquid that takes over the mesh of a ground has its own bounds, not the ground's" {
+    let q = a_picture()
+    q.liquid(kit.liquid(1.0, 1.0, 16, 16), kit.Thing { shape: .Plane, at: kit.Vec3 {} })
+    let (p, only) = (ready([]), ready([]))
+    let hill = kit.ground(8.0, 8.0, 16, 16)
+    for row in 0..16u32 { for column in 0..16u32 { hill.set(column, row, 10.0) } }
+    let _ = painted(mut p, on_ground([hill]), 64, 64)
+    let mesh = p.pools[p.lies[0].pool].mesh.to_u64()
+    assert p.balls[mesh].0.y == 10.0
+    let _ = painted(mut p, q, 64, 64)
+    let _ = painted(mut only, q, 64, 64)
+    let own = only.pools[only.skins[0]].mesh.to_u64()
+    assert p.pools[p.skins[0]].mesh.to_u64() == mesh && p.balls[mesh] == only.balls[own]
+    for k in 0..p.patches[mesh].len() { assert p.patches[mesh][k].low == only.patches[own][k].low && p.patches[mesh][k].high == only.patches[own][k].high }
+}
+test "a ground that can't be drawn is told, and the picture goes on" {
+    let p = ready([])
+    let q = on_ground([kit.ground(4.0, 4.0, 8, 8)])
+    q.grounds[0].heights.truncate(3)
+    let _ = painted(mut p, q, 64, 64)
+    assert p.wrong.contains("ground")
+    let r = ready([])
+    let bad = on_ground([kit.ground(4.0, 4.0, 8, 8)])
+    bad.grounds[0].heights[5] = 0.0f32 / 0.0
+    let all = painted(mut r, bad, 64, 64)
+    assert r.wrong.contains("NaN") && !laid_down(all, r).is_empty()
+    for w in of(all, OP_WRITE_BUFFER) { if w[0] == POSES { for x in w[3..w.len()] { assert std.f32.from_bits(x).is_finite() } } }
+    // it stays a wrong one and isn't sent again and again
+    assert laid_down(painted(mut r, bad, 64, 64), r).len() <= 1
+}
