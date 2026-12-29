@@ -122,6 +122,10 @@ test('what a play sets after its last step is in that step\'s picture, and what 
   assert.deepEqual(after('until score = 1 within 9\nset a 5', 4, 4), { puts: [[4, 5]], over: true, all: 1, judged: [true] });
   assert.deepEqual(after('until score = 1 within 9\nset a 5', 9), { puts: [], over: true, all: 0, judged: [false] }, 'what comes after a wait in vain means nothing');
   assert.deepEqual(after('tap jump\nset a 5\nwait 1', 2).puts, [], 'one that goes on sets it before its next step');
+  assert.deepEqual(after('wait 2\nset a 5\nsee here\nset a 6\nwait 1', 2).puts, [[2, 5]], 'but before a look at that moment, and no more than stands before it');
+  assert.deepEqual(after('wait 2\nset a 5\nsee here\nset a 6\nwait 1', 3), { puts: [[2, 5], [2, 6]], over: true, all: 2, judged: [] }, 'each once');
+  assert.deepEqual(after('set a 5\nsee first\nwait 1', 0).puts, [[0, 5]], 'also before the first step');
+  assert.deepEqual(after('wait 3\nset a 5\nsee end', 3).puts, [[3, 5]]);
 });
 
 const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs');
@@ -133,9 +137,11 @@ set room_depth 10
 set bar false
 expect room = 120
 set guests 60
+see oak
 set door_width 1.2
 set floor tile
 set cloth 8a3b2c
+see tile
 expect door = 1.2
 wait 5
 expect tables = 8
@@ -145,6 +151,7 @@ set guests 200
 set room_width 4
 wait 1
 expect all_seated = false
+see small
 set room_width 12
 expect room = 120
 `;
@@ -174,6 +181,11 @@ test('made to measure: a play sets values, and a page of another site does it th
     assert.match(JSON.stringify(played.problems), /door_width goes from 0\.6 to 1\.8.*no value called window.*It has: room_width/);
     assert.equal(played.plays[0].numbers.room, 120, 'what was set after the last step is told at the end');
     for (const f of ['wrong', 'none']) fs.rmSync(path.join(to, `plays/${f}.play`));
+    // a look that a later value of the same moment comes into is told by its name, and never passed off as a picture of it
+    const looked = JSON.parse(orc(to, 'check', '--save-shots', '--json').stdout);
+    assert.deepEqual([looked.verdict, looked.shots.length], ['pass', 2], JSON.stringify(looked.problems));
+    assert.deepEqual(looked.shots.map((s) => /-(\w+)\.png$/.exec(s)[1]), ['tile', 'small']);
+    assert.deepEqual(looked.hints.filter((h) => /was not looked at/.test(h.what)).map((h) => /^see (\w+) .* line (\d+) /.exec(h.what).slice(1)), [['oak', '10']], JSON.stringify(looked.hints));
     const published = JSON.parse(orc(to, 'publish', '--json').stdout);
     assert.equal(published.verdict, 'pass', JSON.stringify(published.problems));
 
