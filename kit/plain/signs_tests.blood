@@ -120,6 +120,8 @@ test "sign shader samples the SDF atlas in uniform control flow with fwidth and 
     assert SIGN_WGSL.contains("textureSample(sign_atlas, sign_look, p.uv)")
     assert SIGN_WGSL.contains("fwidth(d)")
     assert SIGN_WGSL.contains("in_haze(light, p.place)") && SIGN_WGSL.contains("if (p.how.x >= 2.0) { light *= taken(p.place, p.even, p.at.xy); }")
+    // a lamp with a cone lights ink only inside it, as it does the wall
+    assert SIGN_WGSL.contains("in_cone(i, -way")
 }
 
 test "a sign stands in front of open water after the sea is drawn" {
@@ -206,6 +208,17 @@ test "signs come after the water, in a pass that only reads the depth, and are m
         assert water < sign && (water > 0) == sea && p.wrong.is_empty()
     }
 }
+test "a sign that nobody sees is not built and counts for nothing" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    let c = q.camera
+    q.sign(kit.Sign { at: c.at.plus(c.ahead.times(4.0)), text: "HERE" })
+    for _ in 0..1700u32 { q.sign(kit.Sign { at: c.at.minus(c.ahead.times(9.0)), text: "0123456789" }) }
+    let cmds = painted(mut p, q, 640, 360)
+    assert p.wrong.is_empty() && of(cmds, OP_DRAW_SIGN).any { w => w[0] == 6 && w[1] == 4 }
+}
+
 test "of two signs one behind the other the nearer is drawn last, whichever came first" {
     for near_first in [true, false] {
         let p = ready([])

@@ -2164,7 +2164,8 @@ fn taken(place: vec3f, n: vec3f, at: vec2f) -> vec3f {
     let far = length(way);
     let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
     let along = dot(n, way) / max(far, 0.001);
-    if (left <= 0.0 || along <= 0.0) { continue; }
+    let beam = in_cone(i, -way / max(far, 0.001));
+    if (left <= 0.0 || along <= 0.0 || beam <= 0.0) { continue; }
     let light = frame.lamps[i * 2u + 1u];
     let more = frame.lamp_more[i];
     let near = select(0.15, more.y * more.y + select(0.0004, 0.028, more.y > 0.0), film);
@@ -2175,7 +2176,7 @@ fn taken(place: vec3f, n: vec3f, at: vec2f) -> vec3f {
       else { open = lamp_shadow(cube, place, n, 0.0, more.y, turn + f32(i), 6); }
       open = mix(1.0, open, more.z);
     }
-    sum += light.rgb * (left * left / (far * far + light.w * light.w + near) * open * along / PI);
+    sum += light.rgb * (beam * left * left / (far * far + light.w * light.w + near) * open * along / PI);
   }
   if (!film) {
     sum = mix(sum, vec3f(dot(sum, vec3f(0.33))), 0.42);
@@ -2195,7 +2196,8 @@ fn taken(place: vec3f, n: vec3f, at: vec2f) -> vec3f {
   let w = clamp(fwidth(d) * 0.75, 0.015, 0.35);
   let edge = smoothstep(0.5 - w, 0.5 + w, d);
   let cover = select(1.0, edge, p.how.x == 1.0 || p.how.x == 3.0) * p.how.y;
-  if (cover <= 0.001) { discard; }
+  // not `discard`: Apple's chips draw coloured dots where a loop comes after one
+  if (cover <= 0.001) { return vec4f(0.0); }
   var light = p.light;
   if (p.how.x >= 2.0) { light *= taken(p.place, p.even, p.at.xy); }
   return vec4f(min(in_haze(light, p.place), vec3f(20000.0)), cover);
