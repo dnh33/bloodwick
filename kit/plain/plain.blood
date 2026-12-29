@@ -1182,6 +1182,32 @@ priv fn told(closes: [Close]) -> Vec<f32> {
     while out.len() < MOST_CLOSES * 8 { for f in [0.0f32, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0] { out.push(f) } }
     out
 }
+/// Which flame of the picture before each one is: the cube it had there (MOST_CUBES: none), and whether it was there without one.
+/// Those nearest to each other find each other first, or of two on one candlestick the stronger would take the other's cube.
+priv fn Painter.same_flames(p: Painter, places: [kit.Vec3], flames: [f32], before: u32, fresh: bool) -> (Vec<u64>, Vec<bool>) {
+    let has: Vec<u64> = Vec.filled(places.len(), MOST_CUBES)
+    let known: Vec<bool> = Vec.filled(places.len(), false)
+    if fresh { return (has, known) }
+    // how far apart, which flame, and which cube, or from MOST_CUBES on which of those without
+    let pairs: Vec<(f32, u64, u64)> = []
+    for i in 0..places.len() {
+        if flames[i] <= 0.0 { continue }
+        for k in 0..MOST_CUBES + p.bare.len() {
+            if k < MOST_CUBES && p.cubes[k].last != before { continue }
+            let d = (if k < MOST_CUBES { p.cubes[k].at } else { p.bare[k - MOST_CUBES] }).minus(places[i]).length()
+            if d < SAME_FLAME { pairs.push((d, i, k)) }
+        }
+    }
+    let gone: Vec<bool> = Vec.filled(MOST_CUBES + p.bare.len(), false)
+    loop {
+        let (near, flame, old) = (SAME_FLAME, 0u64, MOST_CUBES)
+        let found = false
+        for (d, i, k) in pairs { if d < near && !gone[k] && !known[i] && has[i] == MOST_CUBES { near = d ; flame = i ; old = k ; found = true } }
+        if !found { return (has, known) }
+        gone[old] = true
+        if old < MOST_CUBES { has[flame] = old } else { known[flame] = true }
+    }
+}
 /// Which lamps throw shadows, and which sides of them are drawn for this picture. `step`: how much shadows may come or go since the
 /// last one. `fresh`: nothing of that one counts.
 priv fn Painter.shadows_of(mut p: Painter, lamps: [f32], flames: [f32], c: kit.Camera, e: Ease, step: f32, fresh: bool) -> (Vec<f32>, Vec<f32>, Vec<Side>) {
@@ -1192,22 +1218,14 @@ priv fn Painter.shadows_of(mut p: Painter, lamps: [f32], flames: [f32], c: kit.C
     p.count += 1
     let taken: [bool; 4] = [false, false, false, false]
     // where each flame is, which cube it had (MOST_CUBES: none), and how much it counts
-    let (places, has, much): (Vec<kit.Vec3>, Vec<u64>, Vec<f32>) = ([], [], [])
+    let places: Vec<kit.Vec3> = []
+    for i in 0..flames.len() { places.push(kit.vec3(lamps[i * 8], lamps[i * 8 + 1], lamps[i * 8 + 2]).plus(c.at)) }
+    let (has, known) = p.same_flames(places, flames, before, fresh)
+    let much: Vec<f32> = []
     for i in 0..flames.len() {
-        let away = kit.vec3(lamps[i * 8], lamps[i * 8 + 1], lamps[i * 8 + 2])
-        let at = away.plus(c.at)
-        let (best, near) = (MOST_CUBES, SAME_FLAME)
-        if flames[i] > 0.0 && !fresh {
-            for k in 0..MOST_CUBES {
-                let d = p.cubes[k].at.minus(at).length()
-                if !taken[k] && p.cubes[k].last == before && d < near { best = k ; near = d }
-            }
-        }
-        if best < MOST_CUBES { taken[best] = true }
-        let counts = if flames[i] > 0.0 { weight_of(away, kit.vec3(lamps[i * 8 + 4], lamps[i * 8 + 5], lamps[i * 8 + 6]), lamps[i * 8 + 3], c.ahead) } else { 0.0 }
-        places.push(at)
-        has.push(best)
-        much.push(if best < MOST_CUBES { counts * KEEPS } else { counts })
+        if has[i] < MOST_CUBES { taken[has[i]] = true }
+        let counts = if flames[i] > 0.0 { weight_of(places[i].minus(c.at), kit.vec3(lamps[i * 8 + 4], lamps[i * 8 + 5], lamps[i * 8 + 6]), lamps[i * 8 + 3], c.ahead) } else { 0.0 }
+        much.push(if has[i] < MOST_CUBES { counts * KEEPS } else { counts })
     }
     // those that count most are to have shadows
     let wanted: Vec<bool> = Vec.filled(flames.len(), false)
@@ -1231,9 +1249,9 @@ priv fn Painter.shadows_of(mut p: Painter, lamps: [f32], flames: [f32], c: kit.C
         let best = MOST_CUBES
         for k in 0..MOST_CUBES { if !taken[k] && (best == MOST_CUBES || p.cubes[k].last < p.cubes[best].last) { best = k } }
         // one that was seen without shadows gets them little by little, too; one that is new has them at once
-        let known = false
-        for b in p.bare { if b.minus(places[i]).length() < SAME_FLAME { known = true } }
-        p.cubes[best] = Cube { at: places[i], whole: false, much: if known && !fresh { step } else { 1.0 }, ..p.cubes[best] }
+        p.cubes[best] = Cube { at: places[i], whole: false, much: if known[i] { step } else { 1.0 }, ..p.cubes[best] }
+        // what this cube did for another flame says nothing about this one
+        p.close_were = [k for k in p.close_were if k != best.to_f32()]
         has[i] = best
         taken[best] = true
         held += 1
