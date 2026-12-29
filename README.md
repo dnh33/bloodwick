@@ -122,7 +122,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | P and F9 | How fast a game runs, and what each part of a picture costs on your computer |
 
 ## Where it is going
-Everything here is a plan, without dates. Some of it already runs in the tech demo, such as the shadow with wings in the first picture, but no other game can use it yet.
+Everything here is a plan, without dates. Some of it already runs in Vade Retro, such as the shadow with wings in the first picture, but no other game can use it yet.
 
 | | |
 |---|---|
@@ -171,6 +171,6 @@ Games have models, figures that move by the clips in their file, light and shado
 - [AGENTS.md](AGENTS.md): for those who want to change the engine
 
 ## Licence
-As the original: [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The two pictures of the tech demo on this page are under neither licence. Who made the pictures: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
+As the original: [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The four pictures of the two tech demos on this page are under neither licence. Who made the pictures: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
 
 What you contribute is under both licences too, unless you say otherwise.
