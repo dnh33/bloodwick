@@ -17,7 +17,7 @@ struct Spot {
 fn deep_at(uv: vec2f) -> f32 {
   let size = vec2f(textureDimensions(depth_seen));
   let d = textureLoad(depth_seen, vec2i(clamp(uv * size, vec2f(0.0), size - 1.0)), 0);
-  return min(select(1e6, frame.matrix[3].z / d, d > 0.0), 50.0);
+  return min(select(1e6, frame.matrix[3].z / d, d > 0.0), max(50.0, frame.finer.w));
 }
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   let size = vec2f(textureDimensions(air));
