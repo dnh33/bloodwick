@@ -94,6 +94,9 @@ pub struct Thing {
     pub old: bool = false
     /// For `Leaves` that are leaves one by one (leaves.blood) and not a pattern on a body: the sun shines through them.
     pub thin: bool = false
+    /// Ice crystals on it, for a cold window, a pipe, a handle: 0 none, 0.3 the first stars, 0.6 most grown together, 1 white all over. On glass it hides what is
+    /// behind it. Equal numbers in `seed` give the same crystals in the same place.
+    pub frost: f32 = 0.0
     /// Which of the game's own surfaces it has (`fn surface` of the game): that comes on top of its `stuff`, `color` and pictures. 0 to 14.
     pub own: Option<u32> = .None
     /// Which of the game's own surface pictures lies on it (`.covering` in `about`), in place of its `stuff`. On a model it lies on the parts

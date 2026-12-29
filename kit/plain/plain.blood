@@ -123,6 +123,11 @@ pub const MOST_COVERINGS: u64 = 16
 priv const OWN_SHADER: u32 = 680
 priv const OWN_LIGHT: u32 = 681
 priv const MOST_OWN: u32 = 15
+/// Things with frost, and glass with it. The first has the clear layer as well.
+priv const FROST_LIGHT: u32 = 682
+priv const FROST_GLASS: u32 = 683
+/// Their shaders have numbers two higher.
+priv const FROST_SHADERS: u32 = 2
 /// The mirror in the middle of the room: six pictures, and the frame for each.
 priv const SIDES: u32 = 133
 priv const SIDES_DEPTH: u32 = 134
@@ -239,6 +244,7 @@ struct Painter {
     /// Whether what draws those is made yet, and how the corners and places of things are laid out for it.
     thin_ready: bool = false
     coat_ready: bool = false
+    frost_ready: bool = false
     polish_ready: bool = false
     fire_ready: bool = false
     /// The game's own text for its surfaces. Empty: it has none, and its shaders are as they are for all.
@@ -690,6 +696,7 @@ priv fn Painter.prepare_thin(mut p: Painter) {
 fn Painter.expects(mut p: Painter, first: kit.Picture) {
     let coated = first.things.find_index({ t => t.coat > 0.0 && !t.unseen }) is .Some(_) || first.held.find_index({ h => h.thing.coat > 0.0 && !h.thing.unseen }) is .Some(_)
     if p.level > 0 && coated { p.prepare_coat() }
+    if first.things.find_index({ t => t.frost > 0.0 && !t.unseen }) is .Some(_) || first.held.find_index({ h => h.thing.frost > 0.0 && !h.thing.unseen }) is .Some(_) { p.prepare_frost() }
     if first.polish.is_some() { p.prepare_polish() }
     if first.sprites.find_index({ s => s.look == .Fire }) is .Some(_) { p.prepare_fire() }
     if !first.signs.is_empty() && !p.sign_room.has_room { p.make_sign_room() }
@@ -702,6 +709,35 @@ priv fn Painter.prepare_coat(mut p: Painter) {
     p.out.shader(SHADERS + COAT_LIGHT, p.own_text(coated_text()))
     let before = p.seen.is_some()
     p.out.pipeline(PIPELINES + COAT_LIGHT, render.Pipeline { shader: SHADERS + COAT_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
+}
+/// What lights things with frost, and glass with it: made when the first of them comes, so that a game without any pays nothing.
+priv fn Painter.prepare_frost(mut p: Painter) {
+    if p.frost_ready { return }
+    p.frost_ready = true
+    p.out.shader(FROST_LIGHT + FROST_SHADERS, for_level(p.own_text(with_frost(if p.level > 0 { coated_text() } else { thing_text() })), p.level))
+    p.out.shader(FROST_GLASS + FROST_SHADERS, for_level(with_own(with_frost(thing_text()), p.skin, p.level), p.level))
+    let before = p.seen.is_some()
+    let layouts: Vec<u32> = [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT]
+    p.out.pipeline(FROST_LIGHT, render.Pipeline { shader: FROST_LIGHT + FROST_SHADERS, layouts: layouts.clone(), slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
+    p.out.pipeline(FROST_GLASS, render.Pipeline { shader: FROST_GLASS + FROST_SHADERS, layouts, slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
+}
+/// The shader of things with frost over what they are made of (frost.wgsl). Glass keeps its number below 0 and gets the ice as `ice`.
+fn with_frost(wgsl: str) -> str {
+    let call = r#"let cold = f32((p.kind.w >> 14u) & 255u) / 255.0;
+  let pixel_wide = length(abs(within_right) + abs(within_down));
+  let frost = frost_on(p.within, side, p.kind.z, cold, pixel_wide);
+  ice = select(0.0, frost.cover, cold > 0.0);
+  let frost_high = select(0.0, frost.high, cold > 0.0);
+  let frost_x = clamp(dpdx(frost_high), -most, most);
+  let frost_y = clamp(dpdy(frost_high), -most, most);
+  if (frost_x != 0.0 || frost_y != 0.0) { s.normal = bumped(s.normal, across, down, frost_x, frost_y); }
+  s.albedo = mix(s.albedo, vec3f(0.80, 0.86, 0.93), ice);
+  s.roughness = mix(s.roughness, 0.62, ice);
+  s.metallic = select(s.metallic * (1.0 - ice), s.metallic, s.metallic < 0.0);
+  s.soft = max(s.soft, ice);
+  // light that stands behind a pane glows in the ice on it
+  if (p.surface.y < 0.0) { shine_of_its_own += sun.sun_light.rgb * vec3f(0.80, 0.86, 0.93) * (ice * 0.4 * shade * saturate(-dot(s.normal, sun.to_sun.xyz))); }"#
+    "${wgsl.replace("// FROST", call)}\n$FROST_WGSL"
 }
 /// On the lowest level small shadows, truer metal and the clear layer are left out: a phone needs its time, and a card may pay for what stands in a
 /// shader even where nobody asks for it.
@@ -1307,7 +1343,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         let bare = p.sets_of[m].is_none() && !p.glassy[m] && !p.thin[m]
         for cover in coverings_on(picture.things, sorted[m], if bare { p.coverings.len() } else { 0 }) {
             let (count, casting, unseen) = (0u32, 0u32, 0u32)
-            let (coated, owned) = (false, cover > 0)
+            let (coated, owned, frosted) = (false, cover > 0, false)
             // those that throw a shadow first, so that they are one draw as well
             // and what nobody sees last, so that no other draw reaches it
             for kind in 0..3u32 {
@@ -1352,7 +1388,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                         if !t.unseen { for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) } }
                         now.push(rows)
                         bends.push(b)
-                        if t.unseen { unseen += 1 } else { count += 1 ; if t.coat > 0.0 && p.level > 0 { coated = true } ; if t.own is .Some(n) { owned = true ; if n >= MOST_OWN || p.skin.is_empty() { p.says(if p.skin.is_empty() { "Thing number $i of the picture has a surface of the game's own (`own`), but the game has no `fn surface`." } else { "Thing number $i of the picture has the surface $n of the game's own: the last one is 14." }) } } }
+                        if t.unseen { unseen += 1 } else { count += 1 ; if t.coat > 0.0 && p.level > 0 { coated = true } ; if t.frost > 0.0 { frosted = true } ; if t.own is .Some(n) { owned = true ; if n >= MOST_OWN || p.skin.is_empty() { p.says(if p.skin.is_empty() { "Thing number $i of the picture has a surface of the game's own (`own`), but the game has no `fn surface`." } else { "Thing number $i of the picture has the surface $n of the game's own: the last one is 14." }) } } }
                     } else {
                         p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
                     }
@@ -1360,8 +1396,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                 if kind == 0 { casting = count }
             }
             if count + unseen > 0 {
-                let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, coated, owned: owned && (cover > 0 || !p.skin.is_empty()), set: if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
-                if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if coated && !p.thin[m] { p.prepare_coat() } }
+                let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, coated, owned: owned && (cover > 0 || !p.skin.is_empty()), frosted, set: if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
+                if frosted && !p.thin[m] { p.prepare_frost() }
+                if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if coated && !frosted && !p.thin[m] { p.prepare_coat() } }
             }
             first += count + unseen
         }
@@ -1536,14 +1573,18 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(3, if darkens { SEEN_GROUPS + turn } else if below.is_some() { BARE_GROUPS + turn } else { OPEN_GROUPS + turn })
         p.out.vertices(1, THINGS, 0)
     }
-    for d in draws { if !p.thin[d.mesh.to_u64()] && !d.coated && !d.owned { p.draw_seen(d, d.count, balls, eye, true) } }
-    if draws.find_index({ d => d.owned && !d.coated && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
+    for d in draws { if !p.thin[d.mesh.to_u64()] && !d.coated && !d.owned && !d.frosted { p.draw_seen(d, d.count, balls, eye, true) } }
+    if draws.find_index({ d => d.owned && !d.coated && !d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
         p.out.use_pipeline(OWN_LIGHT)
-        for d in draws { if !p.thin[d.mesh.to_u64()] && d.owned && !d.coated { p.draw_seen(d, d.count, balls, eye, true) } }
+        for d in draws { if !p.thin[d.mesh.to_u64()] && d.owned && !d.coated && !d.frosted { p.draw_seen(d, d.count, balls, eye, true) } }
     }
-    if draws.find_index({ d => d.coated && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
+    if draws.find_index({ d => d.coated && !d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
         p.out.use_pipeline(PIPELINES + COAT_LIGHT)
-        for d in draws { if !p.thin[d.mesh.to_u64()] && d.coated { p.draw_seen(d, d.count, balls, eye, true) } }
+        for d in draws { if !p.thin[d.mesh.to_u64()] && d.coated && !d.frosted { p.draw_seen(d, d.count, balls, eye, true) } }
+    }
+    if draws.find_index({ d => d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
+        p.out.use_pipeline(FROST_LIGHT)
+        for d in draws { if !p.thin[d.mesh.to_u64()] && d.frosted { p.draw_seen(d, d.count, balls, eye, true) } }
     }
     others.light(mut p)
     // only where nothing else is
@@ -1576,7 +1617,11 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         if sign_quads > 0 { p.out.use_group(2, NO_PICTURES) }
         p.out.vertices(1, THINGS, 0)
         p.out.use_group(3, OPEN_GROUPS + turn)
-        for d in panes { p.draw_seen(d, d.count, balls, eye, true) }
+        let icy = false
+        for d in panes {
+            if d.frosted != icy { icy = d.frosted ; p.out.use_pipeline(if icy { FROST_GLASS } else { PIPELINES + GLASS }) }
+            p.draw_seen(d, d.count, balls, eye, true)
+        }
     }
     p.out.end_pass()
     let dusty = picture.air.thick > 0.0 && e.air > 0
@@ -1967,8 +2012,8 @@ priv fn both_marks(a: u64, b: u64) -> u64 { let m = (a ^ b) * 0x100000001b3 ; if
 priv fn marked(h: u64, floats: [f32]) -> u64 { let out = h ; for v in floats { out = both_marks(out, v.to_bits().to_u64()) } ; out }
 @derive(Copy)
 /// `coated`: one of them at least has a clear layer; `owned`: a surface of the game's own.
-/// `set`: its pictures, from its model or the game's own surface picture.
-priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32, coated: bool, owned: bool, set: Option<u64> }
+/// `set`: its pictures, from its model or the game's own surface picture. `frosted`: frost.
+priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32, coated: bool, owned: bool, frosted: bool, set: Option<u64> }
 /// The first so many of a shape, but only those that somebody sees. With their pictures if `surface`.
 priv fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], look: Look, surface: bool) {
     if p.patches[d.mesh.to_u64()].len() > 1 { p.draw_patches(d, count, balls, look, surface) ; return }
@@ -2425,9 +2470,9 @@ fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, cover: 
     // `max` would hide a size that is none
     if !(t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()) { return .None }
     let rows = [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z]
-    if !(at.is_finite() && t.glow.is_finite() && t.rough.is_finite() && t.metal.is_finite() && t.coat.is_finite() && t.coat_rough.is_finite()) { return .None }
+    if !(at.is_finite() && t.glow.is_finite() && t.rough.is_finite() && t.metal.is_finite() && t.coat.is_finite() && t.coat_rough.is_finite() && t.frost.is_finite()) { return .None }
     let _ = put(mut b, rows)
     let _ = put(mut b, [color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + if t.own is .Some(n) { (std.num.min(n, MOST_OWN - 1) + 1).to_f32() * 4096.0 } else { 0.0 }, look_of(t).to_f32() + if t.shaded { 0.0 } else { 32.0 } + coat_of(t) + if t.smooth { 16384.0 } else { 0.0 } + cover.to_f32() * 32768.0])
+        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + if t.own is .Some(n) { (std.num.min(n, MOST_OWN - 1) + 1).to_f32() * 4096.0 } else { 0.0 } + (t.frost.clamp(0.0, 1.0) * 255.0).round() * 65536.0, look_of(t).to_f32() + if t.shaded { 0.0 } else { 32.0 } + coat_of(t) + if t.smooth { 16384.0 } else { 0.0 } + cover.to_f32() * 32768.0])
     .Some(rows)
 }
