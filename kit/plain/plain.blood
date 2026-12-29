@@ -174,7 +174,7 @@ priv const IN_POLISH: u32 = 13
 priv const POLISH_FRAME: u32 = SIDE_FRAMES + 6
 priv const POLISH_FRAME_GROUP: u32 = SIDE_FRAME_GROUPS + 6
 
-priv const FRAME_BYTES: u64 = 1888
+priv const FRAME_BYTES: u64 = 1904
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 176
@@ -1897,7 +1897,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
     let (wide, high) = if who is .Floor(w, h) { (w.to_f32(), h.to_f32()) } else { (v.wide, v.high) }
     // what follows would hide some of these
     if !(p.vivid.is_finite() && p.mist.is_finite() && p.mist_level.is_finite() && p.mist_high.is_finite()) { return false }
-    if !(c.at.is_finite() && c.lens.is_finite() && p.sun.is_finite() && p.haze.is_finite() && p.bloom.is_finite() && p.stars.is_finite() && p.time.is_finite()) { return false }
+    if !(p.touch.is_finite() && c.at.is_finite() && c.lens.is_finite() && p.sun.is_finite() && p.haze.is_finite() && p.bloom.is_finite() && p.stars.is_finite() && p.time.is_finite()) { return false }
     let edge = (c.lens * 0.5).tan()
     let (r, u, ahead) = (c.right().times(edge * aspect), c.up.times(edge), c.ahead)
     let (sun, tint, sky, horizon, nebula) = (p.sun.unit_or(kit.UP), p.sun_color.light(), p.sky.light(), p.horizon.light(), p.nebula_color.light())
@@ -1953,7 +1953,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
         film.corners.clamp(0.0, 10.0), film.fringe.clamp(0.0, 1.0), film.colour.clamp(0.0, 3.0), film.hard.clamp(0.3, 3.0),
         film.cool.x, film.cool.y, film.cool.z, film.cool_much.clamp(0.0, 1.0), film.warm.x, film.warm.y, film.warm.z, film.warm_much.clamp(0.0, 1.0),
         e.looks.to_f32(), e.rays.to_f32(), e.steps.to_f32(), e.mirror.to_f32(), v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
-    ]) && put(mut b, v.closes) && put(mut b, v.shades)
+    ]) && put(mut b, v.closes) && put(mut b, v.shades) && put(mut b, [if who is .Camera { p.touch.clamp(0.0, 1.0) } else { 0.0 }, if p.true_shine { 1.0 } else { 0.0 }, 0.0, 0.0])
 }
 priv fn halton(n: u32, base: u32) -> f32 {
     let (i, f, out) = (n, 1.0f32, 0.0f32)
@@ -2023,6 +2023,8 @@ priv fn shine(at: kit.Vec3, light: kit.Vec3, size: f32, mut all: Vec<Light>) {
 /// What brightness 1 is: a white wall one metre away is twice as bright as in the sun.
 priv const LAMP_LIGHT: f32 = 7.0
 priv const BRIGHTEST: f32 = 2000.0
+/// The clear layer over a thing, sixteen steps of how much and of how rough, above what else stands in the same number.
+priv fn coat_of(t: kit.Thing) -> f32 { (t.coat.clamp(0.0, 1.0) * 15.0).round() * 64.0 + if t.coat > 0.0 { (t.coat_rough.clamp(0.0, 1.0) * 15.0).round() * 1024.0 } else { 0.0 } }
 /// Three rows that take a corner to its place seen from the camera, its colour as light with the glow, its surface.
 fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> Option<[f32; 12]> {
     // nothing is quite flat, or its normals would have no length
@@ -2034,9 +2036,9 @@ fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> Option<[f
     // `max` would hide a size that is none
     if !(t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()) { return .None }
     let rows = [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z]
-    if !(at.is_finite() && t.glow.is_finite() && t.rough.is_finite() && t.metal.is_finite()) { return .None }
+    if !(at.is_finite() && t.glow.is_finite() && t.rough.is_finite() && t.metal.is_finite() && t.coat.is_finite() && t.coat_rough.is_finite()) { return .None }
     let _ = put(mut b, rows)
     let _ = put(mut b, [color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0, look_of(t).to_f32() + if t.shaded { 0.0 } else { 32.0 }])
+        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0, look_of(t).to_f32() + if t.shaded { 0.0 } else { 32.0 } + coat_of(t)])
     .Some(rows)
 }

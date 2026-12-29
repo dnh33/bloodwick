@@ -1,0 +1,82 @@
+/// The Close Light: what one candle does on a table. Small shadows where things touch, a clear wet layer, and metal that keeps its light. An
+/// example, not a game.
+///
+/// To see it: `orc new close --from space`, put this file in place of all files in `close/game/` but `package.blood` and `web.blood`, delete
+/// the plays in `close/plays/`, then `orc open close`. T takes the small shadows away and gives them back, C the clear layer, M the calmer
+/// metal, and the arrows go round the table.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const TOUCH: u32 = 2
+const COAT: u32 = 3
+const METAL: u32 = 4
+
+pub struct Play { touch: bool, coat: bool, metal: bool, round: f32, steps: u64 }
+
+const TOP: f32 = 0.8
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The Close Light").action("left", ["ArrowLeft"]).action("right", ["ArrowRight"])
+            .action("touch", ["KeyT"]).action("coat", ["KeyC"]).action("metal", ["KeyM"])
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { touch: true, coat: true, metal: true, round: 0.0, steps: 0 } }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        g.steps += 1
+        g.round = (g.round + i.axis(LEFT, RIGHT) * 0.5 * kit.STEP).clamp(-0.7, 0.7)
+        if i.pressed(TOUCH) { g.touch = !g.touch }
+        if i.pressed(COAT) { g.coat = !g.coat }
+        if i.pressed(METAL) { g.metal = !g.metal }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        p.camera = kit.camera(kit.vec3(g.round.sin() * 1.15, 1.38, g.round.cos() * 1.15), kit.vec3(0.06, 0.86, 0.0), 40.0)
+        p.room = .Some(kit.Room { low: kit.vec3(-2.0, 0.0, -1.6), high: kit.vec3(2.0, 2.6, 2.4), middle: kit.vec3(0.0, 1.7, 0.6) })
+        p.film = kit.Film { grain: 0.03 }
+        p.sun_color = kit.rgb(0x000000)
+        p.shade = 0.04
+        p.exposure = 1.1
+        // the three that this example is about
+        if g.touch { p.touch = 1.0 }
+        p.true_shine = g.metal
+        let coat = if g.coat { 1.0f32 } else { 0.0 }
+
+        let wall = kit.rgb(0x7D7264)
+        p.box(kit.vec3(0.0, -0.1, 0.4), kit.vec3(4.4, 0.2, 4.4), kit.rgb(0x3B3029)) ; p.of(.Wood)
+        p.box(kit.vec3(0.0, 2.7, 0.4), kit.vec3(4.4, 0.2, 4.4), kit.rgb(0x4A4139))
+        for x in [-2.1f32, 2.1] { p.box(kit.vec3(x, 1.3, 0.4), kit.vec3(0.2, 2.6, 4.4), wall) ; p.of(.Stone) }
+        for z in [-1.7f32, 2.5] { p.box(kit.vec3(0.0, 1.3, z), kit.vec3(4.4, 2.6, 0.2), wall) ; p.of(.Stone) }
+        p.box(kit.vec3(0.0, TOP - 0.03, 0.0), kit.vec3(1.5, 0.06, 0.8), kit.rgb(0x6E4A2C)) ; p.of(.Wood)
+
+        // one candle on a stand behind the table, as far away as a candle is from most of a room
+        let foot = kit.vec3(-0.62, 0.0, -1.05)
+        p.cylinder(foot.plus(kit.vec3(0.0, 0.62, 0.0)), 0.018, 1.24, kit.rgb(0x3A2E26)) ; p.of(.Metal)
+        p.cylinder(foot.plus(kit.vec3(0.0, 1.245, 0.0)), 0.07, 0.012, kit.rgb(0xB08D4A)) ; p.of(.Metal)
+        p.cylinder(foot.plus(kit.vec3(0.0, 1.31, 0.0)), 0.022, 0.12, kit.rgb(0xEADFC4)) ; p.of(.Wax)
+        p.fire(7, "candle", foot.plus(kit.vec3(0.0, 1.37, 0.0)), kit.Fire { wide: 0.014, deep: 0.014, high: 0.06, wild: 0.0 })
+        p.flame(foot.plus(kit.vec3(0.0, 1.41, 0.0)), kit.rgb(0xFFB060), 7.0, 0.8, 0.012)
+
+        // a book that lies on the table, a sheet on it, and three fingers on the sheet
+        let turn = kit.turn_about(kit.UP, 0.3)
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(-0.02, TOP + 0.013, 0.10), size: kit.vec3(0.24, 0.026, 0.17), turn, color: kit.rgb(0x4A1E18), rough: 0.5 })
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(-0.02, TOP + 0.0275, 0.10), size: kit.vec3(0.22, 0.003, 0.155), turn, color: kit.rgb(0xD8C9A6), rough: 0.9 })
+        for n in 0..3u32 {
+            let z = 0.07 + n.to_f32() * 0.021
+            let at = kit.vec3(0.04, TOP + 0.036, z)
+            for k in 0..5u32 { p.ball(at.plus(kit.vec3(k.to_f32() * 0.012, k.to_f32() * 0.0045, k.to_f32() * 0.001)), 0.0082, kit.rgb(0xC99A7C)) ; p.of(.Skin) }
+        }
+        for n in 0..6u32 { p.ball(kit.vec3(-0.20 + n.to_f32() * 0.017, TOP + 0.007, 0.235 + (n.to_f32() * 0.9).sin() * 0.008), 0.007, kit.rgb(0x2A1512)) }
+
+        // brass with fine relief, old and rough
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.26, TOP + 0.07, -0.10), size: kit.vec3(0.14, 0.14, 0.14), color: kit.rgb(0xC59A4E), rough: 0.55, metal: 1.0, stuff: .Metal })
+        // a wet stone, and a lacquered ball
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.24, TOP + 0.03, 0.13), size: kit.vec3(0.15, 0.07, 0.11), color: kit.rgb(0x6A645C), rough: 0.9, stuff: .Stone, coat, coat_rough: 0.1 })
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.44, TOP + 0.065, 0.03), size: kit.vec3(0.13, 0.13, 0.13), color: kit.rgb(0xFF91AF), rough: 0.7, coat, coat_rough: 0.05 })
+        p.words.text(.BottomLeft, 3.0, 3.0, 3.0, kit.rgb(0xCFC6B4), "T: touch    C: clear layer    M: metal")
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.flag("touch", g.touch) ; n.flag("coat", g.coat) ; n.flag("metal", g.metal) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}

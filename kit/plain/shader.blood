@@ -1256,6 +1256,8 @@ struct Frame {
   // the shadows of what nobody sees, four for each: its flame and how deep it is (0 none); which way, and how large the flame is; its
   // right, and how wide it sees; how near it begins, how far round the eye nothing gets darker, and which layer is its
   shades: array<vec4f, 8>,
+  // how dark the small shadows are where things touch, and whether shine is calmed and made whole (1)
+  finer: vec4f,
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
   laid: array<vec4f, 16>,
@@ -2546,7 +2548,7 @@ struct Point {
   // metres from its middle, along its own sides; half its size; which kind it is, and what it is made of
   @location(6) within: vec3f,
   @location(7) @interpolate(flat) half_size: vec3f,
-  // and the number that a game gave it to look unlike others; 1: no shadow falls on it
+  // and the number that a game gave it to look unlike others; 1: no shadow falls on it, and the clear layer above that bit
   @location(8) @interpolate(flat) kind: vec4u,
   // its own sides, one metre long
   @location(9) @interpolate(flat) side_x: vec3f,
@@ -2615,8 +2617,9 @@ const EYE = 19u;
   out.within = corner * long;
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
-  // surface.w: what it is made of, 0 to 31, and 32 more when no shadow falls on it (thing_bytes in plain.blood)
-  out.kind = vec4u(u32(surface.z) & 3u, max(max(u32(surface.w) & 31u, u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), u32(surface.z) >> 2u, (u32(surface.w) >> 5u) & 1u);
+  // surface.w: what it is made of, 0 to 31, and 32 more when no shadow falls on it; above that its clear layer,
+  // how much and how rough, 0 to 15 (thing_bytes in plain.blood)
+  out.kind = vec4u(u32(surface.z) & 3u, max(max(u32(surface.w) & 31u, u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), u32(surface.z) >> 2u, u32(surface.w) >> 5u);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -2700,7 +2703,8 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
 
 // What kind of light goes into it, its normal without any relief, the way its strands run, and where in the picture it is.
 // `lids`: only for an eye, how much of the light its lids and lashes let through to here.
-struct Into { kind: u32, even: vec3f, along: vec3f, at: vec2f, unshaded: bool, lids: f32 }
+// `coat`: how much of a clear layer lies on it, and how rough that is. `whole`: what light that goes to and fro in rough metal adds.
+struct Into { kind: u32, even: vec3f, along: vec3f, at: vec2f, unshaded: bool, lids: f32, coat: vec2f, whole: vec3f }
 
 // Eyes. The picture is laid over the ball from the front: its middle is the pupil, `CORNEA` the edge of the iris.
 const CORNEA = 0.155;
@@ -2818,7 +2822,7 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       // in snow and the like light wanders a few centimetres and comes out blue past the edge of the shade
       let wrap = vec3f(0.10, 0.16, 0.24) * s.soft;
       let soft = mix(vec3f(nl), saturate((vec3f(raw) + wrap) / ((1.0 + wrap) * (1.0 + wrap))), s.soft);
-      return (paint * soft + mirrored(s.normal, view, l, s.roughness, f0, wide)) * open * light;
+      return (paint * soft + mirrored(s.normal, view, l, s.roughness, f0, wide) * m.whole) * open * light;
     }
   }
 }
@@ -2859,13 +2863,45 @@ fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
     there = mix(there, hit.rgb, hit.a * (1.0 - smoothstep(0.42, 0.62, s.roughness)));
   }
   let open = saturate(pow(nv + s.occlusion, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.occlusion);
-  return s.albedo * (1.0 - s.metallic) * given * many + there * share * open;
+  return s.albedo * (1.0 - s.metallic) * given * many + there * share * m.whole * open;
+}
+// Light that meets rough metal goes to and fro in it before it leaves. One formula for the first time only loses all of that, and rough
+// brass gets too dark. This gives it back, in the metal's own colour (Turquin, as Filament and Three.js do it).
+fn made_whole(s: Surface, view: vec3f) -> vec3f {
+  let once = mirror_share(vec3f(1.0), s.roughness, saturate(dot(s.normal, view))).x;
+  return 1.0 + mix(vec3f(0.04), s.albedo, s.metallic) * (1.0 / max(once, 0.3) - 1.0);
+}
+// Where things touch: a few steps from the place towards the light through the depth of the picture. 1 nothing stands there.
+// A flame's shadow picture has some millimetres to a dot and has to begin above the surface, so it misses just these.
+fn touching(place: vec3f, n: vec3f, l: vec3f, far: f32, start: f32) -> f32 {
+  let ahead = length(place - frame.eye.xyz);
+  // how wide a dot of the depth is there
+  let dot_ = ahead * 2.0 * length(frame.up.xyz) * frame.size.w;
+  let reach = min(0.02 + ahead * 0.02, far * 0.5);
+  // from afar all of it would lie within a dot or two
+  let seen = 1.0 - smoothstep(0.12, 0.30, dot_ / reach);
+  if (seen <= 0.0) { return 1.0; }
+  let facing = max(dot(n, normalize(frame.eye.xyz - place)), 0.15);
+  let slack = 0.0005 + dot_ * 0.7 * sqrt(max(1.0 - facing * facing, 0.0)) / facing;
+  let from_ = place + n * (0.0006 + dot_ * 0.5);
+  var hidden = 0.0;
+  for (var i = 0; i < 8; i++) {
+    let k = (f32(i) + start) / 8.0;
+    let c = frame.matrix * vec4f(from_ + l * reach * k * k, 1.0);
+    let uv = c.xy / c.w * vec2f(0.5, -0.5) + 0.5;
+    if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { break; }
+    let stands = c.w - far_at(uv);
+    // what lies far in front of the ray has room behind it for the light
+    hidden = max(hidden, smoothstep(slack, slack * 1.5 + 0.0008, stands) * (1.0 - smoothstep(0.5, 1.0, stands / (0.02 + reach * 0.5))) * (1.0 - smoothstep(0.6, 1.0, k)));
+  }
+  return 1.0 - hidden * seen;
 }
 // Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief,
 // and how steep a lamp has to stand for all of the relief to show.
 // With a film (up.w) a light is as strong as it is, for the film's curve takes what is bright. Without one, paint and what
 // it mirrors are kept apart and softened near a lamp. Skin, wax, hair and eyes are always worked out by themselves.
-fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f {
+fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32) -> vec3f {
+  var shade = shaded;
   var sum = vec3f(0.0);
   let film = frame.up.w > 0.5;
   let by_itself = film || m.kind == SKIN || m.kind == WAX || m.kind == HAIR || m.kind == EYE;
@@ -2875,6 +2911,10 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   bare.albedo = s.albedo * s.metallic;
   let turn = grain_at(m.at) * 6.2831853;
   let looks = select(i32(frame.work.x), 5, frame.room_mid.w > 0.5);
+  // the clear layer: what it mirrors of each light and of the room, and what it keeps from what lies below
+  var clear = vec3f(0.0);
+  let coat_f = m.coat.x * (0.04 + 0.96 * pow(1.0 - saturate(dot(m.even, view)), 5.0));
+  let touch = select(frame.finer.x, 0.0, m.unshaded || m.kind == HAIR || THIN);
   let goes_in = m.kind == SKIN || m.kind == WAX || m.kind == HAIR || m.kind == CLOTH || m.kind == LEAVES;
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];
@@ -2901,6 +2941,10 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
       // shadows that come or go. `deep` stays as it is: a little more of it already takes all of the glow
       open = mix(1.0, open, more.z);
     }
+    if (touch > 0.0 && more.x >= 0.0 && open > 0.0 && along > 0.0) {
+      open = min(open, mix(1.0, touching(place, even.xyz, to_lamp, far, fract(turn * 0.15915494 + f32(i) * 0.618034)), touch * more.z));
+    }
+    if (m.coat.x > 0.0) { clear += mirrored(m.even, view, to_lamp, m.coat.y, vec3f(0.04), (light.w + more.y) / max(far, 0.02)) * come * open; }
     if (open <= 0.0 && deep > 0.06) { continue; }
     if (by_itself) {
       sum += one_light(s, m, view, to_lamp, come, open, deep, more.z, (light.w + more.y) / max(far, 0.02), smoothstep(0.0, even.w, along));
@@ -2917,15 +2961,34 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   given /= 1.0 + max(given.r, max(given.g, given.b)) / 0.34;
   glint /= 1.0 + max(glint.r, max(glint.g, glint.b)) / 2.5;
   sum += s.albedo * (1.0 - s.metallic) * given * mix(1.0, s.occlusion, 0.7) + glint;
+  let sun_there = dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0;
+  if (touch > 0.0 && sun_there && shade > 0.0 && dot(even.xyz, sun.to_sun.xyz) > 0.0) {
+    shade = min(shade, mix(1.0, touching(place, even.xyz, sun.to_sun.xyz, 1000.0, turn * 0.15915494), touch));
+  }
+  if (m.coat.x > 0.0 && sun_there) { clear += mirrored(m.even, view, sun.to_sun.xyz, m.coat.y, vec3f(0.04), 0.009) * sun.sun_light.rgb * shade; }
   if (!by_itself) {
     sum += direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade);
-  } else if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) {
+  } else if (sun_there) {
     sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, select(1.0, 0.004, shade > 0.5), 1.0, 0.009, 1.0);
   }
   var stays = 1.0;
   if (!m.unshaded) { stays = unseen_shadow(place, even.xyz, turn, looks); }
-  if (frame.room_low.w > 0.5) { return (sum + from_room(s, m, view, place)) * stays; }
-  return (sum + from_everywhere(s, m, view, place)) * stays;
+  let indoors = frame.room_low.w > 0.5;
+  if (indoors) { sum += from_room(s, m, view, place); } else { sum += from_everywhere(s, m, view, place); }
+  if (m.coat.x > 0.0) {
+    // the layer is a surface of its own without paint, as even as the thing is without its relief
+    var layer = s;
+    layer.albedo = vec3f(0.0);
+    layer.metallic = 0.0;
+    layer.roughness = m.coat.y;
+    layer.normal = m.even;
+    var top = m;
+    top.kind = 0u;
+    top.whole = vec3f(1.0);
+    if (indoors) { clear += from_room(layer, top, view, place); } else { clear += from_everywhere(layer, top, view, place); }
+    sum = sum * (1.0 - coat_f) + clear * m.coat.x;
+  }
+  return sum * stays;
 }
 
 @fragment fn fs(p: Point) -> @location(0) vec4f {
@@ -3018,6 +3081,10 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
   else if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
+  // how much the normal turns from one pixel to the next
+  let n_across = dpdx(n); let n_down = dpdy(n);
+  let uneven = dot(n_across, n_across) + dot(n_down, n_down);
+
   var s: Surface;
   s.albedo = p.color * paint.rgb;
   s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
@@ -3046,10 +3113,18 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
     // from afar the flame in it is far smaller than a dot: spread over the dot, or it would only sparkle
     s.roughness = min(sqrt(0.006 + 45.0 * length(p.place - frame.eye.xyz) * 2.0 * length(frame.up.xyz) * frame.size.w), 1.0);
   }
-  let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, p.kind.w != 0u, lids);
+  let coat = vec2f(f32((p.kind.w >> 1u) & 15u) / 15.0, max(f32((p.kind.w >> 5u) & 15u) / 15.0, 0.05));
+  var whole = vec3f(1.0);
+  if (frame.finer.y > 0.5 && p.kind.y != EYE) {
+    // relief finer than a pixel is roughness and no sparkle (Tokuyoshi and Kaplanyan)
+    let r2 = s.roughness * s.roughness;
+    s.roughness = sqrt(sqrt(saturate(r2 * r2 + min(0.5 * uneven, 0.18))));
+    whole = made_whole(s, view);
+  }
+  let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole);
   let shine_of_its_own = p.glow * shine.rgb;
   // the way out of the triangle itself, or the bent edges would shade themselves
-  let shade = max(sun_shadow(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w));
+  let shade = max(sun_shadow(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w & 1u));
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle

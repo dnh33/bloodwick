@@ -78,6 +78,10 @@ pub struct Thing {
     pub rough: f32 = 0.6
     /// 1 for bare metal, 0 for everything else.
     pub metal: f32 = 0.0
+    /// A clear layer over all of it that shines by itself, whatever lies below: lacquer, glaze, a wet stone, sweat. 0 none, 1 all of it.
+    pub coat: f32 = 0.0
+    /// How rough that layer is: 0.05 lacquer or water, 0.3 an old varnish.
+    pub coat_rough: f32 = 0.07
     /// What it is made of. A model says that by the names of its materials.
     pub stuff: Stuff = Stuff.Plain
     /// For `Limestone` that has stood outside for long: rain streaks, lichen, dirt in its corners, moss on what looks up.
@@ -278,6 +282,11 @@ pub struct Picture {
     pub film: Film = Film { on: false }
     /// What the shadows are worked out finely on: a face, a hand. See `Closeup`.
     pub closeup: Option<Closeup> = .None
+    /// How dark the last few centimetres are where things touch, 0 to 1: a finger on cloth, a book on a table. The shadow of a flame
+    /// or of the sun is too coarse there, and what stands on something seems to float. 0: none is worked out.
+    pub touch: f32 = 0.0
+    /// Fine relief doesn't sparkle while one moves, and rough metal gives back all the light that it should. false: as it was.
+    pub true_shine: bool = false
     /// Shadows of what is `unseen`. The first two count.
     pub shades: Vec<Shade>
     /// The liquids of this picture, by `p.liquid`.

@@ -100,6 +100,9 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
 | `p.polish` | A polished floor mirrors what stands on it, softer the rougher it is |
+| `p.touch` | Small shadows where things touch, so that a finger or a book doesn't seem to float |
+| `coat` | A clear layer over a thing: wet stone, lacquer, sweat on skin |
+| `p.true_shine` | Rough metal keeps all its light, and fine relief doesn't sparkle |
 | `kit.liquid` | A basin or a dark wall that ripples, and gives way under a hand |
 
 **Sound**
@@ -170,7 +173,7 @@ Games have models, figures that move by the clips in their file, light and shado
 
 ## What doesn't, yet
 - **Speed is hardly measured.** Our tests draw in software and say nothing about it. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
-- **The polished floor, the liquid and the check for iPhones are new.** They haven't run on a real graphics card or an iPhone yet.
+- **The polished floor, the liquid, small shadows, the clear layer and the check for iPhones are new.** They haven't run on a real graphics card or an iPhone yet.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer, and we take over its changes for both.
 - **At most four flames throw shadows at once**, and figures throw none in their light.
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**

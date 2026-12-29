@@ -27,6 +27,9 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `p.polish` lets a flat floor mirror what stands on it, softer the rougher the floor is (`kit/README.md`, "A polished floor").
+- `p.touch` (0 to 1) gives things small shadows where they touch, so that a finger or a book no longer seems to float (`kit/README.md`, "Where things touch").
+- `coat` and `coat_rough` of a `kit.Thing` lay a clear layer over it that shines by itself: wet stone, lacquer, sweat (`kit/README.md`, "A clear layer").
+- `p.true_shine` makes rough metal as bright as it should be and calms the sparkle of fine relief. `docs/examples/close-light.blood` shows all three.
 - `kit.liquid` is a surface that ripples and gives way, drawn with `p.liquid` (`kit/README.md`, "A liquid that gives way"). `docs/examples/still-room.blood` shows both.
 - `orc check` reads the shaders for maths that an iPhone or a Mac may work out differently, which no test in Chromium shows, and says LOOK: `smoothstep` with its edges the wrong way round, `pow`, `sqrt` or `log` of a number that can fall below 0, and a loop that comes after a `discard`. It judges only what it can work out from the text. The kit's own shaders are clean.
 - `ORC_STEP_PATIENCE` lets one step of a play take more than 15 seconds, for a game with large models on a computer without a graphics card, and `ORC_SIDE` says how many plays `orc check` runs side by side (`cli/README.md`, "A slow computer").
