@@ -1,16 +1,18 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { Bench } from './bench.js';
 import { Game, STEPS } from './game.js';
 import { Host } from './host.js';
+import { Bench } from './bench.js';
 import { LEVELS, Player } from './play.js';
 import { Sounds, decoded } from './sound.js';
-import { Words } from './words.js';
+import { Words, readWords } from './words.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
 const params = new URLSearchParams(location.search), tool = params.has('tool');
 const problems = [];
-let running = true, workers = [], sound = null, maker = null;
+/** A phone or a tablet: its first pointer is a finger. ?touch=1 and ?touch=0 say it by hand. */
+const phone = !tool && (params.has('touch') ? params.get('touch') !== '0' : matchMedia('(pointer: coarse)').matches);
+let running = true, workers = [], sound = null, maker = null, own = null;
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
 
@@ -32,24 +34,27 @@ function stop(title, text) {
 async function open() {
   const no = (text) => Object.assign(new Error(text), { kind: 'card' });
   if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
-  if (!navigator.gpu) throw no('This browser can’t draw the game: it has no WebGPU. Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.');
+  if (!navigator.gpu) throw no(`This browser can’t draw the game: it has no WebGPU. ${phone ? 'An iPhone or iPad needs iOS 26 or newer, an Android phone a current Chrome and Android 12 or newer.' : 'Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.'}`);
   const adapter = await navigator.gpu.requestAdapter(tool ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
   if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
-  // timing the passes is for the benchmark (F9 or ?bench); a card without it is as good as any other
+  // timing the passes is for the speed readout (F9 or ?bench); a card without it is as good as any other
   const device = await adapter.requestDevice(adapter.features?.has('timestamp-query') ? { requiredFeatures: ['timestamp-query'] } : {});
   const answer = await get('game.wasm'), code = answer.ok ? await pieces('game.wasm', answer) : null;
   coming.done.add('game.wasm');
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
   const module = await WebAssembly.compile(code);
-  const level = LEVELS[params.get('level')] ?? 2, seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed'))
+  const level = LEVELS[params.get('level')] ?? (phone ? 0 : 2), seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed'))
     // a visitor gets a game of its own each time; `orc see` and written plays say theirs, or get the first
     : params.has('tool') ? 1n : BigInt(crypto.getRandomValues(new Uint32Array(1))[0]);
   const game = new Game(module, { seed, level });
   document.title = game.about.name;
+  // A game may bring a page of its own (assets/page/page.js): it sets the words and signs, holds actions of its own and can pause.
+  const named = document.querySelector('meta[name="orc-page"]')?.content;
+  if (named) own = await (await import(new URL(named, location.href).href)).default({ tool, canvas, params, phone });
   const host = new Host(device, canvas, note);
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -76,8 +81,10 @@ async function pieces(name, answer) {
   } catch { return null; }
 }
 const address = (path) => `assets/${path.split('/').map(encodeURIComponent).join('/')}`;
-async function file(path) {
-  const name = `assets/${path}`, answer = await get(address(path)).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
+/** On a phone the lighter copy of a file, if the game has one in assets/light/. */
+const lighter = (path) => (phone && coming.sizes?.[`assets/light/${path}`] ? `light/${path}` : path);
+async function file(asked) {
+  const path = lighter(asked), name = `assets/${path}`, answer = await get(address(path)).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
   coming.done.add(name);
   coming.heard(name);
   if (bytes) return bytes;
@@ -87,7 +94,7 @@ async function file(path) {
 }
 
 /** The game's own letters. Ours stay behind them, and take over when they don't come. */
-async function own(font) {
+async function ownLetters(font) {
   const bytes = font && await file(font);
   if (!bytes) return;
   try { document.fonts.add(await new FontFace('Own', bytes, { weight: '600' }).load()); } catch { note({ kind: 'file', text: `assets/${font} can't be read as a font` }); }
@@ -97,7 +104,7 @@ async function own(font) {
  *  battery down. Whoever has a keyboard all the same presses a key, and a tap goes on to look. */
 async function keyboard({ actions }) {
   const byKeys = actions.some((a) => a.keys.length && !a.keys.some((k) => k.startsWith('Mouse')));
-  if (!byKeys || !matchMedia('(any-pointer: coarse)').matches || matchMedia('(any-pointer: fine)').matches) return;
+  if (own?.touch || !byKeys || !matchMedia('(any-pointer: coarse)').matches || matchMedia('(any-pointer: fine)').matches) return;
   stopped.hidden = false;
   stopped.querySelector('h1').textContent = 'This game needs a keyboard';
   stopped.querySelector('p').textContent = 'Open the same address on a computer to play it. If you have a keyboard here, press any key. To look at it without playing, tap the screen.';
@@ -167,7 +174,7 @@ function live({ game, host, module, letters, words }, cover) {
   let wheel = 0;
   const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); };
   addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || !known.has(e.code)) return;
+    if (own?.paused || e.ctrlKey || e.metaKey || e.altKey || !known.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) down(e.code);
   });
@@ -183,12 +190,13 @@ function live({ game, host, module, letters, words }, cover) {
   document.documentElement.addEventListener('mouseleave', () => { near = false; });      // the way outside is no turn
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
+    if (own?.touch && e.pointerType === 'touch') return;      // the page has controls of its own for fingers
     // The first click only takes the mouse.
     if (mouse === 'look' && document.pointerLockElement !== canvas) { (async () => canvas.requestPointerLock())().catch(refused); if (!loose) return; }
     down(`Mouse${e.button}`);
   });
   addEventListener('mousemove', (e) => {
-    if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
+    if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022 * (own?.look.x ?? 1); look[1] -= e.movementY * 0.0022 * (own?.look.y ?? 1); }
     near = true;
     point[0] = e.clientX / innerWidth * 2 - 1;
     point[1] = 1 - e.clientY / innerHeight * 2;
@@ -197,7 +205,8 @@ function live({ game, host, module, letters, words }, cover) {
 
   sound = sounds({ game, module });
   const wrong = (e) => { console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
-  if (game.i.has('orc_job')) workers = Array.from({ length: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
+  // Each keeps the memory that its largest picture took, and a phone has little: there they are few.
+  const hire = (most) => Array.from({ length: Math.min(most, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
     const w = worker('worker');
     w.postMessage({ module });
     w.busy = 0;
@@ -205,6 +214,7 @@ function live({ game, host, module, letters, words }, cover) {
     w.onerror = (e) => wrong(Error(e.message || 'a background worker failed'));
     return w;
   });
+  if (game.i.has('orc_job')) workers = hire(phone ? 2 : 4);
   let asked = 0, answered = 0;
   coming.wanted = [];
   // Letters are waited for like the other files, or the first words would be set in ours.
@@ -214,7 +224,7 @@ function live({ game, host, module, letters, words }, cover) {
     const before = asked;
     let jobs = 0;
     // One that doesn't come is an answer, too.
-    for (const { i, path } of game.wants()) { asked += 1; coming.wanted.push(`assets/${path}`); file(path).then((b) => { if (running) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
+    for (const { i, path } of game.wants()) { asked += 1; coming.wanted.push(`assets/${lighter(path)}`); file(path).then((b) => { if (running) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
     for (;;) {
       const free = workers.filter((w) => w.busy < 2).sort((a, b) => a.busy - b.busy)[0], job = free && game.job();
       if (!job) return jobs > 0 || asked > before;
@@ -253,30 +263,52 @@ function live({ game, host, module, letters, words }, cover) {
     if (between > 0 && between < PAUSE && !paused && !document.hidden) { window.orcTook = { between, work }; if (tells) game.took(between, work); }
     if (!document.hidden) paused = false;
   };
+  const DOTS = 1.4e6, slow = [];
+  let less = 1;
+  /** A phone that draws fewer than 25 pictures a second over two seconds gets a smaller one, which is spread over the screen. It never goes back up:
+   *  it would only swing between the two, and a phone that has grown warm stays slow. Saving its battery it draws 30, and that is fine. */
+  const eases = (between) => {
+    if (!phone || between <= 0 || between >= PAUSE || document.hidden || own?.paused) { slow.length = 0; return; }
+    if (slow.push(between) < 60) return;
+    const mean = slow.reduce((a, b) => a + b, 0) / slow.length;
+    slow.length = 0;
+    if (mean > 40 && less > 0.6) less *= 0.85;
+  };
   const fit = () => {
-    const scale = Math.min(devicePixelRatio || 1, 2), width = Math.max(1, Math.round(innerWidth * scale)), height = Math.max(1, Math.round(innerHeight * scale));
+    // on a phone at most so many dots, and fewer when it can't keep up
+    const scale = Math.min(devicePixelRatio || 1, 2, phone ? Math.sqrt(DOTS / (innerWidth * innerHeight)) : 2) * less, width = Math.max(1, Math.round(innerWidth * scale)), height = Math.max(1, Math.round(innerHeight * scale));
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     return [width, height];
   };
+  own?.live({ sound, resume: () => canvas.requestPointerLock(), locked: () => document.pointerLockElement === canvas });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
   addEventListener('keydown', (e) => { if (e.code === 'F9' && !e.repeat) { e.preventDefault(); bench.toggle(); } });
   let drawn = null;
-  const paint = (between) => { drawn = host.run(game.draw(...fit(), between)); words.show(game.words(), innerWidth, innerHeight); };
+  const paint = (between) => {
+    drawn = host.run(game.draw(...fit(), between));
+    if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now: performance.now(), width: innerWidth, height: innerHeight }); else words.show(game.words(), innerWidth, innerHeight);
+  };
   const frame = (now) => {
     if (!running) return;
     // A card that can't keep up gets no third picture. A browser lets them pile up, and then the view follows the mouse three
     // pictures late. What the mouse does meanwhile counts for the next one.
     if (away >= AWAY) { requestAnimationFrame(frame); return; }
     try {
+      if (own) sound?.rest(!!own.still);
+      // A page that covers the whole picture spares a phone the drawing. What was asked for meanwhile still comes.
+      if (own?.dark) { last = null; none(); look.fill(0); wheel = 0; pauses += 1; work = 0; paused = true; background(); requestAnimationFrame(frame); return; }
       // After a pause the game goes on where it was, it doesn't run after the clock.
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;
       last = now;
+      if (own?.paused) { owed = own.wants?.() ? 1 : 0; none(); look.fill(0); }      // one step, when it has set something
       const from = performance.now();
       while (owed >= 1) {
-        let held = 0;
+        let held = own ? game.held(own.held()) : 0;
         actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
+        const turned = own?.turned?.();      // what a finger has turned since the last step
+        if (turned) { look[0] += turned[0]; look[1] += turned[1]; }
         const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
         game.step({ held, ...bound, wheel });
         sound?.hear(game.heard, game.steps, () => game.camera());
@@ -292,6 +324,7 @@ function live({ game, host, module, letters, words }, cover) {
       bench.picture(between, performance.now() - from, drawn);
       sound?.look(() => game.camera());
       measure(between);
+      eases(between);
       readout(between, now);
     } catch (e) { return wrong(e); }
     requestAnimationFrame(frame);
@@ -327,6 +360,8 @@ function live({ game, host, module, letters, words }, cover) {
     }
     if (!running) return;
     cover.end();
+    // The pictures are read. A fresh one stands by for any that are wanted later, and the memory of the others is free again.
+    if (phone && workers.every((w) => !w.busy)) { for (const w of workers) w.terminate(); workers = workers.length ? hire(1) : []; }
     sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
     none();
@@ -366,10 +401,10 @@ function driven({ game, host, words, module, letters }) {
         if (params.has('moving') && !(this.player && this.player.next())) game.step();
         drawn = host.run(game.draw(width, height, 1)); await host.done();
       }
-      words.show(game.words(), width, height);
+      if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now: game.steps / STEPS * 1000, width, height }); else words.show(game.words(), width, height);
       await document.fonts.ready;      // a font comes only once a word uses it
       await host.done();
-      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, words: words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
+      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, words: own ? readWords(game.words()).length : words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
     },
   };
 }
@@ -381,8 +416,8 @@ if (tool) {
   window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), shaders: safe(() => o.shaders()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else {
   // The name stands in the page's title before the game itself is there.
-  const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) cover.show(coming.part()); else clearInterval(moves); }, 50);
+  const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) { cover.show(coming.part()); own?.comes?.(coming.part()); } else clearInterval(moves); }, 50);
   open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch((e) => { note(plain(e)); stop('This game can’t start here', e.message); });
   const done = cover.end;
-  cover.end = () => { clearInterval(moves); done(); };
+  cover.end = () => { clearInterval(moves); own?.comes?.(1); done(); };
 }

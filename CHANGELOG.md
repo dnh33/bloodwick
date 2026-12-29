@@ -15,6 +15,9 @@ For those who change the engine: whoever changes something that a game notices w
 - A page without `?level=` made surfaces and lamps cheaper or richer to keep its speed, and worked the light out at up to 1.5 times the screen's size. Now they stay as the level has them and only the size of the light follows the speed: it begins at 0.77 of the screen's size and never goes above it. With `?level=` and in the tools the light has the screen's size (was up to 1.5 times). Nothing to change in `game/`.
 - `kit.Picture` has a new field, `bones`. Only a game that writes `kit.Picture { .. }` out itself, not with `kit.Picture.new()`, has to add `bones: []`.
 - A word that begins with `skin`, `wax` or `hair` in the name of a model's material, with pictures or without, now means that: light goes into it, or runs along its strands, where it was drawn like anything else. To keep the old look, rename the material. `kit.Stuff` has four new values, `Skin`, `Wax`, `Hair` and `Eye` (by the word `eyeball`; drawn like plain paint so far): a `match` on a `Stuff` needs arms for them.
+- With a film the glow stays closer to the light, light from behind draws a thin edge on hair and cloth, and wax lets a little more warm light through. Nothing to change in `game/`; look at a picture of a game that uses `p.film`.
+- A phone or a tablet drew on the level of a computer. Now it begins on `low`, draws at most 1.4 million dots and fewer when it can't keep up. `?level=high` asks for more.
+- `kit.Look` has a new value, `Fire`. Only a `match` on a `Look` that names them all needs an arm for it.
 - `kit.Shape` has a new value, `Liquid`. Only a `match` on a `Shape` that names them all needs an arm for it.
 - `kit.Picture` has a new field, `shades`. Only a game that writes `kit.Picture { .. }` out itself has to add `shades: []`.
 - The page now uses the P key: it shows and hides how fast the game runs. A game that asks for `KeyP` gets both, so give its action another key.
@@ -60,6 +63,14 @@ For those who change the engine: whoever changes something that a game notices w
 - `shaded: false` on a `kit.Thing`: the shadows of others don't fall on it, neither the sun's nor those of a flame. For a sea of clouds below the game, which looked like snow with the sharp shadows of what floats above it. Without it everything is as before.
 - `kit.Lessons` is a quick tutorial: a row of lessons, each done once in the game itself. The game says how much of the one that is on is done; the kit says when it begins, when it is done or skipped, and when somebody is stuck, and `show` draws it. `kit.aside` says how far to the side something lies, for an arrow. How to use it stands at the top of `kit/lessons.blood`.
 - The shadow of somebody who isn't seen: a `kit.Thing` with `unseen: true` is never drawn and throws no other shadow, and `p.shades.push(kit.Shade { from, at, radius, deep })` throws its shadow on what lies behind it. For the player's own body in a first-person game, or a shadow that goes its own way. It costs one shadow picture on every level, two at most count, and a picture without any is as before.
+- Hair as thin as ribbons no longer shimmers: a ribbon (its short edge under a third of its long one) in a material named `hair` is turned to the eye, drawn at least a pixel wide and counts as much as it covers. A model without such ribbons costs nothing more.
+- `kit.gaze`: eyes that hold and jump as living eyes do.
+- A material named `eyeball` is an eye: its picture is laid over the ball from the front with the pupil in the middle, the iris lies deep behind a clear cornea, the film of tears mirrors the flames, and lids and lashes throw their shade on it.
+- `p.fire(seed, name, at, kit.Fire { .. })`: a flame with depth, from a candle to a hall that burns. `kit.Sprite` has two new fields for it, `bed` and `wild`, which are nothing for all others.
+- `p.least` (0.4 to 1): the share of the size below which the light never gets while the computer can't keep up.
+- A game can bring a page of its own, `assets/page/page.js`: it draws words and signs, holds actions and can pause the game (`cli/CONTRACT.md`, "A page of the game's own"). On a phone, files from `assets/light/` come in place of those with the same name.
+- On the low level a colour picture without relief, something painted or written, is kept at 1280 dots and not 512, so that it can be read.
+- A thin thing close to a wall throws a whole shadow from a flame and no dots.
 
 ### Mended
 

@@ -6,6 +6,8 @@
 @group(1) @binding(2) var depth_seen: texture_depth_2d;
 @group(1) @binding(3) var kept: texture_2d<f32>;
 @group(1) @binding(4) var soft_: sampler;
+// how much of each pixel ribbons as thin as hair cover (thin.wgsl)
+@group(1) @binding(5) var covered: texture_2d<f32>;
 
 struct Spot {
   @builtin(position) at: vec4f,
@@ -58,6 +60,7 @@ fn old_at(uv: vec2f) -> vec3f {
   var nearest = 0.0;
   var there = vec2i(mid);
   var best = 0.0;
+  var hair = 0.0;
   let sharp = clamp(frame.screen.y / size.y, 1.0, 2.0);
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
@@ -72,6 +75,7 @@ fn old_at(uv: vec2f) -> vec3f {
       m2 += k * k;
       low = min(low, k);
       high = max(high, k);
+      hair += textureLoad(covered, q, 0).a;
       let z = textureLoad(depth_seen, q, 0);
       if (z > nearest) { nearest = z; there = q; }
     }
@@ -90,7 +94,9 @@ fn old_at(uv: vec2f) -> vec3f {
   let spread = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let moving = length(way * frame.screen.xy);
   // what stands still may differ more before it is thrown away: its grain is what we average
-  let slack = mix(2.6, 1.05, saturate(moving * 0.25));
+  // strands beside and over one another never look the same twice, however well one follows them: what they were counts longer
+  hair = saturate(hair / 9.0 * 1.6);
+  let slack = mix(2.6, mix(1.05, 2.2, hair), saturate(moving * 0.25));
   let a = max(mean - spread * slack, low - (high - low) * 0.25 * (1.0 - saturate(moving)));
   let b = min(mean + spread * slack, high + (high - low) * 0.25 * (1.0 - saturate(moving)));
   let old = to_y(eased(old_at(old_uv)));
@@ -99,7 +105,7 @@ fn old_at(uv: vec2f) -> vec3f {
   let off = old - middle;
   let out = max(abs(off.x) / half_.x, max(abs(off.y) / half_.y, abs(off.z) / half_.z));
   let fits = from_y(middle + off / max(out, 1.0));
-  var much = mix(0.055, 0.16, saturate(moving * 0.12)) * mix(0.35, 1.0, saturate(best * 1.4));
+  var much = mix(0.055, mix(0.16, 0.075, hair), saturate(moving * 0.12)) * mix(0.35, 1.0, saturate(best * 1.4));
   // the first pictures count alike
   much = max(much, 1.0 / (frame.moved.w + 1.0));
   return vec4f(min(uneased(max(mix(fits, now, much), vec3f(0.0))), vec3f(4000.0)), 1.0);

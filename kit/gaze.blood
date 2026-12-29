@@ -1,0 +1,50 @@
+/// Eyes that hold and jump, as living eyes do. They rest on what they look at, whatever the head does meanwhile; they follow
+/// slowly what moves slowly; and they go from one thing to the next in one short jump, longer for a wider one.
+///
+///     g.gaze.follow(friend.minus(eyes).unit())                    // in `step`: she keeps looking there
+///     if bored { g.gaze.jump(window.minus(eyes).unit()) }         // and now over there
+///     let way = g.gaze_was.mix(g.gaze, p.between).way             // in `draw`: turn the eyes there
+///
+/// What to look at, and how long, is the game's to say. The length of a jump, 25 ms and 2.4 ms for each degree, is from
+/// Lee, Badler and Badler, "Eyes Alive" (SIGGRAPH 2002).
+namespace kit
+
+/// `way`: where they look now, one long. `from`: where the last jump began; `age`: seconds since then; `long`: how long it takes.
+@derive(Copy, Eq, Show)
+pub struct Gaze { pub way: Vec3 = AHEAD, pub from: Vec3 = AHEAD, pub age: f32 = 9.0, pub long: f32 = 0.0 }
+
+/// The fastest that eyes glide after something, radians a second, and how far behind they fall before they jump to it.
+const GLIDE: f32 = 0.6
+const LAGS: f32 = 0.07
+/// So long they rest between two jumps that nobody asked for, seconds.
+const PAUSE: f32 = 0.15
+
+/// Eyes that rest on what lies in the direction `way`.
+pub fn gaze(way: Vec3) -> Gaze { let w = way.unit_or(AHEAD) ; Gaze { way: w, from: w } }
+/// The angle between two directions, radians.
+fn way_off(a: Vec3, b: Vec3) -> f32 { std.f32.atan2(a.cross(b).length(), a.dot(b)) }
+pub fn Gaze.jumps(g: Gaze) -> bool { g.age < g.long }
+/// A jump begins, to wherever `follow` is told next. Gives back how wide it is, radians.
+pub fn Gaze.jump(mut g: Gaze, to: Vec3) -> f32 {
+    let wide = way_off(g.way, to)
+    g.from = g.way
+    g.age = 0.0
+    g.long = 0.025 + 0.1375 * wide
+    wide
+}
+/// One step. `to`: the direction of what they look at, one long; it may move.
+pub fn Gaze.follow(mut g: Gaze, to: Vec3) {
+    if !g.jumps() {
+        let off = way_off(g.way, to)
+        if off > LAGS && g.age > g.long + PAUSE { g.jump(to) } else {
+            g.age = (g.age + STEP).min(9.0)
+            g.way = if off <= GLIDE * STEP { to } else { g.way.mix(to, GLIDE * STEP / off).unit_or(to) }
+            return
+        }
+    }
+    g.age += STEP
+    let k = (g.age / g.long).clamp(0.0, 1.0)
+    g.way = g.from.mix(to, k * k * (3.0 - 2.0 * k)).unit_or(to)
+}
+/// Between the step before (0) and this one (1), for `draw`.
+pub fn Gaze.mix(a: Gaze, b: Gaze, k: f32) -> Gaze { Gaze { way: a.way.mix(b.way, k).unit_or(b.way), from: b.from, age: b.age, long: b.long } }

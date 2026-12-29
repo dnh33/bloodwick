@@ -15,6 +15,8 @@ pub enum Look {
     Smoke
     /// A small soft dot.
     Dust
+    /// A flame with depth, from `at`, its foot, to `tail`, its tip. `p.fire` makes one.
+    Fire
 }
 
 /// One little picture that always faces the camera.
@@ -33,6 +35,9 @@ pub struct Sprite {
     pub fade: f32 = 1.0
     /// Which one of its kind: smoke that looks different each time.
     pub kind: f32 = 0.0
+    /// Only for fire: how far its bed goes to both sides, level, and how wild it burns, 0 to 1.
+    pub bed: Vec3 = Vec3 {}
+    pub wild: f32 = 0.0
 }
 
 @derive(Copy, Eq, Show)
@@ -55,6 +60,40 @@ pub struct Burst {
 
 pub fn Picture.sprite(mut p: Picture, s: Sprite) { p.sprites.push(s) }
 
+/// A fire, from the flame of a candle to a burning hall.
+@derive(Copy, Eq, Show)
+pub struct Fire {
+    /// How long and how deep its bed is and how high it burns, metres.
+    pub wide: f32 = 0.5
+    pub deep: f32 = 0.25
+    pub high: f32 = 0.45
+    /// Which way its bed lies, radians about up: at 0 its width goes from left to right.
+    pub turn: f32 = 0.0
+    /// 0 the still flame of a candle, 1 a wood fire with many tongues.
+    pub wild: f32 = 1.0
+    /// 1 burning, 0 out: it sinks and fades with it. More than 1 leaps up.
+    pub strength: f32 = 1.0
+    pub color: Color = Color { r: 255, g: 176, b: 100 }
+    pub bright: f32 = 3.2
+    /// Where wind or something worse draws its tip, metres.
+    pub leans: Vec3 = Vec3 {}
+}
+
+/// A fire with its foot at `at`. Each `name` burns in its own way. It shines but lights nothing: give it a `p.flame` that throws
+/// the shadows, and a `p.stream` of sparks.
+///
+///     p.fire(g.seed, "hearth", hearth, kit.Fire { wide: 0.6, deep: 0.25, high: 0.5 })
+///     p.flame(hearth.plus(kit.UP.times(0.25)), kit.rgb(0xFF8A48), 7.0, 0.6, 0.09)
+///     p.fire(g.seed, "candle", wick, kit.Fire { wide: 0.014, deep: 0.014, high: 0.045, wild: 0.0 })
+pub fn Picture.fire(mut p: Picture, seed: u64, name: str, at: Vec3, f: Fire) {
+    let k = f.strength.max(0.0)
+    if k <= 0.01 { return }
+    let r = dice(seed, name)
+    let half = ((f.wide - f.deep) * 0.5).max(0.0)
+    let tip = at.plus(UP.times(f.high * (0.25 + 0.75 * k))).plus(f.leans)
+    p.sprites.push(Sprite { look: .Fire, at, tail: tip, size: f.deep.min(f.wide) * (0.6 + 0.4 * k.min(1.5)), color: f.color, bright: f.bright, fade: (k * 1.6).min(1.0), kind: r.unit_f32(), bed: vec3(half * f.turn.cos(), 0.0, -half * f.turn.sin()), wild: f.wild.clamp(0.0, 1.0) })
+}
+
 /// No picture needs more, and a mistake in a count shouldn't stop the game.
 priv const MOST: u32 = 2000
 
@@ -74,9 +113,10 @@ priv fn flying(mut r: std.rand.Rng, at: Vec3, age: f32, b: Burst) -> Option<Spri
     let (size, fade) = match b.look {
         .Spark => (b.size * (1.0 - 0.6 * k), 1.0 - k * k)
         .Smoke => (b.size * (1.0 + 2.5 * k), (k * 8.0).min(1.0) * (1.0 - k))
-        .Dust => (b.size, (1.0 - k) * (k * 6.0).min(1.0))
+        .Dust | .Fire => (b.size, (1.0 - k) * (k * 6.0).min(1.0))
     }
-    .Some(Sprite { look: b.look, at: place, tail: if b.look == .Spark { tail } else { place }, size, color: b.color, bright: b.bright, fade, kind })
+    // a flame stands and doesn't fly: that is `p.fire`
+    .Some(Sprite { look: if b.look == .Fire { .Dust } else { b.look }, at: place, tail: if b.look == .Spark { tail } else { place }, size, color: b.color, bright: b.bright, fade, kind })
 }
 
 /// Everything at once, `age` seconds ago. Nothing before 0 and after its life.

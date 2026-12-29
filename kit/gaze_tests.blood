@@ -1,0 +1,44 @@
+namespace kit
+
+fn turned_aside(degrees: f32) -> Vec3 { let a = degrees * 0.017453292 ; vec3(a.sin(), 0.0, 0.0 - a.cos()) }
+
+test "eyes jump once, in a few steps, and then rest" {
+    for wide in [2.0f32, 8.0, 15.0, 40.0] {
+        let g = gaze(turned_aside(0.0))
+        let to = turned_aside(wide)
+        assert (g.jump(to) - wide * 0.017453292).abs() < 0.001
+        let steps = 0u32
+        for _ in 0..60u32 { g.follow(to) ; if g.jumps() { steps += 1 } }
+        // 25 ms and 2.4 ms a degree, in steps of 16.7 ms
+        assert steps <= ((0.025 + 0.0024 * wide) * 60.0).to_u32()
+        assert way_off(g.way, to) < 0.0001
+        let was = g.way
+        for _ in 0..60u32 { g.follow(to) }
+        assert g.way.far_from(was) < 0.0001
+    }
+}
+test "they glide after what is slow, and catch up in jumps with what is quick" {
+    for (speed, jumping) in [(20.0f32, false), (80.0, true)] {
+        let g = gaze(turned_aside(0.0))
+        let (jumps, most) = (0u32, 0.0f32)
+        for n in 1..61u32 {
+            let was = g.jumps()
+            let to = turned_aside(speed * n.to_f32() * STEP)
+            g.follow(to)
+            if g.jumps() && !was { jumps += 1 }
+            most = most.max(way_off(g.way, to))
+        }
+        assert (jumps > 0) == jumping && jumps < 7
+        assert most < 0.35
+    }
+}
+test "nothing asked of eyes breaks them" {
+    let g = gaze(Vec3 {})
+    for to in [vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, -1.0), vec3(0.0, 1.0, 0.0)] {
+        g.jump(to)
+        for _ in 0..40u32 { g.follow(to) ; assert g.way.is_finite() && near(g.way.length(), 1.0) }
+        assert way_off(g.way, to) < 0.001
+    }
+    let half = gaze(turned_aside(0.0)).mix(gaze(turned_aside(20.0)), 0.5)
+    assert way_off(half.way, turned_aside(10.0)) < 0.001
+}

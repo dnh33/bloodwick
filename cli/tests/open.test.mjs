@@ -209,7 +209,8 @@ test('letters of the game\'s own are there with its first words, and without the
   const g = game(({ write, swap }) => { swap('game/game.blood', '"keys": []}]}', '"keys": []}], "font": "own.ttf"}'); write('assets/own.ttf', narrow()); }), browser = await launch(), o = await start(g);
   // How wide the second line is in the very first picture that has words.
   const watch = () => addEventListener('DOMContentLoaded', () => new MutationObserver((_, me) => { const t = document.querySelectorAll('#words > .text')[1]; if (t) { window.wide = t.offsetWidth; me.disconnect(); } }).observe(document.querySelector('#words'), { childList: true }));
-  const first = async (then) => { const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), said = []; page.on('console', (m) => said.push(m.text())); await page.addInitScript(watch); await then?.(page); await page.goto(o.url); return { page, said, wide: async () => { assert.ok(await until(() => page.evaluate(() => window.wide))); return page.evaluate(() => window.wide); } }; };
+  const first = async (then) => { const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), said = []; page.on('console', (m) => said.push(m.text())); await page.addInitScript(watch); await then?.(page); await page.goto(o.url); return { page, said, wide: async () => { assert.ok(await until(() => page.evaluate(() => window.wide).catch(() => null)));      // it may be loading anew, since a file has changed
+    return page.evaluate(() => window.wide); } }; };
   try {
     let go;
     const own = await first((page) => page.route('**/assets/own.ttf', async (r) => { await new Promise((done) => { go = done; }); await r.continue(); }));
@@ -225,6 +226,30 @@ test('letters of the game\'s own are there with its first words, and without the
     const gone = await first((page) => page.route('**/assets/own.ttf', (r) => r.fulfill({ status: 404 })));
     assert.equal(await gone.wide(), ours);
     assert.ok(gone.said.some((s) => s.includes("assets/own.ttf didn't come")), gone.said.join('\n'));
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+test('a page of the game\'s own shows the words, holds actions, pauses, and can\'t go into one file', async () => {
+  const mine = 'export default async ({ phone }) => (window.mine = { look: { x: 1, y: 1 }, holds: [], phone, live(has) { this.has = Object.keys(has); }, held() { return this.holds; }, show(now) { this.now = now; } });\n';
+  const g = game(({ write }) => write('assets/page/page.js', mine)), browser = await launch(), o = await start(g);
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    await page.goto(o.url);
+    assert.ok(await until(() => page.evaluate(() => window.mine?.now?.texts.length > 0)), 'it is told the words');
+    assert.equal(await page.evaluate(() => document.querySelector('#words').childElementCount), 0, 'the usual page writes none');
+    assert.deepEqual(await page.evaluate(() => [window.mine.phone, window.mine.has]), [false, ['sound', 'resume', 'locked']]);
+    await page.evaluate(() => { window.mine.holds = ['right']; });
+    assert.ok(await until(() => page.evaluate(() => Number(window.mine.now.numbers.x) > 0)), 'an action that it holds');
+    const steps = () => page.evaluate(() => Number(window.mine.now.numbers.steps)), rest = (ms) => new Promise((done) => { setTimeout(done, ms); });
+    await page.evaluate(() => { window.mine.paused = true; });
+    await rest(300);
+    const then = await steps();
+    await rest(500);
+    assert.equal(await steps(), then, 'nothing goes on while it says so');
+    await page.evaluate(() => { window.mine.paused = false; });
+    assert.ok(await until(async () => await steps() > then));
+    const one = await g.orc('publish', '--one-file', '--json');
+    assert.ok(one.code !== 0 && JSON.stringify(one.json).includes('assets/page/page.js'), JSON.stringify(one.json));
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 

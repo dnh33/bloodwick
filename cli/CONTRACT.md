@@ -123,6 +123,25 @@ text CORNER X Y SIZE RRGGBBAA the words, to the end of the line
 - `SIZE` is the height of the line. Colours are sRGB with alpha.
 - The page sets them as plain text, never as HTML.
 
+## A page of the game's own
+
+If the game has `assets/page/page.js`, the usual page leaves the words and signs to it. It is a module whose default export is an async function. It gets `{ tool, canvas, params, phone }`: whether `orc` runs the page, the canvas, what stands in the address, and whether the first pointer is a finger (`?touch=1` and `?touch=0` say it by hand). It gives back an object:
+
+| | |
+|---|---|
+| `show({ numbers, texts, now, width, height })` | Needed. After every picture: the game's numbers, its text and boxes read into objects, milliseconds |
+| `held()` | Needed. The names of the actions that the page holds for the next step, `[]` for none |
+| `look` | Needed. `{ x, y }`: how fast the mouse turns, 1 as usual, below 0 the other way round |
+| `live({ sound, resume, locked })` | Needed. Once, before the first step: the sounds (`sound.loud(0 to 1)`), `resume()` holds the mouse again, `locked()` says whether it is held |
+| `paused`, `still`, `dark` | While true: the game stands still; the sounds do; nothing is drawn, because the page covers it all |
+| `wants()` | While `paused`: true asks for one step, when the page has set something |
+| `touch`, `turned()` | `touch: true` when the page has controls of its own for fingers; `turned()` gives `[across, up]`, how far they turned since the last step, in radians |
+| `comes(part)` | While the files come: 0 to 1 |
+
+Styles, letters and pictures for it lie beside it in `assets/page/`. `texts` come from the player's game, so set them with `textContent`. `orc see` and `orc play` use the page too. `orc publish --one-file` can't take it along yet and says so.
+
+On a phone the page begins on the low level, and a file that also lies in `assets/light/` under the same name comes from there: a lighter model or picture.
+
 ## A game's folder
 
 ```

@@ -3,6 +3,8 @@ namespace plain
 
 /// A part of a model that is one draw: corners as thing.wgsl reads them, 64 bytes each, and the indices.
 struct Piece { material: Option<u64>, glass: bool, corners: std.bytes.Bytes, indices: Vec<u32>, count: u32,
+    /// Its corners are on ribbons as thin as hair, which are drawn by themselves (thin.wgsl).
+    thin: bool = false,
     /// Its poses, one after the other: for each corner where it goes and how its normal turns, as place and normal of a corner.
     poses: Vec<Vec<f32>>,
     /// For each corner three joints as one number and how much each counts. Empty without a skeleton.
@@ -31,7 +33,7 @@ fn too_large(m: model.Model, what: str) -> Option<str> {
     if many > MOST_CORNERS { .Some("$what is too large: it has $many corners, and a graphics card takes ${MOST_CORNERS} at most. Make it simpler: 15,000 triangles are enough for a hero.") } else { .None }
 }
 /// Everything without pictures in one piece, whatever its materials are, and one piece for each material with pictures.
-/// What one looks through is kept apart in the same way.
+/// What one looks through is kept apart in the same way, and what is made of thin ribbons.
 fn pieces(m: model.Model) -> Vec<Piece> {
     let out: Vec<Piece> = []
     // parents come before their children
@@ -46,11 +48,15 @@ fn pieces(m: model.Model) -> Vec<Piece> {
         for part in mesh.primitives {
             let shows: Option<u64> = if part.material is .Some(i) && has_pictures(m, i) { .Some(i) } else { .None }
             let glass = if part.material is .Some(i) { m.materials[i].alpha == .Blend } else { false }
-            let k = out.view_of().find_index { p => p.material == shows && p.glass == glass } ?? out.len()
-            if k == out.len() { out.push(Piece { material: shows, glass, corners: std.bytes.Bytes.new(), indices: [], count: 0, poses: [], skin: [] }) }
             let s = surface(m, part.material)
+            // hair that neither glows nor is of metal: those two places in its corners say how wide a ribbon is
+            let (sides, pairs, turns): (Vec<kit.Vec3>, Vec<u64>, Vec<f32>) = if s.stuff == .Hair && !glass && s.metal == 0.0 && s.shine[0] + s.shine[1] + s.shine[2] == 0.0 { sides_of(mesh, part, place) } else { ([], [], []) }
+            let thin = sides.view_of().find_index({ side => has_side(side) }) is .Some(_)
+            let k = out.view_of().find_index { p => p.material == shows && p.glass == glass && p.thin == thin } ?? out.len()
+            if k == out.len() { out.push(Piece { material: shows, glass, thin, corners: std.bytes.Bytes.new(), indices: [], count: 0, poses: [], skin: [] }) }
             for v in part.first_vertex..part.first_vertex + part.vertex_count {
-                corner(mut out[k].corners, mesh, v, place, s, shows.is_some())
+                let (side, turn) = if sides.is_empty() { (kit.Vec3 {}, 0.0f32) } else { (sides[v - part.first_vertex], turns[v - part.first_vertex]) }
+                corner(mut out[k].corners, mesh, v, place, s, shows.is_some(), side, turn)
                 let at = place.point(model.Vec3 { x: mesh.verts[v * model.VERT_FLOATS], y: mesh.verts[v * model.VERT_FLOATS + 1], z: mesh.verts[v * model.VERT_FLOATS + 2] })
                 out[k].low = kit.vec3(out[k].low.x.min(at.x), out[k].low.y.min(at.y), out[k].low.z.min(at.z))
                 out[k].high = kit.vec3(out[k].high.x.max(at.x), out[k].high.y.max(at.y), out[k].high.z.max(at.z))
@@ -77,7 +83,14 @@ fn pieces(m: model.Model) -> Vec<Piece> {
                     let (x, y, z) = (mesh.morphs[n].positions[v * 3], mesh.morphs[n].positions[v * 3 + 1], mesh.morphs[n].positions[v * 3 + 2])
                     let has = mesh.morphs[n].normals.len() > v * 3 + 2
                     let (a, b, c) = if has { (mesh.morphs[n].normals[v * 3], mesh.morphs[n].normals[v * 3 + 1], mesh.morphs[n].normals[v * 3 + 2]) } else { (0.0f32, 0.0f32, 0.0f32) }
-                    for f in [m[0] * x + m[1] * y + m[2] * z, m[4] * x + m[5] * y + m[6] * z, m[8] * x + m[9] * y + m[10] * z, 0.0, m[0] * a + m[1] * b + m[2] * c, m[4] * a + m[5] * b + m[6] * c, m[8] * a + m[9] * b + m[10] * c, 0.0] { out[k].poses[n].push(f) }
+                    // where a ribbon's side points in this pose
+                    let way = 0.0f32
+                    if !sides.is_empty() && has_side(sides[v - part.first_vertex]) {
+                        let (own, o) = (sides[v - part.first_vertex], (part.first_vertex + pairs[v - part.first_vertex]) * 3)
+                        let d = kit.vec3(x - mesh.morphs[n].positions[o], y - mesh.morphs[n].positions[o + 1], z - mesh.morphs[n].positions[o + 2])
+                        way = packed_way(own.plus(kit.vec3(m[0] * d.x + m[1] * d.y + m[2] * d.z, m[4] * d.x + m[5] * d.y + m[6] * d.z, m[8] * d.x + m[9] * d.y + m[10] * d.z).times(0.5)))
+                    }
+                    for f in [m[0] * x + m[1] * y + m[2] * z, m[4] * x + m[5] * y + m[6] * z, m[8] * x + m[9] * y + m[10] * z, 0.0, m[0] * a + m[1] * b + m[2] * c, m[4] * a + m[5] * b + m[6] * c, m[8] * a + m[9] * b + m[10] * c, way] { out[k].poses[n].push(f) }
                 }
             }
             for n in mesh.morphs.len()..out[k].poses.len() { for _ in 0..part.vertex_count * 8 { out[k].poses[n].push(0.0) } }
@@ -116,10 +129,100 @@ priv fn surface(m: model.Model, material: Option<u64>) -> Surface {
 /// Roughness and what light goes into in one number: thing.wgsl takes them apart. Never quite smooth, or a rounding in the
 /// shader reads the kind before this one.
 fn packed(rough: f32, into: f32) -> f32 { rough.clamp(0.01, 0.999) + 2.0 * into }
-priv fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Affine, s: Surface, shows: bool) {
+/// For ribbons as hair and lashes are made of, two corners side by side at each point along them: from the middle of the
+/// ribbon to each corner. A corner is on one if the shortest edge it has is less than a third of its longest; it gets
+/// nothing otherwise, so that cards and caps stay as they are. With it the number of the corner beside each,
+/// and how far the ribbon's own flat side is turned from the corner's normal, in turns from 0 to 1: brows are lit like the skin under them,
+/// whichever way their hairs lie.
+priv fn sides_of(mesh: model.Mesh, part: model.Primitive, place: model.Affine) -> (Vec<kit.Vec3>, Vec<u64>, Vec<f32>) {
+    let at: Vec<kit.Vec3> = []
+    for v in part.first_vertex..part.first_vertex + part.vertex_count {
+        let p = place.point(model.Vec3 { x: mesh.verts[v * model.VERT_FLOATS], y: mesh.verts[v * model.VERT_FLOATS + 1], z: mesh.verts[v * model.VERT_FLOATS + 2] })
+        at.push(kit.vec3(p.x, p.y, p.z))
+    }
+    let shortest = Vec.filled(at.len(), 1.0e30f32)
+    let longest = Vec.filled(at.len(), 0.0f32)
+    let nearest = Vec.filled(at.len(), 0u64)
+    for t in 0..part.index_count / 3 {
+        for e in 0..3u64 {
+            let a = mesh.indices[part.first_index + t * 3 + e].to_u64() - part.first_vertex
+            let b = mesh.indices[part.first_index + t * 3 + (e + 1) % 3].to_u64() - part.first_vertex
+            let d = at[a].minus(at[b])
+            let long = d.dot(d)
+            // two corners in one place have no way from one to the other
+            if long < 1.0e-12 { continue }
+            for (one, other) in [(a, b), (b, a)] {
+                if long < shortest[one] { shortest[one] = long ; nearest[one] = other }
+                longest[one] = longest[one].max(long)
+            }
+        }
+    }
+    let out: Vec<kit.Vec3> = []
+    for v in 0..at.len() {
+        // lengths squared: a third
+        let thin = shortest[v] * 9.0 < longest[v]
+        out.push(if thin { at[v].minus(at[nearest[v]]).times(0.5) } else { kit.Vec3 {} })
+    }
+    // Where a ribbon's points stand close together its width isn't the shortest way: there it runs as it does beside it. From each
+    // end inwards, so twice. A corner left without a width would be drawn as if its piece covered every pixel it touches.
+    for _ in 0..2 {
+        let beside = Vec.filled(at.len(), kit.Vec3 {})
+        let fits = Vec.filled(at.len(), 0.8f32)
+        let found = false
+        for t in 0..part.index_count / 3 {
+            let c = corners_at(mesh, part, t)
+            for one in c { for other in c { if !has_side(out[one]) && has_side(out[other]) { beside[one] = out[other].unit_or(kit.UP) ; found = true } } }
+        }
+        if !found { break }
+        for t in 0..part.index_count / 3 {
+            let c = corners_at(mesh, part, t)
+            for one in c {
+                if !has_side(beside[one]) { continue }
+                for other in c {
+                    let d = at[one].minus(at[other])
+                    let much = d.dot(beside[one]).abs() / d.length().max(1.0e-6)
+                    if much > fits[one] { fits[one] = much ; nearest[one] = other ; out[one] = d.times(0.5) }
+                }
+            }
+        }
+        // and one that runs out to a point is as good as nothing there
+        for v in 0..at.len() { if has_side(beside[v]) && !has_side(out[v]) { out[v] = beside[v].times(4.0e-6) ; nearest[v] = v } }
+    }
+    let flat_ = Vec.filled(at.len(), kit.Vec3 {})
+    for t in 0..part.index_count / 3 {
+        let c = corners_at(mesh, part, t)
+        let face = at[c[1]].minus(at[c[0]]).cross(at[c[2]].minus(at[c[0]])).times(if is_mirrored(place) { -1.0 } else { 1.0 })
+        for one in c { flat_[one] = flat_[one].plus(face) }
+    }
+    let turns: Vec<f32> = []
+    for v in 0..at.len() {
+        if !has_side(out[v]) { turns.push(0.0) ; continue }
+        let (k, s) = ((part.first_vertex + v) * model.VERT_FLOATS, out[v].unit_or(kit.UP))
+        let n = normal(place, [mesh.verts[k + 3], mesh.verts[k + 4], mesh.verts[k + 5]])
+        let up = n.minus(s.times(n.dot(s))).unit_or(s.cross(kit.UP).unit_or(kit.UP))
+        let part_ = std.f32.atan2(flat_[v].dot(s.cross(up)), flat_[v].dot(up)) / std.f32.TAU
+        turns.push(if part_ < 0.0 { part_ + 1.0 } else { part_ })
+    }
+    (out, nearest, turns)
+}
+/// The three corners of a triangle, counted from the part's first.
+priv fn corners_at(mesh: model.Mesh, part: model.Primitive, t: u64) -> [u64; 3] {
+    let i = part.first_index + t * 3
+    [mesh.indices[i].to_u64() - part.first_vertex, mesh.indices[i + 1].to_u64() - part.first_vertex, mesh.indices[i + 2].to_u64() - part.first_vertex]
+}
+priv fn has_side(side: kit.Vec3) -> bool { side.x != 0.0 || side.y != 0.0 || side.z != 0.0 }
+/// A way as one number, eight bits for each axis: `posed_side` in bend.wgsl reads it. Never 0, which says that there is none.
+priv fn packed_way(v: kit.Vec3) -> f32 {
+    let u = v.unit_or(kit.UP)
+    let part: fn(f32) -> f32 = { x => (x * 127.0 + 127.5).floor() }
+    part(u.x) + part(u.y) * 256.0 + part(u.z) * 65536.0
+}
+/// `side`: from the middle of its ribbon to it, or nothing. A corner with one says so by a normal twice as long, and longer by `turn`.
+priv fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Affine, s: Surface, shows: bool, side: kit.Vec3, turn: f32) {
     let v = k * model.VERT_FLOATS
     let at = place.point(model.Vec3 { x: mesh.verts[v], y: mesh.verts[v + 1], z: mesh.verts[v + 2] })
-    let n = normal(place, [mesh.verts[v + 3], mesh.verts[v + 4], mesh.verts[v + 5]])
+    let thin = has_side(side)
+    let n = normal(place, [mesh.verts[v + 3], mesh.verts[v + 4], mesh.verts[v + 5]]).times(if thin { 2.0 + turn } else { 1.0 })
     let paint: [f32; 3] = if mesh.colors.is_empty() { [1.0, 1.0, 1.0] } else { [mesh.colors[k * 4], mesh.colors[k * 4 + 1], mesh.colors[k * 4 + 2]] }
     // what light goes into is said together with how rough it is; what is loose, in the place of a glow that isn't there
     let into: f32 = match s.stuff { .Skin | .Wax | .Hair | .Eye => s.stuff.code().to_f32(), .Cloth => if shows { s.stuff.code().to_f32() } else { 0.0 }, _ => 0.0 }
@@ -128,7 +231,8 @@ priv fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Af
     let (across, down) = if shows { (mesh.verts[v + 6], mesh.verts[v + 7]) } else { (-1.0 - s.stuff.code().to_f32(), -1.0f32) }
     for x in [
         at.x, at.y, at.z, n.x, n.y, n.z, across, down,
-        s.color[0] * paint[0], s.color[1] * paint[1], s.color[2] * paint[2], packed(s.rough, into), if loose > 0.0 { -loose } else { s.shine[0] }, s.shine[1], s.shine[2], s.metal,
+        s.color[0] * paint[0], s.color[1] * paint[1], s.color[2] * paint[2], packed(s.rough, into), if loose > 0.0 { -loose } else { s.shine[0] },
+        if thin { side.x } else { s.shine[1] }, if thin { side.y } else { s.shine[2] }, if thin { side.z } else { s.metal },
     ] { b.push_u32_le(x.to_bits()) }
 }
 /// A normal is stretched the other way round than a place: across the two other sides.

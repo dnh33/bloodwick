@@ -81,23 +81,27 @@ export class Sounds {
       if (this.user?.hasBeenActive === false) return;
       if (!this.ctx && this.Context) {
         const ctx = new this.Context({ latencyHint: 'interactive' }), end = ctx.createDynamicsCompressor(), out = ctx.createGain();
-        out.gain.value = this.off ? 0 : 0.9;
+        out.gain.value = this.off ? 0 : 0.9 * (this.volume ?? 1);
         // Quiet things stay as they are, and many loud ones together don't clip.
         for (const [k, v] of Object.entries({ threshold: -9, knee: 6, ratio: 12, attack: 0.003, release: 0.18 })) end[k].value = v;
         out.connect(end);
         end.connect(ctx.destination);
         Object.assign(this, { ctx, out });
       }
-      if (this.ctx && this.ctx.state !== 'running' && !this.page?.hidden) this.ctx.resume()?.catch?.(() => {});
+      if (this.ctx && this.ctx.state !== 'running' && !this.page?.hidden && !this.resting) this.ctx.resume()?.catch?.(() => {});
     });
   }
-  sleep(hidden) { this.safe(() => { if (this.ctx) (hidden ? this.ctx.suspend() : this.ctx.resume())?.catch?.(() => {}); }); }
+  /** The game's page lets everything stand still, or go on in the middle of the sound. */
+  rest(on) { if (this.resting === on) return; this.resting = on; this.sleep(!!this.page?.hidden); }
+  sleep(hidden) { this.safe(() => { if (this.ctx) (hidden || this.resting ? this.ctx.suspend() : this.ctx.resume())?.catch?.(() => {}); }); }
   mute(off = !this.off) {
     this.off = off;
     this.safe(() => this.store?.setItem('orc sound', off ? 'off' : 'on'));
-    this.safe(() => this.out?.gain.setTargetAtTime(off ? 0 : 0.9, this.ctx.currentTime, SOFT));
+    this.safe(() => this.out?.gain.setTargetAtTime(off ? 0 : 0.9 * (this.volume ?? 1), this.ctx.currentTime, SOFT));
     return off;
   }
+  /** How loud everything is, 0 to 1, for a page with a setting for it. */
+  loud(volume) { this.volume = volume; if (!this.off) this.safe(() => this.out?.gain.setTargetAtTime(0.9 * volume, this.ctx.currentTime, SOFT)); }
   buffer(name) {
     const had = this.buffers.get(name), made = this.ready.get(name);
     if (had || !made) return had;

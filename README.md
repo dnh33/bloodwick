@@ -84,7 +84,8 @@ Compared with the original as of its commit [3916e9b](https://github.com/TheOrcD
 | `shape`, `blinks` | Whole figures (`p.actor`) have faces: an expression, a mouth that follows a voice, eyes that blink by themselves |
 | `kit.spring` | A head, a hand or a camera follows its goal with weight, and never jumps |
 | Clear in motion | Figures, changing faces and swaying cloth keep their edges while they move, where they smeared before |
-| `skin`, `wax`, `hair` | In a material's name: light goes into skin and wax, and runs along strands of hair |
+| `skin`, `wax`, `hair` | In a material's name: light goes into skin and wax, and runs along strands of hair. Ribbons as thin as hair don't shimmer |
+| `eyeball`, `kit.gaze` | An eye with depth, a wet film and the shade of its lids, that holds and jumps as a living one does |
 
 The original's own [figure package](figure/README.md) can turn joints and change faces too, for a game that brings its own drawing. Here the kit does it, with its light and shadows.
 
@@ -93,6 +94,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | | |
 |---|---|
 | `p.flame` | Lamps that throw shadows, three at once on high and four at most |
+| `p.fire` | A flame with depth, from a candle to a hall that burns. A polished floor shows it too |
 | `p.closeup` | Fine shadows on one place, such as a face or a hand |
 | `unseen`, `p.shades` | The shadow of somebody who isn't seen, such as the player's own body, on every level |
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
@@ -123,6 +125,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | Models | A picture that several models share is loaded once, and many large pictures no longer end a game while it loads |
 | Drawing | Large meshes are drawn in patches, and what the camera can't see is left out |
 | `orc check` | Also reads the shaders for maths that an iPhone may work out differently |
+| A page of its own | A game can bring its own page for words, menus, pause and touch, and lighter files for phones |
 | P and F9 | How fast a game runs, and what each part of a picture costs on your computer |
 
 ## Where it is going
