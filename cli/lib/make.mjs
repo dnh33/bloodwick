@@ -31,6 +31,20 @@ export const isOurs = (file) => { try { return readGlb(fs.readFileSync(file)).js
 // a part's name comes from the script: only what one can read of it goes to the terminal
 const plainly = (text) => String(text).replace(/[^\P{C}\n]/gu, ' ');
 
+/** Stops if the model of this name isn't one that orc make may write: a link that leads elsewhere, or somebody else's file. */
+export function mayMake(game, name) {
+  const target = path.join(game, 'assets', `${name}.glb`);
+  for (const f of ['.orc', '.orc/see', `.orc/see/model-${name}.png`, 'assets', `assets/${name}.glb`]) if (kindOf(path.join(game, f))?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'orc make writes only inside the game. Put a real folder or file there.', f);
+  if (kindOf(target) && !(kindOf(target).isFile() && isOurs(target))) throw stopped(`assets/${name}.glb is there already, and orc make didn't make it`, 'It writes only over its own models. Give the script another name, or move that file elsewhere.', `assets/${name}.glb`);
+}
+/** Writes a file of the game whole or not at all. */
+export function write(game, name, bytes) {
+  const to = path.join(game, name), fresh = path.join(game, '.orc', `make-${path.basename(name)}`);
+  for (const f of ['.orc', path.dirname(name)]) fs.mkdirSync(path.join(game, f), { recursive: true });
+  try { removeFile(fresh); fs.writeFileSync(fresh, bytes); move(fresh, to); } finally { removeFile(fresh); }
+  return to;
+}
+
 export async function make(argv) {
   const { named, plain } = options(argv, { draft: false, size: true, triangles: true }), game = findGame(), [name] = plain;
   const there = filesIn(path.join(game, 'models')).filter((f) => /^[a-z][a-z0-9_-]*\.py$/.test(f)).map((f) => f.slice(0, -3));
@@ -41,11 +55,7 @@ export async function make(argv) {
   const triangles = named.triangles === undefined ? 0 : whole('triangles', 400, 50000, 9000), size = whole('size', 256, 2048, named.draft ? 512 : 1024);
 
   // refused before anything is made: what orc would have to follow, or write over
-  const target = path.join(game, 'assets', `${name}.glb`), fresh = path.join(game, '.orc', `make-${name}.glb`), own = () => {
-    for (const f of ['.orc', '.orc/see', `.orc/see/model-${name}.png`, 'assets', `assets/${name}.glb`]) if (kindOf(path.join(game, f))?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'orc make writes only inside the game. Put a real folder or file there.', f);
-    if (kindOf(target) && !(kindOf(target).isFile() && isOurs(target))) throw stopped(`assets/${name}.glb is there already, and orc make didn't make it`, 'It writes only over its own models. Give the script another name, or move that file elsewhere.', `assets/${name}.glb`);
-  };
-  own();
+  const own = () => mayMake(game, name); own();
   const where = `models/${name}.py`, code = fs.readFileSync(path.join(game, where), 'utf8'), from = performance.now();
   const made = await inLine(game, 'orc make', () => makeModel(code, { name, size, triangles, draft: !!named.draft }));
   const said = (made.said ?? []).map((l) => plainly(l)), heard = said.map((l) => `it says: ${l}`);
@@ -53,9 +63,8 @@ export async function make(argv) {
     const problems = made.wrong.map(({ text, line, inside, held }) => { const at = line && code.split('\n')[line - 1]?.trim(); return { where: line ? `${where}:${line}` : where, what: `${plainly(text)}${inside ? `, in ${inside}()` : ''}`, fix: `${at ? `The line is: ${plainly(at)}. ` : ''}${held ? `There, ${plainly(held)}. ` : ''}engine/docs/models.md says what each word of the kit takes.` }; });
     return { verdict: 'fail', lines: heard, ...(said.length && { said }), problems };
   }
-  own();      // once more, for making it took a while; and whole or not at all
-  for (const f of ['assets', '.orc']) fs.mkdirSync(path.join(game, f), { recursive: true });
-  try { removeFile(fresh); fs.writeFileSync(fresh, made.bytes); move(fresh, target); } finally { removeFile(fresh); }
+  own();      // once more, for making it took a while
+  const target = write(game, `assets/${name}.glb`, made.bytes);
   tell(`made assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
   const names = (list) => `${list.slice(0, 6).map(plainly).join(', ')}${list.length > 6 ? ` and ${list.length - 6} more` : ''}`;
   const lines = [...heard, `${made.parts} parts of ${made.fine} triangles, made into ${made.triangles}, ${Math.round(made.bytes.length / 1000)} kB`,

@@ -80,7 +80,7 @@ fn Picture.mend_figures(mut p: Picture) -> str {
     p.held.retain { h => odd_held(h).is_empty() }
     for b in p.borne {
         let by = odd_actor(b.by)
-        if odd_lamp(b.lamp) { complain(mut why, "The lamp at \"${b.joint}\" of a figure stands at ${say(b.lamp.at)} from it, reaches ${b.lamp.reach} metres and is ${b.lamp.bright} bright. $WHY") }
+        if odd_lamp(b.lamp) { complain(mut why, "The lamp at \"${b.joint}\" of a figure stands at ${say(b.lamp.at)} from it, reaches ${b.lamp.reach} metres, is ${b.lamp.bright} bright and has a `clear` of ${b.lamp.clear}. $WHY") }
         else if !by.is_empty() { complain(mut why, "The lamp at \"${b.joint}\" is carried by a figure that $by. $WHY") }
     }
     p.borne.retain { b => !odd_lamp(b.lamp) && odd_actor(b.by).is_empty() }
@@ -113,7 +113,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     if bad > 0 { p.things.retain { t => odd_thing(t).is_empty() } }
     for i in 0..p.lamps.len() {
         let l = p.lamps[i]
-        if odd_lamp(l) { complain(mut why, "Lamp $i in the picture stands at ${say(l.at)}, reaches ${l.reach} metres and is ${l.bright} bright. $WHY") }
+        if odd_lamp(l) { complain(mut why, "Lamp $i in the picture stands at ${say(l.at)}, reaches ${l.reach} metres, is ${l.bright} bright and has a `clear` of ${l.clear}. $WHY") }
     }
     p.lamps.retain { l => !odd_lamp(l) }
     for s in p.sprites {
@@ -122,7 +122,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     p.sprites.retain { s => !odd_sprite(s) }
     for i in 0..p.signs.len() {
         let s = p.signs[i]
-        if odd_sign(s) { complain(mut why, "Sign $i in the picture stands at ${say(s.at)}, is ${s.wide} by ${s.high} m, size ${s.size} and glow ${s.glow}. $WHY") }
+        if odd_sign(s) { complain(mut why, "Sign $i in the picture stands at ${say(s.at)}, is turned by ${s.turn.x}, ${s.turn.y}, ${s.turn.z}, ${s.turn.w}, is ${s.wide} by ${s.high} m, size ${s.size} and glow ${s.glow}. $WHY") }
     }
     p.signs.retain { s => !odd_sign(s) }
     for l in p.lines {
