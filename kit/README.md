@@ -25,6 +25,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)` |
 | `spring.blood` | Numbers and places that follow a goal with weight, never with a jump | `g.lean.follow(goal, 0.06)` |
 | `liquid.blood` | A surface that ripples and gives way: a basin, a dark wall | `g.pool.push(x, z, 0.1, 1.2)`, `g.pool.step()`, `p.liquid(g.pool, thing)` |
+| `scene.blood` | A short scene told in shots, like a film: cuts, lenses, cues on time, and a skip | `g.scene.step(i.pressed(SKIP))`, `p.camera = g.scene.seen(shots, p.camera, p.between)` |
 | `lessons.blood` | A quick tutorial: each thing done once, in the game itself, with progress, skipping and help for whoever is stuck | `g.lessons.step(done, i.pressed(SKIP))`, `g.lessons.show(mut p.words, "Jump the gap", "Space", "Enter skips")` |
 | `values.blood` | What a page around the game may set while it runs: sliders, choices, colours | `.number("door_width", 0.6, 1.8, 0.78)` in `about`, `g.door = v.number(DOOR)` in `set_from` |
 | `sound.blood`, `tone.blood` | What is heard: once, or for as long as a step says it | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
