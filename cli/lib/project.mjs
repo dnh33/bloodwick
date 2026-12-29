@@ -67,6 +67,8 @@ function causesFirst(problems) {
   return [...form, ...rest].map(({ after, ...p }) => (after ? { ...p, fix: `${p.fix.replace(/[.]$/, '')}. Then check again before you mend anything below: ${after === 1 ? 'a name that is' : `${after} names that are`} said to be missing there may only follow from this` } : p));
 }
 
+const DEPTH_FIX = 'Split long fluent chains (such as kit.about(..).model(..)) every ~50-80 calls: `let a = kit.about(..).model(..)` then `a = a.model(..)`. Positional .Model(n) and .Own(n) indices stay the same.';
+
 /** Blood's messages in our form. They come as text: `[stage] rejected code: what (file) at file:line:column`, then the
  *  line of the program and sometimes help. */
 export function fromBlood(game, r) {
@@ -77,11 +79,15 @@ export function fromBlood(game, r) {
     const at = / at ([^\s:]+):(\d+):\d+/.exec(head) ?? /--> ([^\s:]+):(\d+)/.exec(d);
     const what = (m?.[2] ?? head).replace(/ at [^\s:]+:\d+:\d+.*$/, '').replace(/ \([\w.:/]+\)$/, '');
     const help = more.filter((l) => /^\s*=?\s*(help|hint|fix|note)\b/i.test(l)).map((l) => l.trim().replace(/^=\s*/, ''));
-    const fix = [...help, fixFor(m?.[1])].filter(Boolean).join('. ');
+    const depth = /nesting exceeds maximum resolve depth/i.test(d) ? DEPTH_FIX : null;
+    const fix = [...help, depth ?? fixFor(m?.[1])].filter(Boolean).join('. ');
     const near = more.map((l) => /^\s*\d+\s*\|\s?(.*)$/.exec(l)?.[1]?.trim()).find(Boolean);
     return { ...(at && { where: `${short(game, at[1])}:${at[2]}` }), what: `${what}${near ? `, in: ${near}` : ''}`, ...(m && { code: m[1] }), fix: fix ? fix[0].toUpperCase() + fix.slice(1) : 'Read the message; `orc blood guide traps` explains the common ones.' };
   });
-  if (!problems.length && r.code !== 0) problems.push({ what: `Blood stopped: ${(said || r.err || r.out).trim().split('\n').slice(-6).join('\n').slice(0, 1200)}`, fix: 'Read its message. If it speaks of a missing tool, run: orc doctor' });
+  if (!problems.length && r.code !== 0) {
+    const tail = (said || r.err || r.out).trim().split('\n').slice(-6).join('\n').slice(0, 1200);
+    problems.push({ what: `Blood stopped: ${tail}`, fix: /nesting exceeds maximum resolve depth/i.test(tail) ? DEPTH_FIX : 'Read its message. If it speaks of a missing tool, run: orc doctor' });
+  }
   return causesFirst(problems);
 }
 

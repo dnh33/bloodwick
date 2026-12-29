@@ -170,3 +170,15 @@ test('what is wrong with the picture of one single step is found, also when that
     assert.ok(b.code === 1 && says(b.json, /long\.play/, /orc_words wrote a line that can't be read/), JSON.stringify(b.json.problems));
   } finally { told.end(); unreadable.end(); first.end(); }
 });
+
+test('a 25th action fails orc play naming action #25 instead of a generic assert', async () => {
+  const extra = [...Array.from({ length: 17 }, (_, i) => `{"name": "aux${i}", "keys": []}`), '{"name": "aux18", "keys": []}'].join(', ');
+  const h = game(({ swap }) => swap('game/game.blood', '{"name": "peek", "keys": []}]}', `{"name": "peek", "keys": []}, ${extra}]}`));
+  try {
+    const { code, json } = await h.orc('play', 'win', '--json');
+    assert.equal(code, 1);
+    const p = says(json, /win\.play/, /25 actions.*24.*#25.*"aux18"/);
+    assert.ok(p && /24/.test(p.fix), JSON.stringify(json.problems));
+    assert.doesNotMatch(JSON.stringify(json.problems), /assert was not true/);
+  } finally { h.end(); }
+});

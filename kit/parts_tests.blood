@@ -90,10 +90,24 @@ impl Game for Tiny {
 test "a game tells its actions" {
     assert Tiny.about().json() == r#"{"name":"Tiny \"one\"","mouse":"look","actions":[{"name":"go","keys":["KeyW","ArrowUp"]},{"name":"jump","keys":["Space"]}]}"#
 }
+test "a 25th action serializes cleanly so the host can name it" {
+    let a = about("Many")
+    for i in 0..24u32 { a = a.action("a$i", []) }
+    a = a.action("aux18", [])
+    let text = a.json()
+    assert text.contains(r#""name":"a0""#) && text.contains(r#""name":"aux18""#)
+}
 test "what a game asks for beside them comes last, and only when it asks" {
     assert about("A").mouse(.Point).json() == r#"{"name":"A","mouse":"point","actions":[]}"#
     assert about("A").font("a/b.ttf").json() == r#"{"name":"A","mouse":"none","actions":[],"font":"a/b.ttf"}"#
     assert about("A").own_font().is_none() && about("A").font("b.ttf").own_font() == .Some("b.ttf")
+}
+test "split chains and add_models keep the same positional model indices" {
+    let split = about("A").model("a.glb").model("b.glb")
+    split = split.model("c.glb").model("d.glb")
+    let bulk = about("A").add_models(["a.glb", "b.glb"]).add_models(["c.glb", "d.glb"])
+    assert split.models() == ["a.glb", "b.glb", "c.glb", "d.glb"]
+    assert bulk.models() == split.models()
 }
 /// Has letters of its own, and nothing else.
 struct Lettered {}

@@ -300,6 +300,13 @@ impl Others for Cast {
         if many > o.room { o.widen(many * 2, mut p) }
         if anew { o.group(mut p) }
         if many == 0 { return }
+        // what the polished floor needs of them, now: no shader can be made in a pass
+        if p.uses.polish && !o.polished {
+            o.polished = true
+            p.out.shader(FIGURE_POLISH_SHADER, above_the_floor(for_level(figure_text(), p.level)))
+            p.out.pipeline(FIGURE_POLISH_PIPELINE, render.Pipeline { shader: FIGURE_POLISH_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: o.slots(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
+            p.out.group(FIGURE_POLISH_GROUP, FIGURE_LAYOUT, [(.Uniform, POLISH_FRAME), (.Storage, o.crew.joints()), (.Storage, LOOKS)])
+        }
         let b = std.bytes.Bytes.with_capacity(o.looks.len() * 4)
         for x in o.looks { b.push_u32_le(x.to_bits()) }
         p.out.write_buffer(LOOKS, 0, b.view_of())
@@ -309,12 +316,6 @@ impl Others for Cast {
     fn form(o: Self, mut p: Painter) { o.draw(1, false, .None, mut p) }
     fn light(o: Self, mut p: Painter) { o.draw(0, false, .None, mut p) }
     fn mirror(mut o: Self, mut p: Painter) {
-        if !o.polished {
-            o.polished = true
-            p.out.shader(FIGURE_POLISH_SHADER, above_the_floor(for_level(figure_text(), p.level)))
-            p.out.pipeline(FIGURE_POLISH_PIPELINE, render.Pipeline { shader: FIGURE_POLISH_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: o.slots(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
-            p.out.group(FIGURE_POLISH_GROUP, FIGURE_LAYOUT, [(.Uniform, POLISH_FRAME), (.Storage, o.crew.joints()), (.Storage, LOOKS)])
-        }
         o.draw(FIGURE_POLISH_PIPELINE - FIGURE_PIPELINES, false, .None, mut p)
     }
 }

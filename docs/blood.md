@@ -387,3 +387,18 @@ pub fn drain_ticks(steps: u64, fuel: u64) -> u64 {
     }
 }
 ```
+
+### 17. Split long fluent chains (expression nesting depth)
+
+Chaining 150-200+ builder calls in one expression (such as `.model(...)` and `.sound_file(...)` on `kit.about(...)`) hits Blood 0.0.23's expression nesting ceiling (`nesting exceeds maximum resolve depth`). Split the chain every ~50-80 calls by binding and reassigning a `let` variable (or pass a slice to `.add_models([...])`). Positional `.Model(n)` and `.Own(n)` indices stay the same.
+
+Write:
+```blood ok
+pub struct Bag { items: Vec<str> }
+pub fn Bag.add(move b: Bag, item: str) -> Bag { b.items.push(item.clone()); b }
+pub fn build_bag() -> Bag {
+    let b = Bag { items: [] }.add("a.glb").add("b.glb")
+    b = b.add("c.glb").add("d.glb")
+    b
+}
+```

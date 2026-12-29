@@ -87,8 +87,15 @@ pub fn About.font(move a: About, file: str) -> About { a.font = file.clone() ; a
 /// That file. None: the words are set in the kit's own letters, and only then does the kit know how wide one is.
 pub fn About.own_font(a: About) -> Option<str> { if a.font.is_empty() { .None } else { .Some(a.font.clone()) } }
 /// A model of the game's own: a .glb file below `assets/`. The first is `.Model(0)`. What a file has to be like stands in
-/// README.md.
+/// README.md. With many models or sounds, split the chain every ~50-80 calls (`let a = kit.about(..).model(..)` then
+/// `a = a.model(..)`) or use `.add_models([..])` so Blood stays under its expression nesting limit; `.Model(n)` and `.Own(n)`
+/// indices stay the same.
 pub fn About.model(move a: About, file: str) -> About { a.models.push(file.clone()) ; a }
+/// Adds several `.glb` models in one call, in order: the same as chaining `.model(..)` for each, without deep nesting.
+pub fn About.add_models(move a: About, files: [str]) -> About {
+    for f in files { a.models.push(f.clone()) }
+    a
+}
 pub fn About.models(a: About) -> Vec<str> { a.models.clone() }
 /// A sound of the game's own, made from one of the kit's: `.sound("gate", kit.Tone { like: .Pass, pitch: 1.2 })`. The first is
 /// `.Own(0)`. Its name is for plays and tools: small letters, digits, _ and -, beginning with a letter.
@@ -171,7 +178,6 @@ fn About.own_sounds(a: About) -> Vec<(str, bool, bool)> { [(s.0.clone(), s.1.goe
 /// `const JUMP: u32 = 0`. A name begins with a small letter, has only small letters, digits, _ and -, and comes once;
 /// the page refuses others. `keys` are the browser's names (`KeyW`, `Space`, `ArrowUp`), or `Mouse0`, `Mouse1`, `Mouse2`.
 pub fn About.action(move a: About, name: str, keys: [str]) -> About {
-    assert a.actions.len() < 24
     a.actions.push((name.clone(), [k.clone() for k in keys]))
     a
 }

@@ -153,6 +153,27 @@ const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 /** So many bytes of finished jobs may wait in a game for its next picture. */
 export const WAITING = 96e6;
 
+/** What a game says of itself in orc_about, without the values that a page may set: { name, mouse, actions, font? }. */
+export function readAbout(instance) {
+  const text = instance.text('orc_about');
+  let a;
+  try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
+  const good = a && typeof a === 'object' && typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse)
+    && Array.isArray(a.actions) && a.actions.every((x) => typeof x?.name === 'string' && Array.isArray(x.keys));
+  if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys.');
+  if (a.actions.length > 24) {
+    const more = a.actions.length - 25;
+    throw new GameError(`the game has ${a.actions.length} actions, and at most 24 are allowed; action #25 is ${JSON.stringify(a.actions[24].name)}${more ? ` (and ${more} more)` : ''}`, 'Keep at most 24 actions in about(): share one action between keys, or remove the extra ones.');
+  }
+  const seen = new Set();
+  for (const { name } of a.actions) {
+    if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`an action is called ${JSON.stringify(name)}`, 'An action name begins with a small letter and has only small letters, digits, _ and -.');
+    if (seen.has(name)) throw new GameError(`two actions are called ${JSON.stringify(name)}`, 'Give each action in about() a name of its own.');
+    seen.add(name);
+  }
+  if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
+  return a;
+}
 /** A running game. */
 export class Game {
   constructor(module, { seed = 1n, level = 1 } = {}) {
@@ -175,21 +196,14 @@ export class Game {
     this.unheard = new Map();
   }
   readAbout() {
-    const text = this.i.text('orc_about');
-    let a;
-    try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
-    const names = Array.isArray(a.actions) ? a.actions.map((x) => x?.name) : [];
-    const good = typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse) && Array.isArray(a.actions) && a.actions.length <= 24
-      && a.actions.every((x) => /^[a-z][a-z0-9_-]*$/.test(x?.name ?? '') && Array.isArray(x.keys)) && new Set(names).size === names.length;
-    if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys.');
-    if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
-    const { list, pages, wrong } = readValues(a);
+    const about = readAbout(this.i);
+    const { list, pages, wrong } = readValues(about);
     if (wrong) throw new GameError(wrong.what, wrong.fix);
     if (list.length && !this.i.has('orc_set')) throw new GameError('the game names values that a page may set, and does not export orc_set', 'Add it to game/web.blood, or take the whole file from a game that `orc new` just made.');
     /** What a page may set, and the sites that may do it from outside. */
     this.values = list;
     this.pages = pages;
-    return a;
+    return about;
   }
   /** The bits for some action names. Throws with the names there are. */
   held(names) {

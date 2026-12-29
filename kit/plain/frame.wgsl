@@ -61,7 +61,7 @@ struct Frame {
   // the shadows of what nobody sees, four for each: its flame and how deep it is (0 none); which way, and how large the flame is; its
   // right, and how wide it sees; how near it begins, how far round the eye nothing gets darker, and which layer is its
   shades: array<vec4f, 8>,
-  // how dark the small shadows are where things touch, and whether shine is calmed and made whole (1)
+  // how dark the small shadows are where things touch, whether shine is calmed and made whole (1), and how wet the polished floor is
   finer: vec4f,
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
