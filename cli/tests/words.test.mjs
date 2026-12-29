@@ -35,6 +35,26 @@ test('a play: an until that never comes true fails and ends it', () => {
   assert.deepEqual(p.judged.map((j) => [j.ok, j.got]), [[false, 'playing']]);
 });
 
+test('a play: see checkpoints take zero steps and record exact reached steps', () => {
+  const text = 'see start\nhold right 2\nsee mid\nuntil state = won within 20 hold right\nsee won\nsee at 0s zero\nsee at 3\nexpect state = won\n';
+  const play = readPlay(text);
+  assert.deepEqual(play.wrong, []);
+  assert.equal(longest(play), 22, 'see directives add 0 steps to longest()');
+  const { g, p } = run(text);
+  assert.equal(g.steps, 5);
+  assert.deepEqual(p.sees, [
+    { line: 1, step: 0, label: 'start' },
+    { line: 3, step: 2, label: 'mid' },
+    { line: 5, step: 5, label: 'won' },
+    { line: 6, step: 0, label: 'zero', at: true },
+    { line: 7, step: 3, at: true },
+  ]);
+  const failed = run('until state = won within 2\nsee never\n');
+  assert.deepEqual(failed.p.sees, [], 'see after a failed until is not reached');
+  const bad = readPlay('see at\nsee at nope\nsee two words\nsee at 10 two words\nsee bad/label\n');
+  assert.deepEqual(bad.wrong.map((w) => w.line), [1, 2, 3, 4, 5]);
+});
+
 test('a play: each line that can\'t be read says its number and what to write', () => {
   const { wrong } = readPlay('hold right\nexpect score\njump 3\nuntil x > 3\nwait 5 look 3\nexpect state > won\nwait 1\nseed 3\nhold right 10 hold left\nwait 3 look 1 2 look 3 4\n');
   assert.deepEqual(wrong.map((w) => w.line), [1, 2, 3, 4, 5, 6, 8, 9, 10]);

@@ -101,12 +101,12 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     }[why] ?? { what: `the game says that something is wrong with it in step ${step}: ${why}`, fix: 'Look for that word in the code that writes orc_heard.' }) });
     const judged = player.judged;
     for (const j of judged) if (!j.ok) problems.push({ where: at(j.line), what: `${j.said}: it is ${j.got} after ${j.step} steps (${clock(j.step)})`, fix: j.said.startsWith('until') ? 'Watch the numbers on the way with --watch, or look with: orc see. What comes after this line was not played.' : 'Either the game is wrong or the play expects the wrong thing. Look with: orc see' });
-    return done(judged.length || auto ? 'pass' : 'void', { judged, numbers, memory: { began, ended: one.memory() } });
+    return done(judged.length || auto ? 'pass' : 'void', { judged, sees: player.sees, numbers, memory: { began, ended: one.memory() } });
   } catch (e) {
     if (!isGameError(e)) throw e;
     const line = e.line ?? player?.play.orders[player.order]?.line, held = input && one ? one.about.actions.filter((_, k) => input.held & (1 << k)).map((a) => a.name).join('+') : '';
     problems.push(asProblem({ message: `${e.message}${e.kind === 'trap' ? ` (step ${one?.steps ?? 0}${held ? `, with ${held} held` : ''})` : ''}`, fix: e.fix }, at(line)));
-    return done('fail', { judged: player?.judged ?? [], numbers: null });
+    return done('fail', { judged: player?.judged ?? [], sees: player?.sees ?? [], numbers: null });
   }
 }
 

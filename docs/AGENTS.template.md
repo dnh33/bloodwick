@@ -45,6 +45,7 @@ orc blood show NAME                      # inspect a symbol's docs, signature, o
 wait 1s
 until state = won within 60s hold thrust
 expect score >= 3
+see won                                  # optional render checkpoint during orc check (also: see at 10s mid)
 ```
 
 ## Make the starter your own

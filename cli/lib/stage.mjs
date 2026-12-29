@@ -96,6 +96,12 @@ export class Stage {
       return null;
     }
   }
+  /** Begins a fresh play in this same page, clearing GPU objects, words and previous problems. */
+  async reset(play) {
+    this.found.length = 0;
+    this.stands = true;
+    return this.do('again', { ...play, fresh: true });
+  }
   async problems() {
     const own = this.stands === undefined ? [] : await this.ask(() => window.orc.then((x) => x.problems)).catch(() => []);
     // A shader with a mistake makes everything that uses it invalid: the mistake alone is what to mend.

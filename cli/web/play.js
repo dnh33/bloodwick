@@ -12,6 +12,8 @@
 //     until state = won within 60s hold thrust     plays on until it is true; a fail when it never is
 //     expect score >= 3                            is it true now?
 //     expect sound.pass >= 3                       how often a sound was begun so far
+//     see [LABEL]                                  render checkpoint at this step during orc check
+//     see at TIME [LABEL]                          render checkpoint at TIME during orc check
 import { GameError, STEPS } from './game.js';
 
 const OPS = { '=': (a, b) => a === b, '!=': (a, b) => a !== b, '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b };
@@ -97,7 +99,25 @@ export function readPlay(text) {
         if (bad) return no(`can't read "${said}"`, bad);
         break;
       }
-      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, hold, wait, tap, set, until and expect.');
+      case 'see': {
+        const labelOk = (s) => /^[A-Za-z0-9._-]+$/.test(s);
+        if (w.length === 1) break;
+        if (w[1] === 'at') {
+          if (w.length < 3) return no('it does not say when to look', `Write: see at TIME [LABEL]. ${time}`);
+          const at = /^0+(\.0+)?s?$/.test(w[2]) ? 0 : steps(w[2]);
+          if (at === null) return no(`"${w[2]}" is no time`, time);
+          if (w.length > 4) return no('a see label is one word', 'Write: see at TIME [LABEL].');
+          if (w[3] !== undefined && !labelOk(w[3])) return no(`"${w[3]}" is no label`, 'Use letters, digits, ., _ or - for a see label.');
+          order.at = at;
+          if (w[3] !== undefined) order.label = w[3];
+          break;
+        }
+        if (w.length > 2) return no('a see label is one word', 'Write: see [LABEL] or see at TIME [LABEL].');
+        if (!labelOk(w[1])) return no(`"${w[1]}" is no label`, 'Use letters, digits, ., _ or - for a see label.');
+        order.label = w[1];
+        break;
+      }
+      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, hold, wait, tap, set, until, expect and see.');
     }
     play.orders.push(order);
   });
@@ -114,6 +134,7 @@ export class Player {
     this.games = [game, ...beside];
     this.play = play;
     this.judged = [];
+    this.sees = [];
     this.point = [0, 0];
     this.order = 0;
     this.gone = 0;       // steps of this order that are done
@@ -133,6 +154,10 @@ export class Player {
   input() {
     for (; !this.stopped && this.order < this.play.orders.length; this.order++, this.gone = 0) {
       const o = this.play.orders[this.order], now = () => this.game.told();
+      if (o.kind === 'see') {
+        this.sees.push({ line: o.line, step: o.at ?? this.game.steps, ...(o.label && { label: o.label }), ...(o.at !== undefined && { at: true }) });
+        continue;
+      }
       if (o.kind === 'expect' || o.kind === 'until') {
         const numbers = now(), ok = this.judge(o, numbers), late = o.kind === 'until' && !ok && this.gone >= o.steps;
         if (o.kind === 'expect' || ok || late) this.judged.push({ line: o.line, said: o.said, ok, got: numbers[o.name], step: this.game.steps });
@@ -169,7 +194,7 @@ export class Player {
 }
 
 /** How many steps a play has, if every `until` takes its whole time. */
-export const longest = (play) => play.orders.reduce((n, o) => n + (o.kind === 'expect' || o.kind === 'set' ? 0 : o.kind === 'tap' ? 2 : o.steps), 0);
+export const longest = (play) => play.orders.reduce((n, o) => n + (o.kind === 'expect' || o.kind === 'set' || o.kind === 'see' ? 0 : o.kind === 'tap' ? 2 : o.steps), 0);
 
 /** Steps that were taken, as a play that does the same. `inputs`: what each step got. */
 export function writePlay(game, inputs, { seed, level, title, last }) {
