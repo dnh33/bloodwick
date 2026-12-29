@@ -116,7 +116,10 @@ priv const SMALL_STILL: f32 = 0.008
 priv const MOST_CLOSES: u64 = 2
 /// Shadows of what nobody sees (`kit.Shade`); they lie behind those.
 priv const MOST_SHADES: u64 = 2
-priv const LAYERS: u32 = 28
+/// How the sun looks closely at one place: from so far away that its light is as good as parallel, and as large as it seems in the sky.
+priv const SUN_AWAY: f32 = 200.0
+priv const SUN_LARGE: f32 = 0.93
+priv const LAYERS: u32 = 29
 /// Things with a surface of the game's own.
 /// And surface pictures of the game's own (`kit.Covering`): so many the frame has room for.
 pub const MOST_COVERINGS: u64 = 16
@@ -192,7 +195,7 @@ priv const IN_POLISH: u32 = 13
 priv const POLISH_FRAME: u32 = SIDE_FRAMES + 6
 priv const POLISH_FRAME_GROUP: u32 = SIDE_FRAME_GROUPS + 6
 
-priv const FRAME_BYTES: u64 = 2384
+priv const FRAME_BYTES: u64 = 2432
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 176
@@ -765,6 +768,8 @@ struct Uses {
     closes: bool = false
     /// Shadows of what nobody sees.
     shades: bool = false
+    /// The place that the sun looks at closely.
+    sun_close: bool = false
     /// Lamps with `casts`.
     lamps: bool = false
     /// The mirror in the middle of a room, and the light that its walls give back.
@@ -779,11 +784,11 @@ struct Uses {
     thin: bool = false
 }
 priv fn Uses.and(a: Uses, b: Uses) -> Uses {
-    Uses { flames: a.flames || b.flames, closes: a.closes || b.closes, shades: a.shades || b.shades, lamps: a.lamps || b.lamps, room: a.room || b.room, bounce: a.bounce || b.bounce, air: a.air || b.air, lens: a.lens || b.lens, polish: a.polish || b.polish, thin: a.thin || b.thin }
+    Uses { flames: a.flames || b.flames, closes: a.closes || b.closes, shades: a.shades || b.shades, sun_close: a.sun_close || b.sun_close, lamps: a.lamps || b.lamps, room: a.room || b.room, bounce: a.bounce || b.bounce, air: a.air || b.air, lens: a.lens || b.lens, polish: a.polish || b.polish, thin: a.thin || b.thin }
 }
 /// The shadow pictures of the lamps. Until there is a flame a dot stands in for them, for the groups need one.
 priv fn Painter.cube_pictures(mut p: Painter, u: Uses) {
-    let (size, layers) = if u.flames || u.shades { (cube_size(p.level), std.num.max(shade_layer(u) + if u.shades { MOST_SHADES.to_u32() } else { 0 }, 2)) } else { (1u32, 2u32) }
+    let (size, layers) = if u.flames || u.shades || u.sun_close { (cube_size(p.level), std.num.max(sun_layer(u) + if u.sun_close { 1 } else { 0 }, 2)) } else { (1u32, 2u32) }
     p.out.texture(CUBES, size, size, layers, 1, .Depth32, render.SAMPLED | render.TARGET)
     // nothing is in them yet
     p.fine.all.clear()
@@ -800,6 +805,8 @@ priv fn Painter.small_pictures(mut p: Painter, there: bool) {
 }
 /// Where the shadows of what nobody sees begin: behind those of the lamps, if there are any.
 priv fn shade_layer(u: Uses) -> u32 { if u.flames { 6 * MOST_CUBES.to_u32() + if u.closes { MOST_CLOSES.to_u32() } else { 0 } } else { 0 } }
+/// And the sun's look at one place behind those.
+priv fn sun_layer(u: Uses) -> u32 { shade_layer(u) + if u.shades { MOST_SHADES.to_u32() } else { 0 } }
 /// Gives back the groups that go by the size of the picture. They go before what is in them.
 priv fn Painter.let_groups_go(mut p: Painter) {
     for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS, SETTLE_GROUPS, KEPT_GROUPS, DEVELOP_GROUPS] { p.out.free(id + n) } }
@@ -847,7 +854,7 @@ priv fn Painter.make_lens(mut p: Painter) { if p.uses.lens { p.out.texture(LENSE
 priv fn Painter.take_on(mut p: Painter, u: Uses) {
     let sized = p.wide > 0
     if sized { p.let_groups_go() ; p.let_uses_go() ; p.let_lens_go() }
-    if u.flames != p.uses.flames || u.closes != p.uses.closes || u.shades != p.uses.shades { p.out.free(CUBES) ; p.cube_pictures(u) }
+    if u.flames != p.uses.flames || u.closes != p.uses.closes || u.shades != p.uses.shades || u.sun_close != p.uses.sun_close { p.out.free(CUBES) ; p.cube_pictures(u) }
     if u.lamps && !p.uses.lamps { p.out.free(SMALL_CUBES) ; p.small_pictures(true) }
     if u.room && !p.uses.room {
         let size = side_size(p.level)
@@ -1129,6 +1136,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         if !throwable(picture.shades[i]) { p.says("Shade number $i of the picture has a place, radius, depth, flame or `spares` that is infinite or none at all (NaN), or a radius that isn't above 0. Something was divided by 0, or the radius was left at nothing.") }
     }
     if picture.closeup is .Some(o) && !(o.at.is_finite() && o.radius.is_finite() && o.radius > 0.0) { p.says("The picture's `closeup` needs a place and a radius above 0. Something was divided by 0, or the radius was left at nothing.") }
+    if picture.sun_closeup is .Some(o) && !(o.at.is_finite() && o.radius.is_finite() && o.radius > 0.0) { p.says("The picture's `sun_closeup` needs a place and a radius above 0. Something was divided by 0, or the radius was left at nothing.") }
     let plain = std.num.min(level, 2).to_u64()
     let film = picture.film.on
     let e = EFFORTS[if picture.effort <= 3 { picture.effort.to_u64() } else { plain }]
@@ -1151,7 +1159,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     for i in 0..flames.len() { if flames[i] > 0.0 && casts[i] <= 0.0 { lit = true } }
     let floor = polish_of(picture, aspect)
     let shades = shades_of(picture, c)
-    let uses = p.uses.and(Uses { flames: lit, shades: !shades.is_empty(), lamps: casts.view_of().find_index({ k => k > 0.0 }).is_some(), closes: lit && picture.closeup.is_some() && e.closes > 0, room: picture.room.is_some(), bounce: picture.room.is_some() && e.rays > 0,
+    let sun_close = sun_close_of(picture, c)
+    let uses = p.uses.and(Uses { flames: lit, shades: !shades.is_empty(), sun_close: sun_close.is_some(), lamps: casts.view_of().find_index({ k => k > 0.0 }).is_some(), closes: lit && picture.closeup.is_some() && e.closes > 0, room: picture.room.is_some(), bounce: picture.room.is_some() && e.rays > 0,
         air: picture.air.thick > 0.0 && e.air > 0, lens: through, polish: floor.is_some(), thin: p.thin_ready })
     if uses != p.uses { p.take_on(uses) }
     let whole = width != p.wide || height != p.high
@@ -1181,7 +1190,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     for f in p.small.told(MOST_SMALL, c.at) { cubes.push(f) }
     let closes = closes_of(picture, lamps, aims, more, cubes, p.close_were, c, e)
     p.close_were = [k.cube for k in closes]
-    let v = View { lamps: lamps.clone(), more, aims, cubes, closes: told(closes), shades: shades_told(shades, shade_layer(p.uses)), moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
+    let v = View { lamps: lamps.clone(), more, aims, cubes, closes: told(closes), shades: shades_told(shades, shade_layer(p.uses)), sun_close: sun_told(sun_close, sun_layer(p.uses)), moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
         before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows_for(film),
         cube: cube_size(level).to_f32(), side: side_size(level).to_f32(), floor }
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
@@ -1369,6 +1378,25 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
         for d in draws { if d.casting > 0 { p.draw_seen(d, d.casting, balls, look, false) } }
         if picture.figures_by_flame && stands_in(others, look, c.at) { others.shade_lamp(look, c.at, mut p) }
+        p.out.end_pass()
+    }
+
+    // what the sun looks at closely
+    if sun_close is .Some(look) {
+        let layer = sun_layer(p.uses)
+        let b = std.bytes.Bytes.with_capacity(64)
+        let _ = put(mut b, Look { right: look.right.times(1.0 / look.wide), up: look.up.times(1.0 / look.wide), ..look }.matrix(CUBE_NEAR))
+        p.out.write_buffer(CUBE_SIDES + layer, 0, b.view_of())
+        p.out.pass(0, [], .Some(render.DepthTarget { texture: CUBES, layer, clear: .Some(0.0) }))
+        p.out.use_group(0, FRAME_GROUP)
+        p.out.use_group(1, CUBE_GROUPS + layer)
+        p.out.use_pipeline(MORE + 100 + LAMPSHADE)
+        if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
+        for d in draws {
+            if d.casting > 0 { p.draw_seen(d, d.casting, balls, look, false) }
+            if d.hidden > 0 { p.mesh_draw(d.mesh, d.hidden, d.first + d.count + d.unseen) }
+        }
+        if stands_in(others, look, c.at) { others.shade_lamp(look, c.at, mut p) }
         p.out.end_pass()
     }
 
@@ -1593,6 +1621,8 @@ struct View {
     closes: Vec<f32>
     /// Sixteen for each shadow of what nobody sees.
     shades: Vec<f32>
+    /// Twelve for the place that the sun looks at closely.
+    sun_close: [f32; 12]
     moved: kit.Vec3
     number: u32
     before: [f32; 16]
@@ -1692,6 +1722,22 @@ priv fn shades_of(p: kit.Picture, c: kit.Camera) -> Vec<Thrown> {
         out.push(Thrown { look: Look { at: s.from.minus(c.at), ahead, up: right.cross(ahead), right, wide, high: wide, reach: far + s.radius }, deep, flame: s.flame.clamp(0.0, 1.0), near: far - s.radius, spares: s.spares.max(0.0) })
     }
     out
+}
+/// How the sun looks at the place that the game wants to see closely, if it shines.
+priv fn sun_close_of(p: kit.Picture, c: kit.Camera) -> Option<Look> {
+    let .Some(o) = p.sun_closeup else { return .None }
+    let light = p.sun_color.light()
+    if !(o.at.is_finite() && o.radius.is_finite() && o.radius > 0.0 && p.sun.is_finite()) || light.x + light.y + light.z <= 0.0 { return .None }
+    let sun = p.sun.unit_or(kit.UP)
+    let ahead = sun.times(-1.0)
+    let right = ahead.cross(if ahead.y.abs() > 0.9 { kit.RIGHT } else { kit.UP }).unit()
+    // a little room around it, for there the sun's own maps take over
+    let wide = o.radius.min(SUN_AWAY * 0.25) * 1.2 / SUN_AWAY
+    .Some(Look { at: o.at.minus(c.at).plus(sun.times(SUN_AWAY)), ahead, up: right.cross(ahead), right, wide, high: wide, reach: 1.0e6 })
+}
+priv fn sun_told(look: Option<Look>, layer: u32) -> [f32; 12] {
+    let .Some(l) = look else { return [0.0; 12] }
+    [l.at.x, l.at.y, l.at.z, (layer + 1).to_f32(), l.ahead.x, l.ahead.y, l.ahead.z, l.wide, l.right.x, l.right.y, l.right.z, SUN_LARGE]
 }
 /// `layer`: where the first one's picture lies.
 priv fn shades_told(shades: [Thrown], layer: u32) -> Vec<f32> {
@@ -2188,7 +2234,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
         film.corners.clamp(0.0, 10.0), film.fringe.clamp(0.0, 1.0), film.colour.clamp(0.0, 3.0), film.hard.clamp(0.3, 3.0),
         film.cool.x, film.cool.y, film.cool.z, film.cool_much.clamp(0.0, 1.0), film.warm.x, film.warm.y, film.warm.z, film.warm_much.clamp(0.0, 1.0),
         e.looks.to_f32(), e.rays.to_f32(), e.steps.to_f32(), e.mirror.to_f32(), v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
-    ]) && put(mut b, v.closes) && put(mut b, v.shades) && put(mut b, p.tells) && put(mut b, [if who is .Camera { p.touch.clamp(0.0, 1.0) } else { 0.0 }, if p.true_shine { 1.0 } else { 0.0 }, wet, air_reach(p)])
+    ]) && put(mut b, v.closes) && put(mut b, v.shades) && put(mut b, p.tells) && put(mut b, [if who is .Camera { p.touch.clamp(0.0, 1.0) } else { 0.0 }, if p.true_shine { 1.0 } else { 0.0 }, wet, air_reach(p)]) && put(mut b, v.sun_close)
 }
 /// How far light shows in the air.
 fn air_reach(p: kit.Picture) -> f32 { if p.air.reach.is_finite() { p.air.reach.clamp(1.0, 200.0) } else { 9.0 } }

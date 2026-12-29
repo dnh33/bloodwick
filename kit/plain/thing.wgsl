@@ -399,6 +399,23 @@ fn touching(place: vec3f, n: vec3f, l: vec3f, far: f32, start: f32) -> f32 {
   }
   return 1.0 - hidden * seen;
 }
+// How much of the sun a place sees that the game wants to see closely (kit.Picture.sun_closeup): a finer picture from the sun of that one place, sharp where a
+// thing stands on another and softer the farther away it is, as the sun's disc makes it. Around it the sun's own maps go on.
+fn sun_seen(place: vec3f, n: vec3f, at: vec2f) -> f32 {
+  let eye = frame.sun_close[0];
+  if (eye.w <= 0.0) { return sun_shadow(place, n, at); }
+  let ahead = frame.sun_close[1];
+  let right = frame.sun_close[2].xyz;
+  let from_ = place - eye.xyz;
+  let z = dot(from_, ahead.xyz);
+  let edge = max(abs(dot(from_, right)), abs(dot(from_, cross(right, ahead.xyz)))) / (z * ahead.w);
+  if (z < 0.03 || edge > 0.93) { return sun_shadow(place, n, at); }
+  let looks = select(i32(frame.work.x), 5, frame.room_mid.w > 0.5);
+  let fine = seen_closely(from_, z, ahead.xyz, right, ahead.w, u32(eye.w) - 1u, n, frame.sun_close[2].w, 0.06, grain_at(at) * 6.2831853, looks);
+  let out_ = smoothstep(0.80, 0.93, edge);
+  if (out_ <= 0.0) { return fine; }
+  return mix(fine, sun_shadow(place, n, at), out_);
+}
 // Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief,
 // and how steep a lamp has to stand for all of the relief to show.
 // With a film (up.w) a light is as strong as it is, for the film's curve takes what is bright. Without one, paint and what
@@ -648,7 +665,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   }
   let coat = vec2f(f32((p.kind.w >> 1u) & 15u) / 15.0, max(f32((p.kind.w >> 5u) & 15u) / 15.0, 0.05));
   // the way out of the triangle itself, or the bent edges would shade themselves
-  let shade = max(sun_shadow(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w & 1u));
+  let shade = max(sun_seen(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w & 1u));
   var shine_of_its_own = p.glow * shine.rgb;
   // OWN
   var whole = vec3f(1.0);

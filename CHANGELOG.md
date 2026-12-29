@@ -27,6 +27,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- Sharp shadows of the sun on one thing: `p.sun_closeup = .Some(kit.Closeup { at, radius })`, for a product, a hand, a basket of wire. Sharp where things touch, softer the farther away, on every level.
 - Hidden walls: a `kit.Thing` with `unseen: true, stops_sun: true` isn't seen, but the sun doesn't come through it, so that a room without its front walls and ceiling is lit through its windows only.
 - A game's own surface pictures, such as photographed wood, tiles or cloth, on boxes, cylinders, own shapes and models without pictures, at their true size: `.covering(kit.Covering { .. })` in `about`, and `covering: .Some(0)` on a `kit.Thing`. They stay as large while the thing grows. Without it nothing changes.
 - A lamp can shine in a cone, as a torch or a headlamp does: `aim`, `cone` and `soft` on `kit.Lamp`. With shadows, in smoky air and in a figure's hand, too (`kit/README.md`, "A torch or a headlamp"). Without `aim` a lamp is as before.

@@ -1,0 +1,68 @@
+/// The Sunlit Basket: one thing of thin wire in low sun, whose shadow the sun works out finely. An example, not a game.
+///
+/// To see it: `orc new basket --from space`, put this file in place of all files in `basket/game/` but `package.blood` and `web.blood`, delete
+/// the plays in `basket/plays/`, then `orc open basket`. Space takes the fine shadow away and gives it back, the arrows move the sun.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const FINE: u32 = 2
+
+pub struct Play { fine: bool, sun: f32 }
+
+/// The wire, metres thick, and the basket: how wide its foot and its rim are from the middle, and how high it is.
+const WIRE: f32 = 0.005
+const FOOT: f32 = 0.10
+const RIM: f32 = 0.17
+const HIGH: f32 = 0.15
+const ROUND: u32 = 28
+
+/// A straight piece of wire from here to there.
+fn wire(mut p: kit.Picture, a: kit.Vec3, b: kit.Vec3) {
+    let way = b.minus(a)
+    let over = kit.UP.cross(way.unit())
+    let turn = kit.turn_about(if over.length() > 0.001 { over.unit() } else { kit.RIGHT }, way.unit().y.clamp(-1.0, 1.0).acos())
+    p.add(kit.Thing { shape: .Cylinder, at: a.plus(b).times(0.5), size: kit.vec3(WIRE, way.length() + WIRE * 0.6, WIRE), turn, color: kit.rgb(0x2B2B2E), metal: 0.8, rough: 0.35, smooth: true })
+}
+/// A place on the basket: how far round, 0 to 1, and how far up.
+fn on_it(round: f32, up: f32) -> kit.Vec3 {
+    let (a, r) = (round * std.f32.TAU, FOOT + (RIM - FOOT) * up)
+    kit.vec3(a.cos() * r, 0.004 + HIGH * up, a.sin() * r)
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("The Sunlit Basket").action("left", ["ArrowLeft"]).action("right", ["ArrowRight"]).action("fine", ["Space"]) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { fine: true, sun: 0.0 } }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        if i.pressed(FINE) { g.fine = !g.fine }
+        g.sun = (g.sun + i.axis(LEFT, RIGHT) * 0.5 * kit.STEP).clamp(-1.0, 1.0)
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(0.34, 0.62, 1.02), kit.vec3(0.10, 0.04, 0.0), 32.0)
+        p.sun = kit.vec3(-0.9, 0.75, g.sun - 0.15)
+        p.sun_color = kit.rgb(0xFFEBCF)
+        p.sky = kit.rgb(0xC9D2DA)
+        p.horizon = kit.rgb(0xE6E3DC)
+        p.shade = 0.55
+        p.exposure = 1.15
+        // it holds the basket and its shadow
+        if g.fine { p.sun_closeup = .Some(kit.Closeup { at: kit.vec3(0.10, 0.05, 0.0), radius: 0.42 }) }
+
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.02, 0.0), size: kit.vec3(3.0, 0.04, 2.0), color: kit.rgb(0xE9E2D4), rough: 0.7, smooth: true })
+        for k in 0..ROUND {
+            let (a, b) = (k.to_f32() / ROUND.to_f32(), (k + 1).to_f32() / ROUND.to_f32())
+            wire(mut p, on_it(a, 0.0), on_it(a, 1.0))
+            for up in [0.0f32, 0.5, 1.0] { wire(mut p, on_it(a, up), on_it(b, up)) }
+            if k % 4 == 0 { wire(mut p, on_it(a, 0.0), on_it(a + 0.5, 0.0)) }
+        }
+        for (x, z, y, color) in [(-0.03f32, 0.03f32, 0.052f32, 0xB23A2Eu32), (0.055, -0.03, 0.052, 0xC98A2B), (-0.02, -0.06, 0.05, 0x8E9B3A), (0.01, -0.01, 0.125, 0xB8452F)] {
+            p.add(kit.Thing { shape: .Ball, at: kit.vec3(x, y, z), size: kit.vec3(0.082, 0.078, 0.082), color: kit.rgb(color), rough: 0.35 })
+            p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(x, y + 0.045, z), size: kit.vec3(0.004, 0.022, 0.004), color: kit.rgb(0x4A3520) })
+        }
+        p.words.text(.BottomLeft, 3.0, 3.0, 3.0, kit.rgb(0x3A3A3A), "Space: the fine shadow    Arrows: the sun")
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.flag("fine", g.fine) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}

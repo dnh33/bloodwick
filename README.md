@@ -97,6 +97,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `casts` | On a `kit.Lamp`: simpler shadows for up to twelve lamps more, drawn again only where something moves |
 | `p.fire` | A flame with depth, from a candle to a hall that burns. A polished floor shows it too |
 | `p.closeup` | Fine shadows on one place, such as a face or a hand |
+| `p.sun_closeup` | The same in sunlight: a shadow as fine as 1 mm on one product, sharp where it stands and softer farther away |
 | `unseen`, `p.shades` | The shadow of somebody who isn't seen, such as the player's own body, on every level |
 | `stops_sun` | Walls and ceilings that nobody sees, so that a room one looks into from outside gets its sun through the windows only |
 | `.covering` | A game's own pictures of wood, tiles or cloth on boxes and its own shapes, at their true size |

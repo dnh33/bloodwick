@@ -581,6 +581,8 @@ test "the pace makes the light smaller and nothing else" {
 /// Numbers of the frame as the card gets it.
 fn frame_of(mut p: Painter, picture: kit.Picture, at: u64) -> f32 { std.f32.from_bits(of_id(painted(mut p, picture, 640, 360), FRAME)[3 + at]) }
 // where the struct `Frame` has them
+// and what stands behind its row `finer`: how the sun looks at one place, and the pictures of the stuffs
+const BEHIND: u64 = 12 + 64
 const FILM_AT: u64 = 23
 const LAMPS_AT: u64 = 55
 const NUMBER_AT: u64 = 423
@@ -717,7 +719,7 @@ test "a flame that is lit later has all its shadows at once" {
     assert sides(painted(mut p, a_rich_picture(), 64, 64)) == 6
 }
 /// Sixteen numbers of the frame, before the 32 of the shades, the 8 the game tells and the 64 of the stuffs' pictures: which way each close lamp looks and which cube is its, its right and how wide it sees.
-fn closes_in(all: [Command]) -> Vec<f32> { let w = of_id(all, FRAME) ; [std.f32.from_bits(v) for v in w[w.len() - 124..w.len() - 108]] }
+fn closes_in(all: [Command]) -> Vec<f32> { let w = of_id(all, FRAME) ; [std.f32.from_bits(v) for v in w[w.len() - BEHIND - 60..w.len() - BEHIND - 44]] }
 fn passes_into(all: [Command], id: u32) -> Vec<u32> { [w[w.len() - 3] for w in of(all, OP_PASS) if w[w.len() - 4] == id] }
 test "a closeup gives the strongest flames a shadow picture of their own, by the effort" {
     let q = a_rich_picture()
@@ -1039,12 +1041,45 @@ test "low mist reaches the shader by its height above the eye, and none is none"
     p.paint(q, 640, 360)
     assert !p.wrong.is_empty()
 }
+test "the sun looks closely where a game asks, and costs nothing where it doesn't" {
+    let q = a_picture()
+    q.sun = kit.vec3(0.0, 1.0, 1.0)
+    let plain = ready([])
+    let passes = of(painted(mut plain, q, 640, 360), OP_PASS).len()
+    assert !plain.uses.sun_close && frame_of(mut plain, q, FRAME_BYTES / 4 - BEHIND + 3) == 0.0
+    q.sun_closeup = .Some(kit.Closeup { at: kit.vec3(0.0, 0.0, -3.0), radius: 0.5 })
+    let p = ready([])
+    let all = painted(mut p, q, 640, 360)
+    assert of(all, OP_PASS).len() == passes + 1 && p.uses.sun_close && p.wrong.is_empty()
+    // the first layer, for there is no flame: the number is one more, and 0 says that there is none
+    assert frame_of(mut p, q, FRAME_BYTES / 4 - BEHIND + 3) == 1.0
+    // both boxes are looked at from 200 m towards the sun, on a picture that is 1.2 times as wide as the place
+    let .Some(look) = sun_close_of(q, q.camera) else { assert false ; return }
+    assert (look.at.minus(kit.vec3(0.0, 0.0, -3.0).minus(q.camera.at)).length() - 200.0).abs() < 0.01 && look.at.y > 100.0
+    assert (look.wide * 200.0 - 0.6).abs() < 0.0001 && look.right.dot(look.ahead).abs() < 0.0001 && look.up.dot(look.ahead).abs() < 0.0001
+    // by night there is nothing to look with, and a place that is none is told
+    q.sun_color = kit.rgb(0x000000)
+    assert sun_close_of(q, q.camera).is_none()
+    q.sun_color = kit.rgb(0xFFFFFF)
+    for bad in [kit.Closeup { at: kit.Vec3 {}, radius: 0.0 }, kit.Closeup { at: kit.vec3(std.f32.NAN, 0.0, 0.0), radius: 1.0 }] {
+        q.sun_closeup = .Some(bad)
+        assert sun_close_of(q, q.camera).is_none()
+        let n = ready([])
+        n.paint(q, 640, 360)
+        assert n.wrong.contains("sun_closeup")
+    }
+    // straight above, and behind the flames, the closeup of a flame and what nobody sees
+    q.sun_closeup = .Some(kit.Closeup { at: kit.vec3(0.0, 0.0, -3.0), radius: 0.5 })
+    q.sun = kit.UP
+    assert sun_close_of(q, q.camera) is .Some(l) && l.right.is_finite() && l.right.length() > 0.99
+    assert sun_layer(Uses { flames: true, closes: true, shades: true, sun_close: true }) == LAYERS - 1
+}
 test "small shadows and true shine are off unless a game asks" {
     let q = kit.Picture.new()
     q.camera = kit.camera(kit.vec3(0.0, 5.0, 10.0), kit.Vec3 {}, 50.0)
     let p = ready([])
-    // the last row before the pictures of the stuffs
-    let at = FRAME_BYTES / 4 - 64 - 4
+    // the last row before the sun's look at one place and the pictures of the stuffs
+    let at = FRAME_BYTES / 4 - BEHIND - 4
     assert frame_of(mut p, q, at) == 0.0 && frame_of(mut p, q, at + 1) == 0.0
     q.true_shine = true
     for (asked, given) in [(0.5f32, 0.5f32), (3.0, 1.0), (-1.0, 0.0)] {
@@ -1126,7 +1161,7 @@ fn flames_beside(mut p: Painter, x: f32, time: f32, left: f32, right: f32) -> [f
     let w = of_id(painted(mut p, q, 64, 64), FRAME)
     let all = [std.f32.from_bits(v) for v in w]
     // the lamps stand before four numbers more for each, and those before 336 others
-    let from = w.len() - 336 - 64
+    let from = w.len() - 336 - BEHIND
     let out: [f32; 4] = [0.0, 0.0, -1.0, -1.0]
     for i in 0..2u64 {
         if all[from + i * 4 + 1] <= 0.0 { continue }
@@ -1225,7 +1260,7 @@ test "many lamps throw simpler shadows, and none of them takes a flame's" {
         for i in 0..14u64 { q.lamps.push(kit.Lamp { at: kit.vec3(i.to_f32() * 0.5 - 3.0, 2.0, 1.0), color: kit.rgb(0xFFC080), casts: true, clear: 0.2 }) }
         let all = painted(mut p, q, 64, 64)
         let w = [std.f32.from_bits(v) for v in of_id(all, FRAME)]
-        let from = w.len() - 336 - 64
+        let from = w.len() - 336 - BEHIND
         let seen: Vec<f32> = []
         let flames: u64 = 0
         for i in 0..16u64 {
@@ -1313,7 +1348,7 @@ test "a lamp with a cone draws only the sides it shines on, and a side that it t
         let all = painted(mut p, q, 64, 64)
         sides.push(passes_into(all, SMALL_CUBES))
         let f = [std.f32.from_bits(v) for v in of_id(all, FRAME)]
-        let more = f.len() - 336 - 64
+        let more = f.len() - 336 - BEHIND
         if aim.length() == 0.0 { assert f[more + 3] == 0.0 } else { assert f[more + 3] > 0.0 && (f[more + 64] - aim.x / aim.length()).abs() < 0.0001 }
     }
     // side 0 looks along +x and side 1 along -x, and what stands still is not drawn twice
@@ -1486,7 +1521,7 @@ test "a picture without a polished floor has none of it, nor one whose floor nob
     assert p.wrong.is_empty()
 }
 /// It stands before the sixteen stuffs with their pictures, last in the frame.
-fn how_wet(all: [Command], id: u32) -> f32 { let w = of_id(all, id) ; std.f32.from_bits(w[w.len() - 66]) }
+fn how_wet(all: [Command], id: u32) -> f32 { let w = of_id(all, id) ; std.f32.from_bits(w[w.len() - BEHIND - 2]) }
 test "a wet floor tells only the camera how wet it is, and broken numbers are dry" {
     let p = Painter.new(1)
     p.prepare([])
@@ -1525,7 +1560,7 @@ test "light shows in the air as far as the picture says, and 9 m when it says no
         q.film = kit.Film {}
         q.air = kit.Air { thick: 0.03, reach }
         let w = [std.f32.from_bits(v) for v in of_id(painted(mut p, q, 640, 360), FRAME)]
-        assert same(w[w.len() - 65], told)
+        assert same(w[w.len() - BEHIND - 1], told)
     }
     assert kit.Air {}.reach == 9.0
     // no sun where no map says whether it comes there, and far things keep their edges as far as the light shows
@@ -1736,7 +1771,7 @@ test "a game's own surface has a shader of its own, and what hasn't got one is d
     p.prepare([])
     assert light(painted(mut p, q, 64, 64)) == [PIPELINES + THING, OWN_LIGHT] && p.wrong.is_empty()
     let f = of_id(painted(mut p, q, 64, 64), FRAME)
-    assert std.f32.from_bits(f[f.len() - 64 - 4 - 7]) == 7.0
+    assert std.f32.from_bits(f[f.len() - BEHIND - 4 - 7]) == 7.0
     // nothing with one in sight: that pipeline isn't touched
     assert light(painted(mut p, a_picture(), 64, 64)) == [PIPELINES + THING]
 }

@@ -69,6 +69,9 @@ struct Frame {
   // how dark the small shadows are where things touch, whether shine is calmed and made whole (1), how wet the polished floor is, and
   // how far one looks into the air, metres
   finer: vec4f,
+  // the sun's own look at one place: from where, and which layer is its and one more (0: there is none); which way, and how wide it sees; its right,
+  // and how large the sun is there
+  sun_close: array<vec4f, 3>,
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
   laid: array<vec4f, 16>,

@@ -311,6 +311,10 @@ pub struct Picture {
     pub film: Film = Film { on: false }
     /// What the shadows are worked out finely on: a face, a hand. See `Closeup`.
     pub closeup: Option<Closeup> = .None
+    /// What the shadows of the sun or the moon are worked out finely on: a shoe, a lamp, a chair. About 2 mm to a dot at a radius of 0.6 m, where the sun's
+    /// own maps have some 8, and as sharp or soft as the sun makes them: sharp where a thing stands on another, softer the farther away it is. For what is
+    /// up to 200 m towards the sun. It costs one shadow picture and a few looks on what lies there, on every level. Around it the sun's own maps go on.
+    pub sun_closeup: Option<Closeup> = .None
     /// How dark the last few centimetres are where things touch, 0 to 1: a finger on cloth, a book on a table. The shadow of a flame
     /// or of the sun is too coarse there, and what stands on something seems to float. 0: none is worked out.
     pub touch: f32 = 0.0

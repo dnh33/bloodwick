@@ -62,13 +62,15 @@ fn small_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, turn: f32, looks: 
 // throw their shadow on what lies a few millimetres behind them. Below 0: it doesn't see this place.
 fn close_shadow(k: u32, place: vec3f, n: vec3f, size: f32, turn: f32, looks: i32) -> f32 {
   let ahead = frame.closes[k * 2u].xyz;
-  let right = frame.closes[k * 2u + 1u].xyz;
-  let wide_ = frame.closes[k * 2u + 1u].w;
-  let up = cross(right, ahead);
-  let layer = 24u + k;
-  let dots = frame.shake.z;
+  let right = frame.closes[k * 2u + 1u];
   let from_ = place - frame.cubes[u32(frame.closes[k * 2u].w)].xyz;
   let z = dot(from_, ahead);
+  return seen_closely(from_, z, ahead, right.xyz, right.w, 24u + k, n, size, clamp(size * (z / 0.10 - 1.0), 0.0, right.w * z * 0.5), turn, looks);
+}
+// `from_`: from the light to the place, `z` of it ahead; `reach`: metres around it in which something can still stand before a part of the light.
+fn seen_closely(from_: vec3f, z: f32, ahead: vec3f, right: vec3f, wide_: f32, layer: u32, n: vec3f, size: f32, reach: f32, turn: f32, looks: i32) -> f32 {
+  let up = cross(right, ahead);
+  let dots = frame.shake.z;
   if (z < 0.03) { return -1.0; }
   let at = vec2f(dot(from_, right), dot(from_, up)) / (z * wide_);
   if (max(abs(at.x), abs(at.y)) > 0.94) { return -1.0; }
@@ -77,7 +79,6 @@ fn close_shadow(k: u32, place: vec3f, n: vec3f, size: f32, turn: f32, looks: i32
   let slope = min(dot(mid, n), -0.12);
   let v = from_ + n * (0.0003 + texel * (0.7 + 1.3 * saturate(1.0 + slope)));
   var way = vec2f(cos(turn), sin(turn));
-  let reach = clamp(size * (z / 0.10 - 1.0), 0.0, wide_ * z * 0.5);
   var sum = 0.0;
   var many = 0.0;
   let first = max(looks * 2 / 3, 5);
