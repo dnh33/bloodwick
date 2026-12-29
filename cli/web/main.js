@@ -28,11 +28,12 @@ async function patiently(ask, over = () => false) {
     coming.news = performance.now();
   }
 }
-/** What the game's own page imports though it isn't in the folder. A browser says of that only that the page didn't come. */
+/** What the game's own page imports though the site says that it isn't there. A browser says of that only that the page didn't come. */
 async function absent(at) {
-  const text = coming.sizes ? await fetch(at).then((a) => (a.ok ? a.text() : ''), () => '') : '', here = new URL('.', location.href).href;
-  for (const [, from] of text.matchAll(/(?:\bfrom|\bimport)\s*['"](\.[^'"]+)['"]/g)) { const name = decodeURIComponent(new URL(from, at).href.slice(here.length).split(/[?#]/)[0]); if (!Object.hasOwn(coming.sizes, name)) return name; }
-  return '';
+  const ask = (a) => fetch(a, { signal: AbortSignal.timeout(5000) }), text = await ask(at).then((a) => (a.ok ? a.text() : '')).catch(() => '');
+  const from = [...text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '').matchAll(/(?:\bfrom|\bimport)\s*['"](\.[^'"]+)['"]/g)].map((m) => new URL(m[1], at).href);
+  const there = await Promise.all(from.map((a) => ask(a).then((b) => b.status !== 404, () => true)));
+  return from.find((_, i) => !there[i])?.slice(new URL('.', location.href).href.length) ?? '';
 }
 /** The game can't begin without a part that didn't come (index.html). */
 function lost(text) {
@@ -84,7 +85,9 @@ async function open() {
   if (named) {
     // A browser may remember an address that failed, so a second try has another one. A fault in the page itself is none of the line's: it is said at once.
     let why, its = false;
-    const page = await patiently((i) => { const at = new URL(named, location.href); if (i) at.searchParams.set('again', i); return import(at.href).catch(async (e) => { const line = /dynamically imported module|importing a module script/i.test(e.message), gone = line && !i ? await absent(at) : ''; why = gone ? new Error(`${named} imports ${gone}, and that isn't in the folder.`) : e; its = gone || !line; throw e; }); }, () => its);
+    const page = await patiently((i) => { const at = new URL(named, location.href); if (i) at.searchParams.set('again', i); return import(at.href).catch((e) => { why = e; its = !/dynamically imported module|importing a module script/i.test(e.message); throw e; }); }, () => its);
+    const gone = page || its ? '' : await absent(new URL(named, location.href));
+    if (gone) throw new Error(`${named} imports ${gone}, and that isn't there.`);
     if (its) throw why;
     if (!page) throw Object.assign(why ?? new Error('The page of the game could not be loaded.'), { kind: 'file', lost: true });
     own = await page.default({ tool, canvas, params, phone });

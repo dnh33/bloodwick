@@ -264,7 +264,7 @@ test('a page of the game\'s own shows the words, holds actions, pauses, and can\
     await poor.route('**/assets/page/page.js*', (r) => (asked++ ? r.continue() : r.abort()));
     await poor.goto(o.url);
     assert.ok(await until(() => poor.evaluate(() => window.mine?.now).catch(() => null)));
-    assert.deepEqual([asked, loads], [3, 1], 'lost, read for what it imports, and there');
+    assert.deepEqual([asked, loads], [2, 1]);
     await poor.unroute('**/assets/page/page.js*');
     asked = 0;
     await poor.route('**/assets/page/page.js*', (r) => { asked++; return r.fulfill({ contentType: 'text/javascript', body: 'throw new Error("my own fault");' }); });
@@ -273,10 +273,10 @@ test('a page of the game\'s own shows the words, holds actions, pauses, and can\
     assert.match(await poor.locator('#stop').innerText(), /can’t start here[\s\S]*my own fault/);
     assert.deepEqual([asked, loads], [1, 2]);
     await poor.unroute('**/assets/page/page.js*');
-    await poor.route('**/assets/page/page.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: `import { words } from './wrods.js';\n${mine}` }));
+    await poor.route('**/assets/page/page.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: `// import { old } from './old.js';\nimport { words } from './wrods.js';\n${mine}` }));
     await poor.reload();
     assert.ok(await until(() => poor.locator('#stop h1').isVisible().catch(() => false)));
-    assert.match(await poor.locator('#stop').innerText(), /assets\/page\/page\.js imports assets\/page\/wrods\.js, and that isn't in the folder/);
+    assert.match(await poor.locator('#stop').innerText(), /assets\/page\/page\.js imports assets\/page\/wrods\.js, and that isn't there/);
     assert.equal(loads, 3);
     await poor.close();
     const one = await g.orc('publish', '--one-file', '--json');
