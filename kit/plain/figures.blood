@@ -21,6 +21,9 @@ priv const LOOK_BYTES: u32 = 16
 priv const FIGURE_POLISH_GROUP: u32 = 640
 priv const FIGURE_POLISH_SHADER: u32 = 641
 priv const FIGURE_POLISH_PIPELINE: u32 = 642
+/// Their shadows in the light of lamps.
+priv const FIGURE_LAMP_SHADER: u32 = 643
+priv const FIGURE_LAMP_PIPELINE: u32 = 644
 
 /// One of the game's files. `guest` has it once it has come, and nothing before.
 struct Role { file: str, guest: Vec<Guest> }
@@ -72,6 +75,8 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     p.out.pipeline(FIGURE_PIPELINES, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
     if before { p.out.pipeline(FIGURE_PIPELINES + 1, render.Pipeline { shader: FIGURE_SHADERS + 1, layouts: [FIGURE_LAYOUT], slots: move form, targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 }) }
     p.out.pipeline(FIGURE_PIPELINES + 2, render.Pipeline { shader: FIGURE_SHADERS + 2, layouts: [FIGURE_LAYOUT, p.light.cast_layout()], slots, depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
+    p.out.shader(FIGURE_LAMP_SHADER, "${figure.POSED_WGSL}$FIGURE_LAMPSHADE_WGSL")
+    p.out.pipeline(FIGURE_LAMP_PIPELINE, render.Pipeline { shader: FIGURE_LAMP_SHADER, layouts: [FIGURE_LAYOUT, CUBE_LAYOUT], slots: c.slots(), depth: .Some(.Greater), cull: 0, has_fragment: false })
     c
 }
 /// The same surface as a thing's: only where a corner is comes from the joints.
@@ -279,6 +284,7 @@ impl Others for Cast {
         p.out.write_buffer(LOOKS, 0, b.view_of())
     }
     fn shade(o: Self, mut p: Painter) { o.draw(2, true, mut p) }
+    fn shade_lamp(o: Self, mut p: Painter) { o.draw(FIGURE_LAMP_PIPELINE - FIGURE_PIPELINES, true, mut p) }
     fn form(o: Self, mut p: Painter) { o.draw(1, false, mut p) }
     fn light(o: Self, mut p: Painter) { o.draw(0, false, mut p) }
     fn mirror(mut o: Self, mut p: Painter) {

@@ -28,8 +28,8 @@ struct Frame {
   // --- the indoor painter
   // for each lamp: which shadow cube it has (-1 none), how large its flame is, and how much of its shadows shows
   lamp_more: array<vec4f, 16>,
-  // where the middle of each cube is, and how near it begins
-  cubes: array<vec4f, 4>,
+  // where the middle of each cube is, and how near it begins: four of flames, then twelve smaller ones of lamps with `casts`
+  cubes: array<vec4f, 16>,
   // the camera of the picture before, for places relative to its own eye, and this one, both without the shake
   before: mat4x4f,
   steady: mat4x4f,

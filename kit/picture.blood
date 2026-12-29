@@ -112,8 +112,11 @@ pub struct Thing {
 /// A coloured light that reaches so many metres. With a `flame` it throws shadows: that is how large the flame is, metres. The
 /// flames that count most do, one to four of them by `effort`. One that has them keeps them until another counts
 /// clearly more.
+/// With `casts` it throws simpler shadows with an edge that is the same everywhere, and many may: two lamps on the low level, eight on
+/// the medium one, twelve on high; more of them light without shadows. One that stands still among things that stand still costs little.
+/// Nothing nearer than `clear` metres throws a shadow from it: its own bulb, glass and handle.
 @derive(Copy, Eq, Show)
-pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub bright: f32 = 1.0, pub flame: f32 = 0.0 }
+pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub bright: f32 = 1.0, pub flame: f32 = 0.0, pub casts: bool = false, pub clear: f32 = 0.12 }
 
 /// A joint of a skeleton: where it is in the model as it was made, where it goes, and how it turns there. All in the model's own metres.
 @derive(Copy, Eq, Show)
