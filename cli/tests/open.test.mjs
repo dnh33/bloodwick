@@ -212,11 +212,11 @@ test('each button of the mouse is held for as long as it is down, whatever the o
     swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    g.held = held\n    if held & 1 != 0 { g.first += 1 }\n    if held & 2 != 0 { g.second += 1 }'); swap('game/web.blood', 'place ${g.x}', 'held ${g.held} for ${g.first} ${g.second}.');
   }), browser = await launch(), o = await start(g);
   const LEFT = 1, RIGHT = 2, MIDDLE = 4, bits = { left: LEFT, right: RIGHT, middle: MIDDLE };
-  /** The same game, but it looks with the mouse; `refuse`: the page never gets the mouse for itself. */
-  const open = async ({ look = false, refuse = false } = {}) => {
+  /** The same game, but it looks with the mouse; `refuse`: the page never gets the mouse for itself; `begin`: what the left button does is called so. */
+  const open = async ({ look = false, refuse = false, begin = false } = {}) => {
     const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
     if (refuse) await page.addInitScript(() => { Element.prototype.requestPointerLock = async () => { throw Error('not here'); }; });
-    if (look) await page.route('**/game.js', async (r) => { const a = await r.fetch(), text = await a.text(); assert.equal(text.split('return a;').length, 2); await r.fulfill({ response: a, body: text.replace('return a;', 'a.mouse = "look"; return a;') }); });
+    if (look) await page.route('**/game.js', async (r) => { const a = await r.fetch(), text = await a.text(); assert.equal(text.split('return a;').length, 2); await r.fulfill({ response: a, body: text.replace('return a;', `a.mouse = "look"; ${begin ? 'a.actions[0].name = "begin"; ' : ''}return a;`) }); });
     await page.goto(o.url);
     const told = async () => /held (\d+) for (\d+) (\d+)\./.exec(await page.locator('#words').innerText().catch(() => ''))?.slice(1).map(Number);
     const holds = async (want, what) => assert.ok(await until(async () => (await told())?.[0] === want, 5000), `${what}: ${want} should be held, and it is ${await told()}`);
@@ -324,6 +324,29 @@ test('each button of the mouse is held for as long as it is down, whatever the o
     await taken.holds(0, 'without the mouse nothing is held');
     await taken.page.mouse.move(330, 230); await taken.still();
     await taken.holds(0, 'nor when it moves');
+    await taken.page.close();
+
+    // A game that says "click to begin" begins with the first click, which takes the mouse as well. After Escape a click only takes it back.
+    const begins = await open({ look: true, begin: true }), mine = () => begins.page.evaluate(() => document.pointerLockElement !== null), { mouse } = begins.page;
+    await mouse.down({ button: 'right' }); await begins.still();
+    assert.deepEqual(await begins.told(), [0, 0, 0], 'the button that begins nothing only takes the mouse');
+    await mouse.up({ button: 'right' });
+    await begins.page.reload(); await begins.holds(0, 'loaded anew'); await mouse.move(320, 200);
+    await mouse.down();
+    await begins.holds(LEFT, 'the first click begins');
+    assert.ok(await until(mine, 5000), 'and takes the mouse');
+    await mouse.up(); await begins.holds(0, 'and up');
+    await begins.page.evaluate(() => document.exitPointerLock());
+    assert.ok(await until(async () => !await mine(), 5000), 'the mouse is given back');
+    const [, so] = await begins.told();
+    await mouse.down();
+    assert.ok(await until(mine, 5000), 'taken again');
+    await begins.still(); await mouse.up(); await begins.still();
+    assert.deepEqual(await begins.told(), [0, so, 0], 'the click that takes the mouse back is no more than that');
+    await mouse.down(); await begins.holds(LEFT, 'the next one counts'); await mouse.up();
+    await begins.page.close();
+    const without = await open({ look: true, begin: true, refuse: true });
+    await without.page.mouse.down(); await without.holds(LEFT, 'it begins where the mouse can\'t be had, too'); await without.page.mouse.up(); await without.holds(0, 'and up');
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
