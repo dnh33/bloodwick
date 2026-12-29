@@ -172,8 +172,8 @@ jobs:
               done
             } > .review/earlier.md
             # Only files of this pull request: what came in with main was looked at there.
-            git diff --name-only -z "$BASE...$HEAD" > "$RUNNER_TEMP/names"
-            xargs -0 -a "$RUNNER_TEMP/names" git diff "$last" "$HEAD" -- > .review/since.diff
+            git diff --name-only -z "$BASE...$HEAD" -- . "${skip[@]}" > "$RUNNER_TEMP/names"
+            xargs -0 -r -a "$RUNNER_TEMP/names" git diff "$last" "$HEAD" -- > .review/since.diff
           fi
           echo "again=$again" >> "$GITHUB_OUTPUT"
           tail -n 1 .review/files.txt; wc -c .review/*.*
@@ -416,8 +416,8 @@ jobs:
             process.exit(1);
           }
           const found = JSON.parse(e.FOUND), decided = e.VERDICT ? JSON.parse(e.VERDICT).decided : null;
-          // No name is called from here.
-          const quiet = (t) => String(t).replaceAll('@', '@\u200b');
+          // No name is called from here. An @ that calls nobody stays as it is, so that code can be copied.
+          const quiet = (t) => String(t).replace(/@(?=\w)/g, '@\u200b');
           const findings = found.findings.map((f, i) => {
             const d = decided?.find((x) => x.number === i);
             return { ...f, is: decided ? d?.is ?? 'wrong' : 'read', weight: d?.weight ?? f.weight, body: d?.mend || f.body, proof: d?.proof ?? '' };
