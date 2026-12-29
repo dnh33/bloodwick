@@ -122,7 +122,6 @@ jobs:
       found: ${{ steps.review.outputs.found }}
       suspects: ${{ steps.review.outputs.suspects }}
       again: ${{ steps.change.outputs.again }}
-      last: ${{ steps.change.outputs.last }}
       kept: ${{ steps.change.outputs.kept }}
       spent: ${{ steps.change.outputs.spent }}
       dollars: ${{ steps.review.outputs.dollars }}
@@ -170,11 +169,13 @@ jobs:
           again=
           if [ -n "$last" ] && git merge-base --is-ancestor "$last" "$HEAD" 2>/dev/null; then
             again=yes
-            id=$(jq -r .id "$RUNNER_TEMP/last.json"); echo "last=$id" >> "$GITHUB_OUTPUT"; since=$(jq -r .submitted_at "$RUNNER_TEMP/last.json")
+            since=$(jq -r .submitted_at "$RUNNER_TEMP/last.json")
             {
-              echo '# Your findings of the last look'
+              echo '# What you wrote after the last look'
               jq -r .body "$RUNNER_TEMP/last.json"
-              gh api "$at/pulls/$NUMBER/reviews/$id/comments?per_page=100" --jq '.[] | "\n## \(.path):\(.line // .original_line)\n\(.body)"'
+              echo '# Your findings that are still open, of all looks'
+              gh api graphql -f owner="${GITHUB_REPOSITORY%/*}" -f repo="${GITHUB_REPOSITORY#*/}" -F n="$NUMBER" -f query='query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){reviewThreads(last:100){nodes{isResolved comments(first:1){nodes{body path line originalLine author{login}}}}}}}}' \
+                --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) | .comments.nodes[0] | select(.author.login == "github-actions" and (.body | test("^\\*\\*\\S+ (Must|Should) be mended: "))) | "\n## \(.path):\(.line // .originalLine)\n\(.body)"'
               echo '# Answers since then'
               for from in "pulls/$NUMBER/comments" "issues/$NUMBER/comments"; do
                 gh api "$at/$from?per_page=100&since=$since" --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | "\n## \(.path // "on the whole"):\(.line // "")\n\(.body)"'
@@ -423,7 +424,6 @@ jobs:
           LOOKED: ${{ needs.read.result }}
           WHY: ${{ needs.read.outputs.why }}
           KEPT: ${{ needs.read.outputs.kept }}
-          LAST: ${{ needs.read.outputs.last }}
           JUDGED: ${{ needs.judge.outputs.dollars }}
           NUMBER: ${{ github.event.pull_request.number }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -476,24 +476,32 @@ jobs:
           const fits = (f) => f.fix && f.start <= f.line && f.line - f.start < 30 && Array.from({ length: f.line - f.start + 1 }, (_, i) => f.start + i).every((n) => lines.get(f.file).has(n));
           const remark = (f) => ({ path: f.file, line: f.line, side: 'RIGHT', ...(fits(f) && f.start < f.line ? { start_line: f.start, start_side: 'RIGHT' } : {}), body: text(f) + (fits(f) ? `\n\n\`\`\`\`\`suggestion\n${f.fix.replace(/\n$/, '')}\n\`\`\`\`\`` : '') });
 
-          // The remarks of the last look: closed when they are mended, taken back or said anew. One that this look forgot stays open and counts.
-          const plain = (t) => t.replaceAll('\u200b', '').trim(), told = new Set([...found.mended, ...found.withdrawn, ...findings.map((f) => f.title)].map(plain)), left = [];
-          if (e.LAST) {
+          // Its remarks of all earlier looks that are still open: marked as done and folded away when they are mended, taken back or said anew.
+          // One that this look forgot stays open and counts. Closing the thread itself would take the right to push, and this job shall not have it.
+          const plain = (t) => t.replaceAll('\u200b', '').trim(), told = new Map(), left = [];
+          for (const f of findings) told.set(plain(f.title), f.is === 'wrong' ? 'Taken back' : 'Said again in the newest look');
+          for (const t of found.withdrawn) told.set(plain(t), 'Taken back');
+          for (const t of found.mended) told.set(plain(t), `Mended in ${e.HEAD.slice(0, 7)}`);
+          if (e.AGAIN) {
             const [owner, repo] = e.GITHUB_REPOSITORY.split('/');
-            const query = 'query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){reviewThreads(last:100){nodes{id isResolved comments(first:1){nodes{body pullRequestReview{databaseId}}}}}}}}';
+            const query = 'query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){reviewThreads(last:100){nodes{isResolved comments(first:1){nodes{id databaseId body author{login}}}}}}}}';
             const threads = JSON.parse(gh('', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`, '-F', `n=${e.NUMBER}`)).data.repository.pullRequest.reviewThreads.nodes;
             for (const t of threads) {
-              const [c] = t.comments.nodes, title = plain(/^\*\*\S+ (?:Must|Should) be mended: (.*)\*\*$/m.exec(c?.body ?? '')?.[1] ?? '');
-              if (t.isResolved || String(c?.pullRequestReview?.databaseId) !== e.LAST || !title) continue;
+              const [c] = t.comments.nodes, line = /^\*\*\S+ (?:Must|Should) be mended: (.*)\*\*$/m.exec(c?.body ?? '');
+              if (t.isResolved || c?.author?.login !== 'github-actions' || line?.index !== 0) continue;
+              const title = plain(line[1]);
               if (!told.has(title)) { if (c.body.startsWith('**🔴')) left.push(title); continue; }
-              try { gh('', 'graphql', '-f', 'query=mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{id}}}', '-f', `id=${t.id}`); } catch { console.log(`::warning::The remark "${title}" could not be closed.`); }
+              try {
+                gh(JSON.stringify({ body: `**✅ ${told.get(title)}: ${line[1]}**${c.body.slice(line[0].length)}` }), '-X', 'PATCH', `repos/${e.GITHUB_REPOSITORY}/pulls/comments/${c.databaseId}`, '--input', '-', '--silent');
+                gh('', 'graphql', '--silent', '-f', 'query=mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:RESOLVED}){minimizedComment{isMinimized}}}', '-f', `id=${c.id}`);
+              } catch { console.log(`::warning::The remark "${title}" could not be closed.`); }
             }
           }
           const list = (title, all) => (all.length ? `\n\n**${title}**\n${all.map((t) => `- ${quiet(t)}`).join('\n')}` : '');
           const head = must.length || left.length ? `🔴 **${must.length + left.length} to mend before this is merged**${real.length > must.length ? `, and ${real.length - must.length} smaller` : ''}.` : real.length ? `🟡 **Nothing that stops this**, ${real.length} smaller.` : '🟢 **Nothing found.**';
           const body = `### Review by Claude${e.AGAIN ? ', another look' : ''}\n\n${head} ${quiet(found.looked)}\n\nTests on this commit: ${e.TESTS === 'success' ? '✅ all passed' : '❌ not all passed'}. [The run, with every script and what it printed](${e.RUN}).`
             + (dropped ? ` ${dropped} suspicion${dropped > 1 ? 's' : ''} did not hold up and ${dropped > 1 ? 'were' : 'was'} dropped.` : '')
-            + list('Still open from the last look', left) + list('Mended since the last look', found.mended) + list('Taken back', found.withdrawn)
+            + list('Still open from earlier looks', left) + list('Mended since the last look', found.mended) + list('Taken back', found.withdrawn)
             + elsewhere.map((f) => `\n\n---\n\`${f.file}:${f.line}\`\n\n${text(f)}`).join('')
             + `\n\n<sub>Of ${e.HEAD.slice(0, 7)}. This look cost $${cost.toFixed(2)}, all of them here $${all.toFixed(2)}. Every push gets another look. Is a finding wrong? Answer under it and write "review again" there.</sub>\n<!-- looked at ${e.HEAD} --><!-- cost ${cost.toFixed(4)} dollars -->`;
           say(body, there.map(remark));
