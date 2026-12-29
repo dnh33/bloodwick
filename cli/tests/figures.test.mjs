@@ -22,8 +22,10 @@ fn Cast.pose(mut _c: Cast, mut _picture: kit.Picture, mut _p: Painter) {}
 impl Others for Cast {
     fn lights(_o: Self) -> Vec<Light> { [] }
     fn stand(_o: Self) -> Vec<(kit.Vec3, f32)> { [] }
+    fn balls(_o: Self) -> Vec<(kit.Vec3, f32)> { [] }
     fn send(mut _o: Self, mut _p: Painter) {}
     fn shade(_o: Self, mut _p: Painter) {}
+    fn shade_lamp(_o: Self, _look: Look, _eye: kit.Vec3, mut _p: Painter) {}
     fn form(_o: Self, mut _p: Painter) {}
     fn light(_o: Self, mut _p: Painter) {}
     fn mirror(mut _o: Self, mut _p: Painter) {}

@@ -22,9 +22,10 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 | `echo/` | How a room answers a sound, from its size and walls |
 | `packages/` | Deeper parts: places and exact maths, textures, models, the command stream, sun, lens. **Copies**, see below |
 | `cli/` | The command `orc` in Node, without packages from outside. `cli/web/` is the page of every game |
+| `cli/maker/` | What `orc make` runs in the browser: the modelling kit in Python, its materials, and the baking into one `.glb`. The guide is [docs/models.md](docs/models.md) |
 | `cli/CONTRACT.md` | What a game exports. Page, tools and kit all keep to it |
 | `starters/` | Whole small games that `orc new` copies. `starters/art/` makes their models; its `sculpt.mjs` goes into every new game as `engine/art/` |
-| `docs/` | [first-page.md](docs/first-page.md): up, ahead, units, depth. [blood.md](docs/blood.md): the language. [looks.md](docs/looks.md): how a game comes to look finished. `AGENTS.template.md`: the rules each new game gets |
+| `docs/` | [first-page.md](docs/first-page.md): up, ahead, units, depth. [blood.md](docs/blood.md): the language. [looks.md](docs/looks.md): how a game comes to look finished. [models.md](docs/models.md): models out of scripts. `AGENTS.template.md`: the rules each new game gets |
 | `tools/` | The guard, what brings and checks the copies, and what makes a version |
 | `CHANGELOG.md` | What changed in each version, and what a game has to change for it |
 | `skills/orc-blood/`, `llms.txt` | How an agent from outside finds its way to a game. `CLAUDE.md` and `GEMINI.md` only lead here |
@@ -44,6 +45,7 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 | Shaders of the kit | `node kit/plain/make-shader.mjs`, then the same with `--check` |
 | `cli/` | `node --test cli/tests/*.test.mjs` (two minutes) |
 | A starter, or what games build on | `orc new` into a folder outside this repo, there `orc check` and `orc see`, and **look at the picture** |
+| `cli/maker/`, `docs/models.md` | `node --test cli/tests/make.test.mjs` (three minutes; it makes the guide's own examples), then `orc make` one of them without `--draft` and look at the sheet |
 | `docs/blood.md` | `node docs/check-snippets.mjs` |
 | `tools/guard.mjs` | `node tools/guard-test.mjs` |
 | `tools/release.mjs` | `node tools/release-test.mjs` |

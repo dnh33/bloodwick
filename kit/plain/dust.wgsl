@@ -7,6 +7,7 @@
 @group(2) @binding(3) var around: texture_2d<f32>;
 @group(2) @binding(4) var light_before: texture_2d<f32>;
 @group(2) @binding(5) var soft_: sampler;
+@group(2) @binding(6) var small_depths: texture_depth_2d_array;
 
 struct Spot {
   @builtin(position) at: vec4f,

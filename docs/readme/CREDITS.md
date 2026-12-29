@@ -5,6 +5,7 @@
 - docs/readme/bloodwick.webp: modelled and lit by a script of our own and drawn with Blender. The letters are Grenze Gotisch by Omnibus-Type (SIL Open Font License 1.1), the face is built on ICT-FaceKit by the USC Institute for Creative Technologies (MIT). The picture is MIT OR Apache-2.0
 - docs/readme/demo-shadow.webp and docs/readme/demo-cross.webp: two moments of this fork's tech demo, all rights reserved. They are NOT under MIT or Apache-2.0: they are shown here and may not be taken along
 - docs/readme/demo-lobby.webp and docs/readme/demo-egg.webp: two moments of this fork's second tech demo, P-618, all rights reserved. They are NOT under MIT or Apache-2.0: they are shown here and may not be taken along
+- docs/readme/made.webp: two models by `orc make` out of docs/examples/wayside-cross.py and docs/models.md, in a small scene drawn by this engine with `orc see`. MIT OR Apache-2.0
 
 ## From the original
 

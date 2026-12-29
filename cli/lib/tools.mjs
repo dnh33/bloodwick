@@ -146,7 +146,8 @@ export async function fetchPart(folder, part, { url, sha }, tell, patience = 600
   const stage = fs.mkdtempSync(path.join(above, '.new-')), out = path.join(stage, 'out');
   try {
     fs.mkdirSync(out);
-    if (url.endsWith('.zip')) await unzip(packed, out, part.wanted).catch((e) => { throw stopped(`${part.name} can't be unpacked: ${e.message}`, 'Make room on the disk and run the same command again.'); });
+    if (part.whole) fs.copyFileSync(packed, path.join(out, part.whole));      // whoever uses it opens it itself
+    else if (url.endsWith('.zip')) await unzip(packed, out, part.wanted).catch((e) => { throw stopped(`${part.name} can't be unpacked: ${e.message}`, 'Make room on the disk and run the same command again.'); });
     else {
       const names = tar('-tzf', packed).split(/\r?\n/).filter((f) => f && !f.endsWith('/') && part.wanted(f)), list = path.join(stage, 'names');
       fs.writeFileSync(list, names.join('\n'));

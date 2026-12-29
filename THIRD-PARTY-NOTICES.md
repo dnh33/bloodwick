@@ -17,8 +17,11 @@ Parts of ORC BLOOD are taken over from works by others and written anew in Blood
 | MJP (TheRealMJP): Catmull-Rom weights for reading a picture with a few looks | `old_at` in `kit/plain/settle.wgsl` | MIT |
 | Brian Karis, "Physically Based Shading on Mobile": how much a surface mirrors of what is all around | `mirror_share` in `kit/plain/thing.wgsl` | free to use, no attribution asked |
 | Sander, Nehab and Barczak, "Fast triangle reordering for vertex locality and reduced overdraw" (2007): the method as the paper tells it, no code of theirs | `kit/plain/meshes.blood` | our own code, MIT or Apache-2.0 |
+| Bloodshot at commit `90a73d9`: distances to simple shapes, points strewn in cells and broken faces, written anew in Python and as a shader | `smax` to `flakes` in `cli/maker/kit.py`, the fine details in `cli/maker/surf.js`. It never gets into a game | MIT |
 
 Not in this repo, but inside every game: Blood's standard library and its package `image` (MIT, Anomaly; the notices come with the compiler). The compiler fetches `image`, and `package.lock` pins it.
+
+Not in this repo and in no game: what `orc make` fetches from its makers at its first run and only uses, each with its own licence: Pyodide, NumPy, Manifold, meshoptimizer and three.js. `cli/lib/maker.mjs` names the versions.
 
 ## libm
 
@@ -457,3 +460,29 @@ SOFTWARE.
 `mirror_share` in `kit/plain/thing.wgsl`, and its copy in `kit/plain/shader.blood`, is the short form that Brian Karis gives in "Physically Based Shading on Mobile" (https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile), for Unreal Engine 4. The post says:
 
 > Epic Games, Inc. gives you permission to use, copy, modify, and distribute the code samples in this article as you see fit with no attribution required.
+
+## Bloodshot
+
+```text
+MIT License
+
+Copyright (c) 2026 Anomaly
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

@@ -93,7 +93,8 @@ The original's own [figure package](figure/README.md) can turn joints and change
 
 | | |
 |---|---|
-| `p.flame` | Lamps that throw shadows, three at once on high and four at most |
+| `p.flame` | Lamps that throw soft shadows, three at once on high and four at most. Figures too, with `p.figures_by_flame = true` |
+| `casts` | On a `kit.Lamp`: simpler shadows for up to twelve lamps more, drawn again only where something moves |
 | `p.fire` | A flame with depth, from a candle to a hall that burns. A polished floor shows it too |
 | `p.closeup` | Fine shadows on one place, such as a face or a hand |
 | `unseen`, `p.shades` | The shadow of somebody who isn't seen, such as the player's own body, on every level |
@@ -136,6 +137,23 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | Settling | Each picture builds on those before it, for calmer edges and light. `p.cut` begins anew |
 | `p.effort`, `p.sharp` | How much work goes into a picture, and how large its light is worked out |
 
+**Making models**
+
+| | |
+|---|---|
+| `orc make` | A model out of a short script: parts that are cut, turned, forged or carved, each worn, dirtied and rusted, or painted with a picture, in a file that is ready for a game. No Blender, no Python and no compiler to install |
+| Fine detail | Cracks, pits, chisel marks, hammered metal, weave and grain, baked into the pictures. They cost no triangles |
+| Figures | Joints and movements stand in the same script, for beings of stone, clay or metal |
+| Shut in | A script gets no files, no network and no other programs |
+
+<p align="center">
+  <img src="docs/readme/made.webp" width="640" alt="Night. A weathered stone cross with moss on its foot and an iron band, lit by an iron lantern with a red candle that stands before it">
+</p>
+
+Tell your coding agent what you want, as in "make me a brass lantern, old and dented". It reads the guide, writes the script, looks at the pictures from all sides and makes it better. The agent has to be one that can run commands and see pictures. You can write a script yourself just as well.
+
+The cross and the lantern are two scripts of about 40 and 25 lines, drawn by this engine: [wayside-cross.py](docs/examples/wayside-cross.py), and the lantern in [docs/models.md](docs/models.md). The guide has a figure that moves, too. Making one takes from half a minute to two without a graphics card. Faces and hands of people still want a sculptor's program.
+
 **Loading and speed**
 
 | | |
@@ -153,7 +171,7 @@ Everything here is a plan, without dates. Some of it already runs in the first t
 | | |
 |---|---|
 | The mind | One dial for fear, fever and trance. Shadows have a will of their own, walls breathe, flames burn into your sight and drift, one figure falls out of step with time, stains gather into a face at the edge of sight. Players can turn each of these down |
-| The room | Blood, soot and frost mark a wall and spread. Lamps light drips, ash and flies. Figures throw shadows by candlelight and show in mirrors |
+| The room | Blood, soot and frost mark a wall and spread. Lamps light drips, ash and flies. Figures show in mirrors |
 | For makers | A haunted room to begin from, and a way to look at one effect alone |
 | A full engine | Doors, chains, things that fall and break, many rooms, something that hunts you through them, saved games and a gamepad |
 
@@ -171,6 +189,7 @@ A fault that also happens there is best reported there. What concerns anything l
 | `play` | Plays written input, the same every time, and says whether what you expect came true |
 | `sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `open` | The game in your own browser, built again when a file changes |
+| `make` | Makes a model or a figure out of a short script, without Blender, and shows it from eight sides |
 | `speed` | Pictures a second on this computer's own graphics card, at chosen moments of a play, and how much of the processor the game takes. It uses the card fully, so an agent asks you first |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
@@ -184,7 +203,7 @@ Games have models, figures that move by the clips in their file, light and shado
 - **Speed is hardly measured.** Our tests draw in software and say nothing about it, and `orc speed`, which measures on a real card, is new here. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
 - **The polished floor, the liquid, small shadows, the clear layer and the check for iPhones are new.** They haven't run on a real graphics card or an iPhone yet.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer, and we take over its changes for both.
-- **At most four flames throw shadows at once**, and figures throw none in their light.
+- **At most four flames throw soft shadows at once.** Up to twelve lamps more can throw simpler ones, with an edge that is the same everywhere.
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **Neither starter is a horror game.** One is a space flight, the other a sunny court. For now your agent has to build the haunted house itself.
 - There is no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.

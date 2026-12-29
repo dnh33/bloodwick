@@ -1,5 +1,5 @@
 // Looking into the six sides around a point, and what a lamp's flame throws of shadow. Whoever takes this in has `lamp_depths`
-// (texture_depth_2d_array) and `lamp_sampler` (sampler_comparison). Behind frame.wgsl. After a change: node kit/plain/make-shader.mjs
+// and `small_depths` (texture_depth_2d_array) and `lamp_sampler` (sampler_comparison). Behind frame.wgsl. After a change: node kit/plain/make-shader.mjs
 
 // Where a way meets the cube: its place on the side, which side, and how far it goes along the side's middle.
 fn cube_side(v: vec3f) -> vec4f {
@@ -21,7 +21,42 @@ fn passes(cube: u32, v: vec3f, slack: f32) -> f32 {
   return textureSampleCompareLevel(lamp_depths, lamp_sampler, c.xy * vec2f(0.5, -0.5) + 0.5, cube * 6u + u32(c.z), frame.cubes[cube].w / (c.w * (1.0 - slack)));
 }
 // One look, for the air.
-fn lamp_open(cube: u32, place: vec3f) -> f32 { return passes(cube, place - frame.cubes[cube].xyz, 0.004); }
+fn lamp_open(cube: u32, place: vec3f) -> f32 {
+  let v = place - frame.cubes[cube].xyz;
+  if (cube >= SMALL) { return small_passes(cube, v, 0.012); }
+  return passes(cube, v, 0.004);
+}
+
+// The cubes from this one on are those of lamps with `casts`, in a texture of their own.
+const SMALL = 4u;
+fn small_passes(cube: u32, v: vec3f, slack: f32) -> f32 {
+  let c = cube_side(v);
+  return textureSampleCompareLevel(small_depths, lamp_sampler, c.xy * vec2f(0.5, -0.5) + 0.5, (cube - SMALL) * 6u + u32(c.z), frame.cubes[cube].w / (c.w * (1.0 - slack)));
+}
+// How much of a lamp with `casts` a point sees: an edge a few dots of the picture wide, whatever stands in between. That is what makes
+// many of them cheap; how soft a flame's shadow is has to be found out first (lamp_shadow).
+fn small_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, turn: f32, looks: i32) -> f32 {
+  let out_ = place + n * lift - frame.cubes[cube].xyz;
+  let far = max(length(out_), 0.0001);
+  let texel = 2.0 / f32(textureDimensions(small_depths).x);
+  let tilt = saturate(dot(n, -out_ / far));
+  let v = out_ + n * far * texel * (1.2 + 2.6 * (1.0 - tilt));
+  let mid = v / far;
+  let t = normalize(cross(mid, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(mid.y) > 0.9)));
+  let b = cross(mid, t);
+  let facing = dot(mid, n);
+  var way = vec2f(cos(turn), sin(turn));
+  var open = 0.0;
+  // from the outermost look inwards. If the first three agree there is no edge of a shadow here, and that is most of a picture
+  for (var k = looks - 1; k >= 0; k--) {
+    let d = mid + (t * way.x + b * way.y) * (sqrt((f32(k) + 0.5) / f32(looks)) * 2.6 * texel);
+    // on along the surface, or a slope would lie in its own shadow
+    open += small_passes(cube, d * far * clamp(facing / min(dot(d, n), -0.02), 0.75, 1.15), texel + 0.002);
+    if (k == looks - 3 && (open <= 0.0 || open >= 3.0)) { return open / 3.0; }
+    way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
+  }
+  return open / f32(looks);
+}
 
 // The same for what a lamp looks at closely: a picture of its own of a head or a hand, so fine that a nose, a lid and a strand of hair
 // throw their shadow on what lies a few millimetres behind them. Below 0: it doesn't see this place.
