@@ -263,6 +263,31 @@ test('hidden tab, overwritten late cues, missing files and locked first click ar
   now = 0.3;
   never.hear('', 20, () => cam);
   assert.deepEqual([never.report().unavailable, never.report().recentDrops[0].reason], [1, 'locked']);
+  // One at a place is heard from there, and in its room, as if the sound had been on already.
+  now = 0;
+  const placedOne = new Sounds([{ name: 'radio', preload: true }], async () => ({ buffer: { length: 100, duration: 1 } }), { Context: SlowResume, page: { hidden: false }, store: null, clock: () => now }), rooms = [];
+  await Promise.all(placedOne.preload());
+  placedOne.wake();
+  placedOne.enter = (room) => { rooms.push([room?.name, placedOne.ctx.made.length]); };
+  placedOne.hear('room hall 0.5 400\nplay radio 1 1 10 0 0 25\n', 1, () => cam);
+  finishResume();
+  await new Promise((d) => setTimeout(d));
+  const [there] = placedOne.voices, expected = placed(cam, [10, 0, 0], 25);
+  assert.ok(Math.abs(there.level - expected.loud) < 1e-9 && there.level < 0.5 && there.side.pan.value > 0.3, JSON.stringify([there.level, expected]));
+  assert.deepEqual(rooms, [['hall', 0]], 'the room first');
+  // Coming on late and being decoded late are one wait, not two.
+  now = 0;
+  let decoded;
+  const both = new Sounds([{ name: 'radio' }], () => new Promise((d) => { decoded = () => d({ buffer: { length: 100, duration: 1 } }); }), { Context: SlowResume, page: { hidden: false }, store: null, clock: () => now });
+  both.wake();
+  both.hear('play radio 1 1\n', 1, () => cam);
+  now = 0.2;
+  finishResume();
+  await new Promise((d) => setTimeout(d));
+  both.ctx.currentTime += 0.1;
+  decoded();
+  await new Promise((d) => setTimeout(d));
+  assert.deepEqual([both.ctx.made.length, both.report().droppedLate], [0, 1]);
 });
 
 test('readSounds checks optional preload flag', () => {

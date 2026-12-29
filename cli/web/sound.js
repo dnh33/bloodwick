@@ -163,9 +163,11 @@ export class Sounds {
     if (this.ctx?.state !== 'running') return;
     const all = [...this.opening];
     this.opening.clear();
+    if (all.length) this.safe(() => this.enter(this.entered));      // its echo, too
     for (const [name, o] of all) {
-      if (this.clock() - o.since >= LATE) this.drop(name, 'late', o.step);
-      else if (this.safe(() => this.strike(o.a, o.chance, o.step)) === undefined) this.drop(name, 'failed', o.step);
+      const waited = this.clock() - o.since;
+      if (waited >= LATE) this.drop(name, 'late', o.step);
+      else if (this.safe(() => this.strike(o.a, o.chance, o.step, waited)) === undefined) this.drop(name, 'failed', o.step);
     }
   }
   /** One for `opened`. False when nothing is about to come on. */
@@ -287,11 +289,13 @@ export class Sounds {
     if (!this.used && !text) return;
     const asked = readHeard(text);
     if (!this.used && asked.length) this.begins(new Set([...asked.map((a) => a.name), asked.room?.name]));
+    // before anything is played, also what waited for the sound to come on: where one hears from, and in which room
+    this.entered = asked.room;
+    if (this.ctx && asked.some((a) => a.at)) { this.places = true; if (!this.camera) this.look(camera); }
     this.opened();
     for (const [name, o] of this.opening) if (this.clock() - o.since >= LATE) { this.opening.delete(name); this.drop(name, 'locked', o.step); }
     const running = this.ctx?.state === 'running', { known } = this, still = new Set(), once = new Map();
     if (running) this.safe(() => this.enter(asked.room));
-    if (running && asked.some((a) => a.at)) { this.places = true; if (!this.camera) this.look(camera); }
     for (const a of asked) {
       if (a.hold) {
         still.add(a.key);
@@ -330,14 +334,15 @@ export class Sounds {
     const v = this.begin(a.name, a, true);
     if (v) { this.held.set(a.key, v); this.waitingHeld.delete(a.key); this.count(a.name, 'started'); }
   }
-  strike(a, chance, step = 0) {
+  /** `waited`: seconds that it has waited already. */
+  strike(a, chance, step = 0, waited = 0) {
     const v = this.begin(a.name, { ...a, pitch: a.pitch * varied(chance, this.list.find((s) => s.name === a.name)?.vary ?? 0.03) }, false);
     if (!v) {
       if (this.failed.has(a.name)) { this.drop(a.name, 'failed', step); return true; }
       if (!this.buffers.has(a.name)) {
         const prev = this.late.get(a.name);
         if (prev) this.drop(a.name, 'replaced', prev.step, prev.since);
-        this.late.set(a.name, { a, chance, since: this.ctx.currentTime, step });
+        this.late.set(a.name, { a, chance, since: this.ctx.currentTime - waited, step });
       }
       return true;
     }
