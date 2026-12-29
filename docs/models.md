@@ -170,6 +170,30 @@ def build():
 
 **A figure looks to +z in the engine,** as files of figures do, and its left is at +x there and here. Build it with its arms a little away from the body. In the game it is an actor: `kit/README.md`, "Figures". Bare faces and hands want a real sculptor's program; stone, clay, armour, masks and beasts go well here.
 
+## When somebody asks you for a model
+
+"Make me a brass lantern" is enough to begin with. Take the likeliest reading and the most striking believable design, not the first ordinary one, build it, and say in a sentence what you chose. What they see first should be finished work and no rough draft: for a thing that one looks at closely 60 to 150 parts, out of loops and small helper functions, in 100 to 220 lines.
+
+Settle before you write: its real size; how a craftsman would build it; the small parts that hold the large ones (nails, straps, rims, hinges, seams, feet); how old it is, and where hands, weather and fire have worn it; and **one place with the finest work**.
+
+- Every solid part goes through `sculpt`. Sizes, places and angles vary a little, out of `np.random.default_rng(seed_of(name))`.
+- It could be built: parts overlap, wrap and are fastened, straps have thickness, lids have rims, boards have gaps. Nothing floats, and nothing pokes through.
+- One colour leads and one stands against it, never mid-brown on mid-brown. Two or three tints of one wood or metal are better than one.
+- Detail has three sizes: outline, parts, surface.
+
+**Judge the sheet as a strict art director,** and in this order. A step counts only when those before it are met; mend the two to five worst faults of the lowest one that isn't, then make it again. Two or three rounds are usual.
+
+1. **Shape:** right proportions, all main parts there, nothing doubled, floating or poking through.
+2. **Light and colour:** contrast, and dark parts that one can still read.
+3. **Materials:** each is known at a glance. Nothing looks like plastic, a plain solid or noise.
+4. **Fine detail:** fastenings, wear and seams, and the finest place holds from near.
+
+**A living thing:** its body out of one `from_sdf`: capsules for limbs, neck and trunk, joined with `smin` over .02 to .06, a little `noise` for bone and muscle, `res` .012 to .016 at a man's size. Head, hands and feet each out of their own at `res` .003 to .006, sunk a little into the body; the head has brow, eye sockets, cheekbones, nose and jaw. Then what makes it itself: horns and claws as tubes that thin out, feathers, hair or rags as many thin strands in a loop. A pose with weight, unless it gets joints.
+
+**A painted face,** H high from chin to hairline and .68 H wide: eyes at half its height, each .2 H wide with one eye's width between them; the nose ends at .3 H, the mouth is at .18 H, the brows .1 H above the eyes. Light falls from one side: the other side, the eye sockets, and what is under nose, lip and chin lie in soft shadow, darker and warmer than the skin (`alpha` .3 to .6, `soft` .02 to .05). Then lights on brow, nose, cheekbone and chin. An eye is a shadow, a greyish white, iris, pupil, a dark upper lid and one small light. It takes 60 strokes or more; strokes thin out at their ends.
+
+What often stops a script: lists of points whose shapes don't fit together; the smallest or largest of a choice, such as `P[P[:, 2] > .3]`, that turned out empty; a tool in `cut` that misses, or swallows all of it.
+
 ## How to work
 
 1. **The outline first,** with `--draft`. Look at the black outlines at the foot of the sheet: does one know the thing from them alone?

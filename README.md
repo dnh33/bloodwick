@@ -149,6 +149,8 @@ The original's own [figure package](figure/README.md) can turn joints and change
   <img src="docs/readme/made.webp" width="640" alt="Night. A weathered stone cross with moss on its foot and an iron band, lit by an iron lantern with a red candle that stands before it">
 </p>
 
+Tell your coding agent what you want, as in "make me a brass lantern, old and dented". It reads the guide, writes the script, looks at the pictures from all sides and makes it better. The agent has to be one that can run commands and see pictures. You can write a script yourself just as well.
+
 The cross and the lantern are two scripts of about 40 and 25 lines, drawn by this engine: [wayside-cross.py](docs/examples/wayside-cross.py), and the lantern in [docs/models.md](docs/models.md). The guide has a figure that moves, too. Making one takes from half a minute to two without a graphics card. Faces and hands of people still want a sculptor's program.
 
 **Loading and speed**

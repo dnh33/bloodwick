@@ -505,7 +505,7 @@ def _halve(o):
 def _collect():
     out, boxes, painted = [], [], {}
     for o in PARTS:
-        if len(o.F) < 1200: _halve(o)
+        if len(o.F) < 1200 and not o.mat.name.lower().startswith(('glass', 'leaf')): _halve(o)      # those are never thinned again
         P, F = o.world(), np.asarray(o.F, 'i8')
         if not len(F): continue
         flip = np.prod(np.sign(o.scale)) < 0; F = F[:, ::-1] if flip else F
