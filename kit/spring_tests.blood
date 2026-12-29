@@ -46,4 +46,7 @@ test "a turn goes the short way round" {
     let s = spring(0.2)
     s.turn(6.1, 0.05)
     assert(s.at < 0.2 && s.at > -0.4)
+    let b = spring(6.1)
+    b.turn(0.2, 0.05)
+    assert b.at > 6.1 && b.at < 6.7
 }
