@@ -2101,16 +2101,18 @@ fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut 
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, flame: l.flame.clamp(0.0, 1.0), casts: if l.casts { if l.clear > CUBE_NEAR { l.clear.min((l.reach * 0.5).max(CUBE_NEAR)) } else { CUBE_NEAR } } else { 0.0 } }) } }
     for t in p.things { if !t.unseen { glowing(t, shines, mut all) } }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, flame: l.flame, casts: l.casts }) }
-    let weighed: Vec<(f32, u64)> = []
+    let weighed: Vec<(bool, f32, u64)> = []
     for i in 0..all.len() {
         let l = all[i]
-        weighed.push((weight_of(l.at.minus(p.camera.at), l.light, l.reach, p.camera.ahead), i))
+        // one with `casts` is meant to be seen: what only glows can't take its place, unless all of its light lies behind the camera
+        let first = l.casts > 0.0 && l.at.minus(p.camera.at).dot(p.camera.ahead) >= -l.reach
+        weighed.push((first, weight_of(l.at.minus(p.camera.at), l.light, l.reach, p.camera.ahead), i))
     }
     // the strongest first, and of equal ones the first
-    weighed.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
+    weighed.sort_by { (a: (bool, f32, u64), b: (bool, f32, u64)) -> std.Ordering => if a.0 != b.0 { if a.0 { .Less } else { .Greater } } else if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else { a.2.cmp(b.2) } }
     let out: Vec<f32> = []
     for k in 0..std.num.min(weighed.len(), most) {
-        let l = all[weighed[k].1]
+        let l = all[weighed[k].2]
         let at = l.at.minus(p.camera.at)
         for v in [at.x, at.y, at.z, l.reach, l.light.x, l.light.y, l.light.z, l.size] { out.push(v) }
         flames.push(l.flame)

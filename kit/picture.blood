@@ -115,6 +115,7 @@ pub struct Thing {
 /// With `casts` it throws simpler shadows with an edge that is the same everywhere, and many may: two lamps on the low level, eight on
 /// the medium one, twelve on high; more of them light without shadows. One that stands still among things that stand still costs little.
 /// Nothing nearer than `clear` metres throws a shadow from it: its own bulb, glass and handle.
+/// Smaller, such as 0.05, for a lantern whose bars are to be seen on the walls.
 @derive(Copy, Eq, Show)
 pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub bright: f32 = 1.0, pub flame: f32 = 0.0, pub casts: bool = false, pub clear: f32 = 0.12 }
 

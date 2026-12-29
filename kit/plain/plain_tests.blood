@@ -1216,6 +1216,16 @@ test "many lamps throw simpler shadows, and none of them takes a flame's" {
         assert p.wrong.is_empty()
     }
 }
+test "what glows doesn't take the place of a lamp with shadows, unless that one lies behind the camera" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -1.0), 50.0)
+    for i in 0..8u64 { q.add(kit.Thing { shape: .Ball, at: kit.vec3(i.to_f32() - 4.0, 0.0, -4.0), size: kit.vec3(1.0, 1.0, 1.0), color: kit.rgb(0xFFFFFF), glow: 9.0 }) }
+    for (z, casts, there) in [(-9.0f32, true, true), (-9.0, false, false), (9.0, true, false)] {
+        q.lamps = [kit.Lamp { at: kit.vec3(0.0, 0.0, z), color: kit.rgb(0xFF0000), reach: 4.0, bright: 0.2, casts }]
+        let l = nearest_lamps(q, [], 4)
+        assert (z, casts, l.len(), l[2] == z) == (z, casts, 32, there)
+    }
+}
 test "after a cut a closeup is lit as if nothing had been shown before" {
     let p = ready([])
     let first: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
