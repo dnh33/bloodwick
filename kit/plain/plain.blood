@@ -215,6 +215,7 @@ struct Painter {
     /// Whether what draws those is made yet, and how the corners and places of things are laid out for it.
     thin_ready: bool = false
     coat_ready: bool = false
+    polish_ready: bool = false
     fire_ready: bool = false
     /// Whether the picture before had some in it.
     hairy: bool = false
@@ -524,6 +525,7 @@ priv fn Painter.prepare_thin(mut p: Painter) {
 fn Painter.expects(mut p: Painter, first: kit.Picture) {
     let coated = first.things.find_index({ t => t.coat > 0.0 && !t.unseen }) is .Some(_) || first.held.find_index({ h => h.thing.coat > 0.0 && !h.thing.unseen }) is .Some(_)
     if p.level > 0 && coated { p.prepare_coat() }
+    if first.polish.is_some() { p.prepare_polish() }
     if first.sprites.find_index({ s => s.look == .Fire }) is .Some(_) { p.prepare_fire() }
 }
 /// What lights things with a clear layer: the shader of all things, with it. A shader of its own, for its second mirror makes the one for
@@ -539,6 +541,14 @@ priv fn Painter.prepare_coat(mut p: Painter) {
 /// shader even where nobody asks for it.
 fn for_level(wgsl: str, level: u32) -> str { if level == 0 { wgsl.replace("const FINER = true;", "const FINER = false;") } else { wgsl.clone() } }
 fn coated_text() -> str { thing_text().replace("const COATED = false;", "const COATED = true;") }
+/// What lights things as a polished floor mirrors them.
+priv fn Painter.prepare_polish(mut p: Painter) {
+    if p.polish_ready { return }
+    p.polish_ready = true
+    p.out.shader(MORE + IN_POLISH, above_the_floor(for_level(thing_text(), p.level)))
+    // a mirror turns the triangles round
+    p.out.pipeline(MORE + 100 + IN_POLISH, render.Pipeline { shader: MORE + IN_POLISH, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: thing_slots(), targets: [.Rgba16Float], depth: .Some(.Greater), clockwise: true })
+}
 /// What draws flames. A game without any never compiles it.
 priv fn Painter.prepare_fire(mut p: Painter) {
     if p.fire_ready { return }
@@ -752,12 +762,7 @@ priv fn Painter.take_on(mut p: Painter, u: Uses) {
         p.out.texture(SIDES_DEPTH, size, size, 1, 1, .Depth32, render.TARGET)
         p.out.group(SIDES_GROUP, SIDES_LAYOUT, [(.TextureArray, SIDES), (.Sampler, SMOOTH)])
     }
-    if u.polish && !p.uses.polish {
-        // it comes with the first picture that has such a floor, which as a rule is the first of all
-        p.out.shader(MORE + IN_POLISH, above_the_floor(for_level(thing_text(), p.level)))
-        // a mirror turns the triangles round
-        p.out.pipeline(MORE + 100 + IN_POLISH, render.Pipeline { shader: MORE + IN_POLISH, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: thing_slots(), targets: [.Rgba16Float], depth: .Some(.Greater), clockwise: true })
-    }
+    if u.polish { p.prepare_polish() }
     p.uses = u
     if sized { p.make_uses() ; p.make_lens() ; p.make_groups() }
 }

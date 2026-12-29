@@ -1308,6 +1308,14 @@ test "what the first picture needs is made at the opening, and not again when it
         r.out.clear()
         r.expects(hand)
         assert of(read(r.out.bytes()), OP_PIPELINE).len() == coated
+        // so does a polished floor
+        let floor = a_picture()
+        floor.polish = .Some(kit.Polish {})
+        let f = Painter.new(level)
+        f.prepare([])
+        f.out.clear()
+        f.expects(floor)
+        assert of(read(f.out.bytes()), OP_PIPELINE).len() == 1
         // a picture without them asks for nothing
         let q = Painter.new(level)
         q.prepare([])

@@ -493,12 +493,15 @@ function live({ game, host, module, build, letters, words }, cover) {
       game.sendAhead();
       await host.ready();
       if (!running) return;
+      // What the picture itself still asks for it also draws with at once, so that is made in the usual way, and once.
+      host.sideBySide(false);
       paint(0);
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
       if (!running) return;
       const more = background(), why = game.problem();
       if (why) throw Error(why);
       if (!all || !more) break;
+      host.sideBySide(true);
       all = await settled();
     }
     if (!running) return;
