@@ -111,12 +111,14 @@ test('a game\'s own surface pictures: true size, the right way round, and mistak
       }
     };
 
-    // Everywhere a thing is drawn by another shader: a clear layer, a polished floor, a model's bare part, beside glass and with a surface in WGSL.
+    // Everywhere a thing is drawn by another shader: a clear layer, frost, a polished floor, a model's bare part, beside glass and with a surface in WGSL.
     const everywhere = async () => {
       const draw = `        p.polish = .Some(kit.Polish { level: -1.0 })
         p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -1.5, 0.0), size: kit.vec3(9.0, 1.0, 9.0), rough: 0.1, covering: .Some(0) })
         p.add(kit.Thing { shape: .Ball, at: kit.vec3(-2.0, 0.0, 0.0), covering: .Some(0), coat: 1.0 })
         p.add(kit.Thing { shape: .Ball, at: kit.vec3(2.0, 0.0, 0.0), covering: .Some(0), own: .Some(0) })
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(-2.0, 1.6, 0.0), covering: .Some(0), frost: 0.02, seed: 1023, own: .None })
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(2.0, 1.6, 0.0), color: kit.rgb(0x20E020), frost: 1.0 })
         p.add(kit.Thing { shape: .Model(0), at: kit.vec3(0.0, 0.0, 0.0), covering: .Some(0) })`;
       const both = glb([block([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]), block([-0.5, 0.6, -0.1], [0.5, 1.2, 0.1], { name: 'pane', colour: [0.6, 0.7, 0.8, 0.3] })], (j) => { j.materials[1].alphaMode = 'BLEND'; });
       const text = world('.model("both.glb").covering(kit.Covering { color: "red.png" })', draw), own = '    fn surface() -> str { "fn surface(o: Own) -> Own { var out = o; out.color = o.color.gbr; return out; }" }\n';
@@ -125,6 +127,9 @@ test('a game\'s own surface pictures: true size, the right way round, and mistak
       const p = read(path.join(g.to, 'e.png')), dots = 150 / Math.tan(Math.PI / 9) / 9.5, at_ = (x, y) => p.at(Math.round(200 + x * dots), Math.round(150 - y * dots)), red = ([r, green, b]) => r > green + 50 && r > b + 50;
       assert.ok(red(at_(-2, 0)) && red(at_(0, 0)), `the clear layer ${at_(-2, 0)}, the model ${at_(0, 0)}`);
       assert.ok(!red(at_(2, 0)) && at_(2, 0)[2] > at_(2, 0)[0] + 50, `the game's own surface goes on top: ${at_(2, 0)}`);
+      // frost lies on such a picture, and a thing that has frost but no picture gets none by it
+      assert.ok(red(at_(-2, 1.6)), `a little frost on it: ${at_(-2, 1.6)}`);
+      assert.ok(!red(at_(2, 1.6)), `all frost and no picture: ${at_(2, 1.6)}`);
     };
 
     // The thing's `rough` is added to the picture's: at 0 a picture of rough stuff stays rough, and is no mirror all of a sudden.

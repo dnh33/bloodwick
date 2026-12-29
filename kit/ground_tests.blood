@@ -58,3 +58,22 @@ test "nothing that is no number gets into the ground, and nothing outside of it"
     let least = ground(none, -1.0, 0, 100000)
     assert least.across == 4 && least.along == 512 && least.wide > 0.0 && least.deep > 0.0
 }
+test "ground keeps a second number that no height shows, and it fades by itself" {
+    let g = ground(4.0, 4.0, 41, 41)
+    assert g.mark_at(20, 20) == 0.0 && g.seen().marks.is_empty()
+    let flat = g.seen().heights
+    // looked for and faded before there is any: nothing to do
+    g.fade(0.1, 41)
+    assert g.seen().marks.is_empty()
+    g.mark(0.0, 0.0, 0.5) { (was: f32, much: f32) -> f32 => was.max(much) }
+    assert g.mark_at(20, 20) == 1.0 && g.mark_at(23, 20) > 0.0 && g.mark_at(23, 20) < 1.0 && g.mark_at(26, 20) == 0.0 && g.mark_at(99, 0) == 0.0
+    assert g.seen().heights == flat && g.seen().marks.len() == flat.len()
+    // what is no number changes nothing
+    g.set_mark(20, 20, 0.0f32 / 0.0)
+    g.set_mark(99, 99, 1.0)
+    g.mark(0.0f32 / 0.0, 0.0, 0.5) { (_was: f32, _much: f32) -> f32 => 5.0 }
+    assert g.mark_at(20, 20) == 1.0
+    g.set_mark(1, 1, -0.3)
+    for _ in 0..41u32 { g.fade(0.25, 2) }
+    assert (g.mark_at(20, 20) - 0.5).abs() < 0.0001 && (g.mark_at(1, 1) + 0.0).abs() == 0.0
+}
