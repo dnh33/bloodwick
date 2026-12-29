@@ -112,8 +112,13 @@ pub struct Thing {
 /// A coloured light that reaches so many metres. With a `flame` it throws shadows: that is how large the flame is, metres. The
 /// flames that count most do, one to four of them by `effort`. One that has them keeps them until another counts
 /// clearly more.
+/// With `casts` it throws simpler shadows with an edge that is the same everywhere, and many may: two lamps on the low level, eight on
+/// the medium one, twelve on high; more of them light without shadows. Every lamp, flame and glowing thing needs one of the picture's places,
+/// and the nearest and brightest get them: 6, 8, 12 or 16 by its `effort` with a film, and 4, 12 or 16 by the level without one. One that stands still among things that stand still costs little.
+/// Nothing nearer than `clear` metres throws a shadow from it: its own bulb, glass and handle.
+/// Smaller, such as 0.05, for a lantern whose bars are to be seen on the walls.
 @derive(Copy, Eq, Show)
-pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub bright: f32 = 1.0, pub flame: f32 = 0.0 }
+pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub bright: f32 = 1.0, pub flame: f32 = 0.0, pub casts: bool = false, pub clear: f32 = 0.12 }
 
 /// A joint of a skeleton: where it is in the model as it was made, where it goes, and how it turns there. All in the model's own metres.
 @derive(Copy, Eq, Show)
@@ -280,6 +285,9 @@ pub struct Picture {
     pub words: Words
     /// With a room the picture is painted for indoors: see `Room`.
     pub room: Option<Room> = .None
+    /// Figures throw shadows in the light of flames, too: `true`. Each is drawn once more for every side of a flame that sees it, so ask for it where
+    /// that is seen. In the light of a lamp with `casts` they always throw one.
+    pub figures_by_flame: bool = false
     /// One floor that mirrors what stands on it: `p.polish = .Some(kit.Polish { level: 0.0 })`.
     pub polish: Option<Polish> = .None
     pub air: Air = Air {}

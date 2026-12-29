@@ -93,7 +93,8 @@ The original's own [figure package](figure/README.md) can turn joints and change
 
 | | |
 |---|---|
-| `p.flame` | Lamps that throw shadows, three at once on high and four at most |
+| `p.flame` | Lamps that throw soft shadows, three at once on high and four at most. Figures too, with `p.figures_by_flame = true` |
+| `casts` | On a `kit.Lamp`: simpler shadows for up to twelve lamps more, drawn again only where something moves |
 | `p.fire` | A flame with depth, from a candle to a hall that burns. A polished floor shows it too |
 | `p.closeup` | Fine shadows on one place, such as a face or a hand |
 | `unseen`, `p.shades` | The shadow of somebody who isn't seen, such as the player's own body, on every level |
@@ -171,7 +172,7 @@ Everything here is a plan, without dates. Some of it already runs in the first t
 | | |
 |---|---|
 | The mind | One dial for fear, fever and trance. Shadows have a will of their own, walls breathe, flames burn into your sight and drift, one figure falls out of step with time, stains gather into a face at the edge of sight. Players can turn each of these down |
-| The room | Blood, soot and frost mark a wall and spread. Lamps light drips, ash and flies. Figures throw shadows by candlelight and show in mirrors |
+| The room | Blood, soot and frost mark a wall and spread. Lamps light drips, ash and flies. Figures show in mirrors |
 | For makers | A haunted room to begin from, and a way to look at one effect alone |
 | A full engine | Doors, chains, things that fall and break, many rooms, something that hunts you through them, saved games and a gamepad |
 
@@ -204,7 +205,7 @@ Games have models, figures that move by the clips in their file, light and shado
 - **Speed is hardly measured.** Our tests draw in software and say nothing about it, and `orc speed`, which measures on a real card, is new here. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
 - **The polished floor, the liquid, small shadows, the clear layer and the check for iPhones are new.** They haven't run on a real graphics card or an iPhone yet.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer, and we take over its changes for both.
-- **At most four flames throw shadows at once**, and figures throw none in their light.
+- **At most four flames throw soft shadows at once.** Up to twelve lamps more can throw simpler ones, with an edge that is the same everywhere.
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **Neither starter is a horror game.** One is a space flight, the other a sunny court. For now your agent has to build the haunted house itself.
 - There is no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.

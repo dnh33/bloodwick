@@ -26,6 +26,9 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- Many lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Up to two on low, eight on medium and twelve on high, as far as the picture's places for lamps go. Without it a lamp lights as before, and costs what it did.
+- Figures (`p.actor`) throw shadows in the light of lamps with `casts`, and with `p.figures_by_flame = true` in that of flames, too; before, only in the sun's. `casts: false` on the actor leaves them out.
+- A side of a lamp's shadows is drawn again only when something on it has moved. A flame in a room where nothing moves no longer costs that work.
 - `orc make NAME` makes a model out of a short script, `models/NAME.py`: boxes, turned, forged and cut parts or shapes out of formulas, each worn and dirtied, with fine cracks, pits, grain and weave that cost no triangles, with pictures painted by strokes for an icon, a sign or a page, and with joints and clips for a figure. It writes `assets/NAME.glb` and judges it as `orc model` does. It needs no Blender, Python or compiler; the first time fetches 20 MB. A script runs shut in, without files, network or programs. The guide is `engine/docs/models.md`.
 - `orc bench` opens a page where you say or type what you want and a model grows: Claude writes the script, looks at pictures of the result and mends it, and a button puts the model and its script into the game. It asks through the Claude Code that is signed in on your computer; `orc` brings no account and no key.
 - Two can play one game over the internet, each on a machine of their own: `fn pairs`, `fn seen_by`, `Input.other`, `Sound.theirs` in the kit, `cli/web/pair.js` on the page, and six functions in `game/web.blood` (`orc_two` to `orc_drop`; copy them from a new game). Games for one stay as they are.

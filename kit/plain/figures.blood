@@ -21,6 +21,9 @@ priv const LOOK_BYTES: u32 = 16
 priv const FIGURE_POLISH_GROUP: u32 = 640
 priv const FIGURE_POLISH_SHADER: u32 = 641
 priv const FIGURE_POLISH_PIPELINE: u32 = 642
+/// Their shadows in the light of lamps.
+priv const FIGURE_LAMP_SHADER: u32 = 643
+priv const FIGURE_LAMP_PIPELINE: u32 = 644
 
 /// One of the game's files. `guest` has it once it has come, and nothing before.
 struct Role { file: str, guest: Vec<Guest> }
@@ -37,8 +40,10 @@ struct Guest {
     /// For each material its pictures, by their place in the painter's `sets`.
     sets: Vec<Option<u64>>
     glows: Vec<figure.Glow>
-    /// Those that throw a shadow in this picture; they are put in first.
+    /// How many throw a shadow in this picture; they are put in first.
     casting: u32 = 0
+    /// Each of those as a ball round it, when a lamp throws shadows.
+    round: Vec<(kit.Vec3, f32)> = []
 }
 struct Cast {
     crew: figure.Crew
@@ -50,13 +55,15 @@ struct Cast {
     polished: bool = false
     shining: Vec<Light>
     standing: Vec<(kit.Vec3, f32)>
+    /// Whether a lamp throws the shadows of figures in this picture.
+    by_lamp: bool
 }
 
 /// Makes everything at the opening: a pipeline in the middle of play is a gap one sees.
 fn cast_of(files: [str], mut p: Painter) -> Cast {
     let crew = figure.Crew.new_moving(CREW, mut p.out)
     p.out.layout(FIGURE_LAYOUT, [.Uniform, .Storage, .Storage])
-    let c = Cast { crew, roles: [Role { file: f.clone(), guest: [] } for f in files], looks: [], room: 0, shining: [], standing: [] }
+    let c = Cast { crew, roles: [Role { file: f.clone(), guest: [] } for f in files], looks: [], room: 0, shining: [], standing: [], by_lamp: false }
     c.widen(16, mut p)
     c.group(mut p)
     p.out.shader(FIGURE_SHADERS, for_level(figure_text(), p.level))
@@ -72,6 +79,8 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     p.out.pipeline(FIGURE_PIPELINES, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
     if before { p.out.pipeline(FIGURE_PIPELINES + 1, render.Pipeline { shader: FIGURE_SHADERS + 1, layouts: [FIGURE_LAYOUT], slots: move form, targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 }) }
     p.out.pipeline(FIGURE_PIPELINES + 2, render.Pipeline { shader: FIGURE_SHADERS + 2, layouts: [FIGURE_LAYOUT, p.light.cast_layout()], slots, depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
+    p.out.shader(FIGURE_LAMP_SHADER, "${figure.POSED_WGSL}$FIGURE_LAMPSHADE_WGSL")
+    p.out.pipeline(FIGURE_LAMP_PIPELINE, render.Pipeline { shader: FIGURE_LAMP_SHADER, layouts: [FIGURE_LAYOUT, CUBE_LAYOUT], slots: c.slots(), depth: .Some(.Greater), cull: 0, has_fragment: false })
     c
 }
 /// The same surface as a thing's: only where a corner is comes from the joints.
@@ -171,8 +180,11 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.looks.clear()
     c.shining.clear()
     c.standing.clear()
+    c.by_lamp = picture.figures_by_flame
+    for l in picture.lamps { if l.casts { c.by_lamp = true } }
+    for b in picture.borne { if b.lamp.casts { c.by_lamp = true } }
     c.crew.clear(m3(picture.camera.at))
-    for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 } }
+    for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].round.clear() } }
     // those that throw a shadow first, so that they are one draw as well
     for casts in [true, false] { for a in picture.actors { if a.casts == casts { c.put(a, picture.between, mut p) } } }
     for h in picture.held {
@@ -240,7 +252,16 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, between: f32, mut p: Painter) {
         let gain = w.area * size * size * 0.25 * MADE_TO_SHINE * (1.0 + glow)
         shine(kit.vec3(at.x, at.y, at.z), kit.vec3(w.light[0], w.light[1], w.light[2]).stretched(tint).times(gain), w.reach * size * 0.5, mut c.shining)
     }
-    if a.casts { c.roles[r].guest[0].casting += 1 }
+    if !a.casts { return }
+    let ball: Option<(kit.Vec3, f32)> = if c.by_lamp { .Some(ball_of(g.figure.around(g.body))) } else { .None }
+    c.roles[r].guest[0].casting += 1
+    if ball is .Some(b) { c.roles[r].guest[0].round.push(b) }
+}
+/// A little larger than the box, for faces that change.
+priv fn ball_of(b: model.Box3) -> (kit.Vec3, f32) {
+    if b.is_empty() { return (kit.Vec3 {}, 0.0) }
+    let half = kit.vec3(b.hi.x - b.lo.x, b.hi.y - b.lo.y, b.hi.z - b.lo.z).times(0.5)
+    (kit.vec3(b.lo.x, b.lo.y, b.lo.z).plus(half), half.length() * 1.05)
 }
 priv fn m3(v: kit.Vec3) -> model.Vec3 { model.Vec3 { x: v.x, y: v.y, z: v.z } }
 /// From the kit's axes, where ahead is -z, to those of a file whose front is `front`.
@@ -263,6 +284,11 @@ fn turn_of(m: [f32; 12]) -> kit.Turn {
 impl Others for Cast {
     fn lights(o: Self) -> Vec<Light> { [Light { at: l.at, reach: l.reach, light: l.light, size: l.size } for l in o.shining] }
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)> { o.standing.clone() }
+    fn balls(o: Self) -> Vec<(kit.Vec3, f32)> {
+        let out: Vec<(kit.Vec3, f32)> = []
+        for r in o.roles { for g in r.guest { for b in g.round { out.push(b) } } }
+        out
+    }
     fn send(mut o: Self, mut p: Painter) {
         let many = (o.looks.len() / 4).to_u32()
         // the painter has just begun anew: another place, another size
@@ -278,9 +304,10 @@ impl Others for Cast {
         for x in o.looks { b.push_u32_le(x.to_bits()) }
         p.out.write_buffer(LOOKS, 0, b.view_of())
     }
-    fn shade(o: Self, mut p: Painter) { o.draw(2, true, mut p) }
-    fn form(o: Self, mut p: Painter) { o.draw(1, false, mut p) }
-    fn light(o: Self, mut p: Painter) { o.draw(0, false, mut p) }
+    fn shade(o: Self, mut p: Painter) { o.draw(2, true, .None, mut p) }
+    fn shade_lamp(o: Self, look: Look, eye: kit.Vec3, mut p: Painter) { o.draw(FIGURE_LAMP_PIPELINE - FIGURE_PIPELINES, true, .Some((look, eye)), mut p) }
+    fn form(o: Self, mut p: Painter) { o.draw(1, false, .None, mut p) }
+    fn light(o: Self, mut p: Painter) { o.draw(0, false, .None, mut p) }
     fn mirror(mut o: Self, mut p: Painter) {
         if !o.polished {
             o.polished = true
@@ -288,10 +315,11 @@ impl Others for Cast {
             p.out.pipeline(FIGURE_POLISH_PIPELINE, render.Pipeline { shader: FIGURE_POLISH_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: o.slots(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
             p.out.group(FIGURE_POLISH_GROUP, FIGURE_LAYOUT, [(.Uniform, POLISH_FRAME), (.Storage, o.crew.joints()), (.Storage, LOOKS)])
         }
-        o.draw(FIGURE_POLISH_PIPELINE - FIGURE_PIPELINES, false, mut p)
+        o.draw(FIGURE_POLISH_PIPELINE - FIGURE_PIPELINES, false, .None, mut p)
     }
 }
-priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, mut p: Painter) {
+/// `only`: those that this one sees from this eye.
+priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, only: Option<(Look, kit.Vec3)>, mut p: Painter) {
     if c.crew.parts().is_empty() { return }
     p.out.use_pipeline(FIGURE_PIPELINES + pipeline)
     let mirrored = FIGURE_PIPELINES + pipeline == FIGURE_POLISH_PIPELINE
@@ -302,7 +330,16 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, mut p: Painter) {
             if r.guest.is_empty() || r.guest[0].kind != part.kind { continue }
             let g = r.guest[0]
             let many = if shadow { g.casting } else { part.many }
-            if many == 0 { continue }
+            // which of the row, and how many from there on
+            let runs: Vec<(u32, u32)> = []
+            if only is .Some(o) {
+                for i in 0..g.round.len() {
+                    if !o.0.sees(body(g.round[i].0, g.round[i].1, o.1)) { continue }
+                    let n = runs.len()
+                    if n > 0 && (runs[n - 1].0 + runs[n - 1].1).to_u64() == i { runs[n - 1] = (runs[n - 1].0, runs[n - 1].1 + 1) } else { runs.push((i.to_u32(), 1)) }
+                }
+            } else if many > 0 { runs.push((0, many)) }
+            if runs.is_empty() { continue }
             if pipeline == 0 || mirrored {
                 let set: Option<u64> = if part.material is .Some(i) { g.sets[i] } else { .None }
                 p.out.use_group(2, if set is .Some(s) { p.sets[s].group } else { NO_PICTURES })
@@ -311,7 +348,7 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, mut p: Painter) {
             p.out.vertices(1, c.crew.skin(part.kind), 0)
             p.out.vertices(2, c.crew.list(), part.from)
             p.out.indices(c.crew.indices(part.kind), 0)
-            p.out.draw_indexed(part.count, many, part.first_index, 0, 0)
+            for (first, some) in runs { p.out.draw_indexed(part.count, some, part.first_index, 0, first) }
         }
     }
     // the things behind them have the frame alone

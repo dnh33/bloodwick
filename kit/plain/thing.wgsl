@@ -19,6 +19,7 @@
 @group(3) @binding(7) var depth_seen: texture_depth_2d;
 // what a polished floor mirrors, blurred more in each smaller size; its alpha says how high above the floor that is (fs)
 @group(3) @binding(11) var polished: texture_2d<f32>;
+@group(3) @binding(12) var small_depths: texture_depth_2d_array;
 
 // A file says at most 1 for a light; this is what it means.
 const MADE_TO_SHINE = 4.0;
@@ -433,8 +434,14 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
       let cube = u32(more.x);
       // what light goes into starts its shade a little above itself, or its own edge would cut the glow off
       let off = select(0.0, 0.0035, m.kind == SKIN || m.kind == WAX || m.kind == HAIR || m.kind == EYE);
-      open = lamp_shadow(cube, place, even.xyz, off, more.y, turn + f32(i), looks);
-      if (goes_in) { deep = lamp_deep(cube, place, even.xyz, turn + f32(i)); }
+      if (cube >= SMALL) {
+        open = small_shadow(cube, place, even.xyz, off, turn + f32(i), clamp(looks / 2, 4, 8));
+        // how much it has gone through is not looked up: in shade nothing glows
+        deep = 1.0 - open;
+      } else {
+        open = lamp_shadow(cube, place, even.xyz, off, more.y, turn + f32(i), looks);
+        if (goes_in) { deep = lamp_deep(cube, place, even.xyz, turn + f32(i)); }
+      }
       // shadows that come or go. `deep` stays as it is: a little more of it already takes all of the glow
       open = mix(1.0, open, more.z);
     }
