@@ -59,6 +59,7 @@ The folder began as a whole game: code, models, plays that passed. If yours is a
 Plain shapes are for finding out whether the game plays well. Before anybody else sees it, read `engine/docs/looks.md` and work by it:
 
 1. The three to five things one looks at most become models with baked surfaces. `engine/art/sculpt.mjs` makes them with Node only; `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb` shows one.
+   An opponent of stone or metal, such as a golem, a statue or a robot, you can make yourself, in parts that move: the guide says how. People and animals you can't: take a file with a skeleton, or keep them covered, and say so.
 2. Then the ground and where things meet it, light and air, signs and words.
 3. Look at large pictures (`orc see win --at 2s --at 9s --size 1440x810`), name the three things that look most like a beginner's work, mend them, and look again until there are none.
 

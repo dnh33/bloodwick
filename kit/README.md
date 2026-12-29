@@ -55,7 +55,7 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch.
 
 ## Figures
-Models with a skeleton that move: a person, a fox. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
+Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
 ```blood
 // in `impl kit.Game for Play`; the files lie in assets/
 fn figures() -> Vec<str> { ["fox.glb"] }
@@ -153,7 +153,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **A helper for an own shape** is a `fn` beside the one that builds it, not a closure in a `let`, which cannot use the local values of the function around it: `priv fn at(first: u32, wide: u64, row: u64, col: u64) -> u32 { first + (row * wide + col).to_u32() }`, called as `m.join(at(first, wide, r, c), ..)`. More in `../docs/blood.md`, point 14.
 
-**Which mesh is which:** `.Own(3)` is the fourth in `meshes`: its number is its place. New ones go to the end, because one put in the middle moves all others.
+**Which mesh is which:** `.Own(3)` is the fourth in `meshes`: its number is its place. New ones go to the end, because one put in the middle moves all others. There may be hundreds, and one with nothing in it does no harm: it isn't drawn. What costs time is how many different ones are in one picture, for each is a draw of its own, and how many triangles they have.
 
 **Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground. It is only a picture: whoever falls in is the game's business.
 

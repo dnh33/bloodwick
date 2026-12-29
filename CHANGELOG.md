@@ -71,6 +71,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A game can bring a page of its own, `assets/page/page.js`: it draws words and signs, holds actions and can pause the game (`cli/CONTRACT.md`, "A page of the game's own"). On a phone, files from `assets/light/` come in place of those with the same name.
 - On the low level a colour picture without relief, something painted or written, is kept at 1280 dots and not 512, so that it can be read.
 - A thin thing close to a wall throws a whole shadow from a flame and no dots.
+- `docs/looks.md` shows how an opponent of stone or metal is made that moves, a golem, a statue or a robot: stiff parts that hang on each other, sculpted with Node alone. `AGENTS.md` of a game, `orc model --help` and the kit's README lead there. It says plainly that people and animals can't be made this way.
 
 ### Mended
 
@@ -96,6 +97,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `AGENTS.md` of a game says how a failed unit test shows its values, and what to tell a person about a game that looks with the mouse: click the picture first, and Escape gives the mouse back.
 - `docs/looks.md` says when words need a dark box behind them: over anything bright or busy. Before, it told games to use none at all, and white words on clouds could hardly be read.
 - Flames that count nearly the same no longer take each other's shadows from one picture to the next, which made candles and the floor under them flash. A flame keeps its shadows until another counts half as much more, and then they change hands softly in 0.6 seconds.
+- `engine/art/sculpt.mjs` names the bounds of a model as they are in the file. Before, they missed the rounded corners by a few hundredths of a millimetre, and a material's name with letters such as ö put the data off the step of four bytes that glTF asks for. Shapes and pictures stay the same.
+- `kit/README.md` says how many own shapes a game may have (hundreds), and that an empty one does no harm.
 
 ## 0.1.1 (2026-12-28)
 

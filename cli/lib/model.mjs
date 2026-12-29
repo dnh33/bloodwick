@@ -26,7 +26,7 @@ orc model --measure FILE.glb [FILE.glb ...] [--json]      only the measures, of 
   their order, holes, thin faces, normals, colours, pictures and parts. Then one sheet shows it from eight sides, drawn by
   the engine, and its outline in black from four. Look at the sheet: front has to be the front.
   The front looks to -z, up is +y, one unit is a metre, and the kit moves whole files: a part that moves is a file of its
-  own, with its origin at the joint.
+  own, with its origin at the joint. A golem or a robot is such files that hang on each other: engine/docs/looks.md.
   A file with bones is a figure: the kit gives it its size and turns it, so those rules don't hold for it. It says its
   clips, its joints and which way it seems to face, and the sheet shows it at rest, two metres long, its front to you.
   Of each clip it says how fast its feet go, in heights a second: with the pace that stands there they keep up with the
