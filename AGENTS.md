@@ -51,6 +51,8 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 | `tools/release.mjs` | `node tools/release-test.mjs` |
 | What every game holds: the kit, the packages, `orc upgrade` | `node tools/try-upgrade.mjs v0.1.0`, with the last version's tag: its games have to get here |
 
+On a pull request GitHub runs all of it by itself, in parts side by side, and a review follows (`.github/workflows/checks.yml`). `node tools/checks.mjs --list` names the parts, `node tools/checks.mjs PART` runs one here. A new `cli/tests/*.test.mjs` is found by itself; any other new test needs its line in `tools/checks.mjs`.
+
 Tests draw in software. They say nothing about speed, and a green test says nothing about looks.
 
 ## Rules for code
