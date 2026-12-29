@@ -1,10 +1,12 @@
 // A game's module, called by the rules of ../CONTRACT.md. No page and no files in here: the start page, its workers
 // and `orc play` in Node all use this one file.
 
+import { fromWord, judge, readValues } from './values.js';
+
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set'];
 const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
@@ -180,6 +182,12 @@ export class Game {
       && a.actions.every((x) => /^[a-z][a-z0-9_-]*$/.test(x?.name ?? '') && Array.isArray(x.keys)) && new Set(names).size === names.length;
     if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys.');
     if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
+    const { list, pages, wrong } = readValues(a);
+    if (wrong) throw new GameError(wrong.what, wrong.fix);
+    if (list.length && !this.i.has('orc_set')) throw new GameError('the game names values that a page may set, and does not export orc_set', 'Add it to game/web.blood, or take the whole file from a game that `orc new` just made.');
+    /** What a page may set, and the sites that may do it from outside. */
+    this.values = list;
+    this.pages = pages;
     return a;
   }
   /** The bits for some action names. Throws with the names there are. */
@@ -196,6 +204,18 @@ export class Game {
     this.i.call('orc_step', this.h, held, look[0], look[1], point[0], point[1], wheel);
     this.steps += 1;
     if (this.i.has('orc_heard')) this.listen();
+  }
+  /** Sets a value between two steps, as the number that `judge` made of it. */
+  put(name, number) {
+    if (!(this.i.call('orc_set', this.h, this.values.findIndex((v) => v.name === name), number) >>> 0)) throw new GameError(`the game does not take ${number} for ${name}, though its \`about\` says that it can be that`, 'Take game/web.blood from a game that `orc new` just made. In a game for two nobody sets anything.');
+  }
+  /** What a word in a written play means for this value: { name, number }. Throws when there is no such value, or it can't be that. */
+  value(name, word) {
+    const slot = this.values.find((v) => v.name === name);
+    if (!slot) throw new GameError(`this game has no value called ${name} that a page may set`, `It has: ${this.values.map((v) => v.name).join(', ') || 'none'}.`, 'play');
+    const { number, why } = judge(slot, fromWord(slot, word));
+    if (why) throw new GameError(`${name} can't be ${word}`, `${why}.${slot.kind === 'color' ? ' In a play without the #: set curtain 8a3b2c' : ''}`, 'play');
+    return { name, number };
   }
   // ---- a game for two (pair.js)
   /** Whether two can play it: it has the functions for it. */

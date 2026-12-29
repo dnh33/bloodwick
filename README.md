@@ -119,6 +119,12 @@ The original's own [figure package](figure/README.md) can turn joints and change
 |---|---|
 | `kit.Lessons` | A quick tutorial inside the game: each thing done once, with progress, skipping, and help for whoever is stuck |
 
+**On a web page**
+
+| | |
+|---|---|
+| `.number`, `.choice`, `.color` | A page around the running game sets what the game names, such as the width of a door or a fabric. Other names, other sites and values out of range don't get in |
+
 **Picture and film**
 
 | | |

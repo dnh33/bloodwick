@@ -14,6 +14,8 @@ pub fn orc_free(h: u64) { plain.free<Play>(h) }
 pub fn orc_step(h: u64, held: u32, look_x: f32, look_y: f32, point_x: f32, point_y: f32, wheel: f32) {
     plain.step<Play>(h, kit.Moves { held, look_x, look_y, point_x, point_y, wheel })
 }
+@export("orc_set")
+pub fn orc_set(h: u64, which: u32, value: f32) -> u32 { plain.set<Play>(h, which, value) }
 @export("orc_draw")
 pub fn orc_draw(h: u64, width: u32, height: u32, between: f32) { plain.draw<Play>(h, width, height, between) }
 @export("orc_commands")

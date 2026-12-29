@@ -1,0 +1,106 @@
+/// Made to Measure: a room whose size, door, guests, floor and cloth are set by the page around it, while it runs. An example, not a game.
+///
+/// To see it: `orc new measure --from space`, put this file in place of all files in `measure/game/` but `package.blood` and `web.blood`, delete the
+/// plays in `measure/plays/`, then `orc publish`. The page with the sliders is made-to-measure.html beside this file.
+namespace game
+
+const WIDE: u32 = 0
+const DEEP: u32 = 1
+const DOOR: u32 = 2
+const GUESTS: u32 = 3
+const FLOOR: u32 = 4
+const CLOTH: u32 = 5
+const BAR: u32 = 6
+
+const HIGH: f32 = 3.0
+/// People at one table, and how much room it needs with its chairs, metres.
+const AT_ONE: i32 = 8
+const APART: f32 = 3.0
+
+pub struct Play { wide: f32, deep: f32, door: f32, guests: i32, floor: u32, cloth: kit.Color, bar: bool, tables: Vec<kit.Vec3>, made: u32, steps: u64 }
+
+/// Where the tables stand, as many as the guests need and the room holds. Larger work such as this is done only when something changed.
+fn tables(wide: f32, deep: f32, guests: i32) -> Vec<kit.Vec3> {
+    let (across, along) = (((wide - 0.4) / APART).floor().to_i32(), ((deep - 0.4) / APART).floor().to_i32())
+    let out: Vec<kit.Vec3> = []
+    for k in 0..std.num.min((guests + AT_ONE - 1) / AT_ONE, across * along) {
+        out.push(kit.vec3(((k % across).to_f32() - (across - 1).to_f32() * 0.5) * APART, 0.0, ((k / across).to_f32() - (along - 1).to_f32() * 0.5) * APART))
+    }
+    out
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Made to Measure")
+            .number("room_width", 4.0, 16.0, 8.0).number("room_depth", 4.0, 20.0, 12.0).number("door_width", 0.6, 1.8, 0.78)
+            .whole("guests", 0, 200, 40).choice("floor", ["oak", "stone", "tile"], 0).color("cloth", kit.rgb(0xE9E2D2)).flag("bar", true)
+            // the sites that may set them when they show this in a frame; the game's own site always may
+            .listens_to("https://www.example.com")
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { wide: 0.0, deep: 0.0, door: 0.0, guests: 0, floor: 0, cloth: kit.Color {}, bar: false, tables: [], made: 0, steps: 0 } }
+    /// It comes after every step, so what costs something is done only for what is new.
+    fn set_from(mut g: Self, v: kit.Values) {
+        let (wide, deep, guests) = (v.number(WIDE), v.number(DEEP), v.whole(GUESTS))
+        if wide != g.wide || deep != g.deep || guests != g.guests || g.made == 0 {
+            g.tables = tables(wide, deep, guests)
+            g.made += 1
+        }
+        g.wide = wide
+        g.deep = deep
+        g.guests = guests
+        g.door = v.number(DOOR)
+        g.floor = v.choice(FLOOR)
+        g.cloth = v.color(CLOTH)
+        g.bar = v.flag(BAR)
+    }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { g.steps += 1 }
+    fn draw(g: Self, mut p: kit.Picture) {
+        let (x, z) = (g.wide * 0.5, g.deep * 0.5)
+        p.time = g.steps.to_f32() * kit.STEP
+        // from outside, over the two near walls, as far away as the room is large
+        p.camera = kit.camera(kit.vec3(x * 0.9 + 2.0, 4.0 + g.wide.max(g.deep) * 0.55, z + 3.0 + g.wide.max(g.deep) * 0.45), kit.vec3(0.0, 0.4, 0.0), 45.0)
+        p.sky = kit.rgb(0xB9C4CC)
+        p.horizon = kit.rgb(0xE6E2DA)
+        p.clouds = 0.0
+        p.touch = 0.6
+        p.plane(kit.vec3(0.0, -0.21, 0.0), 80.0, 80.0, kit.rgb(0xCFC9BE))
+        let (paint, stuff) = match g.floor { 0 => (kit.rgb(0xA87C50), kit.Stuff.Wood), 1 => (kit.rgb(0x9C9890), kit.Stuff.Stone), _ => (kit.rgb(0xD8D2C6), kit.Stuff.Tile) }
+        // sizes are only numbers in a picture: nothing has to be built anew, and the pattern keeps its size in metres
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.1, 0.0), size: kit.vec3(g.wide, 0.2, g.deep), color: paint, stuff, rough: 0.45 })
+        let wall = kit.rgb(0xEDE8DF)
+        p.box(kit.vec3(-x - 0.1, HIGH * 0.5, 0.0), kit.vec3(0.2, HIGH, g.deep + 0.4), wall)
+        // the back wall is what the door leaves of it: a piece on each side and one above
+        let side = (g.wide - g.door) * 0.5
+        for way in [-1.0f32, 1.0] { p.box(kit.vec3(way * (g.door + side) * 0.5, HIGH * 0.5, -z - 0.1), kit.vec3(side, HIGH, 0.2), wall) }
+        p.box(kit.vec3(0.0, (HIGH + 2.1) * 0.5, -z - 0.1), kit.vec3(g.door, HIGH - 2.1, 0.2), wall)
+        p.box(kit.vec3(0.0, 1.05, -z - 0.14), kit.vec3(g.door, 2.1, 0.05), kit.rgb(0x5B4030))
+        p.of(.Wood)
+        p.ball(kit.vec3(g.door * 0.5 - 0.08, 1.0, -z - 0.08), 0.035, kit.rgb(0xC9A860))
+        p.of(.Metal)
+        // along the left wall, as long as the room lets it be
+        if g.bar { p.box(kit.vec3(-x + 0.3, 0.55, 0.0), kit.vec3(0.6, 1.1, g.deep * 0.6), kit.rgb(0x5B4030)) ; p.of(.Wood) }
+        let left = g.guests
+        for at in g.tables {
+            p.cylinder(at.plus(kit.vec3(0.0, 0.37, 0.0)), 0.8, 0.74, g.cloth)
+            p.of(.Cloth)
+            for k in 0..std.num.min(left, AT_ONE) {
+                let out = kit.way_of(k.to_f32() * std.f32.TAU / AT_ONE.to_f32(), 0.0).times(1.15)
+                p.cylinder(at.plus(out).plus(kit.vec3(0.0, 0.23, 0.0)), 0.2, 0.46, kit.rgb(0x6B4A33))
+                p.of(.Wood)
+            }
+            left -= std.num.min(left, AT_ONE)
+        }
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.number("room", g.wide * g.deep)
+        n.number("door", g.door)
+        n.count("tables", g.tables.len().to_i64())
+        n.flag("all_seated", g.tables.len().to_i64() * AT_ONE.to_i64() >= g.guests.to_i64())
+        n.count("floor", g.floor.to_i64())
+        n.word("cloth", g.cloth.hex())
+        n.count("made", g.made.to_i64())
+    }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}

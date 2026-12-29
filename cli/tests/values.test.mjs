@@ -1,0 +1,197 @@
+// Values that a page sets: what may be one, what is left out and why, who is heard, and the whole way from a slider through a frame into the picture.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { launch } from '../lib/browser.mjs';
+import { throwAway } from '../lib/cache.mjs';
+import { Values, isSite, listen, readValues } from '../web/values.js';
+
+const bits = (x) => { const f = new Float32Array([x]); return new Uint32Array(f.buffer)[0].toString(16).toUpperCase().padStart(8, '0'); };
+const ABOUT = { pages: ['https://shop.example.com'], values: [
+  { name: 'door_width', kind: 'number', low: bits(0.6), high: bits(1.4), first: bits(0.78) }, { name: 'guests', kind: 'whole', low: bits(1), high: bits(200), first: bits(60) },
+  { name: 'fabric', kind: 'choice', of: ['linen', 'wool'], first: bits(0) }, { name: 'curtain', kind: 'color', first: bits(0x8a3b2c) }, { name: 'bar', kind: 'flag', first: bits(1) }] };
+/** A game that only writes down what it is given. */
+const toy = () => { const got = []; return { got, values: readValues(ABOUT).list, put: (name, number) => got.push([name, number]) }; };
+
+test('what a game may name, as people write it', () => {
+  const { list, pages } = readValues(ABOUT);
+  assert.deepEqual(list, [{ name: 'door_width', kind: 'number', low: 0.6, high: 1.4, first: 0.78 }, { name: 'guests', kind: 'whole', low: 1, high: 200, first: 60 }, { name: 'fabric', kind: 'choice', of: ['linen', 'wool'], first: 'linen' }, { name: 'curtain', kind: 'color', first: '#8a3b2c' }, { name: 'bar', kind: 'flag', first: true }]);
+  assert.deepEqual(pages, ABOUT.pages);
+  assert.deepEqual(readValues({}), { list: [], pages: [] });
+  const [door, , fabric, curtain] = ABOUT.values;
+  for (const [values, what] of [[[door, door], /two values/], [[{ ...door, name: 'Door' }], /is called/], [[{ ...door, name: '__proto__' }], /is called/], [[{ ...door, low: bits(2) }], /goes from/], [[{ ...door, first: bits(NaN) }], /goes from/], [[{ ...door, high: bits(Infinity) }], /goes from/],
+    [[{ ...door, kind: 'file' }], /of the kind/], [[{ ...fabric, of: [] }], /has the words/], [[{ ...fabric, of: ['<b>'] }], /has the words/], [[{ ...fabric, first: bits(2) }], /begins with/], [[{ ...curtain, first: bits(-1) }], /begins as/], [[null], /is called/], [Array.from({ length: 65 }, (_, i) => ({ ...door, name: `v${i}` })), /65 values/]]) assert.match(readValues({ values }).wrong?.what ?? '', what);
+});
+
+test('only whole, safe sites can be named, and never everybody', () => {
+  for (const good of ['https://www.example.com', 'https://example.com:8443', 'http://localhost:4321', 'http://127.0.0.1:8000', 'http://[::1]:80'.replace(':80', ':8080')]) assert.ok(isSite(good), good);
+  for (const bad of ['*', '', 'null', 'example.com', 'https://', 'https://*.example.com', 'https://example.com/', 'https://example.com/shop', 'https://EXAMPLE.com', 'https://example.com:443', 'http://example.com', 'http://localhost.example.com', 'file://', 'data:text/html,x', 'javascript:alert(1)', 'https://a@example.com', ' https://example.com']) {
+    assert.ok(!isSite(bad), bad);
+    assert.match(readValues({ ...ABOUT, pages: [bad] }).wrong.what, /listens to/);
+  }
+  assert.match(readValues({ pages: ABOUT.pages }).wrong.what, /no value/);
+});
+
+test('what can\'t be is left out and told, the rest counts, once a step and the last of many', () => {
+  const game = toy(), v = new Values(game);
+  for (const [name, wrong] of Object.entries({ door_width: ['0.78', NaN, Infinity, -Infinity, 0.5999, 1.4001, null, undefined, true, {}, [0.78], 1n, Object(0.78), { valueOf: () => 0.78 }], guests: [60.5, 0, 201, '60'], fabric: ['silk', 0, 'Wool', '', 'constructor', ['wool'], null], curtain: ['red', '#fff', '8a3b2c', '#8a3b2c80', 0x8a3b2c, 'url(https://example.com)', '#8a3b2g'], bar: [1, 0, 'true', null], nothing: [1], __proto_: [1], constructor: [1], toString: [1] })) {
+    for (const x of wrong) { const out = v.set({ [name]: x }); assert.equal(out.length, 1, `${name} ${String(x)}`); assert.equal(out[0].name, name); assert.ok(out[0].why); }
+  }
+  assert.equal(v.set(JSON.parse('{"__proto__": 1}')).length, 1);
+  for (const odd of [null, undefined, 1, 'door_width', [], ['door_width']]) assert.equal(v.set(odd).length, 1);
+  v.apply();
+  assert.deepEqual(game.got, [], 'nothing of it got to the game');
+
+  for (let i = 0; i < 1000; i++) assert.deepEqual(v.set({ door_width: 0.6 + i * 0.0005 }), []);
+  assert.deepEqual(v.set({ guests: 200, fabric: 'wool', curtain: '#FFffFF', door_width: 1.4, bar: false, silk: 1 }).map((r) => r.name), ['silk'], 'one that is wrong keeps no other away');
+  assert.deepEqual(v.list().map((x) => x.now), [1.4, 200, 'wool', '#ffffff', false]);
+  v.apply();
+  v.apply();
+  assert.deepEqual(game.got, [['door_width', Math.fround(1.4)], ['guests', 200], ['fabric', 1], ['curtain', 0xffffff], ['bar', 0]]);
+  const much = v.set(Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`x${i}`, 1])));
+  assert.ok(much.length === 65 && /5000/.test(much.at(-1).why));
+  v.list()[2].of.push('silk');
+  assert.equal(v.set({ fabric: 'silk' }).length, 1, 'the list that a page gets is a copy');
+});
+
+test('while two play nobody sets anything, and afterwards what was set counts again', () => {
+  const game = toy();
+  let two = false;
+  const v = new Values(game, () => two);
+  v.set({ guests: 100 });
+  v.apply();
+  two = true;
+  v.set({ guests: 5 });
+  assert.match(v.set({ guests: 5 })[0].why, /two are playing/);
+  assert.equal(v.list()[1].now, 60);
+  v.apply();
+  assert.equal(game.got.length, 1);
+  two = false;
+  v.again();
+  v.apply();
+  assert.deepEqual(game.got, [['guests', 100], ['guests', 100]]);
+});
+
+test('only the page around the frame is heard, and only from a site that the game names or its own', () => {
+  const run = (own, pages = ABOUT.pages) => {
+    const game = toy(), v = new Values(game), told = [], sent = [], parent = { postMessage: (data, to) => sent.push([data, to]) };
+    let hears = null;
+    const time = { now: 0 };
+    const w = { origin: own, parent, addEventListener: (_, f) => { hears = f; }, removeEventListener() {} };
+    listen(v, pages, { told: (t) => told.push(t), numbers: () => ({ score: 3 }), w, now: () => time.now });
+    return { v, time, told, sent, parent, w, hears: (e) => hears(e), say: (origin, data = { orc: 1, id: 1, set: { guests: 7 } }, source = parent) => { sent.length = 0; time.now += 200; v.waiting.clear(); hears({ origin, data, source }); return v.waiting.size; } };
+  };
+  const a = run('https://games.example.com');
+  assert.equal(a.say('https://shop.example.com'), 1);
+  assert.deepEqual(a.sent, [[{ orc: 1, id: 1, refused: [] }, 'https://shop.example.com']], 'the answer goes to that site alone');
+  assert.equal(a.say('https://games.example.com'), 1, 'its own site');
+  for (const bad of ['https://evil.example.com', 'http://shop.example.com', 'https://shop.example.com.evil.example.com', 'https://shop.example.com:8443', 'null', '', 'file://']) { assert.equal(a.say(bad), 0, bad); assert.equal(a.sent.length, 0, 'and it isn\'t answered'); }
+  for (let i = 0; i < 50; i++) a.say(`https://e${i}.example.com`);
+  assert.equal(a.told.length, 5, 'strangers can\'t fill the console');
+  assert.equal(a.say('https://shop.example.com', undefined, {}), 0, 'another window of the right site');
+  assert.equal(a.say('https://shop.example.com', undefined, a.w), 0);
+  for (const odd of [null, 1, 'set', [], { set: { guests: 7 } }, { orc: '1', set: { guests: 7 } }, { orc: 2, set: { guests: 7 } }, { orc: 1 }]) { assert.equal(a.say('https://shop.example.com', odd), 0); assert.equal(a.sent.length, 0); }
+  a.say('https://shop.example.com', { orc: 1, id: { much: 'x' }, set: { guests: 'seven' } });
+  assert.deepEqual(a.sent[0][0], { orc: 1, refused: [{ name: 'guests', why: 'guests is a number, and this is string' }] });
+  a.say('https://shop.example.com', { orc: 1, id: 'q', ask: 'values' });
+  assert.equal(a.sent[0][0].values.length, 5);
+  a.say('https://shop.example.com', { orc: 1, id: 2, ask: 'numbers' });
+  assert.deepEqual(a.sent[0][0], { orc: 1, id: 2, numbers: { score: 3 } });
+  a.told.length = a.sent.length = 0;
+  a.time.now += 200;
+  for (let i = 0; i < 1000; i++) a.hears({ origin: 'https://shop.example.com', data: { orc: 1, ask: 'numbers' }, source: a.parent });
+  assert.deepEqual([a.sent.length, a.told.length], [64, 1], 'one that never stops is passed over');
+  assert.equal(a.say('https://shop.example.com'), 1, 'and heard again a little later');
+  for (const nowhere of ['null', undefined, 'file://']) { const b = run(nowhere, []); for (const o of ['null', 'undefined', undefined, 'file://']) assert.equal(b.say(o), 0, `${nowhere} ${o}`); }
+});
+
+const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs');
+const PLAY = `# the page asks for another room
+expect room = 96
+expect tables = 5
+set room_width 12
+set room_depth 10
+set bar false
+expect room = 120
+set guests 60
+set door_width 1.2
+set floor tile
+set cloth 8a3b2c
+expect door = 1.2
+wait 5
+expect tables = 8
+expect all_seated = true
+expect cloth = 8A3B2CFF
+set guests 200
+set room_width 4
+wait 1
+expect all_seated = false
+`;
+test('made to measure: a play sets values, and a page of another site does it through a frame', async () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-values-')), from = path.join(at, 'from'), to = path.join(at, 'measure'), servers = [];
+  const orc = (cwd, ...args) => spawnSync(process.execPath, [ORC, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ORC_WARM: '2' } });
+  const serve = (answer) => new Promise((done) => { const s = http.createServer((ask, a) => { const f = answer(new URL(ask.url, 'http://x').pathname); a.writeHead(f ? 200 : 404, { 'content-type': f?.[1] ?? 'text/plain' }); a.end(f?.[0]); }); servers.push(s); s.listen(0, '127.0.0.1', () => done(`http://127.0.0.1:${s.address().port}`)); });
+  let browser = null;
+  try {
+    assert.equal(orc(at, 'new', from, '--from', 'space').status, 0);
+    for (const f of ['engine', 'workspace.blood', 'package.lock', 'AGENTS.md', 'CREDITS.md', 'game/package.blood', 'game/web.blood']) if (fs.existsSync(path.join(from, f))) fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true });
+    for (const d of ['assets', 'plays']) fs.mkdirSync(path.join(to, d));
+    fs.writeFileSync(path.join(to, 'plays/sizes.play'), PLAY);
+    fs.writeFileSync(path.join(to, 'plays/wrong.play'), 'set door_width 9\nwait 1\nexpect tables = 5\n');
+    fs.writeFileSync(path.join(to, 'plays/none.play'), 'set window 1\nwait 1\nexpect tables = 5\n');
+
+    // the shop is a site of its own, and the game names it
+    const kinds = { html: 'text/html', js: 'text/javascript', wasm: 'application/wasm', ttf: 'font/ttf' }, page = fs.readFileSync(path.join(REPO, 'docs/examples/made-to-measure.html'), 'utf8');
+    const games = await serve((p) => { const f = path.join(to, 'publish', p.endsWith('/') ? `${p}index.html` : p); return fs.existsSync(f) && [fs.readFileSync(f), kinds[f.split('.').pop()]]; });
+    const around = () => [page.replace('src="publish/"', `src="${games}/?level=low&seed=1"`), 'text/html'], shop = await serve((p) => p === '/' && around()), stranger = await serve((p) => p === '/' && around());
+    const example = fs.readFileSync(path.join(REPO, 'docs/examples/made-to-measure.blood'), 'utf8');
+    assert.ok(example.includes('.listens_to("https://www.example.com")'));
+    fs.writeFileSync(path.join(to, 'game/game.blood'), example.replace('https://www.example.com', shop));
+
+    const played = JSON.parse(orc(to, 'play', 'sizes', 'wrong', 'none', '--json').stdout);
+    assert.deepEqual(played.plays.map((p) => p.verdict), ['pass', 'fail', 'fail'], JSON.stringify(played.problems));
+    assert.match(JSON.stringify(played.problems), /door_width goes from 0\.6 to 1\.8.*no value called window.*It has: room_width/);
+    for (const f of ['wrong', 'none']) fs.rmSync(path.join(to, `plays/${f}.play`));
+    const published = JSON.parse(orc(to, 'publish', '--json').stdout);
+    assert.equal(published.verdict, 'pass', JSON.stringify(published.problems));
+
+    browser = await launch();
+    const view = await browser.newPage({ viewport: { width: 640, height: 300 } }), said = [];
+    view.on('console', (m) => said.push(m.text()));
+    view.on('pageerror', (e) => said.push(e.message));
+    await view.goto(shop);
+    await view.waitForFunction(() => 'ready' in document.documentElement.dataset, null, { timeout: 120000 });
+    const inner = view.frames().find((f) => f.url().startsWith(games)), tell = (data) => view.evaluate(([d, site]) => new Promise((done) => { const hears = (e) => { if (e.data?.id === d.id) { removeEventListener('message', hears); done(e.data); } }; addEventListener('message', hears); document.querySelector('#scene').contentWindow.postMessage({ orc: 1, ...d }, site); setTimeout(() => done(null), 60000); }), [data, games]);
+    const shot = () => view.locator('#scene').screenshot({ timeout: 120000 }), rest = (ms) => new Promise((done) => { setTimeout(done, ms); });
+    await inner.waitForFunction(() => !document.querySelector('#loading'), null, { timeout: 120000 });
+    await rest(1500);
+    const before = await shot();
+    await view.locator('[name=room_width]').fill('15');
+    await view.locator('[name=cloth]').fill('#8a1010');
+    const now = async () => Object.fromEntries((await tell({ id: `n${Math.random()}`, ask: 'values' })).values.map((v) => [v.name, v.now]));
+    assert.deepEqual(await now(), { room_width: 15, room_depth: 12, door_width: 0.78, guests: 40, floor: 'oak', cloth: '#8a1010', bar: true });
+    for (let i = 0; i < 100 && (await tell({ id: `t${i}`, ask: 'numbers' })).numbers.room !== 180; i++) await rest(100);
+    assert.equal((await tell({ id: 'told', ask: 'numbers' })).numbers.room, 180, 'and what the game says of itself comes back');
+    await rest(2500);
+    if (process.env.ORC_KEEP) { fs.writeFileSync(`${process.env.ORC_KEEP}-before.png`, before); fs.writeFileSync(`${process.env.ORC_KEEP}-after.png`, await shot()); }
+    assert.ok(!before.equals(await shot()), 'the picture shows it');
+    await view.locator('[name=guests]').fill('900');
+    await view.waitForFunction(() => /guests goes from 0 to 200/.test(document.querySelector('#said').textContent), null, { timeout: 120000 });
+    assert.equal((await now()).guests, 40);
+    assert.equal(await inner.evaluate(() => document.querySelector('#stop').hidden), true);
+    assert.deepEqual(said, []);
+
+    // the same page on a site that the game doesn't name, and in a sandbox, where the game has no site at all
+    const other = await browser.newPage({ viewport: { width: 640, height: 300 } }), warned = [];
+    other.on('console', (m) => warned.push(m.text()));
+    await other.goto(stranger);
+    for (const till = Date.now() + 60000; Date.now() < till && !warned.some((t) => t.includes('isn\'t listened to'));) await rest(200);
+    assert.ok(warned.some((t) => t.includes(`.listens_to("${stranger}")`)), warned.join('\n'));
+    await rest(1000);
+    assert.equal(await other.evaluate(() => 'ready' in document.documentElement.dataset), false, 'it never gets an answer');
+  } finally { await browser?.close(); for (const s of servers) s.close(); throwAway(at); }
+});

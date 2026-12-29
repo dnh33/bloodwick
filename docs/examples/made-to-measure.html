@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Made to Measure</title>
+<style>
+  body { margin: 0; display: grid; grid-template-columns: 1fr 280px; height: 100vh; font: 16px/1.4 system-ui, sans-serif; }
+  iframe { width: 100%; height: 100%; border: 0; }
+  form { padding: 24px; display: grid; gap: 16px; align-content: start; }
+  label { display: grid; gap: 4px; }
+</style>
+<!-- the folder that `orc publish` wrote, on this site or on another one -->
+<iframe id="scene" src="publish/" title="The room"></iframe>
+<form id="sizes">
+  <label>Room, wide (m) <input name="room_width" type="range" min="4" max="16" step="0.1" value="8"></label>
+  <label>Room, deep (m) <input name="room_depth" type="range" min="4" max="20" step="0.1" value="12"></label>
+  <label>Door (m) <input name="door_width" type="range" min="0.6" max="1.8" step="0.01" value="0.78"></label>
+  <label>Guests <input name="guests" type="number" min="0" max="200" value="40"></label>
+  <label>Floor <select name="floor"><option>oak<option>stone<option>tile</select></label>
+  <label>Cloth <input name="cloth" type="color" value="#e9e2d2"></label>
+  <label>Bar <input name="bar" type="checkbox" checked></label>
+  <output id="said"></output>
+</form>
+<script type="module">
+  // ---- copy from here
+  /** Talks to a Bloodwick game in a frame. `set({ name: value })` counts from its next step on; what it can't take comes back as [{ name, why }]. */
+  async function scene(frame) {
+    const site = new URL(frame.src).origin, open = new Map();
+    let last = 0;
+    addEventListener('message', ({ source, origin, data }) => {
+      // only this frame, only from its own site
+      if (source !== frame.contentWindow || origin !== site || data?.orc !== 1) return;
+      open.get(data.id)?.(data);
+      open.delete(data.id);
+    });
+    const ask = (what) => new Promise((done) => { open.set(++last, done); frame.contentWindow.postMessage({ orc: 1, id: last, ...what }, site); });
+    // it answers once its files are there, so ask until it does
+    let values = null;
+    while (!values) values = await Promise.race([ask({ ask: 'values' }).then((a) => a.values), new Promise((done) => { setTimeout(done, 300); })]);
+    open.clear();
+    return { values, numbers: async () => (await ask({ ask: 'numbers' })).numbers, set: async (wants) => (await ask({ set: wants })).refused };
+  }
+  // ---- to here
+
+  const form = document.querySelector('#sizes'), room = await scene(document.querySelector('#scene'));
+  // Everything in a form is text at first: a number has to be made one.
+  const read = (field) => (field.type === 'checkbox' ? field.checked : ['range', 'number'].includes(field.type) ? field.valueAsNumber : field.value);
+  const send = async (fields) => { const refused = await room.set(Object.fromEntries(fields.map((f) => [f.name, read(f)]))); document.querySelector('#said').textContent = refused.map((r) => r.why).join('. '); };
+  form.addEventListener('input', (e) => send([e.target]));
+  form.addEventListener('submit', (e) => e.preventDefault());
+  await send([...form.elements].filter((f) => f.name));
+  document.documentElement.dataset.ready = '';
+</script>
+</html>

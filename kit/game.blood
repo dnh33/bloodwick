@@ -30,6 +30,9 @@ pub trait Game {
     /// The game as this player has it, 1 is the second: himself in the first one's place, so that `draw`, `numbers` and `auto` know only one
     /// player. `.None`: as it is.
     fn seen_by(g: Self, seat: u32) -> Option<Self> { .None }
+    /// What a page around the game has set (values.blood): take over what the game needs of it. Called right after `start`, after every step
+    /// and as soon as one changes, so that a game which begins again by `start` has them, too. Compare before you do something large.
+    fn set_from(mut g: Self, v: Values) {}
 }
 
 @derive(Copy, Eq, Show)
@@ -72,9 +75,11 @@ pub struct Hall {
 pub fn Hall.can_be(h: Hall) -> bool { whole(h.wide) && whole(h.high) && whole(h.deep) && h.wide > 0.0 && h.high > 0.0 && h.deep > 0.0 && whole(h.low) && whole(h.middle) && whole(h.bright) }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true, .Cut(_, _, _) => false, .Echo(_) => false } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str> }
+pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv values: Vec<Value>, priv pages: Vec<str> }
+/// A value that a page may set. `words` are those of a choice.
+priv struct Value { name: str, takes: Takes, first: f32, words: Vec<str> }
 
-pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], close: [] } }
+pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], close: [], values: [], pages: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
 /// Letters of the game's own for `p.words`: a .ttf file below `assets/`. The kit's stay behind them, for signs that the file
 /// hasn't. CREDITS.md has to say whose it is.
@@ -137,6 +142,23 @@ pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     for (name, made) in a.sounds { if made is .Tone(tone) { if tone.like is .Own(_) { out.push((name.clone(), "like")) } } }
     out
 }
+/// A number that a page around the game may set while it runs, from `low` to `high`, and what it is at first: `.number("door_width", 0.6, 1.4,
+/// 0.78)`. All values are counted together, 64 at most, in the order in which they stand; `fn set_from` gets them. Names are as for actions.
+pub fn About.number(move a: About, name: str, low: f32, high: f32, first: f32) -> About { a.value(name, .Number(low, high), first, []) ; a }
+/// The same without a fraction: `.whole("guests", 1, 200, 60)`. Up to 16 million either way.
+pub fn About.whole(move a: About, name: str, low: i32, high: i32, first: i32) -> About { a.value(name, .Whole(low.to_f32(), high.to_f32()), first.to_f32(), []) ; a }
+/// One of some words, and the number of the first: `.choice("fabric", ["linen", "wool"], 0)`. The words are written as names are.
+pub fn About.choice(move a: About, name: str, words: [str], first: u32) -> About { a.value(name, .Choice(words.len().to_u32()), first.to_f32(), words) ; a }
+/// On or off: `.flag("bar", true)`.
+pub fn About.flag(move a: About, name: str, first: bool) -> About { a.value(name, .Flag, if first { 1.0 } else { 0.0 }, []) ; a }
+/// A colour: `.color("curtain", kit.rgb(0x8A3B2C))`.
+pub fn About.color(move a: About, name: str, first: Color) -> About { a.value(name, .Color, (first.r.to_u32() << 16 | first.g.to_u32() << 8 | first.b.to_u32()).to_f32(), []) ; a }
+priv fn About.value(mut a: About, name: str, takes: Takes, first: f32, words: [str]) { a.values.push(Value { name: name.clone(), takes, first, words: [w.clone() for w in words] }) }
+/// A site that may set the values from outside when it shows the game in a frame: `.listens_to("https://www.example.com")`, exactly as the
+/// browser writes it, one call for each. The game's own site always may. All others are not heard.
+pub fn About.listens_to(move a: About, site: str) -> About { a.pages.push(site.clone()) ; a }
+pub fn About.takes(a: About) -> Vec<Takes> { [v.takes for v in a.values] }
+pub fn About.first_values(a: About) -> Vec<f32> { [v.first for v in a.values] }
 fn About.own_sounds(a: About) -> Vec<(str, bool, bool)> { [(s.0.clone(), s.1.goes_on(), s.1 is .Echo(_)) for s in a.sounds] }
 /// The first action is number 0, the next 1, and so on, up to 24. Give them the same numbers as constants:
 /// `const JUMP: u32 = 0`. A name begins with a small letter, has only small letters, digits, _ and -, and comes once;
@@ -165,9 +187,30 @@ pub fn About.json(a: About) -> str {
     }
     w.end_array()
     if !a.font.is_empty() { w.key("font") ; w.str(a.font) }
+    if !a.values.is_empty() {
+        w.key("values")
+        w.begin_array()
+        for v in a.values {
+            w.begin_object()
+            w.key("name") ; w.str(v.name)
+            w.key("kind") ; w.str(match v.takes { .Number(_, _) => "number", .Whole(_, _) => "whole", .Choice(_) => "choice", .Flag => "flag", .Color => "color" })
+            match v.takes {
+                .Number(low, high) | .Whole(low, high) => { w.key("low") ; w.str(in_words(low)) ; w.key("high") ; w.str(in_words(high)) }
+                .Choice(_) => { w.key("of") ; w.begin_array() ; for word in v.words { w.str(word) } ; w.end_array() }
+                .Flag | .Color => {}
+            }
+            w.key("first") ; w.str(in_words(v.first))
+            w.end_object()
+        }
+        w.end_array()
+    }
+    if !a.pages.is_empty() { w.key("pages") ; w.begin_array() ; for site in a.pages { w.str(site) } ; w.end_array() }
     w.end_object()
     w.finish()
 }
+
+/// The bits of a number, so that the page has exactly the game's own and one that is none is told and not hidden.
+priv fn in_words(x: f32) -> str { let s = "" ; std.text.push_hex_u64_upper(mut s, x.to_bits().to_u64(), 8) ; s }
 
 /// What the player does in one step.
 @derive(Copy, Eq, Show)
@@ -283,11 +326,17 @@ pub struct Run<G> {
     priv own_letters: bool
     /// What the last step asked to be heard.
     pub sound: Sound
+    /// What a page has set. In a game for two nobody sets anything: the other machine wouldn't know of it.
+    priv values: Values
+    priv for_two: bool
 }
 
 pub fn run<G: Game>(seed: u64, level: u32) -> Run<G> {
     let told = G.about()
-    Run { game: G.start(seed, level), own_letters: told.own_font().is_some(), steps: 0, before: 0, other: Moves {}, other_before: 0, seat: 0, free: .None, camera: Camera { at: vec3(0.0, 5.0, 10.0) }, seen: 0, wrong: "", sound: Sound.new(told) }
+    let values = values_of(told)
+    let game = G.start(seed, level)
+    if !values.is_empty() { game.set_from(values) }
+    Run { game, values, for_two: false, own_letters: told.own_font().is_some(), steps: 0, before: 0, other: Moves {}, other_before: 0, seat: 0, free: .None, camera: Camera { at: vec3(0.0, 5.0, 10.0) }, seen: 0, wrong: "", sound: Sound.new(told) }
 }
 pub fn Run.step<G: Game>(mut r: Run<G>, now: Moves) {
     let input = now
@@ -297,10 +346,19 @@ pub fn Run.step<G: Game>(mut r: Run<G>, now: Moves) {
     let other = r.other
     r.note(mend_moves(mut other))
     r.game.step(Input { now: input, before: r.before, other, other_before: r.other_before }, mut r.sound)
+    if !r.values.is_empty() { r.game.set_from(r.values) }
     r.before = now.held
     r.other_before = other.held
     r.other = Moves {}
     r.steps += 1
+}
+/// Sets a value, between two steps. False, and nothing changes, when there is none of that number, when it can't be that, or in a game for two.
+pub fn Run.set<G: Game>(mut r: Run<G>, which: u32, x: f32) -> bool {
+    if r.for_two || !r.values.put(which, x) { return false }
+    r.game.set_from(r.values)
+    // the camera may have moved with it
+    r.seen = 0
+    true
 }
 /// What the second player does in the next step.
 pub fn Run.other<G: Game>(mut r: Run<G>, now: Moves) { r.other = now }
@@ -308,6 +366,7 @@ pub fn Run.other<G: Game>(mut r: Run<G>, now: Moves) { r.other = now }
 pub fn run_for_two<G: Game>(seed: u64, seat: u32) -> Run<G> {
     let r = run<G>(seed, 2)
     r.seat = seat
+    r.for_two = true
     r.game.pairs()
     r
 }
