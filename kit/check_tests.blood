@@ -59,6 +59,11 @@ impl Game for Broken {
             37 => p.mist_level = ENDLESS_FAR
             38 => p.mist_high = NONE
             39 => p.vivid = NONE
+            40 => p.sign(Sign { at: vec3(NONE, 0.0, 0.0), text: "OK" })
+            41 => p.sign(Sign { at: Vec3 {}, turn: turn_about(UP, NONE), text: "OK" })
+            42 => p.sign(Sign { at: Vec3 {}, wide: ENDLESS_FAR, text: "OK" })
+            43 => p.sign(Sign { at: Vec3 {}, glow: NONE, text: "OK" })
+            44 => p.lamps.push(Lamp { at: Vec3 {}, color: rgb(0xFFFFFF), clear: NONE })
             _ => {}
         }
     }
@@ -88,7 +93,7 @@ test "the game gets no input that isn't a number, and it is told of once, with i
     assert r.problem().contains("`wheel`")
 }
 test "nothing broken gets into the picture, and the problem says what it was" {
-    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`", "Figure 0 in the picture, fox.glb, stands at", "stands at", "`glow`", "What is held at \"hand.R\" in the picture, a ", "is held by a figure that stands at", "Give it the way its feet point", "Something was divided by 0", "The lamp at", "is carried by a figure that", "`mist`", "`mist_level`", "`mist_high`", "`vivid`"]
+    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`", "Figure 0 in the picture, fox.glb, stands at", "stands at", "`glow`", "What is held at \"hand.R\" in the picture, a ", "is held by a figure that stands at", "Give it the way its feet point", "Something was divided by 0", "The lamp at", "is carried by a figure that", "`mist`", "`mist_level`", "`mist_high`", "`vivid`", "Sign 0", "Sign 0", "Sign 0", "Sign 0", "Lamp 0"]
     for how in 0..told.len() {
         let r = run<Broken>(1, 1)
         r.step(Moves { look_x: 0.1 })
@@ -96,7 +101,7 @@ test "nothing broken gets into the picture, and the problem says what it was" {
         assert r.problem().is_empty()
         r.game.how = how.to_u32()
         let p = r.picture(1.0)
-        assert whole_picture(p) && p.camera == good.camera && p.things == good.things && p.lamps.is_empty() && p.sprites.is_empty() && p.actors.is_empty() && p.held.is_empty() && p.borne.is_empty()
+        assert whole_picture(p) && p.camera == good.camera && p.things == good.things && p.lamps.is_empty() && p.sprites.is_empty() && p.actors.is_empty() && p.held.is_empty() && p.borne.is_empty() && p.signs.is_empty()
         if how == 0 { assert r.problem().is_empty() } else { assert r.problem().contains(told[how]) && r.problem().contains("(step 1)") }
     }
 }

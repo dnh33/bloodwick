@@ -47,8 +47,9 @@ priv fn odd_held(h: Held) -> str {
     let by = odd_actor(h.by)
     if by.is_empty() { "" } else { "is held by a figure that $by" }
 }
-priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright)) }
+priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright) && whole(l.clear)) }
 priv fn odd_sprite(s: Sprite) -> bool { !(whole3(s.at) && whole3(s.tail) && whole(s.size) && whole(s.bright) && whole(s.fade) && whole(s.kind) && whole3(s.bed) && whole(s.wild)) }
+priv fn odd_sign(s: Sign) -> bool { !(whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w) && whole(s.wide) && whole(s.high) && whole(s.size) && whole(s.glow)) }
 
 /// The first complaint is the one that counts.
 priv fn complain(mut why: str, more: str) { if why.is_empty() { why = more.clone() } }
@@ -102,6 +103,11 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         if odd_sprite(s) { complain(mut why, "A ${s.look} in the picture is at ${say(s.at)}, comes from ${say(s.tail)}, is ${s.size} big and ${s.bright} bright. $WHY") }
     }
     p.sprites.retain { s => !odd_sprite(s) }
+    for i in 0..p.signs.len() {
+        let s = p.signs[i]
+        if odd_sign(s) { complain(mut why, "Sign $i in the picture stands at ${say(s.at)}, is ${s.wide} by ${s.high} m, size ${s.size} and glow ${s.glow}. $WHY") }
+    }
+    p.signs.retain { s => !odd_sign(s) }
     p.between = mended(mut why, "between", p.between, 1.0)
     p.shade = mended(mut why, "shade", p.shade, 0.45)
     p.stars = mended(mut why, "stars", p.stars, 0.0)
