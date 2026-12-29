@@ -67,6 +67,24 @@ pub const BEND_WGSL: str = r#"// Shapes that move: up to eight poses are added t
 
 struct Bent { place: vec3f, normal: vec3f }
 
+// Ground that keeps its heights (lay in plain.blood): how.z ends in 15, how.y has the corners along each side, 1024 times those along z and those
+// along x. Four heights lie in each vec4.
+const GROUND: u32 = 15u;
+fn height_of(first: u32, i: u32) -> f32 { return poses[first + (i >> 2u)][i & 3u]; }
+fn on_ground(v: u32, corner: vec3f, how: vec4f) -> Bent {
+  let first = u32(how.x);
+  let across = u32(how.y) & 1023u;
+  let along = u32(how.y) >> 10u;
+  let x = v % across;
+  let z = v / across;
+  let a = max(x, 1u) - 1u; let b = min(x + 1u, across - 1u);
+  let c = max(z, 1u) - 1u; let d = min(z + 1u, along - 1u);
+  // in the mesh's own measure, which is one metre wide and deep
+  let lean_x = (height_of(first, z * across + a) - height_of(first, z * across + b)) * f32(across - 1u) / f32(b - a);
+  let lean_z = (height_of(first, c * across + x) - height_of(first, d * across + x)) * f32(along - 1u) / f32(d - c);
+  return Bent(vec3f(corner.x, height_of(first, v), corner.z), vec3f(lean_x, 1.0, lean_z));
+}
+
 fn waves(p: vec3f, t: f32) -> vec3f {
   let a = sin(p.yzx * vec3f(7.1, 5.3, 6.7) + vec3f(1.7, 2.3, 2.9) * t);
   let b = sin(p.zxy * vec3f(13.7, 17.9, 11.3) + vec3f(4.1, 3.7, 5.3) * t + a * 1.7);
@@ -86,6 +104,7 @@ fn bent_before(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, h
 }
 // `back`: how far from the end the joints stand, 4096 for this picture's and 8192 for those of the picture before; `time`: the moment, for what sways
 fn bent_by(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32, back: u32, time: f32) -> Bent {
+  if ((u32(how.z) & 15u) == GROUND) { return on_ground(v, corner, how); }
   var out = Bent(corner, normal);
   let first = u32(how.x);
   let corners = u32(how.y);
