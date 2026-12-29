@@ -88,15 +88,15 @@ fn swing(phase: f32) -> f32 {
     let t = std.f32.rem_euclid(phase - std.f32.PI * 0.5, std.f32.TAU)
     if t < std.f32.PI { 1.0 - 2.0 * t / std.f32.PI } else { -(t - std.f32.PI).cos() }
 }
-/// `walked`: metres so far; 0.6 m is one step here, the way of the ankle from 1 to -1. Models: 0 hips, then thigh, shin and foot, right and left.
+/// `walked`: metres so far; 0.62 m is one step here, the way of the ankle from 1 to -1. With these numbers both ends of the step reach equally far down, or the foot that lands hangs in the air. Models: 0 hips, then thigh, shin and foot, right and left.
 fn legs(mut p: kit.Picture, at: kit.Vec3, yaw: f32, walked: f32) -> Joint {
     let facing = kit.turn_about(kit.UP, yaw)
     let bends: Vec<(f32, f32)> = []
     let high: f32 = 0.0
     for side in [0.0f32, 1.0] {
-        let phase = (walked / 0.6 + side) * std.f32.PI
+        let phase = (walked / 0.62 + side) * std.f32.PI
         let lift = phase.cos().max(0.0)
-        let (thigh, shin) = (0.30 + 0.42 * swing(phase) + 0.36 * lift, -0.26 + 0.30 * swing(phase) - 0.70 * lift)
+        let (thigh, shin) = (0.15 + 0.42 * swing(phase) + 0.36 * lift, -0.26 + 0.30 * swing(phase) - 0.70 * lift)
         bends.push((thigh, shin))
         high = high.max(0.88 * thigh.cos() + 0.72 * shin.cos() + 0.40)
     }
