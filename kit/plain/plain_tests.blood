@@ -1469,8 +1469,8 @@ test "where water stands is the stone's own, and water calms the relief under it
 test "light wanders in snow and in nothing else" {
     let text = thing_text()
     assert text.contains("s.soft = select(0.0, 1.0, kind == SNOW);") && text.contains("const SNOW = ${kit.Stuff.Snow.code()}u;")
-    // whoever lights a thing reads it: a field that nobody sets is 0 and says nothing
-    assert text.split("* s.soft;").len() == 3
+    // the edge of its shade gets more light and nothing gets less; package sun's own way takes some, so the sun doesn't go by that
+    assert text.contains("max(vec3f(nl), saturate((vec3f(raw) + wrap)") && text.contains("if (!by_itself && s.soft == 0.0) {")
 }
 test "what the first picture needs is made at the opening, and not again when it is drawn" {
     let first = a_picture()
