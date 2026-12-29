@@ -56,7 +56,7 @@ export function asked({ messages, pictures = [] }) {
   const [first, half, on] = messages, text = half ? `${first.content}\n\nYOUR ANSWER SO FAR, which broke off:\n<sofar>${half.content}</sofar>\n\n${on.content}` : first.content;
   return `${JSON.stringify({ type: 'user', message: { role: 'user', content: [...pictures.map((p) => ({ type: 'image', source: { type: 'base64', media_type: p.type, data: p.data } })), { type: 'text', text }] } })}\n`;
 }
-const codeOf = (t) => (/limit|quota/i.test(t) ? 'rate_limited' : /sign(ed)? ?in|log(ged)? ?in|authenticat|api key/i.test(t) ? 'session_expired' : /too long|too large/i.test(t) ? 'prompt_too_large' : 'upstream_error');
+const codeOf = (t) => (/limit|quota/i.test(t) ? 'rate_limited' : /sign(ed)? ?in|log(ged)? ?in|authenticat|api key/i.test(t) ? 'session_expired' : /too long|too large/i.test(t) ? 'prompt_too_large' : /connect|network|socket|timed? ?out|overloaded|ECONN|ENOTFOUND|(error|status)\D{0,12}5\d\d\b/i.test(t) ? 'upstream_error' : 'told');      // told: it says itself what is wrong, and asking again wouldn't help
 /** Asks once and calls add(text) for each piece. Gives { truncated } or { code, message }. */
 export function ask(what, { claude = theirs(), model, signal, env = process.env }, add) {
   const room = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-bench-'));      // an empty folder: there is nothing here to know about
@@ -71,7 +71,7 @@ export function ask(what, { claude = theirs(), model, signal, env = process.env 
       rest += d; const lines = rest.split('\n'); rest = lines.pop();
       for (const l of lines) { let x; try { x = JSON.parse(l); } catch { continue; } if (x.type === 'stream_event' && x.event?.delta?.type === 'text_delta') add(x.event.delta.text); else if (x.type === 'result') end = x; }
     });
-    p.on('close', () => { const t = String(end?.result ?? '') || wrong; over(!end || end.is_error ? { code: codeOf(t), message: t.slice(0, 300) || 'Claude Code ended without an answer' } : { truncated: end.stop_reason === 'max_tokens' }); });
+    p.on('close', () => { const t = String(end?.result ?? '') || wrong; over(!end || end.is_error ? { code: t ? codeOf(t) : 'upstream_error', message: t.trim().slice(0, 300) || 'Claude Code ended without an answer' } : { truncated: end.stop_reason === 'max_tokens' }); });
     p.stdin.end(asked(what));
   });
 }
@@ -90,19 +90,22 @@ export function keeper(game) {
   };
 }
 
-/** Puts a model into the game under a name that is free, or that this very model has already. */
+const sum = (x) => crypto.createHash('sha256').update(x).digest('hex');
+/** Puts a model into the game under a name that is free, or that this very model has already. Somebody may have gone on with
+ *  its script by hand or with orc make: then that stays, and the model gets another name. Gives { name, kept }. */
 export function putInto(game, { id, name, script, glb }) {
   const bytes = Buffer.from(String(glb), 'base64'); if (bytes.length < 20 || bytes.toString('latin1', 0, 4) !== 'glTF' || bytes.readUInt32LE(8) !== bytes.length) throw Object.assign(Error('that is no .glb file'), { code: 'invalid' });
   if (typeof script !== 'string' || !STEP.test(id ?? '')) throw Object.assign(Error('that is no model'), { code: 'invalid' });
   const list = keeper(game), had = list({ at: 'put/names' }).data ?? {}, base = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[_0-9]+|_+$/g, '').slice(0, 40) || 'model';
-  const taken = (n) => ['assets', 'models'].some((d, i) => fs.lstatSync(path.join(game, d, n + ['.glb', '.py'][i]), { throwIfNoEntry: false })); let n = Object.hasOwn(had, id) && isOurs(path.join(game, 'assets', `${had[id]}.glb`)) ? had[id] : base; for (let i = 2; n !== had[id] && taken(n); i++) n = `${base}_${i}`;
+  const taken = (n) => ['assets', 'models'].some((d, i) => fs.lstatSync(path.join(game, d, n + ['.glb', '.py'][i]), { throwIfNoEntry: false })); const mine = Object.hasOwn(had, id) ? had[id] : null, now = mine && path.join(game, 'models', `${mine.name}.py`), same = mine && isOurs(path.join(game, 'assets', `${mine.name}.glb`)) && fs.lstatSync(now, { throwIfNoEntry: false })?.isFile() && sum(fs.readFileSync(now)) === mine.sum;
+  let n = same ? mine.name : base; for (let i = 2; !same && taken(n); i++) n = `${base}_${i}`;
   for (const f of ['models', `models/${n}.py`]) if (fs.lstatSync(path.join(game, f), { throwIfNoEntry: false })?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'orc bench writes only inside the game.', f);
-  mayMake(game, n); write(game, `models/${n}.py`, script); write(game, `assets/${n}.glb`, bytes); list({ at: 'put/names', data: { ...had, [id]: n } }); return n;
+  mayMake(game, n); write(game, `models/${n}.py`, script); write(game, `assets/${n}.glb`, bytes); list({ at: 'put/names', data: { ...had, [id]: { name: n, sum: sum(script) } } }); return { name: n, ...(mine && !same && fs.existsSync(now) && { kept: mine.name }) };
 }
 
 /** Serves the page. Gives { server, key }: without the key nothing is answered but the page's own files. */
 export function serve(game, { port = 0, can, claude, model }) {
-  const key = crypto.randomBytes(24).toString('base64url'), rules = `${rulesOf(path.join(PAGE, 'index.html'))}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'`, kept = keeper(game);
+  const key = crypto.randomBytes(24).toString('base64url'), rules = `${rulesOf(path.join(PAGE, 'index.html'))}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'`, kept = keeper(game), place = sum(fs.realpathSync(game)).slice(0, 12);
   const server = http.createServer(async (q, r) => {
     const own = server.address().port, head = { 'content-security-policy': rules, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin', 'referrer-policy': 'no-referrer' };
     const say = (status, x) => r.writeHead(status, { ...head, 'content-type': 'application/json' }).end(JSON.stringify(x));
@@ -115,10 +118,10 @@ export function serve(game, { port = 0, can, claude, model }) {
     const mine = Buffer.from(String(q.headers['x-orc-key'] ?? '')), right = Buffer.from(key); if (q.method !== 'POST' || mine.length !== right.length || !crypto.timingSafeEqual(mine, right)) return say(403, { message: 'Open the address that orc bench gave, with all that stands behind the #', code: 'session_expired' });
     let x; try { const parts = []; let many = 0; for await (const d of q) { many += d.length; if (many > MOST) throw Error('too much at once'); parts.push(d); } x = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch (e) { return say(400, { message: e.message, code: 'invalid' }); }
     try {
-      if (name === 'can') return say(200, can); if (name === 'kept') return say(200, kept(x)); if (name === 'keep') { const n = putInto(game, x); tell(`put into the game: assets/${n}.glb`); return say(200, { name: n }); }
+      if (name === 'can') return say(200, { ...can, game: place }); if (name === 'kept') return say(200, kept(x)); if (name === 'keep') { const put = putInto(game, x); tell(`put into the game: assets/${put.name}.glb`); return say(200, put); }
       if (name !== 'ask') return say(404, { message: 'no such thing' });
       const gone = new AbortController(); r.on('close', () => gone.abort()); r.writeHead(200, { ...head, 'content-type': 'application/x-ndjson' });
-      const end = await ask(x, { claude, model, signal: gone.signal }, (add) => r.write(`${JSON.stringify({ add })}\n`)); return r.end(`${JSON.stringify(end)}\n`);
+      const end = await ask(x, { claude, model, signal: gone.signal }, (add) => r.write(`${JSON.stringify({ add })}\n`)); if (end.code && !gone.signal.aborted) tell(`Claude didn't answer (${end.code}): ${end.message}`); return r.end(`${JSON.stringify(end)}\n`);
     } catch (e) { return r.headersSent ? r.end() : say(e.code === 'invalid' || e.name === 'Stopped' ? 400 : 500, { message: e.fix ? `${e.message}. ${e.fix}` : e.message, code: 'invalid' }); }
   });
   return new Promise((ok, no) => { server.once('error', (e) => (port && e.code === 'EADDRINUSE' ? server.listen(0, '127.0.0.1') : no(e))); server.listen(port, '127.0.0.1'); server.once('listening', () => ok({ server, key })); });

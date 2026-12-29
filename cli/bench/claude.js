@@ -30,6 +30,8 @@ const voice = { heard: () => {}, onState(fn) { this.heard = fn; }, stop() { spee
 const can = send('can', {}).then(answer).catch(() => ({ claude: false }));
 globalThis.claude = {
   async use(name) { if (name === 'db') return db; if (name === 'tts') return globalThis.speechSynthesis ? voice : null; if (name === 'sample') return (await can).claude ? sample : null; return null; },
-  /** Puts a model and its script into the game. Gives the name it has there. */
-  async keep({ glb, ...m }) { return (await answer(await send('keep', { ...m, glb: await base64(new Blob([glb])) }))).name; },
+  /** Which game this is, in a short word: all of them share one address, and so one memory of the browser. */
+  place: async () => { const { game } = await can; return game ? `-${game}` : ''; },
+  /** Puts a model and its script into the game. Gives { name, kept }: the name it has there, and an older one that somebody has changed since. */
+  async keep({ glb, ...m }) { return answer(await send('keep', { ...m, glb: await base64(new Blob([glb])) })); },
 };

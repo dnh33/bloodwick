@@ -23,8 +23,10 @@ const [first] = process.argv.slice(2), say = (x) => process.stdout.write(JSON.st
 if (first === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.OUT })); process.exit(); }
 const { content } = JSON.parse(fs.readFileSync(0, 'utf8')).message, text = content.at(-1).text;
 fs.appendFileSync(process.env.HEARD, JSON.stringify({ args: process.argv.slice(2), files: fs.readdirSync('.'), text, pictures: content.length - 1 }) + '\\n');
+if (/WRONG MODEL/.test(text)) { say({ type: 'result', is_error: true, result: 'There is an issue with the selected model (nope)' }); process.exit(1); }
 if (/OVER THE LIMIT/.test(text)) { say({ type: 'result', is_error: true, result: 'You have reached your usage limit' }); process.exit(1); }
-const answer = /CHECK YOUR OWN WORK/.test(text) ? '<say>fine</say>' : /LINES OF YOUR SCRIPT FAILED/.test(text) ? "<say>Mended.</say>\\n<edit>\\n<<<<<<< FIND\\n    box('knob', (.02, .02, .02), (0, 0, .11), oak, colour=1)\\n=======\\n    box('knob', (.02, .02, .02), (0, 0, .11), oak)\\n>>>>>>> END\\n</edit>" : ${JSON.stringify(`<say>A small oak box.</say>\n<name>Oak box</name>\n<script>\n${SCRIPT}</script>`)};
+const slow = /SLOW/.test(text) ? 'for _ in range(12_000_000): pass\\n' : '', named = (n, script) => '<say>Here.</say>\\n<name>' + n + '</name>\\n<script>\\n' + script + '</script>';
+const answer = /BROKEN|build\\(:/.test(text) ? named('Broken chest', 'def build(:\\n') : /CHECK YOUR OWN WORK/.test(text) ? '<say>fine</say>' : /LINES OF YOUR SCRIPT FAILED/.test(text) ? "<say>Mended.</say>\\n<edit>\\n<<<<<<< FIND\\n    box('knob', (.02, .02, .02), (0, 0, .11), oak, colour=1)\\n=======\\n    box('knob', (.02, .02, .02), (0, 0, .11), oak)\\n>>>>>>> END\\n</edit>" : named('Oak box', ${JSON.stringify(SCRIPT)} + slow);
 for (let i = 0; i < answer.length; i += 50) say({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: answer.slice(i, i + 50) } } });
 say({ type: 'result', is_error: false, result: answer, stop_reason: 'end_turn' });
 `);
@@ -58,14 +60,18 @@ test('it asks without tools, in an empty folder, and tells every piece as it com
   assert.deepEqual([files, pictures], [['system.txt'], 1]);
   assert.match(text, /An oak box[^]*<sofar><say>A sm<\/sofar>[^]*Go on/);
   assert.equal((await ask({ messages: [{ content: 'OVER THE LIMIT' }] }, { claude, env }, () => {})).code, 'rate_limited');
+  assert.deepEqual(await ask({ messages: [{ content: 'WRONG MODEL' }] }, { claude, env }, () => {}), { code: 'told', message: 'There is an issue with the selected model (nope)' });
   assert.equal((await ask({ messages: [{ content: 'x' }] }, { claude: g.file('no-such-program'), env }, () => {})).code, 'session_expired');
 });
 
 test('a model goes into the game under a name of its own, and never over somebody else\'s', () => {
-  const put = (id, name) => putInto(g.at, { id, name, script: SCRIPT, glb });
+  const put = (id, name) => putInto(g.at, { id, name, script: SCRIPT, glb }).name;
   assert.deepEqual([put('a-1', 'Brass key!'), put('b-2', 'Brass key'), put('a-1', 'Brass key'), put('c-3', 'Oak chest')], ['brass_key', 'brass_key_2', 'brass_key', 'oak_chest_2']);
   assert.equal(g.read('assets/oak_chest.glb').toString(), 'somebody\'s own');
   assert.equal(g.read('models/brass_key.py').toString(), SCRIPT);
+  fs.appendFileSync(g.file('models/brass_key.py'), '# mine\n');
+  assert.deepEqual(putInto(g.at, { id: 'a-1', name: 'Brass key', script: SCRIPT, glb }), { name: 'brass_key_3', kept: 'brass_key' }, 'a script that somebody went on with stays');
+  assert.match(g.read('models/brass_key.py').toString(), /# mine/); assert.equal(put('a-1', 'Brass key'), 'brass_key_3');
   assert.throws(() => putInto(g.at, { id: 'd-4', name: 'x', script: '', glb: 'AAAA' }), /no \.glb/);
   const kept = keeper(g.at); kept({ at: 'models/a-1', data: { name: 'a' } }); kept({ at: 'models/a-1', data: { bank: 1 }, part: true });
   assert.deepEqual(kept({ at: 'models/' }), [{ id: 'a-1', data: { name: 'a', bank: 1 } }]);
@@ -99,6 +105,23 @@ test('said, written, built, mended, looked at and put into the game', async () =
     const asks = all().slice(before); assert.deepEqual(asks.map((a) => [/THE PERSON SAYS NOW/.test(a.text), /FAILED/.test(a.text), /CHECK YOUR/.test(a.text)].indexOf(true)), [0, 1, 2]);
     assert.ok(asks.at(-1).pictures === 1, 'it looks at a picture of what it made');
   } finally { await browser.close(); server.close(); server.closeAllConnections(); }
+});
+
+test('what went wrong on the way costs nothing: a closed page, a model that never builds, another game', async () => {
+  const other = game(), { server, key } = await serve(g.at, { can: { claude: true }, claude }), { port } = server.address(), browser = await launch(); let second;
+  try {
+    const context = await browser.newContext({ viewport: { width: 500, height: 400 } }), page = await context.newPage(), wrong = []; page.on('pageerror', (e) => wrong.push(e.message));
+    await page.addInitScript(() => { globalThis.benchQuick = true; const t = setInterval(() => { if (globalThis.bench) { bench.stage.off = true; clearInterval(t); } }, 50); });      // no pictures between: they are slow without a graphics card
+    const ready = async () => { await page.waitForFunction(() => globalThis.bench?.s.now >= 0, null, { timeout: 180000 }); }, idle = () => page.waitForFunction(() => !bench.s.busy && !bench.s.doing, null, { timeout: 180000 }), say = async (t) => { await page.fill('#text', t); await page.press('#text', 'Enter'); };
+    await page.goto(`http://127.0.0.1:${port}/#${key}`); await ready();
+    const oak = await page.evaluate(() => bench.s.name); if (oak !== 'Iron lantern') { await page.click('[data-panel=models]'); await page.click('text=Start something new'); assert.equal(await page.evaluate(() => { document.querySelector('#export').click(); return document.querySelector('#note').textContent; }), 'There is no model yet.'); }
+    await say('Make me a SLOW box'); await page.waitForFunction(() => bench.s.doing?.had?.whole && bench.s.busy, null, { timeout: 60000, polling: 20 }); await page.reload(); await ready(); await page.waitForFunction(() => bench.s.name === 'Oak box' && bench.s.versions.length, null, { timeout: 180000 }); await idle();
+    assert.ok(!/broke off/.test(await page.innerText('#log')), 'a page that was closed while a finished answer was being built goes on'); assert.equal(await page.evaluate(() => bench.s.model.parts.length), 2);
+    await say('Make me a BROKEN chest'); await page.waitForFunction(() => /still stops|could not/.test(document.querySelector('#log').innerText), null, { timeout: 180000 }); await idle();
+    assert.deepEqual(await page.evaluate(() => [bench.s.name, bench.s.model.name, bench.s.versions.length > 0]), ['Oak box', 'Oak box', true], 'the old model keeps its name and its versions');
+    server.close(); server.closeAllConnections(); second = await serve(other.at, { port, can: { claude: false }, claude }); assert.equal(second.server.address().port, port);
+    await page.goto('about:blank'); await page.goto(`http://127.0.0.1:${port}/#${second.key}`); await ready(); assert.equal(await page.evaluate(() => bench.s.name), 'Iron lantern', 'another game has a table of its own'); assert.deepEqual(wrong, []);
+  } finally { await browser.close(); for (const x of [server, second?.server]) { x?.close(); x?.closeAllConnections(); } other.end(); }
 });
 
 test('it begins with the lantern of the guide', () => {

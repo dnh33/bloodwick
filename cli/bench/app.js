@@ -22,7 +22,7 @@ const reply = (t) => { line('claude', t); voice.say(t); };
 const offer = (label, act) => { const b = el('button', { type: 'button', textContent: label }), box = el('div', { className: 'ideas' }, b); b.onclick = () => { box.remove(); act(); }; $('#log').append(box); $('#log').scrollTop = 1e9; return box; };
 const press = (group, v) => { for (const b of group.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === v)); };
 const thousands = (n) => n.toLocaleString('en-US');
-const checkpoint = new Checkpoint(() => ({ id: s.id, name: s.name, script: s.script, talk: s.talk.slice(-12), forGame: s.forGame, bank: s.bank, card: s.card, wish: s.wish, picked: s.picked, queue: s.queue, fresh: !!s.fresh, doing: s.doing, failed: s.failed ?? null, trace: s.trace.slice(-16), log: [...$('#log').querySelectorAll('p.you, p.claude, p.bad')].slice(-40).map((p) => [p.className, p.textContent]) })), saveLocal = () => checkpoint.save(true);
+const checkpoint = new Checkpoint(() => ({ id: s.id, name: s.name, script: s.script, talk: s.talk.slice(-12), forGame: s.forGame, bank: s.bank, card: s.card, wish: s.wish, picked: s.picked, queue: s.queue, fresh: !!s.fresh, doing: s.doing, failed: s.failed ?? null, trace: s.trace.slice(-16), log: [...$('#log').querySelectorAll('p.you, p.claude, p.bad')].slice(-40).map((p) => [p.className, p.textContent]) }), own.place), saveLocal = () => checkpoint.save(true);
 
 // ---------- Python
 let py, waits = new Map(), number = 0, pyReady;
@@ -55,7 +55,7 @@ function choose(name) {
 $('#chosen button').onclick = () => choose(null);
 
 function put(model, keep) {
-  s.model = model; model.name = s.name; baked = null; const was = s.picked; stage.show(model, keep); choose(model.parts.some((p) => p.name === was) ? was : null); stage.wires($('#wires').checked);
+  s.model = model; stage.model.visible = true; model.name = s.name; baked = null; const was = s.picked; stage.show(model, keep); choose(model.parts.some((p) => p.name === was) ? was : null); stage.wires($('#wires').checked);
   facts(); parts(); $('#code textarea').value = s.script; $('#title').textContent = s.name;
 }
 function facts() { const m = s.model; if (!m) return; const big = Math.max(...m.size) >= 1.2, k = big ? 1 : 100; $('#facts').textContent = `${m.size.map((v) => (v * k).toFixed(big ? 2 : v < .1 ? 1 : 0)).join(' × ')} ${big ? 'm' : 'cm'} · ${m.parts.length} parts · ${thousands(m.tris || 12000)} triangles in the game`; }
@@ -125,7 +125,7 @@ async function arrived() {
   const talk = s.talk, log = [...$('#log').children]; taken = d.updated; await openKept(d); if (s.script !== d.script) return; s.talk = talk; $('#log').replaceChildren(...log); line('claude', NEWS); saveLocal();
 }
 const NEWS = 'The new version from the project chat is on the table now. The one before it is still in the strip of versions.';
-function begin() { Object.assign(s, { id: null, name: 'New model', script: '', versions: [], now: -1, base: 0, talk: [], forGame: false, bank: false, card: null, wish: null, doing: null, touched: false, fresh: true }); keepButton(); film(); choose(null); saveLocal(); $('#title').textContent = 'New model'; $('#log').replaceChildren(); line('claude', 'What shall we make?'); if (s.where === 'engine') where('bench'); }
+function begin() { baked = null; stage.model.visible = false; stage.dirty = true; $('#facts').textContent = ''; Object.assign(s, { id: null, model: null, name: 'New model', script: '', versions: [], now: -1, base: 0, talk: [], forGame: false, bank: false, card: null, wish: null, doing: null, touched: false, fresh: true }); keepButton(); film(); choose(null); saveLocal(); $('#title').textContent = 'New model'; $('#log').replaceChildren(); line('claude', 'What shall we make?'); if (s.where === 'engine') where('bench'); }
 
 // ---------- one turn with Claude
 const ORDERS = [
@@ -144,7 +144,7 @@ function halt() { s.queue = []; s.wish = null; s.busy?.stop?.abort(); voice.hush
 
 async function ask(job, pictures, onSay, had) {
   if (had?.whole) return read(had.text);      // it had finished writing before the page went away
-  const stop = s.busy.stop = new AbortController(), input = [{ role: 'user', content: prompt(job) }]; let said = !!(had && read(had.text).say), from = performance.now(), status = line('work', 'Thinking');
+  const stop = s.busy.stop, input = [{ role: 'user', content: prompt(job) }]; let said = !!(had && read(had.text).say), from = performance.now(), status = line('work', 'Thinking');
   const GO = 'Your answer was cut off. Go on exactly where it stops, with the next character, without repeating anything and without a remark.', then = (part) => [...input, { role: 'assistant', content: part }, { role: 'user', content: GO }];
   const grow = (text) => { if (s.doing) { s.doing.had = { text }; checkpoint.save(); } const r = read(text); if (r.say && !said) { said = true; onSay(r.say); $('#log').append(status); } const n = text.split('\n').length; status.textContent = r.script || r.edits.length || /<edit>/.test(text) ? `Writing the model, line ${n}` : 'Thinking'; };
   const beat = setInterval(() => { if (status.textContent.startsWith('Thinking')) status.textContent = `Thinking, ${Math.round((performance.now() - from) / 1000)} s`; }, 1000);
@@ -158,7 +158,7 @@ async function ask(job, pictures, onSay, had) {
 }
 const blob = (url) => { const [h, b] = url.split(','), raw = atob(b), a = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) a[i] = raw.charCodeAt(i); return new Blob([a], { type: /:(.*?);/.exec(h)[1] }); };
 const REASON = { empty_completion: 'Claude thought twice and wrote nothing. Ask for one part of it first, or press the button to try once more.', not_granted: 'This page may not ask Claude yet. Send it once more and allow it.', rate_limited: 'Your Claude limit is reached for now. The model is safe; go on later.', aborted: null, cancelled: null, upstream_error: 'The connection to Claude dropped again. Nothing is lost; press the button to go on from here.', session_expired: 'You are signed out of Claude. Sign in again, then press the button.', image_rejected: 'Claude could not take that picture. Remove it or choose another one.', images_unavailable: 'This view can’t show Claude pictures. Remove the picture and say it in words, or open the page on claude.ai.', refused: 'Claude declined that one. Say it another way.', prompt_too_large: 'That was too much text for one request. Start a new model or say less at a time.' };
-const DROPPED = (e) => !!e && (e.code === 'upstream_error' || (e.code && !(e.code in REASON) && !/invalid|disabled|declared|removed|unavailable|overflow|transform/.test(e.code)));
+const DROPPED = (e) => !!e && (e.code === 'upstream_error' || (e.code && e.code !== 'told' && !(e.code in REASON) && !/invalid|disabled|declared|removed|unavailable|overflow|transform/.test(e.code)));
 /** After a drop: a moment's pause, and on a phone until the page is in front and online again. */
 async function rested(ms) {
   const signal = s.busy.stop.signal, ready = () => !document.hidden && navigator.onLine !== false; busy(ready() ? 'Connecting to Claude again' : 'Waiting until you are back');
@@ -171,7 +171,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && s.
 async function turn(text, again) {
   if (again && s.queue.length && !again.job.check && !again.job.error && !again.had) { text = [text, ...s.queue.splice(0)].join('. '); again = { ...again, text, job: { ...again.job, ask: text } }; }      // what they added while it was stuck belongs to it
   if (!sample) { line('bad', own.alone); return; }
-  s.busy = {}; awake(true); $('#stop').hidden = false; let mends = 0, fresh = s.fresh || !s.model; const before = { script: fresh ? '' : s.script, name: s.name }; let said = '', script = before.script, model = fresh ? null : s.model, wrong = null, changed = false, checks = 0, repairs = 0, first = 0, had = null, left = null;
+  s.busy = { stop: new AbortController() }; awake(true); $('#stop').hidden = false; let mends = 0, born = null, fresh = s.fresh || !s.model; let said = '', script = fresh ? '' : s.script, model = fresh ? null : s.model, wrong = null, changed = false, checks = 0, repairs = 0, first = 0, had = null, left = null;
   const speak = (t) => { said = said ? `${said} ${t}` : t; if (s.doing) s.doing.said = said; line('claude', t); voice.say(t); }, extra = s.reference && images ? [s.reference.blob] : [];
   if (s.reference && !images) line('bad', REASON.images_unavailable); else if (s.reference?.fresh) line('work', 'Claude gets your picture with this'); if (s.reference) s.reference.fresh = false;
   const see = (m) => (images ? [blob(stage.sheet(VIEWS(s.picked ?? finest(m)), 512))] : []);
@@ -179,9 +179,9 @@ async function turn(text, again) {
     const other = fresh || anew(text), bare = other && !fresh; if (bare) script = '';      // something new: the model on the table would only be in the way
     let job = { ask: text, first: other, whole: !other && whole(text), ...lessons(kept, text, s.id), script, name: s.name, picked: s.picked, talk: s.talk.slice(-10), facts: model && !bare && measured(model), hasPicture: !!model && !bare && images, hasReference: !!extra.length && images }, pictures = [...(model && !bare ? see(model) : []), ...extra];
     if (bare) Object.assign(job, { name: null, picked: null });
-    if (again && !(bare && !again.job.error && !again.job.check && !again.had && !again.job.first)) { ({ job, said, changed, checks, fresh, had = null } = again); repairs = again.repairs ?? 0; script = again.script; first = again.round; model = job.script && !job.error ? s.model : model; job = { ...job, hasReference: !!extra.length && !job.error }; pictures = job.error ? [] : [...(job.hasPicture && s.model ? see(s.model) : []), ...extra]; }
+    if (again && !(bare && !again.job.error && !again.job.check && !again.had && !again.job.first)) { ({ job, said, changed, checks, fresh, had = null, born = null } = again); repairs = again.repairs ?? 0; script = again.script; first = again.round; model = job.script && !job.error ? s.model : model; job = { ...job, hasReference: !!extra.length && !job.error }; pictures = job.error ? [] : [...(job.hasPicture && s.model ? see(s.model) : []), ...extra]; }
     for (let round = first; round < 9; round++) {
-      s.doing = { text, round, job, said, changed, checks, repairs, fresh, script, had }; saveLocal();
+      s.doing = { text, round, job, said, changed, checks, repairs, fresh, script, had, born }; saveLocal();
       busy(job.error ? 'Claude repairs its script' : job.check ? 'Claude looks at its work' : null);
       const tell = (t) => { if (job.check && /^fine\W*$/i.test(t)) return; if (!job.error) speak(t); }; let a;
       for (;;) try { a = await ask(job, pictures, tell, had); break; } catch (e) {
@@ -197,26 +197,26 @@ async function turn(text, again) {
         break;
       }
       had = null; let next = null; if (a.keep) s.wish = a.keep;
-      if (a.name && a.script && !job.error && !job.check && !fresh) { fresh = true; Object.assign(s, { id: null, versions: [], now: -1, base: 0, forGame: false, bank: false, card: null }); choose(null); }      // something else entirely: a model of its own
-      if (a.name && fresh) s.name = a.name;
+      if (a.name && a.script && !job.error && !job.check && !fresh) { fresh = true; born = { other: true }; }      // something else entirely: a model of its own, but only once it is there
+      if (a.name && fresh) born = { ...born, name: a.name };
       try { next = a.script ?? (a.edits.length ? apply(script, a.edits) : null); } catch (e) { wrong = { text: e.message }; }
       if (!next && !wrong) { if (job.error) { line('bad', 'Claude could not repair it. Say it another way, or try again.'); } break; }
-      let lame = null; if (next) { script = next; wrong = null; busy('Building'); const r = await make(script); busy(null); if (r.wrong) wrong = r.wrong; else { model = r.model; changed = true; s.script = script; s.fresh = false; put(model, !fresh || checks > 0); if (model.skipped?.length) { const [one, ...more] = model.skipped; lame = { ...one, more, partial: true }; } } }
+      let lame = null; if (next) { script = next; wrong = null; busy('Building'); const r = await make(script); busy(null); if (r.wrong) wrong = r.wrong; else { model = r.model; changed = true; if (born?.other) { Object.assign(s, { id: null, versions: [], now: -1, base: 0, forGame: false, bank: false, card: null }); choose(null); } if (born) s.name = born.name ?? s.name; born = null; s.script = script; s.fresh = false; put(model, !fresh || checks > 0); if (model.skipped?.length) { const [one, ...more] = model.skipped; lame = { ...one, more, partial: true }; } } }
       if (s.busy.stop.signal.aborted) break; const t = s.trace.at(-1); if (t && (wrong || lame)) t.err = `${(wrong ?? lame).line ?? '?'}: ${(wrong ?? lame).text}`.slice(0, 300);
       if (wrong || lame) {
         const fault = wrong ?? lame; wrong = null; s.failed = { script, error: fault };
         if (++repairs > 3) { if (fault.partial) line('work', 'Some parts could not be made and are left out.'); else { line('bad', s.model && !fresh ? `The change did not run, so you still see the version before it. (${fault.text.split('\n').pop()})` : `The script still stops: ${fault.text.split('\n').pop()}`); break; } }
-        else { job = { ask: text, script, name: s.name, error: fault, facts: null }; pictures = []; continue; }
+        else { job = { ask: text, script, name: born?.name ?? s.name, error: fault, facts: null }; pictures = []; continue; }
       } else repairs = 0;
       // it looks at what it made: twice for a new model, once after a larger change, not after a small one
       const large = fresh || a.script; if (checks >= (fresh ? 2 : large ? 1 : 0) || !images) { if (model.floating.length && checks < 1 && !large) { checks++; job = { ask: text, script, name: s.name, check: true, facts: measured(model), hasPicture: images }; pictures = see(model); continue; } break; }
       checks++; s.touched = true; keep(checks === 1 ? text : 'Claude’s own correction', said); job = { ask: text, script, name: s.name, check: true, grow: fresh || !!a.script, facts: measured(model), hasPicture: true, hasReference: !!extra.length }; pictures = [...see(model), ...extra];
     }
-  } catch (e) { const code = e?.code ?? (e?.name === 'AbortError' ? 'aborted' : null), why = code in REASON ? REASON[code] : `Claude’s answer broke off (${code ?? e?.message ?? 'no reason given'}). Send it again.`; if (why) line('bad', why); else line('work', 'Stopped'); if (why) left = s.doing; if (code === 'not_granted' || code === 'rate_limited') s.queue = []; }
+  } catch (e) { const code = e?.code ?? (e?.name === 'AbortError' ? 'aborted' : null), why = code === 'told' ? `Claude Code says: ${e.message}` : code in REASON ? REASON[code] : `Claude’s answer broke off (${code ?? e?.message ?? 'no reason given'}). Send it again.`; if (why) line('bad', why); else line('work', 'Stopped'); if (why) left = s.doing; if (code === 'not_granted' || code === 'rate_limited') s.queue = []; }
   busy(null); if (changed && s.versions[s.now]?.script !== s.script) { s.touched = true; keep(text, said); } else if (changed) { s.touched = true; store(); }
   s.doing = left; if (!left) { s.talk.push({ who: 'you', text }); if (said) s.talk.push({ who: 'claude', text: said }); } saveLocal(); s.busy = null; awake(false); $('#stop').hidden = true; if (changed && s.where === 'engine') intoEngine();
   if (left) offer('Go on where it stopped', () => { if (!s.busy && s.doing === left) turn(left.text, left); }); else if (s.wish) bank(s.wish === 'game');
-  if (s.queue.length && !left) turn(s.queue.splice(0).join('. '));
+  if (s.queue.length && !left && !s.busy) turn(s.queue.splice(0).join('. '));
 }
 /** The part with the most small neighbours is most likely what the model is about. */
 function finest(m) { const c = stage.parts.map((p) => ({ n: p.name, s: p.mesh.geometry.boundingSphere })).filter((p) => p.s.radius < stage.radius * .3 && p.s.center.z < stage.middle.z + stage.radius * .1); let best = null, most = -1; for (const p of c.slice(0, 220)) { const k = c.reduce((a, q) => a + (q.s.center.distanceTo(p.s.center) < stage.radius * .22 ? 1 : 0), 0) * (.3 + p.s.radius / stage.radius); if (k > most) { most = k; best = p.n; } } return best; }
@@ -236,8 +236,8 @@ async function intoEngine() {
 $('#where').onclick = (e) => { const v = e.target.dataset.v; if (v && v !== s.where) where(v); }; $('#mood').onclick = (e) => e.target.dataset.v && mood(e.target.dataset.v);
 $('#keep').onclick = () => { if (s.bank && isFiled()) return panel('models'); bank(false); };
 $('#export').onclick = async (e) => {
-  if (!s.model) return; const b = e.currentTarget; b.disabled = true;
-  try { const r = await file(1024); const where = await own.save({ id: () => (s.id ??= slug(s.name)), name: s.name, glb: r.bytes, script: s.script }, downloads); if (!where) return note('This view can’t save files. Open the page on claude.ai.'); saveLocal(); note(`${where}: ${thousands(r.tris)} triangles, ${(r.bytes.length / 1e6).toFixed(1)} MB.`); } catch (x) { console.error(x); note(x?.code ? `It was not saved (${x.code}).` : `The file could not be made: ${x.message}`, 9000); } finally { busy(null); b.disabled = false; }
+  if (!s.model) return note('There is no model yet.'); if (s.busy) return note('Claude is still working on this one. Press it again when that is done.'); const b = e.currentTarget; b.disabled = true; s.busy = {};      // nothing may change the model while its file is made
+  try { const r = await file(1024); const where = await own.save({ id: () => (s.id ??= slug(s.name)), name: s.name, glb: r.bytes, script: s.script }, downloads); if (!where) return note('This view can’t save files. Open the page on claude.ai.'); saveLocal(); note(`${where}: ${thousands(r.tris)} triangles, ${(r.bytes.length / 1e6).toFixed(1)} MB.`); } catch (x) { console.error(x); note(x?.code ? `It was not saved (${x.code}).` : `The file could not be made: ${x.message}`, 9000); } finally { busy(null); b.disabled = false; s.busy = null; if (s.queue.length) turn(s.queue.splice(0).join('. ')); }
 };
 
 // ---------- panels
