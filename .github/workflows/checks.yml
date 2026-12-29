@@ -3,7 +3,7 @@
 # After every push the tests run again, and Claude looks again at what is new and at whether its earlier findings are mended.
 #
 # "All tests" red: a test fails. "Review" red: Claude found something that has to be mended before this is merged. Is it wrong? Answer
-# under the finding and put the label "review again" on the pull request: it reads the answer.
+# under the finding and put the label "review again" on the pull request (again.yml): it reads the answer.
 #
 # The tests cost nothing here and run for everybody. The review costs money, so in a repo that everybody can see:
 # - Only for branches of this repo, and only once the tests are green. A pull request from somebody's fork never starts it, and GitHub gives
@@ -11,20 +11,20 @@
 # - THE KEY AND CODE THAT RUNS NEVER MEET. `read` and `judge` have the key, run nothing of the pull request, and Claude gets no tool there that
 #   runs commands or reaches the web. `test` and `try` run code and have no key. `write` may write comments and has neither.
 # - One look costs at most READ_DOLLARS and JUDGE_DOLLARS together, and all looks at one pull request together about ALL_DOLLARS: after that
-#   it looks only when the label asks for it.
+#   it looks only when the label asks for it. A look that a newer push ended isn't counted: nobody learns what it cost.
 name: Checks
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review, labeled]
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches: [main]
 
 permissions: {}
 
-# A newer push ends what still runs for the one before. Other labels change nothing, so they must not end anything either.
+# A newer push ends what still runs for the one before.
 concurrency:
-  group: checks-${{ github.event.pull_request.number || github.sha }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'review again') && github.run_id || 'now' }}
+  group: checks-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -36,13 +36,29 @@ env:
   HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
+  parts:
+    name: Name the parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD }}
+          persist-credentials: false
+      - id: list
+        run: echo "list=$(node tools/checks.mjs --list)" >> "$GITHUB_OUTPUT"
+
   test:
     name: Test
-    if: github.event.action != 'labeled' || github.event.label.name == 'review again'
+    needs: parts
     strategy:
       fail-fast: false
       matrix:
-        part: [engine, guard, upgrade, space, arena, make, model, orc-1, orc-2, orc-3]
+        part: ${{ fromJSON(needs.parts.outputs.list) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -73,7 +89,7 @@ jobs:
   tests:
     name: All tests
     needs: test
-    if: always() && needs.test.result != 'skipped'
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -88,12 +104,10 @@ jobs:
     name: Review, reading
     needs: tests
     if: >-
-      !cancelled() &&
       github.event_name == 'pull_request' &&
       github.repository == 'dnh33/bloodwick' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.pull_request.draft &&
-      (needs.tests.result == 'success' || (github.event.action == 'labeled' && needs.tests.result == 'failure'))
+      !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -105,6 +119,7 @@ jobs:
       again: ${{ steps.change.outputs.again }}
       spent: ${{ steps.change.outputs.spent }}
       dollars: ${{ steps.review.outputs.dollars }}
+      why: ${{ steps.review.outputs.why }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,9 +154,9 @@ jobs:
             .review/tests/*.json > .review/tests.txt
 
           # What this review said last time, and what was answered since. Only by itself and by people of this repo.
-          gh api "$at/pulls/$NUMBER/reviews?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- looked at ")))]' > "$RUNNER_TEMP/looks.json"
-          jq 'last // empty' "$RUNNER_TEMP/looks.json" > "$RUNNER_TEMP/last.json"
-          echo "spent=$(jq '[.[].body | capture("<!-- looked at [0-9a-f]+ for (?<d>[0-9.]+) dollars").d | tonumber] | add // 0' "$RUNNER_TEMP/looks.json")" >> "$GITHUB_OUTPUT"
+          gh api "$at/pulls/$NUMBER/reviews?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- cost ")))]' > "$RUNNER_TEMP/looks.json"
+          jq '[.[] | select(.body | contains("<!-- looked at "))] | last // empty' "$RUNNER_TEMP/looks.json" > "$RUNNER_TEMP/last.json"
+          echo "spent=$(jq '[.[].body | capture("<!-- cost (?<d>[0-9.]+) dollars").d | tonumber] | add // 0' "$RUNNER_TEMP/looks.json")" >> "$GITHUB_OUTPUT"
           last=$(jq -r '.body | capture("<!-- looked at (?<c>[0-9a-f]{40})").c' "$RUNNER_TEMP/last.json" 2>/dev/null || true)
           again=
           if [ -n "$last" ] && git merge-base --is-ancestor "$last" "$HEAD" 2>/dev/null; then
@@ -169,7 +184,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           AGAIN: ${{ steps.change.outputs.again }}
           SPENT: ${{ steps.change.outputs.spent }}
-          ASKED: ${{ github.event.action == 'labeled' }}
+          ASKED: ${{ github.run_attempt != 1 }}
           DISABLE_TELEMETRY: '1'
           DISABLE_ERROR_REPORTING: '1'
         run: |
@@ -178,7 +193,7 @@ jobs:
             exit 1
           fi
           if [ "$ASKED" != true ] && jq -en --argjson s "$SPENT" --argjson a "$ALL_DOLLARS" '$s >= $a' > /dev/null; then
-            echo "::error title=Not looked at::The looks at this pull request have cost $SPENT dollars, and $ALL_DOLLARS is the most. The label \"review again\" asks for one more."
+            echo "why=The looks at this pull request have cost $SPENT dollars, and after $ALL_DOLLARS it looks only when the label asks for it: \"review again\"." >> "$GITHUB_OUTPUT"
             exit 1
           fi
           cat > "$RUNNER_TEMP/ask.txt" <<'ASK'
@@ -207,7 +222,6 @@ jobs:
             minutes. The state before the change lies in the folder $BEFORE, with the same tools, so that both can be compared. It should make
             the fault happen in the smallest way and print what it saw in words that can't be misread. It uses the code as it is, not a copy.
           ASK
-          most="$READ_DOLLARS"
           if [ -n "$AGAIN" ]; then
             cat >> "$RUNNER_TEMP/ask.txt" <<'ASK'
 
@@ -232,7 +246,11 @@ jobs:
               "$@" > "$RUNNER_TEMP/answer.json" 2> "$RUNNER_TEMP/errors.txt" || true
             jq -r '"\(.subtype), \(.num_turns) turns, \(.total_cost_usd) dollars"' "$RUNNER_TEMP/answer.json" || true
           }
-          ask "$most" < "$RUNNER_TEMP/ask.txt"
+          ask "$READ_DOLLARS" < "$RUNNER_TEMP/ask.txt"
+          echo "dollars=$(jq '.total_cost_usd // 0' "$RUNNER_TEMP/answer.json" || echo 0)" >> "$GITHUB_OUTPUT"
+          if [ "$(jq -r .subtype "$RUNNER_TEMP/answer.json")" = error_max_budget_usd ]; then
+            echo "why=This change is too large for one look at $READ_DOLLARS dollars. Smaller pull requests get one." >> "$GITHUB_OUTPUT"
+          fi
           if ! jq -e '.is_error == false and (.structured_output | type == "object")' "$RUNNER_TEMP/answer.json" > /dev/null; then
             echo '::error::Claude gave no review.'
             jq -r '.result // empty' "$RUNNER_TEMP/answer.json" | head -c 2000 || true
@@ -246,7 +264,6 @@ jobs:
             echo '::error::The review held something like a key and was thrown away.'
             exit 1
           fi
-          echo "dollars=$(jq .total_cost_usd "$RUNNER_TEMP/answer.json")" >> "$GITHUB_OUTPUT"
           echo "found=$(cat "$RUNNER_TEMP/found.json")" >> "$GITHUB_OUTPUT"
           echo "suspects=$(jq '.findings | length' "$RUNNER_TEMP/found.json")" >> "$GITHUB_OUTPUT"
 
@@ -363,7 +380,8 @@ jobs:
   write:
     name: Review
     needs: [tests, read, judge]
-    if: ${{ !cancelled() && needs.read.result == 'success' }}
+    # Also after a reading that failed: a check that is skipped counts as passed, and nobody looked.
+    if: ${{ !cancelled() && needs.read.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -378,6 +396,8 @@ jobs:
           TESTS: ${{ needs.tests.result }}
           SPENT: ${{ needs.read.outputs.spent }}
           READ: ${{ needs.read.outputs.dollars }}
+          LOOKED: ${{ needs.read.result }}
+          WHY: ${{ needs.read.outputs.why }}
           JUDGED: ${{ needs.judge.outputs.dollars }}
           NUMBER: ${{ github.event.pull_request.number }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -386,6 +406,15 @@ jobs:
           import { execFileSync } from 'node:child_process';
           const e = process.env, at = `repos/${e.GITHUB_REPOSITORY}/pulls/${e.NUMBER}`;
           const gh = (input, ...a) => execFileSync('gh', ['api', ...a], { encoding: 'utf8', input, maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'inherit'] });
+          const cost = Number(e.READ || 0) + Number(e.JUDGED || 0), all = cost + Number(e.SPENT || 0);
+          const say = (body, comments = []) => { gh(JSON.stringify({ commit_id: e.HEAD, event: 'COMMENT', body, comments }), `${at}/reviews`, '--input', '-', '--silent'); console.log(body); };
+          if (e.LOOKED !== 'success' || !e.FOUND) {
+            const why = e.WHY || 'Something went wrong while reading.';
+            // Said on the page only when it cost something: that has to be counted.
+            if (cost > 0) say(`### No review by Claude\n\n${why} [The run](${e.RUN}).\n\n<sub>Of ${e.HEAD.slice(0, 7)}. It cost $${cost.toFixed(2)}, all looks here $${all.toFixed(2)}.</sub>\n<!-- cost ${cost.toFixed(4)} dollars -->`);
+            console.log(`::error title=Not reviewed::${why}`);
+            process.exit(1);
+          }
           const found = JSON.parse(e.FOUND), decided = e.VERDICT ? JSON.parse(e.VERDICT).decided : null;
           // No name is called from here.
           const quiet = (t) => String(t).replaceAll('@', '@\u200b');
@@ -411,7 +440,6 @@ jobs:
             }
             if (files.length < 100) break;
           }
-          const cost = Number(e.READ || 0) + Number(e.JUDGED || 0), all = cost + Number(e.SPENT || 0);
           const there = real.filter((f) => lines.get(f.file)?.has(f.line)), elsewhere = real.filter((f) => !there.includes(f));
           const list = (title, all) => (all.length ? `\n\n**${title}**\n${all.map((t) => `- ${quiet(t)}`).join('\n')}` : '');
           const head = must.length ? `🔴 **${must.length} to mend before this is merged**${real.length > must.length ? `, and ${real.length - must.length} smaller` : ''}.` : real.length ? `🟡 **Nothing that stops this**, ${real.length} smaller.` : '🟢 **Nothing found.**';
@@ -419,9 +447,8 @@ jobs:
             + (dropped ? ` ${dropped} suspicion${dropped > 1 ? 's' : ''} did not hold up and ${dropped > 1 ? 'were' : 'was'} dropped.` : '')
             + list('Mended since the last look', found.mended) + list('Taken back', found.withdrawn)
             + elsewhere.map((f) => `\n\n---\n\`${f.file}:${f.line}\`\n\n${text(f)}`).join('')
-            + `\n\n<sub>Of ${e.HEAD.slice(0, 7)}. This look cost $${cost.toFixed(2)}, all of them here $${all.toFixed(2)}. Every push gets another look. Is a finding wrong? Answer under it and put on the label "review again".</sub>\n<!-- looked at ${e.HEAD} for ${cost.toFixed(4)} dollars -->`;
-          gh(JSON.stringify({ commit_id: e.HEAD, event: 'COMMENT', body, comments: there.map((f) => ({ path: f.file, line: f.line, side: 'RIGHT', body: text(f) })) }), `${at}/reviews`, '--input', '-', '--silent');
-          console.log(body);
+            + `\n\n<sub>Of ${e.HEAD.slice(0, 7)}. This look cost $${cost.toFixed(2)}, all of them here $${all.toFixed(2)}. Every push gets another look. Is a finding wrong? Answer under it and put on the label "review again".</sub>\n<!-- looked at ${e.HEAD} --><!-- cost ${cost.toFixed(4)} dollars -->`;
+          say(body, there.map((f) => ({ path: f.file, line: f.line, side: 'RIGHT', body: text(f) })));
           if (must.length) { for (const f of must) console.log(`::error title=Must be mended::${f.title.replaceAll('\n', ' ')} (${f.file}:${f.line})`); process.exitCode = 1; }
           NODE
           node "$RUNNER_TEMP/write.mjs"
