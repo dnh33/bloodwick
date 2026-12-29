@@ -113,6 +113,23 @@ test "own shapes come after the built-in ones, and models after them" {
     let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
     assert draws.len() == 6 && draws[0][0] == 3 && draws[1][0] == 6
 }
+test "a game may have hundreds of own shapes, and one with nothing in it isn't drawn" {
+    let own: Vec<kit.Mesh> = []
+    for i in 0..400u32 {
+        let m = kit.Mesh.new()
+        // number 7 stays empty
+        if i != 7 { m.triangle(kit.Vec3 {}, kit.RIGHT, kit.UP) }
+        if i == 399 { m.triangle(kit.Vec3 {}, kit.UP, kit.RIGHT) }
+        own.push(m)
+    }
+    let p = ready(own)
+    let q = kit.Picture.new()
+    for i in [7u32, 8, 399] { q.add(kit.Thing { shape: .Own(i), at: kit.Vec3 {} }) }
+    let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
+    // two of the three, each in the shadow, in the depth and in the light
+    assert draws.len() == 6 && p.wrong.is_empty()
+    for i in 0..3u64 { assert draws[i * 2][0] == 3 && draws[i * 2 + 1][0] == 6 }
+}
 /// Two triangles in two parts, the second below a node that moves and stretches it.
 fn a_model() -> model.Model {
     let verts: Vec<f32> = []

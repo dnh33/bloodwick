@@ -210,22 +210,38 @@ export class Model {
       count += made.idx.length / 3;
     }
     doc.buffers[0].byteLength = size;
-    const text = JSON.stringify(doc), json = Buffer.from(text.padEnd(text.length + (-text.length & 3))), data = Buffer.concat(chunks), head = Buffer.alloc(20), mid = Buffer.alloc(8);
-    head.write('glTF', 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + json.length + data.length, 8); head.writeUInt32LE(json.length, 12); head.write('JSON', 16);
-    mid.writeUInt32LE(data.length, 0); mid.write('BIN\0', 4);
-    fs.writeFileSync(path.resolve(import.meta.dirname, '..', starter, 'assets', `${this.name}.glb`), rounded(Buffer.concat([head, json, mid, data])));
-    console.log(this.name, count, 'triangles,', round((28 + json.length + data.length) / 1024), 'KB');
+    const glb = rounded(packed(doc, Buffer.concat(chunks)));
+    fs.writeFileSync(path.resolve(import.meta.dirname, '..', starter, 'assets', `${this.name}.glb`), glb);
+    console.log(this.name, count, 'triangles,', round(glb.length / 1024), 'KB');
   }
 }
 
+/** One .glb out of its description and its data. */
+function packed(doc, data) {
+  const text = Buffer.from(JSON.stringify(doc)), json = Buffer.concat([text, Buffer.alloc(-text.length & 3, ' ')]), head = Buffer.alloc(20), mid = Buffer.alloc(8);
+  head.write('glTF', 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + json.length + data.length, 8); head.writeUInt32LE(json.length, 12); head.write('JSON', 16);
+  mid.writeUInt32LE(data.length, 0); mid.write('BIN\0', 4);
+  return Buffer.concat([head, json, mid, data]);
+}
+
 /** The same file with its numbers in steps of about a sixteenth of a millimetre. Hundreds of thousands of numbers read as
- *  letters look like a mail address by chance now and then, and tools/guard.mjs refuses that; then another step is taken. */
+ *  letters look like a mail address by chance now and then, and tools/guard.mjs refuses that; then another step is taken.
+ *  The bounds in the file are those of the rounded numbers. */
 export function rounded(glb) {
   const long = glb.readUInt32LE(12), doc = JSON.parse(glb.subarray(20, 20 + long)), address = /[\p{L}\p{N}._%+-]@(?:[\p{L}\p{N}-]{1,63}\.){1,8}\p{L}{2,24}/u;
   const reads = (b) => [b.toString('utf8'), ...[0, 1].flatMap((from) => { const half = Buffer.from(b.subarray(from, from + (b.length - from & ~1))), low = half.toString('utf16le'); return [low, half.swap16().toString('utf16le')]; })].some((t) => address.test(t.normalize('NFKC')));
   for (const step of [16384, 15000, 14000, 13000, 12000, 11000, 10000]) {
-    const b = Buffer.from(glb);
-    for (const a of doc.accessors) if (a.componentType === 5126) { const v = doc.bufferViews[a.bufferView]; for (let i = 0; i < v.byteLength; i += 4) { const at = 28 + long + v.byteOffset + i; b.writeFloatLE(round(b.readFloatLE(at) * step) / step, at); } }
+    const data = Buffer.from(glb.subarray(28 + long));
+    for (const a of doc.accessors) if (a.componentType === 5126) {
+      const v = doc.bufferViews[a.bufferView];
+      if (a.min) { a.min.fill(Infinity); a.max.fill(-Infinity); }
+      for (let i = 0; i < v.byteLength; i += 4) {
+        const at = v.byteOffset + i;
+        data.writeFloatLE(round(data.readFloatLE(at) * step) / step, at);
+        if (a.min) { const k = i / 4 % a.min.length, x = data.readFloatLE(at); a.min[k] = min(a.min[k], x); a.max[k] = max(a.max[k], x); }
+      }
+    }
+    const b = packed(doc, data);
     if (!reads(b)) return b;
   }
   return glb;
