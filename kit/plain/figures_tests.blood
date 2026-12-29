@@ -296,6 +296,23 @@ fn Set2.sprite(mut s: Set2, who: kit.Actor, sprite: kit.Sprite, hangs: bool) -> 
 }
 /// What is held or hangs at the hand, at this place from it.
 fn Set2.at_hand(mut s: Set2, who: kit.Actor, at: kit.Vec3, hangs: bool) -> kit.Vec3 { let t = kit.Thing { shape: .Box, at } ; if hangs { s.hung(who, t).at } else { s.held(who, t).at } }
+test "many sparks at one hand need one pose, and another figure or a moved one gets its own" {
+    let s = a_stage(0)
+    let place = kit.vec3(1.0, 0.0, 2.0)
+    let (a, b) = (post(2.0, place), post(2.0, kit.Vec3 {}))
+    let spark = kit.Sprite { look: .Spark, at: kit.vec3(0.0, 0.05, -0.6), tail: kit.Vec3 {}, size: 0.1, bright: 1.0 }
+    let q = kit.Picture.new()
+    for _ in 0..40u32 { q.sprite_on(a, "hand", spark) }
+    for _ in 0..3u32 { q.sprite_on(b, "hand", spark) }
+    s.cast.pose(mut q, mut s.p)
+    assert s.cast.poses == 2 && q.sprites.len() == 43
+    assert q.sprites[0].at == q.sprites[39].at && close_to(q.sprites[42].at, q.sprites[0].at.minus(place))
+    a.step(place, kit.RIGHT)
+    let then = kit.Picture.new()
+    then.sprite_on(a, "hand", spark)
+    s.cast.pose(mut then, mut s.p)
+    assert s.cast.poses == 1 && !close_to(then.sprites[0].at, q.sprites[0].at)
+}
 test "a sprite at a joint has both ends where the hand would hold them, however the figure stands, turns and swings its arm" {
     let s = a_stage(0)
     let place = kit.vec3(1.0, 0.0, 2.0)
