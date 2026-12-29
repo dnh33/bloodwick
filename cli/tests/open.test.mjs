@@ -205,6 +205,128 @@ test('on a phone it says that the game needs a keyboard, and a tap goes on', asy
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+test('each button of the mouse is held for as long as it is down, whatever the others do', async () => {
+  const g = game(({ swap }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "point"'); swap('game/game.blood', '"ArrowRight", ', '"Mouse0", "ArrowRight", '); swap('game/game.blood', '"ArrowLeft", ', '"Mouse2", "ArrowLeft", '); swap('game/game.blood', '["KeyR"]', '["Mouse1", "KeyR"]');
+    swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub held: u32 = 0\n    pub first: u32 = 0\n    pub second: u32 = 0\n');
+    swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    g.held = held\n    if held & 1 != 0 { g.first += 1 }\n    if held & 2 != 0 { g.second += 1 }'); swap('game/web.blood', 'place ${g.x}', 'held ${g.held} for ${g.first} ${g.second}.');
+  }), browser = await launch(), o = await start(g);
+  const LEFT = 1, RIGHT = 2, MIDDLE = 4, bits = { left: LEFT, right: RIGHT, middle: MIDDLE };
+  /** The same game, but it looks with the mouse; `refuse`: the page never gets the mouse for itself. */
+  const open = async ({ look = false, refuse = false } = {}) => {
+    const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    if (refuse) await page.addInitScript(() => { Element.prototype.requestPointerLock = async () => { throw Error('not here'); }; });
+    if (look) await page.route('**/game.js', async (r) => { const a = await r.fetch(), text = await a.text(); assert.equal(text.split('return a;').length, 2); await r.fulfill({ response: a, body: text.replace('return a;', 'a.mouse = "look"; return a;') }); });
+    await page.goto(o.url);
+    const told = async () => /held (\d+) for (\d+) (\d+)\./.exec(await page.locator('#words').innerText().catch(() => ''))?.slice(1).map(Number);
+    const holds = async (want, what) => assert.ok(await until(async () => (await told())?.[0] === want, 5000), `${what}: ${want} should be held, and it is ${await told()}`);
+    const still = () => new Promise((done) => { setTimeout(done, 300); });
+    await holds(0, 'at the beginning');
+    await page.mouse.move(300, 200);
+    return { page, told, holds, still };
+  };
+  /** Two buttons in every order they can go down and up in, and all three. */
+  const orders = async ({ page, holds }, where) => {
+    const all = [];
+    for (const [a, b] of [['left', 'right'], ['right', 'left']]) for (const [c, d] of [[a, b], [b, a]]) all.push([`+${a}`, `+${b}`, `-${c}`, `-${d}`]);
+    all.push(['+left', '+middle', '+right', '-left', '-right', '-middle'], ['+left', '+right', '-right', '+right', '-left', '+left', '-right', '-left']);
+    for (const order of all) {
+      let want = 0;
+      for (const one of order) {
+        const button = one.slice(1);
+        if (one[0] === '+') { await page.mouse.down({ button }); want |= bits[button]; } else { await page.mouse.up({ button }); want &= ~bits[button]; }
+        await holds(want, `${where}, ${order.join(' ')}, after ${one}`);
+        await page.mouse.move(300 + want, 200);
+        await holds(want, `${where}, ${order.join(' ')}, moved after ${one}`);
+      }
+    }
+  };
+  try {
+    const point = await open(), { page, told, holds, still } = point;
+    await orders(point, 'pointing');
+    // Down and up before the next step: held for that one step, the second button like the first.
+    const quick = (...all) => page.evaluate((all) => { for (const [type, button, buttons] of all) document.querySelector('canvas').dispatchEvent(new PointerEvent(type, { pointerType: 'mouse', pointerId: 1, isPrimary: true, button, buttons, clientX: 300, clientY: 200, bubbles: true })); }, all);
+    let [, first, second] = await told();
+    await quick(['pointerdown', 0, 1], ['pointerup', 0, 0]);
+    await still();
+    assert.deepEqual(await told(), [0, first + 1, second], 'a short click');
+    await quick(['pointerdown', 0, 1], ['pointermove', 2, 3], ['pointermove', 0, 2], ['pointerup', 2, 0]);
+    await still();
+    assert.deepEqual(await told(), [0, first + 2, second + 1], 'two short ones, one in the other');
+    // Nobody told that they went up: the next time the mouse moves they aren't down any more.
+    await quick(['pointerdown', 0, 1], ['pointermove', 2, 3]);
+    await holds(LEFT | RIGHT, 'both');
+    await quick(['pointermove', -1, 2]);
+    await holds(RIGHT, 'the left one went up unseen');
+    await quick(['pointermove', -1, 0]);
+    await holds(0, 'the right one, too');
+    // A finger beside the mouse stays down when the mouse moves.
+    await page.evaluate(() => document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 71, isPrimary: true, buttons: 1, bubbles: true })));
+    await holds(LEFT, 'a finger');
+    await page.mouse.move(310, 210);
+    await still();
+    await holds(LEFT, 'a finger, and the mouse moves');
+    await page.evaluate(() => document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', pointerId: 71, isPrimary: true, bubbles: true })));
+    await holds(0, 'the finger goes up');
+    for (const [what, away] of [['another window', () => dispatchEvent(new Event('blur'))], ['another tab', () => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; }]]) {
+      await page.mouse.down({ button: 'left' }); await page.mouse.down({ button: 'right' }); await page.keyboard.down('KeyR');
+      await holds(LEFT | RIGHT | MIDDLE, `before ${what}`);
+      await page.evaluate(away);
+      await holds(0, what);
+      await page.mouse.move(320, 220);
+      await still();
+      await holds(0, `${what}, and the mouse moves`);
+      await page.mouse.up({ button: 'left' }); await page.mouse.up({ button: 'right' }); await page.keyboard.up('KeyR');
+      await page.mouse.down({ button: 'right' });
+      await holds(RIGHT, `back from ${what}`);
+      await page.mouse.up({ button: 'right' });
+      await holds(0, `back from ${what}, and up`);
+    }
+    // It went up while the page was away, and the very next thing is a click, without a move before it.
+    for (const [what, ...back] of [['the other one first', ['pointerdown', 2, 2], ['pointermove', 0, 3]], ['the other one still down', ['pointermove', 0, 3]]]) {
+      await quick(['pointerdown', 0, 1], ['pointermove', 2, 3]);
+      await holds(LEFT | RIGHT, `before going away, ${what}`);
+      await page.evaluate(() => dispatchEvent(new Event('blur')));
+      await holds(0, `away, ${what}`);
+      await quick(...back);
+      await holds(back.length > 1 ? LEFT | RIGHT : LEFT, `back, ${what}`);
+      await quick(['pointerup', 0, 0]);
+      await holds(0, `back and up, ${what}`);
+    }
+    await quick(['pointerdown', 0, 1]);
+    await holds(LEFT, 'the left one');
+    await quick(['pointerdown', 2, 2]);
+    await holds(RIGHT, 'the left one went up unseen, and the right one comes down');
+    await quick(['pointerup', 2, 0]);
+    await holds(0, 'and up');
+    await page.close();
+
+    const free = await open({ look: true, refuse: true });
+    await free.page.mouse.down(); await free.still();
+    assert.deepEqual(await free.told(), [0, 0, 0], 'the first click asks for the mouse');
+    await free.page.mouse.up();
+    await orders(free, 'looking without having the mouse');
+    await free.page.close();
+
+    const taken = await open({ look: true }), has = () => taken.page.evaluate(() => document.pointerLockElement !== null);
+    await taken.page.mouse.down();
+    assert.ok(await until(has, 5000), 'the page has the mouse');
+    await taken.page.mouse.move(310, 210); await taken.still();
+    assert.deepEqual(await taken.told(), [0, 0, 0], 'the click that takes the mouse is no more than that');
+    await taken.page.mouse.down({ button: 'right' });
+    await taken.holds(RIGHT, 'the right one while the first click is still down');
+    await taken.page.mouse.up(); await taken.page.mouse.up({ button: 'right' });
+    await taken.holds(0, 'both up');
+    await orders(taken, 'looking');
+    await taken.page.mouse.down(); await taken.page.mouse.down({ button: 'right' });
+    await taken.holds(LEFT | RIGHT, 'both, before Escape');
+    await taken.page.evaluate(() => document.exitPointerLock());
+    await taken.holds(0, 'without the mouse nothing is held');
+    await taken.page.mouse.move(330, 230); await taken.still();
+    await taken.holds(0, 'nor when it moves');
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
 test('letters of the game\'s own are there with its first words, and without them it begins in ours', async () => {
   const g = game(({ write, swap }) => { swap('game/game.blood', '"keys": []}]}', '"keys": []}], "font": "own.ttf"}'); write('assets/own.ttf', narrow()); }), browser = await launch(), o = await start(g);
   // How wide the second line is in the very first picture that has words.
