@@ -18,6 +18,8 @@ pub enum Shape {
     Own(u32)
     /// The game's own, from a .glb file: its number in `about`, in the order of `.model(..)`.
     Model(u32)
+    /// The skin of a liquid that ripples: `p.liquid` puts it in (liquid.blood). Seen from above only.
+    Liquid(u32)
 }
 
 /// What a thing is made of. The pattern is worked out from numbers, in metres, so it is as large on a small thing as on a
@@ -113,6 +115,17 @@ pub struct Room {
     pub high: Vec3
     /// Where the mirror stands that sees all of it. Nothing should be very near.
     pub middle: Vec3
+}
+
+/// A polished floor: whatever is flat, looks up and lies at `level` mirrors what stands above it, figures and sparks as well, and
+/// also what the camera doesn't see. How softly is the floor's own `rough`: 0.05 a mirror, 0.2 waxed boards, from 0.7 on nothing.
+/// What touches the floor stays sharp there and blurs with its height. It draws what is above the floor once more, at half the
+/// size: so for one floor, and not for one that is hardly seen.
+@derive(Copy, Eq, Show)
+pub struct Polish {
+    pub level: f32 = 0.0
+    /// 0 none of it, 1 all that such a floor mirrors.
+    pub much: f32 = 1.0
 }
 
 /// The camera as a thing of glass and film. A picture begins without a film and is brought to the screen as it always was.
@@ -236,10 +249,14 @@ pub struct Picture {
     pub words: Words
     /// With a room the picture is painted for indoors: see `Room`.
     pub room: Option<Room> = .None
+    /// One floor that mirrors what stands on it: `p.polish = .Some(kit.Polish { level: 0.0 })`.
+    pub polish: Option<Polish> = .None
     pub air: Air = Air {}
     pub film: Film = Film { on: false }
     /// What the shadows are worked out finely on: a face, a hand. See `Closeup`.
     pub closeup: Option<Closeup> = .None
+    /// The liquids of this picture, by `p.liquid`.
+    pub liquids: Vec<Skin> = []
     /// The joints of all skeletons, 1365 at most: `Thing.bones` says where one begins.
     pub bones: Vec<Bone>
     /// How much work goes into a picture: 0 little, 1 middle, 2 much, 3 all there is. As it begins, and with any number above
@@ -289,6 +306,12 @@ pub fn Picture.cylinder(mut p: Picture, middle: Vec3, radius: f32, height: f32, 
 /// Flat ground, `wide` (x) by `deep` (z).
 pub fn Picture.plane(mut p: Picture, middle: Vec3, wide: f32, deep: f32, color: Color) {
     p.add(Thing { shape: .Plane, at: middle, size: vec3(wide, 1.0, deep), color })
+}
+/// A liquid as it is between the last two steps. `thing` says where its middle at rest is, how it is turned and what it looks like: dark and
+/// `rough: 0.05` for deep water or oil. Its shape and size are the liquid's own.
+pub fn Picture.liquid(mut p: Picture, l: Liquid, thing: Thing) {
+    p.add(Thing { shape: .Liquid(p.liquids.len().to_u32()), size: vec3(l.wide, 1.0, l.deep), ..thing })
+    p.liquids.push(l.seen(p.between))
 }
 /// A solid as it is for collisions: what one sees is what one bumps into.
 pub fn Picture.solid(mut p: Picture, s: Solid, color: Color) {

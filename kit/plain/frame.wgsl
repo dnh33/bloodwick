@@ -4,7 +4,7 @@
 struct Frame {
   matrix: mat4x4f,
   // to the picture's right and upper edge and to its middle, one metre ahead; right.w: the level, 0 low to 2 high;
-  // up.w: whether the picture is a film; sky.w: how much of the vivid tone curve (tone.wgsl); ahead.w: how thick the low mist is at its level, sun.w: that level above the camera, sun_color.w: 1 / how high it is
+  // up.w: whether the picture is a film; horizon.w: how high a polished floor lies above the camera; sky.w: how much of the vivid tone curve (tone.wgsl); ahead.w: how thick the low mist is at its level, sun.w: that level above the camera, sun_color.w: 1 / how high it is
   right: vec4f,
   up: vec4f,
   ahead: vec4f,
@@ -37,11 +37,12 @@ struct Frame {
   moved: vec4f,
   // how far this picture is shifted, in clip space; z: pixels of a shadow cube's side, w: how much the sun's shafts count
   shake: vec4f,
-  // the room: its two corners and where its mirror stands; low.w: whether there is one, mid.w: 1 while the mirror itself is drawn
+  // the room: its two corners and where its mirror stands; low.w: whether there is one, mid.w: 1 while the mirror itself is drawn, or what a polished floor
+  // mirrors; high.w: whether that is being drawn (1), or there to be read (2)
   room_low: vec4f,
   room_high: vec4f,
   room_mid: vec4f,
-  // the eye of this view: the camera, or the mirror's middle
+  // the eye of this view: the camera, the mirror's middle, or the camera as a polished floor mirrors it; w: how much that floor mirrors
   eye: vec4f,
   // the air in the room: how thick, how much it throws light on ahead, how uneven, looks along a ray
   air: vec4f,

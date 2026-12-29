@@ -94,6 +94,8 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `p.closeup` | Fine shadows on one place, such as a face or a hand |
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
+| `p.polish` | A polished floor mirrors what stands on it, softer the rougher it is |
+| `kit.liquid` | A basin or a dark wall that ripples, and gives way under a hand |
 
 **Teaching the player**
 
@@ -117,6 +119,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `orc publish` | Packs models and sounds for a smaller download, and the page restores them to the byte |
 | Models | A picture that several models share is loaded once, and many large pictures no longer end a game while it loads |
 | Drawing | Large meshes are drawn in patches, and what the camera can't see is left out |
+| `orc check` | Also reads the shaders for maths that an iPhone may work out differently |
 | P and F9 | How fast a game runs, and what each part of a picture costs on your computer |
 
 ## Where it is going

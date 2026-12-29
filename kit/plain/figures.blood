@@ -17,6 +17,10 @@ priv const SKIN_AT: u32 = 10
 /// And the first of the two for its joints in the picture before.
 priv const WAS_AT: u32 = 5
 priv const LOOK_BYTES: u32 = 16
+/// The same for what a polished floor mirrors: a group with its frame, a shader and a pipeline.
+priv const FIGURE_POLISH_GROUP: u32 = 640
+priv const FIGURE_POLISH_SHADER: u32 = 641
+priv const FIGURE_POLISH_PIPELINE: u32 = 642
 
 /// One of the game's files. `guest` has it once it has come, and nothing before.
 struct Role { file: str, guest: Vec<Guest> }
@@ -42,6 +46,8 @@ struct Cast {
     looks: Vec<f32>
     /// So many figures the buffer of looks has room for.
     room: u32
+    /// Whether there was a polished floor so far.
+    polished: bool = false
     shining: Vec<Light>
     standing: Vec<(kit.Vec3, f32)>
 }
@@ -53,13 +59,10 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     let c = Cast { crew, roles: [Role { file: f.clone(), guest: [] } for f in files], looks: [], room: 0, shining: [], standing: [] }
     c.widen(16, mut p)
     c.group(mut p)
-    // the same surface as a thing's: only where a corner is comes from the joints
-    let other: fn(str) -> str = { wgsl => wgsl.replace("@vertex fn vs(", "@vertex fn stiff(") }
-    p.out.shader(FIGURE_SHADERS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL")
+    p.out.shader(FIGURE_SHADERS, figure_text())
     p.out.shader(FIGURE_SHADERS + 1, "$FRAME_WGSL${lens.NORMAL_WGSL}${other(FORM_WGSL)}${figure.POSED_WGSL}$FIGURE_FORM_WGSL")
     p.out.shader(FIGURE_SHADERS + 2, "${sun.CAST_WGSL}${figure.POSED_WGSL}$FIGURE_SHADE_WGSL")
-    let slots: Vec<render.VertexSlot> = [render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }]
-    for s in c.crew.skin_slots(SKIN_AT) { slots.push(s.clone()) }
+    let slots = c.slots()
     let before = p.seen.is_some()
     // before the light each corner also asks where it was
     let form = slots.clone()
@@ -71,12 +74,23 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     p.out.pipeline(FIGURE_PIPELINES + 2, render.Pipeline { shader: FIGURE_SHADERS + 2, layouts: [FIGURE_LAYOUT, p.light.cast_layout()], slots, depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     c
 }
+/// The same surface as a thing's: only where a corner is comes from the joints.
+priv fn other(wgsl: str) -> str { wgsl.replace("@vertex fn vs(", "@vertex fn stiff(") }
+fn figure_text() -> str { "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL" }
+priv fn Cast.slots(c: Cast) -> Vec<render.VertexSlot> {
+    let slots: Vec<render.VertexSlot> = [thing_slots()[0].clone()]
+    for s in c.crew.skin_slots(SKIN_AT) { slots.push(s.clone()) }
+    slots
+}
 priv fn Cast.widen(mut c: Cast, room: u32, mut p: Painter) {
     if c.room > 0 { p.out.free(LOOKS) }
     c.room = room
     p.out.buffer(LOOKS, (room * LOOK_BYTES).to_u64(), render.STORAGE)
 }
-priv fn Cast.group(c: Cast, mut p: Painter) { p.out.group(FIGURE_GROUP, FIGURE_LAYOUT, [(.Uniform, FRAME), (.Storage, c.crew.joints()), (.Storage, LOOKS)]) }
+priv fn Cast.group(c: Cast, mut p: Painter) {
+    p.out.group(FIGURE_GROUP, FIGURE_LAYOUT, [(.Uniform, FRAME), (.Storage, c.crew.joints()), (.Storage, LOOKS)])
+    if c.polished { p.out.group(FIGURE_POLISH_GROUP, FIGURE_LAYOUT, [(.Uniform, POLISH_FRAME), (.Storage, c.crew.joints()), (.Storage, LOOKS)]) }
+}
 
 /// The file with this number has come, or won't. `asker`: under which number the painter asks for its pictures.
 fn Cast.comes(mut c: Cast, n: u64, ok: bool, bytes: [u8], asker: u64, mut p: Painter) {
@@ -255,7 +269,7 @@ impl Others for Cast {
         if p.number == 1 { o.crew.forget() }
         let anew = o.crew.grows() || many > o.room
         // a group before what is in it
-        if anew { p.out.free(FIGURE_GROUP) }
+        if anew { p.out.free(FIGURE_GROUP) ; if o.polished { p.out.free(FIGURE_POLISH_GROUP) } }
         let _ = o.crew.send(mut p.out)
         if many > o.room { o.widen(many * 2, mut p) }
         if anew { o.group(mut p) }
@@ -267,11 +281,21 @@ impl Others for Cast {
     fn shade(o: Self, mut p: Painter) { o.draw(2, true, mut p) }
     fn form(o: Self, mut p: Painter) { o.draw(1, false, mut p) }
     fn light(o: Self, mut p: Painter) { o.draw(0, false, mut p) }
+    fn mirror(mut o: Self, mut p: Painter) {
+        if !o.polished {
+            o.polished = true
+            p.out.shader(FIGURE_POLISH_SHADER, above_the_floor(figure_text()))
+            p.out.pipeline(FIGURE_POLISH_PIPELINE, render.Pipeline { shader: FIGURE_POLISH_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: o.slots(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
+            p.out.group(FIGURE_POLISH_GROUP, FIGURE_LAYOUT, [(.Uniform, POLISH_FRAME), (.Storage, o.crew.joints()), (.Storage, LOOKS)])
+        }
+        o.draw(FIGURE_POLISH_PIPELINE - FIGURE_PIPELINES, false, mut p)
+    }
 }
 priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, mut p: Painter) {
     if c.crew.parts().is_empty() { return }
     p.out.use_pipeline(FIGURE_PIPELINES + pipeline)
-    p.out.use_group(0, FIGURE_GROUP)
+    let mirrored = FIGURE_PIPELINES + pipeline == FIGURE_POLISH_PIPELINE
+    p.out.use_group(0, if mirrored { FIGURE_POLISH_GROUP } else { FIGURE_GROUP })
     if pipeline == 0 { p.out.use_group(3, SEEN_GROUPS + p.turn) }
     for part in c.crew.parts() {
         for r in c.roles {
@@ -279,7 +303,7 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, mut p: Painter) {
             let g = r.guest[0]
             let many = if shadow { g.casting } else { part.many }
             if many == 0 { continue }
-            if pipeline == 0 {
+            if pipeline == 0 || mirrored {
                 let set: Option<u64> = if part.material is .Some(i) { g.sets[i] } else { .None }
                 p.out.use_group(2, if set is .Some(s) { p.sets[s].group } else { NO_PICTURES })
             }

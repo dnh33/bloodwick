@@ -1,0 +1,105 @@
+/// The Still Room: a polished floor that mirrors what stands on it, and two liquids that ripple. An example, not a game.
+///
+/// To see it: `orc new still --from space`, put this file in place of all files in `still/game/` but `package.blood` and `web.blood`, delete the
+/// plays in `still/plays/`, then `orc open still`. The arrows move the hand over the dark wall, Space presses it in, D lets a drop fall into
+/// the basin, F takes the polish off the floor and gives it back.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const UP: u32 = 2
+const DOWN: u32 = 3
+const PRESS: u32 = 4
+const DROP: u32 = 5
+const FLOOR: u32 = 6
+
+pub struct Play {
+    /// Upright in the back wall, thick and slow; and water in a basin.
+    wall: kit.Liquid
+    basin: kit.Liquid
+    /// The hand on the wall, metres from its middle, and how deep it is in.
+    hand: kit.Vec3
+    deep: f32
+    polished: bool
+    drops: u32
+    steps: u64
+}
+
+const WALL: kit.Vec3 = kit.Vec3 { x: 0.0, y: 1.7, z: -3.9 }
+const BASIN: kit.Vec3 = kit.Vec3 { x: 2.0, y: 0.42, z: -1.2 }
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The Still Room")
+            .action("left", ["ArrowLeft"]).action("right", ["ArrowRight"]).action("up", ["ArrowUp"]).action("down", ["ArrowDown"])
+            .action("press", ["Space"]).action("drop", ["KeyD"]).action("floor", ["KeyF"])
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self {
+        let wall = kit.liquid(2.6, 2.4, 72, 66)
+        wall.quick = 0.8
+        wall.thick = 1.8
+        Play { wall, basin: kit.liquid(1.6, 1.6, 48, 48), hand: kit.vec3(-0.4, 0.0, 0.1), deep: 0.0, polished: true, drops: 0, steps: 0 }
+    }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        g.steps += 1
+        g.hand.x = (g.hand.x + i.axis(LEFT, RIGHT) * 0.9 * kit.STEP).clamp(-1.1, 1.1)
+        // the wall is turned up: what was ahead on the flat liquid is now above
+        g.hand.z = (g.hand.z + i.axis(UP, DOWN) * 0.9 * kit.STEP).clamp(-1.0, 1.0)
+        g.deep = if i.holds(PRESS) { (g.deep + 0.3 * kit.STEP).min(0.12) } else { 0.0 }
+        if g.deep > 0.0 { g.wall.press(g.hand.x, g.hand.z, 0.2, g.deep) }
+        if i.pressed(DROP) {
+            let r = kit.dice(g.drops.to_u64(), "drop")
+            g.basin.push(r.range_f32(-0.6, 0.6), r.range_f32(-0.6, 0.6), 0.07, 1.4)
+            g.drops += 1
+        }
+        if i.pressed(FLOOR) { g.polished = !g.polished }
+        g.wall.step()
+        g.basin.step()
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        p.camera = kit.camera(kit.vec3(-0.4, 1.45, 2.7), kit.vec3(0.35, 0.85, -2.5), 60.0)
+        p.room = .Some(kit.Room { low: kit.vec3(-4.0, 0.0, -4.0), high: kit.vec3(4.0, 3.4, 5.0), middle: kit.vec3(0.0, 1.6, 0.8) })
+        p.film = kit.Film { grain: 0.05 }
+        p.sun_color = kit.rgb(0x000000)
+        p.shade = 0.05
+        p.exposure = 1.0
+        // the floor mirrors by its own `rough`; `polish` only says that it does, and how high it lies
+        if g.polished { p.polish = .Some(kit.Polish { level: 0.0 }) }
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.2, 0.5), size: kit.vec3(8.4, 0.4, 9.4), color: kit.rgb(0x2B2624), rough: 0.1 })
+
+        let plaster = kit.rgb(0x8E8779)
+        p.box(kit.vec3(0.0, 3.6, 0.5), kit.vec3(8.4, 0.4, 9.4), kit.rgb(0x4A463F))
+        for x in [-4.2f32, 4.2] { p.box(kit.vec3(x, 1.7, 0.5), kit.vec3(0.4, 3.4, 9.4), plaster) ; p.of(.Stone) }
+        for z in [-4.2f32, 5.2] { p.box(kit.vec3(0.0, 1.7, z), kit.vec3(8.4, 3.4, 0.4), plaster) ; p.of(.Stone) }
+        for x in [-2.6f32, 2.6] { p.cylinder(kit.vec3(x, 1.7, -2.9), 0.22, 3.4, kit.rgb(0xC9BFA8)) ; p.of(.Limestone) }
+
+        // it lies flat by itself: a quarter turn stands it up, its upper side towards us
+        p.liquid(g.wall, kit.Thing { shape: .Plane, at: WALL, turn: kit.turn_about(kit.RIGHT, std.f32.HALF_PI), color: kit.rgb(0x1A0709), rough: 0.07 })
+        p.liquid(g.basin, kit.Thing { shape: .Plane, at: BASIN, color: kit.rgb(0x0B1417), rough: 0.05 })
+        for (x, z, w, d) in [(-0.9f32, 0.0f32, 0.2f32, 2.0f32), (0.9, 0.0, 0.2, 2.0), (0.0, -0.9, 1.6, 0.2), (0.0, 0.9, 1.6, 0.2)] {
+            p.box(BASIN.plus(kit.vec3(x, -0.17, z)), kit.vec3(w, 0.5, d), kit.rgb(0x9A9384))
+            p.of(.Limestone)
+        }
+        // the finger, where it touches
+        p.ball(WALL.plus(kit.vec3(g.hand.x, -g.hand.z, 0.09 - g.deep)), 0.07, kit.rgb(0xD9C3AE))
+        // two candles, whose light the floor and the liquids give back
+        for (at, high) in [(kit.vec3(-1.6, 0.0, -1.0), 0.9f32), (kit.vec3(-2.1, 0.0, -1.5), 1.3)] {
+            p.cylinder(at.plus(kit.vec3(0.0, high * 0.5, 0.0)), 0.045, high, kit.rgb(0xEFE4C8))
+            let flame = at.plus(kit.vec3(0.0, high + 0.07, 0.0))
+            p.add(kit.Thing { shape: .Ball, at: flame, size: kit.vec3(0.045, 0.12, 0.045), color: kit.rgb(0xFFB050), glow: 6.0, casts: false })
+            p.flame(flame, kit.rgb(0xFFB060), 9.0, 1.5, 0.03)
+        }
+        p.lamp(kit.vec3(1.5, 3.0, 1.5), kit.rgb(0x7FA0C8), 7.0, 1.2)
+        p.words.text(.BottomLeft, 3.0, 3.0, 3.0, kit.rgb(0xCFC6B4), "Arrows, Space: the wall    D: a drop    F: the floor")
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.number("under_hand", g.wall.height(g.hand.x, g.hand.z))
+        n.count("drops", g.drops.to_i64())
+        n.flag("wall_still", g.wall.is_still())
+        n.flag("basin_still", g.basin.is_still())
+    }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
