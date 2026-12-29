@@ -28,6 +28,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 - Many lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Up to two on low, eight on medium and twelve on high, as far as the picture's places for lamps go. Without it a lamp lights as before, and costs what it did.
 - A figure on a polished floor no longer stops the game ("it stands inside a pass").
+- What is smooth can mirror a picture of the game's own, such as a studio's lights: `.reflection("studio.jpg")` in `about` and `p.reflect = .Some(kit.Reflect { map: 0 })`, with how much, how bright and how turned.
 - What goes with a figure's joint: `p.sprite_on` for sparks and smoke at a hand, `p.line_on` and `p.tether` for a line of light from one joint to a place or to another joint, `p.lamp_held` for a lamp that turns with the hand. `p.lamp_on` stays upright as before.
 - Writing in the world: `p.sign(kit.Sign { .. })` for gauges, names over doors and words on a wall. With `lit: true` it is ink that takes the light of the place, shadows of lamps included; without it, it shines like a screen.
 - Light in the air (`p.air`) can show further off than 9 m: `reach: 32.0` for the shafts of a long nave. Nothing changes without it.
@@ -77,12 +78,6 @@ For those who change the engine: whoever changes something that a game notices w
 - More than 24 actions in `about` are told with their number and the name of the first one too many, and so are two with one name or one that no action may have. Before, the game stopped with a bare assert.
 - `About.add_models(["a.glb", "b.glb"])` adds many models in one call, and `orc check` says how to split a chain that is too long for Blood (`nesting exceeds maximum resolve depth`).
 - `orc speed` measures how many pictures a second this computer's own graphics card draws and how much of the processor the game takes (on a Mac, leaving out what other programs disturbed). Loads the real card fully: ask the person first, and never run it on a stranger's game.
-- Lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. A lamp with `casts: true` has priority by itself so decorative glow can't push it out. Without it a lamp lights as before.
-- A wet floor that mirrors what stands on it, with puddles: `p.wet = .Some(kit.Wet { level: 0.0, much: 0.4 })`. On the low level it mirrors only the sky.
-- Beams of sunlight or moonlight in dusty air: `p.beams = .Some(kit.Beams { much: 0.15, reach: 18.0 })`.
-- `priority: true` on a `kit.Lamp`: things that glow can't push it out of the lights that a level has room for, four on low. `lights: false` on a `kit.Thing` or a `kit.Actor`: it glows and blooms and lights nothing, so it takes no lamp's place. Without them every picture is as before.
-- Sparks, flashes and lines of light that stay at a figure's joint while it walks, turns and swings its arm: `p.sprite_on(g.man, "hand.R", sprite)` for a muzzle flash, `p.line_on(g.man, "hand.R", barrel, to, width, color, bright)` for a tracer or a laser, `p.tether(from, to, ..)` between two ends with `kit.at_joint(..)`, and `p.lamp_held(..)` for a light that turns with the hand. `orc check` knows their joint names.
-- Baked interior reflection maps for smooth metal and glass: `.reflection("hall.jpg")` in `about` (2:1 PNG or JPEG below `assets/`) and `p.reflect = .Some(kit.Reflect { map: 0, mix: 1.0, bright: 1.0, yaw: 0.0 })` in `draw`. Without `p.reflect`, mirrors show the sky as before.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
 - `.font("NAME.ttf")`: letters of the game's own for its words, from a .ttf in `assets/`, with a line in CREDITS.md as for every file. Without `.font(..)` everything is as before.
 - `p.words.width(5.0, "text")` tells how wide a text comes out, so that a box can be made to fit it: `p.words.width(5.0, says) ?? 60.0`. Before, games could only guess, and words ran out of their boxes.

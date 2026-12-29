@@ -185,7 +185,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Effort:** `p.effort` says how much work goes into a picture, from 0 to 3, whatever the level; left alone, the level says it. `p.sharp` is the share of the screen's size that the light is worked out in, 0.5 to 1.
 
-**Mirrors:** smooth metal and glass mirror the sky with its clouds or nebula and the ground's colour. They don't mirror other things, except in a room or in a polished floor.
+**Mirrors:** smooth metal and glass mirror the sky with its clouds or nebula and the ground's colour. They don't mirror other things, except in a room or in a polished floor. For a studio's lights or a cave's mouth in what is smooth, name a 2:1 picture of all round in `about`: `.reflection("studio.jpg")` (PNG or JPEG below `assets/`, ahead in its middle and straight up along its top, with a line in CREDITS.md; a game can have 8), and choose it in `draw`: `p.reflect = .Some(kit.Reflect { map: 0, mix: 1.0, bright: 3.0, yaw: 0.0 })`. White in it is as bright as a white wall in the sun, so lights in it want `bright` above 1. It is only mirrored: what is rough takes its light from the sun, the sky and the lamps as before. Not together with `p.room`, which mirrors itself.
 
 **A room:** `p.room = .Some(kit.Room { low, high, middle })` for a closed room: what is smooth in it mirrors the room and not the sky, and from `effort` 1 on its walls give light back to what is near them. `low` and `high` are two of its corners, `middle` is where the mirror stands that sees all of it, with nothing very near.
 

@@ -75,7 +75,7 @@ pub struct Hall {
 pub fn Hall.can_be(h: Hall) -> bool { whole(h.wide) && whole(h.high) && whole(h.deep) && h.wide > 0.0 && h.high > 0.0 && h.deep > 0.0 && whole(h.low) && whole(h.middle) && whole(h.bright) }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true, .Cut(_, _, _) => false, .Echo(_) => false } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv values: Vec<Value>, priv pages: Vec<str> }
+pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv values: Vec<Value>, priv pages: Vec<str>, priv reflections: Vec<str> = [] }
 /// A value that a page may set. `words` are those of a choice.
 priv struct Value { name: str, takes: Takes, first: f32, words: Vec<str> }
 
@@ -91,6 +91,11 @@ pub fn About.own_font(a: About) -> Option<str> { if a.font.is_empty() { .None } 
 /// `a = a.model(..)`) or use `.add_models([..])` so Blood stays under its expression nesting limit; `.Model(n)` and `.Own(n)`
 /// indices stay the same.
 pub fn About.model(move a: About, file: str) -> About { a.models.push(file.clone()) ; a }
+/// A picture of all that is round a place, for what is smooth to mirror instead of the sky: a studio's lights, a hall, a cave.
+/// `.reflection("hall.jpg")`: a PNG or a JPEG below `assets/`, twice as wide as it is high, as a camera that sees all round
+/// makes it, ahead in its middle and straight up along its top. `p.reflect` chooses one by its number, in the order of these calls.
+pub fn About.reflection(move a: About, file: str) -> About { a.reflections.push(file.clone()) ; a }
+pub fn About.reflections(a: About) -> Vec<str> { a.reflections.clone() }
 /// Adds several `.glb` models in one call, in order: the same as chaining `.model(..)` for each, without deep nesting.
 pub fn About.add_models(move a: About, files: [str]) -> About {
     for f in files { a.models.push(f.clone()) }

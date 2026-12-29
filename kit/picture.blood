@@ -214,6 +214,20 @@ pub struct Air {
     pub reach: f32 = 9.0
 }
 
+/// What smooth metal and glass mirror: a picture of all round from `.reflection(..)` in `about`, in place of the sky and the ground.
+/// For inside, where they would mirror a sky that isn't there.
+@derive(Copy, Eq, Show)
+pub struct Reflect {
+    /// Its number, in the order of `.reflection(..)`.
+    pub map: u32 = 0
+    /// 1 only the picture, 0 only the sky; between, some of both.
+    pub mix: f32 = 1.0
+    /// 2 is twice as bright. A photo's white is as bright as a white wall in the sun.
+    pub bright: f32 = 1.0
+    /// Turns it round, radians: positive to the left, as a yaw.
+    pub yaw: f32 = 0.0
+}
+
 /// Water without an end, up to the horizon. What stands in it gets a shore.
 @derive(Copy, Eq, Show)
 pub struct Sea {
@@ -308,6 +322,8 @@ pub struct Picture {
     pub stars: f32 = 0.0
     /// Water all round: `p.sea = .Some(kit.Sea { level: -1.0 })`.
     pub sea: Option<Sea> = .None
+    /// What mirrors show inside: `p.reflect = .Some(kit.Reflect { map: 0 })`. Without it they show the sky.
+    pub reflect: Option<Reflect> = .None
     /// How much of the sky clouds cover, 0 to 1. Where there are stars there are none.
     pub clouds: f32 = 0.35
     /// Coloured fog between the stars, 0 to 1.

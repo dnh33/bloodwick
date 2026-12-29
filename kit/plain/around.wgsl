@@ -6,6 +6,27 @@ struct Spot {
   @location(0) uv: vec2f,
 }
 
+// The game's picture of all round (reflections.blood): how much of it, how bright, its turn as cos and sin, which of its sizes, and half a texel at top/bottom.
+struct Reflect {
+  mix: f32,
+  bright: f32,
+  turn: vec2f,
+  sharp: f32,
+  edge: f32,
+}
+@group(2) @binding(0) var<uniform> reflect_: Reflect;
+@group(2) @binding(1) var reflection: texture_2d<f32>;
+@group(2) @binding(2) var reflection_look: sampler;
+
+// Ahead in its middle, straight up along its top.
+fn reflected(way: vec3f) -> vec3f {
+  // the picture is turned to the left by its yaw, so the way is turned back
+  let w = vec3f(way.x * reflect_.turn.x - way.z * reflect_.turn.y, way.y, way.x * reflect_.turn.y + way.z * reflect_.turn.x);
+  let v = clamp(acos(clamp(w.y, -1.0, 1.0)) / PI, reflect_.edge, 1.0 - reflect_.edge);
+  let uv = vec2f(atan2(w.x, -w.z) / (2.0 * PI) + 0.5, v);
+  return textureSampleLevel(reflection, reflection_look, uv, reflect_.sharp).rgb * reflect_.bright;
+}
+
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
   let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
   return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
@@ -28,5 +49,6 @@ struct Spot {
     let band = smoothstep(0.10, 0.16, way.y) * (1.0 - smoothstep(0.34, 0.44, way.y));
     light = light * mix(0.35, 1.2, smoothstep(-0.1, 0.1, way.y)) + (sun.sun_light.rgb / PI * 0.28 + frame.nebula.rgb * 0.25) * band;
   }
+  if (reflect_.mix > 0.0) { light = mix(light, min(reflected(way), vec3f(64.0)), reflect_.mix); }
   return vec4f(light, 1.0);
 }

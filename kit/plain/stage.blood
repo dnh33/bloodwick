@@ -17,6 +17,7 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     let painter = Painter.new(l)
     painter.prepare(G.meshes(l))
     let about = G.about()
+    painter.reflections_are(about.reflections())
     let cast: Vec<Cast> = []
     if !G.figures().is_empty() { cast.push(cast_of(G.figures(), mut painter)) }
     let run = kit.run<G>(seed, l)
@@ -35,11 +36,14 @@ fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f3
         s.painter.paint_with(mut s.cast[0], p, width, height)
     }
 }
-/// Models first, then figures, then the surfaces that the game turned out to use. Nothing after the last.
-priv fn Stage.file_name<G: kit.Game>(s: Stage<G>, i: u64) -> str {
+/// Models first, then figures, then reflection pictures, then the surfaces that the game turned out to use. Nothing after the last.
+fn Stage.file_name<G: kit.Game>(s: Stage<G>, i: u64) -> str {
     if i < s.files.len() { return s.files[i].clone() }
     let more = G.figures()
-    if i - s.files.len() < more.len() { more[i - s.files.len()].clone() } else { s.painter.surface_file(i - s.files.len() - more.len()) }
+    let at = i - s.files.len()
+    if at < more.len() { return more[at].clone() }
+    let at = at - more.len()
+    if at < s.painter.reflections.files.len() { s.painter.reflections.files[at].clone() } else { s.painter.surface_file(at - s.painter.reflections.files.len()) }
 }
 /// A name that a figure's file doesn't have, in a picture that nobody paints.
 priv fn Stage.names<G: kit.Game>(mut s: Stage<G>, p: kit.Picture) { if !G.figures().is_empty() { s.cast[0].names(p, mut s.painter) } }
@@ -91,15 +95,21 @@ pub fn job_done<G: kit.Game + std.Storable>(h: u64, result: [u8]) {
     }
     std.hot.box_put(h, move s)
 }
-priv fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) {
-    let before = s.files.len() + G.figures().len()
-    if i >= before {
+fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) {
+    let models = s.files.len()
+    let figs = G.figures().len()
+    let refs = s.painter.reflections.files.len()
+    if i >= models + figs + refs {
         // without it, or with a broken one, the pattern stays
-        if ok && (try model.load(bytes, model.LoadOptions {})) is .Ok(m) { s.painter.surface_came(i - before, m, i) }
+        if ok && (try model.load(bytes, model.LoadOptions {})) is .Ok(m) { s.painter.surface_came(i - models - figs - refs, m, i) }
         return
     }
-    if i >= s.files.len() {
-        if !G.figures().is_empty() { s.cast[0].comes(i - s.files.len(), ok, bytes, i, mut s.painter) }
+    if i >= models + figs {
+        s.painter.reflection_came(i - models - figs, ok, bytes, i)
+        return
+    }
+    if i >= models {
+        if !G.figures().is_empty() { s.cast[0].comes(i - models, ok, bytes, i, mut s.painter) }
         return
     }
     let name = s.files[i].clone()

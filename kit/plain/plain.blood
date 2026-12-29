@@ -186,7 +186,7 @@ priv const IN_POLISH: u32 = 13
 priv const POLISH_FRAME: u32 = SIDE_FRAMES + 6
 priv const POLISH_FRAME_GROUP: u32 = SIDE_FRAME_GROUPS + 6
 
-priv const FRAME_BYTES: u64 = 2096
+priv const FRAME_BYTES: u64 = 2112
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 176
@@ -217,6 +217,7 @@ struct Painter {
     /// What each model shines by itself.
     shines: Vec<Vec<Shine>>
     sign_room: SignRoom = SignRoom {}
+    reflections: Reflections = Reflections {}
     /// For each mesh the materials' pictures, by their place in `sets`.
     sets_of: Vec<Option<u64>>
     /// And whether one looks through it.
@@ -346,6 +347,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.texture(id, 1, 1, 1, 1, .Rgba8, render.SAMPLED)
         p.out.write_texture(id, 0, 0, 1, 1, 4, color)
     }
+    p.prepare_reflections()
     p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture, .Texture, .DepthArray, .CompareSampler, .Texture, .DepthTexture, .TextureArray, .TextureArray, .Sampler, .Texture, .DepthArray])
     p.laid_textures(1, 2, 1)
     p.cube_pictures(p.uses)
@@ -389,7 +391,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(PIPELINES + SKY, render.Pipeline { shader: SHADERS + SKY, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0 })
     p.slots = [corner.clone(), thing.clone()].to_vec()
     p.out.pipeline(PIPELINES + SHADE, render.Pipeline { shader: SHADERS + SHADE, layouts: [FRAME_LAYOUT, p.light.cast_layout()], slots: [corner, thing], depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
-    p.out.pipeline(PIPELINES + MIRROR, render.Pipeline { shader: SHADERS + MIRROR, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], cull: 0 })
+    p.out.pipeline(PIPELINES + MIRROR, render.Pipeline { shader: SHADERS + MIRROR, layouts: [FRAME_LAYOUT, p.light.layout(), REFLECT_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.layout(DEPTH_LAYOUT, [.DepthTexture])
     p.out.pipeline(PIPELINES + SEA, render.Pipeline { shader: SHADERS + SEA, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT, SEEN_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 1 })
     for (n, blend) in [(SMOKE, 1u32), (SPARK, 2u32)] {
@@ -996,6 +998,7 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
     if head.ticket.to_u64() >= p.tickets.len() { return false }
     let whole = is_whole(head, result)
     if p.surface_picture(head, result, whole) { return true }
+    if p.reflection_picture(head, result, whole) { return true }
     if !whole { return false }
     let waiting = std.mem.replace(mut p.tickets[head.ticket.to_u64()], [])
     if waiting.is_empty() { return true }
@@ -1113,7 +1116,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     for f in p.small.told(MOST_SMALL, c.at) { cubes.push(f) }
     let closes = closes_of(picture, lamps, more, cubes, p.close_were, c, e)
     p.close_were = [k.cube for k in closes]
-    let v = View { lamps: lamps.clone(), more, cubes, closes: told(closes), shades: shades_told(shades, shade_layer(p.uses)), moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
+    let (around, around_floats) = p.reflection_of(picture)
+    let v = View { reflected: around_floats[0], lamps: lamps.clone(), more, cubes, closes: told(closes), shades: shades_told(shades, shade_layer(p.uses)), moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
         before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows_for(film),
         cube: cube_size(level).to_f32(), side: side_size(level).to_f32(), floor }
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
@@ -1340,11 +1344,13 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.side = (p.side + mirrors.len().to_u32()) % 6
         p.layer(FOLDED, AROUND, [SIDES_GROUP], black)
     } else {
-        // the sky as a mirror sees it, and blurred for what is rough
+        // the sky as a mirror sees it, or the game's picture of all round, and blurred for what is rough
+        p.write_reflection(around_floats)
         p.out.pass(2, [render.ColorTarget { texture: AROUND, clear: black }], .None)
         p.out.use_pipeline(PIPELINES + MIRROR)
         p.out.use_group(0, FRAME_GROUP)
         p.out.use_group(1, p.light.group())
+        p.out.use_group(2, around)
         p.out.draw(3, 1, 0, 0)
         p.out.end_pass()
     }
@@ -1504,6 +1510,8 @@ priv fn tidy(v: f32) -> f32 { if v.is_finite() { v } else { 0.0 } }
 
 /// What the shaders are told beside the picture itself.
 struct View {
+    /// How much of what mirrors show is the game's picture of all round.
+    reflected: f32 = 0.0
     lamps: Vec<f32>
     /// Four numbers for each lamp, and four for each cube of shadows.
     more: Vec<f32>
@@ -2094,7 +2102,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
         film.corners.clamp(0.0, 10.0), film.fringe.clamp(0.0, 1.0), film.colour.clamp(0.0, 3.0), film.hard.clamp(0.3, 3.0),
         film.cool.x, film.cool.y, film.cool.z, film.cool_much.clamp(0.0, 1.0), film.warm.x, film.warm.y, film.warm.z, film.warm_much.clamp(0.0, 1.0),
         e.looks.to_f32(), e.rays.to_f32(), e.steps.to_f32(), e.mirror.to_f32(), v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
-    ]) && put(mut b, v.closes) && put(mut b, v.shades) && put(mut b, [if who is .Camera { p.touch.clamp(0.0, 1.0) } else { 0.0 }, if p.true_shine { 1.0 } else { 0.0 }, wet, air_reach(p)])
+    ]) && put(mut b, v.closes) && put(mut b, v.shades) && put(mut b, [if who is .Camera { p.touch.clamp(0.0, 1.0) } else { 0.0 }, if p.true_shine { 1.0 } else { 0.0 }, wet, air_reach(p), v.reflected, 0.0, 0.0, 0.0])
 }
 /// How far light shows in the air.
 fn air_reach(p: kit.Picture) -> f32 { if p.air.reach.is_finite() { p.air.reach.clamp(1.0, 200.0) } else { 9.0 } }

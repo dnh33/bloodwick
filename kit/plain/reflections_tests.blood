@@ -1,0 +1,196 @@
+namespace plain
+
+/// A 4x2 PNG: top row red green blue white, bottom row black.
+priv const TINY_ENV: [u8; 75] = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 2, 8, 2, 0, 0, 0, 240, 202, 234, 52, 0, 0, 0, 18, 73, 68, 65, 84, 120, 218, 99, 248, 207, 192, 192, 0, 198, 64, 192, 128, 12, 0, 107, 174, 5, 251, 217, 121, 218, 11, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
+
+struct RoomGame { indoor: bool }
+impl kit.Game for RoomGame {
+    fn about() -> kit.About { kit.about("Room").model("box.glb").reflection("hall.png").reflection("bay.png") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { RoomGame { indoor: true } }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF))
+        if g.indoor { p.reflect = .Some(kit.Reflect { map: 0, mix: 1.0, bright: 1.5, yaw: 0.5 }) }
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "a reflection picture loads through jobs, mixes only when chosen, and resets cleanly to sky" {
+    let p = Painter.new(1)
+    p.prepare([])
+    p.reflections_are(["hall.png", "bay.png"])
+    let q = a_picture()
+    // without reflect: default group and mix 0
+    let (g0, f0) = p.reflection_of(q)
+    assert g0 == REFLECT_GROUPS && f0[0] == 0.0
+    // before the file arrives: falls back to sky without error
+    q.reflect = .Some(kit.Reflect { map: 0, mix: 0.8, bright: 1.5, yaw: std.f32.HALF_PI })
+    let (g1, f1) = p.reflection_of(q)
+    assert g1 == REFLECT_GROUPS && f1[0] == 0.0 && p.wrong.is_empty()
+    // file arrives and is decoded by texture.run_job
+    p.reflection_came(0, true, TINY_ENV, 0)
+    assert p.jobs.len() == 1
+    let decoded = texture.run_job(p.jobs[0])
+    assert p.picture(decoded) && p.wrong.is_empty()
+    let (g2, f2) = p.reflection_of(q)
+    assert g2 == REFLECT_GROUPS + 1
+    assert (f2[0] - 0.8).abs() < 0.0001 && (f2[1] - 1.5).abs() < 0.0001 && f2[2].abs() < 0.0001 && (f2[3] - 1.0).abs() < 0.0001 && f2[5] > 0.0 && f2[5] <= 0.25
+    // painting with the loaded map binds the new group and makes no broken commands
+    let _ = painted(mut p, q, 640, 360)
+    assert p.wrong.is_empty()
+    // switching back to None returns cleanly to the sky group
+    q.reflect = .None
+    let (g3, f3) = p.reflection_of(q)
+    assert g3 == REFLECT_GROUPS && f3[0] == 0.0
+}
+
+test "missing, corrupt, wrong-aspect, out-of-range and too-many reflection maps are reported" {
+    let p = ready([])
+    p.reflections_are(["missing.png", "bad.png", "square.png"])
+    p.reflection_came(0, false, [], 0)
+    assert p.wrong.contains("assets/missing.png") && p.wrong.contains("didn't come")
+
+    let p2 = ready([])
+    p2.reflections_are(["bad.png"])
+    p2.reflection_came(0, true, std.bytes.of_str("not a png"), 0)
+    let bad = texture.run_job(p2.jobs[0])
+    assert p2.picture(bad) && p2.wrong.contains("assets/bad.png") && p2.wrong.contains("can't be used")
+
+    let p3 = ready([])
+    p3.reflections_are(["square.png"])
+    p3.reflection_came(0, true, TINY_ENV, 0)
+    // red_pixel is 1x1, not 2:1
+    assert p3.picture(red_pixel(0)) && p3.wrong.contains("1 by 1") && p3.wrong.contains("twice as wide")
+
+    let p4 = ready([])
+    p4.reflections_are(["hall.png"])
+    let q = a_picture()
+    q.reflect = .Some(kit.Reflect { map: 2 })
+    let (g, _) = p4.reflection_of(q)
+    assert g == REFLECT_GROUPS && p4.wrong.contains("picture 2")
+
+    let p5 = ready([])
+    p5.reflections_are(["a.png", "b.png", "c.png", "d.png", "e.png", "f.png", "g.png", "h.png", "i.png"])
+    assert p5.wrong.contains("can have 8") && p5.reflections.files.len() == 8
+}
+
+test "stage asks for reflection files after models and figures and loads them end to end" {
+    let s = open<RoomGame>(1, 1)
+    assert s.file_name(0) == "box.glb" && s.file_name(1) == "hall.png" && s.file_name(2) == "bay.png" && s.file_name(3) == ""
+    s.file(1, true, TINY_ENV)
+    assert s.painter.jobs.len() == 1
+    let decoded = texture.run_job(s.painter.jobs[0])
+    s.painter.jobs.clear()
+    assert s.painter.picture(decoded) && s.painter.reflections.pictures[0].is_some()
+    s.draw(640, 360, 1.0)
+    assert s.painter.wrong.is_empty()
+}
+
+test "around shader mixes the baked reflection only when requested and clamps vertical poles" {
+    assert AROUND_WGSL.contains("if (reflect_.mix > 0.0)")
+    assert AROUND_WGSL.contains("clamp(acos(clamp(w.y, -1.0, 1.0)) / PI, reflect_.edge, 1.0 - reflect_.edge)")
+}
+
+priv fn push_be32(mut out: Vec<u8>, v: u32) {
+    out.push(((v >> 24) & 0xFF).to_u8())
+    out.push(((v >> 16) & 0xFF).to_u8())
+    out.push(((v >> 8) & 0xFF).to_u8())
+    out.push((v & 0xFF).to_u8())
+}
+priv fn crc32_of(bytes: [u8]) -> u32 {
+    let tbl: Vec<u32> = Vec.filled(256, 0u32)
+    for n in 0..256u32 {
+        let c = n
+        for _ in 0..8u32 { c = if (c & 1) != 0 { (c >> 1) ^ 0xEDB88320 } else { c >> 1 } }
+        tbl[n.to_u64()] = c
+    }
+    let c: u32 = 0xFFFFFFFF
+    for b in bytes { c = tbl[((c ^ b.to_u32()) & 0xFF).to_u64()] ^ (c >> 8) }
+    c ^ 0xFFFFFFFF
+}
+priv fn png_chunk(mut out: Vec<u8>, tag: [u8; 4], data: [u8]) {
+    push_be32(mut out, data.len().to_u32())
+    let start = out.len()
+    for t in tag { out.push(t) }
+    for d in data { out.push(d) }
+    push_be32(mut out, crc32_of(out[start..]))
+}
+/// Builds a valid 8-bit grayscale PNG of `w x h` using uncompressed DEFLATE stored blocks so tests run through real `texture.run_job` halving.
+priv fn gray_png(w: u32, h: u32) -> Vec<u8> {
+    let out: Vec<u8> = [137, 80, 78, 71, 13, 10, 26, 10]
+    let ihdr: Vec<u8> = []
+    push_be32(mut ihdr, w)
+    push_be32(mut ihdr, h)
+    for b in [8u8, 0, 0, 0, 0] { ihdr.push(b) }
+    png_chunk(mut out, [73, 72, 68, 82], ihdr)
+
+    let stride = w.to_u64() + 1
+    let raw_len = h.to_u64() * stride
+    let idat: Vec<u8> = Vec.with_capacity(raw_len + (raw_len / 65535 + 1) * 5 + 6)
+    idat.push(0x78) ; idat.push(0x01)
+    let (pos, col, s1, s2): (u64, u64, u32, u32) = (0, 0, 1, 0)
+    while pos < raw_len {
+        let chunk = std.num.min(raw_len - pos, 65535)
+        idat.push(if pos + chunk == raw_len { 1 } else { 0 })
+        idat.push((chunk & 0xFF).to_u8())
+        idat.push(((chunk >> 8) & 0xFF).to_u8())
+        let nlen = 65535 - chunk
+        idat.push((nlen & 0xFF).to_u8())
+        idat.push(((nlen >> 8) & 0xFF).to_u8())
+        for _ in 0..chunk {
+            let v: u8 = if col == 0 { 0 } else { 128 }
+            col += 1
+            if col == stride { col = 0 }
+            idat.push(v)
+            s1 += v.to_u32()
+            if s1 >= 65521 { s1 -= 65521 }
+            s2 += s1
+            if s2 >= 65521 { s2 -= 65521 }
+        }
+        pos += chunk
+    }
+    push_be32(mut idat, (s2 << 16) | s1)
+    png_chunk(mut out, [73, 68, 65, 84], idat)
+    png_chunk(mut out, [73, 69, 78, 68], [])
+    out
+}
+
+test "a 2:1 reflection picture whose odd height loses one row when halved is accepted" {
+    // 2500x1250 -> 1250x625 -> 625x312; 2100x1050 -> 1050x525 -> 525x262
+    for (w, h, ew, eh) in [(2500u32, 1250u32, 625u32, 312u32), (2100, 1050, 525, 262)] {
+        let p = ready([])
+        p.reflections_are(["hall.png"])
+        p.reflection_came(0, true, gray_png(w, h), 0)
+        let decoded = texture.run_job(p.jobs[0])
+        assert p.picture(decoded) && p.wrong.is_empty()
+        let .Some((_, rw, rh, _)) = p.reflections.pictures[0] else { assert false ; return }
+        assert rw == ew && rh == eh
+    }
+    // a non-2:1 picture is still refused
+    let bad = ready([])
+    bad.reflections_are(["wrong.png"])
+    bad.reflection_came(0, true, gray_png(200, 150), 0)
+    assert bad.picture(texture.run_job(bad.jobs[0])) && bad.wrong.contains("twice as wide")
+}
+
+test "how much of the game's picture is mirrored stands in the frame, and only while one is chosen" {
+    let p = ready([])
+    p.reflections_are(["hall.png"])
+    p.reflection_came(0, true, TINY_ENV, 0)
+    assert p.picture(texture.run_job(p.jobs[0]))
+    let q = a_picture()
+    let share: Vec<f32> = []
+    for r in [Option<kit.Reflect>.None, .Some(kit.Reflect { mix: 0.75 }), .None] {
+        q.reflect = r
+        let bytes = painted(mut p, q, 640, 360)
+        assert p.wrong.is_empty()
+        let w = of_id(bytes, FRAME)
+        share.push(std.f32.from_bits(w[w.len() - 68]))
+    }
+    assert share == [0.0f32, 0.75, 0.0]
+    // the cooler sky is taken away only as far as it was put there
+    assert THING_WGSL.contains("known * take * (1.0 - rough)") && FRAME_WGSL.contains("mirrored: vec4f")
+}

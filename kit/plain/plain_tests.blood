@@ -693,7 +693,7 @@ test "a flame that is lit later has all its shadows at once" {
     assert sides(painted(mut p, a_rich_picture(), 64, 64)) == 6
 }
 /// Sixteen numbers of the frame, before the 32 of the shades and the 64 of the stuffs' pictures: which way each close lamp looks and which cube is its, its right and how wide it sees.
-fn closes_in(all: [Command]) -> Vec<f32> { let w = of_id(all, FRAME) ; [std.f32.from_bits(v) for v in w[w.len() - 116..w.len() - 100]] }
+fn closes_in(all: [Command]) -> Vec<f32> { let w = of_id(all, FRAME) ; [std.f32.from_bits(v) for v in w[w.len() - 120..w.len() - 104]] }
 fn passes_into(all: [Command], id: u32) -> Vec<u32> { [w[w.len() - 3] for w in of(all, OP_PASS) if w[w.len() - 4] == id] }
 test "a closeup gives the strongest flames a shadow picture of their own, by the effort" {
     let q = a_rich_picture()
@@ -1451,7 +1451,7 @@ test "light shows in the air as far as the picture says, and 9 m when it says no
         q.film = kit.Film {}
         q.air = kit.Air { thick: 0.03, reach }
         let w = [std.f32.from_bits(v) for v in of_id(painted(mut p, q, 640, 360), FRAME)]
-        assert same(w[w.len() - 65], told)
+        assert same(w[w.len() - 69], told)
     }
     assert kit.Air {}.reach == 9.0
     // no sun where no map says whether it comes there, and far things keep their edges as far as the light shows

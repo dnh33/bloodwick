@@ -64,6 +64,8 @@ struct Frame {
   // how dark the small shadows are where things touch, whether shine is calmed and made whole (1), how wet the polished floor is, and
   // how far one looks into the air, metres
   finer: vec4f,
+  // x: how much of what mirrors show is the game's picture of all round (around.wgsl)
+  mirrored: vec4f,
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
   laid: array<vec4f, 16>,
