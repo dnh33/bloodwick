@@ -590,13 +590,23 @@ fn onward(c: f32) -> f32 {
   let d = max(1.0 + g * g - 2.0 * g * c, 0.01);
   return ((1.0 - g * g) / (d * sqrt(d)) * 0.7 + 0.3) / (4.0 * PI);
 }
+// Whether a map of the sun's shadows holds this place. Beyond the last one `sun_shadow_by` says all is lit, which would fill a closed nave with sun.
+fn sun_known(rel: vec3f) -> bool {
+  let count = u32(sun.maps.x);
+  for (var c = 0u; c < count; c++) {
+    let k = sun.cascades[c];
+    let q = abs(vec2f(dot(rel, k.right.xyz) + k.right.w, dot(rel, k.up.xyz) + k.up.w));
+    if (dot(rel, k.depth.xyz) + k.depth.w < 0.999 && max(q.x, q.y) < 0.87) { return true; }
+  }
+  return count == 0u;
+}
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   let z = far_at(s.uv);
   let p = s.uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
   let ray = frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y;
   let long = length(ray);
   let way = ray / long;
-  let far = min(z * long, 9.0);
+  let far = min(z * long, frame.finer.w);
   let steps = i32(frame.air.w);
   let start = grain_at(s.at.xy);
   var left = 1.0;
@@ -626,7 +636,7 @@ fn onward(c: f32) -> f32 {
       if (more.x >= 0.0) { open = mix(1.0, lamp_open(u32(more.x), at), more.z); }
       light += frame.lamps[j * 2u + 1u].rgb * (reach * reach / (d * d + 0.02) * open * onward(dot(way, to / max(d, 0.001))));
     }
-    if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), s.at.xy, 1) * onward(dot(way, sun.to_sun.xyz)) * frame.shake.w); }
+    if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0 && (t < 9.0 || sun_known(at))) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), s.at.xy, 1) * onward(dot(way, sun.to_sun.xyz)) * frame.shake.w); }
     let gone = exp(-thick * (next - before));
     sum += light * (left * (1.0 - gone));
     left *= gone;
@@ -655,7 +665,7 @@ struct Spot {
 fn deep_at(uv: vec2f) -> f32 {
   let size = vec2f(textureDimensions(depth_seen));
   let d = textureLoad(depth_seen, vec2i(clamp(uv * size, vec2f(0.0), size - 1.0)), 0);
-  return min(select(1e6, frame.matrix[3].z / d, d > 0.0), 50.0);
+  return min(select(1e6, frame.matrix[3].z / d, d > 0.0), max(50.0, frame.finer.w));
 }
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   let size = vec2f(textureDimensions(air));
@@ -1307,7 +1317,8 @@ struct Frame {
   // the shadows of what nobody sees, four for each: its flame and how deep it is (0 none); which way, and how large the flame is; its
   // right, and how wide it sees; how near it begins, how far round the eye nothing gets darker, and which layer is its
   shades: array<vec4f, 8>,
-  // how dark the small shadows are where things touch, whether shine is calmed and made whole (1), and how wet the polished floor is
+  // how dark the small shadows are where things touch, whether shine is calmed and made whole (1), how wet the polished floor is, and
+  // how far one looks into the air, metres
   finer: vec4f,
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
@@ -2878,7 +2889,8 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
     default: {
       // in snow and the like light wanders a few centimetres and comes out blue past the edge of the shade
       let wrap = vec3f(0.10, 0.16, 0.24) * s.soft;
-      let soft = mix(vec3f(nl), saturate((vec3f(raw) + wrap) / ((1.0 + wrap) * (1.0 + wrap))), s.soft);
+      // only the edge gets more: where it faces the light it would lose blue by this, and open snow turn yellow
+      let soft = mix(vec3f(nl), max(vec3f(nl), saturate((vec3f(raw) + wrap) / ((1.0 + wrap) * (1.0 + wrap)))), s.soft);
       return (paint * soft + mirrored(s.normal, view, l, s.roughness, f0, wide) * m.whole) * open * light;
     }
   }
@@ -3030,7 +3042,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     shade = min(shade, mix(1.0, touching(place, even.xyz, sun.to_sun.xyz, 1000.0, turn * 0.15915494), touch));
   }
   if (COATED && m.coat.x > 0.0 && sun_there) { clear += mirrored(m.even, view, sun.to_sun.xyz, m.coat.y, vec3f(0.04), 0.009) * sun.sun_light.rgb * shade; }
-  if (!by_itself) {
+  if (!by_itself && s.soft == 0.0) {
     sum += direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade);
     if (FINER && frame.finer.y > 0.5) { sum += direct_light(bare, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) * (m.whole - 1.0); }
   } else if (sun_there) {
@@ -3155,6 +3167,8 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
   s.metallic = p.surface.y * more.b;
   s.normal = n;
+  // only snow lets light wander in it (one_light, and direct_light of package sun)
+  s.soft = select(0.0, 1.0, kind == SNOW);
   let there = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
   let seen = select(there, 1.0, THIN || frame.room_mid.w > 0.5);
   // how much of the pixel is covered by what this lies in front of, itself included

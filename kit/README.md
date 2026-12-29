@@ -212,7 +212,7 @@ Both together, as a whole small game: [The Still Room](https://github.com/dnh33/
 
 **Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 
-**Smoke and dust:** `p.air = kit.Air { thick: 0.02 }` is air that light shows in, around lamps and as shafts of the sun. `thick` is the share of light that a metre takes: 0.02 a clean room, 0.1 smoke. `ahead`, `uneven` and `shafts` are in `picture.blood`.
+**Smoke and dust:** `p.air = kit.Air { thick: 0.02 }` is air that light shows in, around lamps and as shafts of the sun. `thick` is the share of light that a metre takes: 0.02 a clean room, 0.1 smoke. Light shows in it up to 9 m from the eye. In a nave or a long hall set `reach` to its length, such as 32.0, and the shafts of the far windows are there, too; near light gets a little coarser, and where the sun shines further maps of its shadows may have to be drawn, which costs time. `ahead`, `uneven` and `shafts` are in `picture.blood`.
 
 **Film:** a picture begins without one. `p.film = kit.Film { focus: 1.5, open: 0.3, grain: 0.3 }` develops it as film: the tone curve AgX in place of the kit's own, a little of every light strays in the glass, and lamps fall off as real ones do, so `exposure` and the lamps want setting anew. `focus` is where it is sharp, in metres (0: what is in the middle of the picture), `open` how much else is soft, `shutter` how much what moves is drawn out, both from `effort` 1 on. `corners`, `fringe`, `grain`, `colour`, `hard` and the two tints are in `picture.blood`.
 

@@ -43,13 +43,23 @@ fn onward(c: f32) -> f32 {
   let d = max(1.0 + g * g - 2.0 * g * c, 0.01);
   return ((1.0 - g * g) / (d * sqrt(d)) * 0.7 + 0.3) / (4.0 * PI);
 }
+// Whether a map of the sun's shadows holds this place. Beyond the last one `sun_shadow_by` says all is lit, which would fill a closed nave with sun.
+fn sun_known(rel: vec3f) -> bool {
+  let count = u32(sun.maps.x);
+  for (var c = 0u; c < count; c++) {
+    let k = sun.cascades[c];
+    let q = abs(vec2f(dot(rel, k.right.xyz) + k.right.w, dot(rel, k.up.xyz) + k.up.w));
+    if (dot(rel, k.depth.xyz) + k.depth.w < 0.999 && max(q.x, q.y) < 0.87) { return true; }
+  }
+  return count == 0u;
+}
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   let z = far_at(s.uv);
   let p = s.uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
   let ray = frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y;
   let long = length(ray);
   let way = ray / long;
-  let far = min(z * long, 9.0);
+  let far = min(z * long, frame.finer.w);
   let steps = i32(frame.air.w);
   let start = grain_at(s.at.xy);
   var left = 1.0;
@@ -79,7 +89,7 @@ fn onward(c: f32) -> f32 {
       if (more.x >= 0.0) { open = mix(1.0, lamp_open(u32(more.x), at), more.z); }
       light += frame.lamps[j * 2u + 1u].rgb * (reach * reach / (d * d + 0.02) * open * onward(dot(way, to / max(d, 0.001))));
     }
-    if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), s.at.xy, 1) * onward(dot(way, sun.to_sun.xyz)) * frame.shake.w); }
+    if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0 && (t < 9.0 || sun_known(at))) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), s.at.xy, 1) * onward(dot(way, sun.to_sun.xyz)) * frame.shake.w); }
     let gone = exp(-thick * (next - before));
     sum += light * (left * (1.0 - gone));
     left *= gone;
