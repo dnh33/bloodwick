@@ -93,6 +93,8 @@ The tools look whether they are there.
 | `orc_mark(kept: u64) -> u32` | One number for all that `orc_numbers` tells of it, for both players: two machines compare it |
 | `orc_drop(kept: u64)` | Lets go of it. Every number of `orc_keep` has to come here in the end |
 | `orc_set(h, which: u32, value: f32) -> u32` | Sets the `which`-th value of `values` in `orc_about`, between two steps. 1 when it was taken, 0 when there is none of that number, when it can't be that, and in a game for two. See "Values" |
+| `orc_save(h, out: [u8]) -> u32` | What is to be there again on the next visit, as text; nothing when there is nothing to keep, and in a game for two. Reading it changes nothing. See "What is kept" |
+| `orc_load(h, data: [u8]) -> u32` | That text, once, before the first step. 1 when it was taken, 0 when it is no save, and then nothing changes |
 
 A game has all three for sound or none of them. One without is silent.
 
@@ -211,6 +213,19 @@ There are `.number`, `.whole`, `.choice`, `.flag` and `.color`, 64 values at mos
 - In a game for two nobody sets anything: the other machine wouldn't know of it, and one player's page has no business in the other's game.
 
 This says who may set values, not who may show the game. For that your web server sends a header with the game's page, `Content-Security-Policy: frame-ancestors 'self' https://www.example.com`; it can't stand in the page itself. And whatever a visitor's own page sets, the visitor can set too: prices and orders are worked out and checked on your server, never taken from the game.
+
+## What is kept
+
+The page keeps the text of `orc_save` in the visitor's own browser (`localStorage`), under `orc save` and the game's `name`, and sends it nowhere. It asks after every 60 steps and when the page is hidden or left, and writes only what changed. 200000 letters are the most. On the next visit `orc_load` gets it before the first step.
+
+- With `?seed=` or `?tool` in the address nothing is read and nothing is kept, so that tests are the same every time. In a game for two neither; a game for one that begins after it gets what is kept.
+- A browser that allows no store, as in somebody else's frame, or a full one: the game goes on without.
+- A game that stops over its save, or within 120 steps after it, begins without it on the next visit. The text lies under the same name with ` (put aside)` behind it.
+- The text is the visitor's: anything can stand in it. The game looks at each value. A best time that counts for others is checked on a server, never taken from there.
+
+The kit writes a line each, `NAME whole 3`, `NAME number BITS`, `NAME flag 1`, `NAME words TEXT`, behind a first line `orc save 1`. A line `! NAME` names something that couldn't be kept, and `orc play` tells it as a mistake.
+
+**From the game's own page:** `live({ saves })` brings `saves.any`, whether there is something kept, and `saves.forget()`, away with it. The running game doesn't change by that, and what it changes afterwards is kept again: for "begin anew" the page forgets it and presses the game's own action for a new game.
 
 ## A game's folder
 

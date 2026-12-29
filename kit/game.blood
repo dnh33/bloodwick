@@ -37,6 +37,11 @@ pub trait Game {
     /// What a page around the game has set (values.blood): take over what the game needs of it. Called right after `start`, after every step
     /// and as soon as one changes, so that a game which begins again by `start` has them, too. Compare before you do something large.
     fn set_from(mut g: Self, v: Values) {}
+    /// What is to be there again on the next visit (saved.blood). Asked for about once a second and when the player leaves, so it only writes down.
+    fn save(g: Self, mut to: Saved) {}
+    /// Takes it over again: called once, right after `start`, when there is a save. A game that begins again by `start` within a step brings over
+    /// itself what is to outlast that.
+    fn load(mut g: Self, from: Saved) {}
 }
 
 @derive(Copy, Eq, Show)
@@ -374,6 +379,23 @@ pub fn Run.set<G: Game>(mut r: Run<G>, which: u32, x: f32) -> bool {
     if r.for_two || !r.values.put(which, x) { return false }
     r.game.set_from(r.values)
     // the camera may have moved with it
+    r.seen = 0
+    true
+}
+/// What is to be kept of the game as it is now, as text. Empty when it keeps nothing, and in a game for two: that is nobody's own.
+pub fn Run.saved<G: Game>(r: Run<G>) -> str {
+    if r.for_two { return "" }
+    let to = Saved.new()
+    r.game.save(mut to)
+    to.text()
+}
+/// Gives the game what was kept, before its first step. False, and nothing changes, when it is no save or the game is for two.
+pub fn Run.load<G: Game>(mut r: Run<G>, text: str) -> bool {
+    if r.for_two { return false }
+    let .Some(from) = saved_from(text) else { return false }
+    r.game.load(from)
+    // what the page has set counts more
+    if !r.values.is_empty() { r.game.set_from(r.values) }
     r.seen = 0
     true
 }

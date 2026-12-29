@@ -87,9 +87,10 @@ export async function play(argv) {
       const r = bad.length ? { verdict: 'fail', problems: bad, judged: [], steps: 0, watched: [] } : await runPlay(game, module, p, { name: p.name, watch, every });
       wrong.push(...r.problems);
       const { verdict } = r;
-      all.push({ play: p.name, verdict, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, expected: r.judged, ...(watch.length && { watched: r.watched }), memory: r.memory });
+      all.push({ play: p.name, verdict, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, expected: r.judged, ...(watch.length && { watched: r.watched }), ...(r.saves && { saves: r.saves }), memory: r.memory });
       lines.push(`${{ pass: 'ok     ', fail: 'WRONG  ', void: 'nothing' }[verdict]}  ${p.name}: ${r.steps} steps (${clock(r.steps)}), ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`, ...table(r.watched));
       if (r.numbers) lines.push(`  at the end: ${Object.entries(r.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+      if (r.saves) lines.push(`  it keeps for the next visit: ${r.saves.names.join(', ')}${r.saves.lost.length ? `\n  ${lostSaves(r.saves)}` : ''}`);
       if (verdict === 'pass') {
         // Only plays of the game's own folder: another place may be gone tomorrow.
         if (!p.name.startsWith('plays/')) lines.push(`  Not kept, because it isn't in plays/. Move it there, and orc check plays it from then on.`);
@@ -100,6 +101,9 @@ export async function play(argv) {
     return { verdict: all.some((a) => a.verdict === 'fail') ? 'fail' : all.some((a) => a.verdict === 'void') ? 'void' : 'pass', problems: wrong, plays: all, lines };
   });
 }
+
+/** What didn't come back out of a save. It may be meant so: a game may begin a night anew and keep the best one. */
+export const lostSaves = ({ lost }) => `Look at \`load\`: ${lost.join(', ')} ${lost.length === 1 ? 'does' : 'do'} not come back as ${lost.length === 1 ? 'it was' : 'they were'}. If that isn't meant, take ${lost.length === 1 ? 'it' : 'them'} over there.`;
 
 const TITLE = 'Written by orc play --auto';
 /** The expect and wait lines that somebody put at the end of a play which --auto wrote, to keep them when it is written again. One that was written by

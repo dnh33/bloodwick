@@ -1,0 +1,107 @@
+/// What a game remembers from one visit to the next: a room, a number of coins, whether a letter was read. The game writes it down in `save`
+/// and reads it in `load`; the page keeps it in the player's browser.
+///
+///     fn save(g: Self, mut to: kit.Saved) { to.whole("room", g.room) ; to.flag("letter", g.letter) ; to.number("oil", g.oil) }
+///     fn load(mut g: Self, from: kit.Saved) { g.room = from.whole("room", 0, 5, 0) ; g.letter = from.flag("letter", false) ; g.oil = from.number("oil", 0.0, 1.0, 1.0) }
+///
+/// Whoever plays can write anything into it, and an older or newer version of the game may have written it. So `load` says of each what it may
+/// be, and what it is when nothing fitting is there. Nothing that stands in a save can stop the game.
+namespace kit
+
+const SAVED_AS: str = "orc save 1"
+
+pub struct Saved { priv kept: Map<str, str>, priv odd: Vec<str> }
+
+pub fn Saved.new() -> Saved { Saved { kept: Map.new<str, str>(), odd: [] } }
+/// Whether nothing was written down. In `load` it never is: that is only called when there is a save.
+pub fn Saved.is_empty(s: Saved) -> bool { s.kept.len() == 0 }
+/// Whether something of this name is there, of any kind.
+pub fn Saved.has(s: Saved, name: str) -> bool { s.kept.contains(name) }
+
+priv fn saved_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 { return false }
+    for c in name.chars() {
+        if !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 46 || c == 95) { return false }
+    }
+    true
+}
+/// A name twice, or one that can't be, is a mistake in the game: `orc play` tells it, and a player's page leaves it out.
+priv fn Saved.put(mut s: Saved, name: str, line: str) {
+    if !saved_name(name) || s.kept.contains(name) { s.wrong(name) ; return }
+    s.kept.insert(name.clone(), line.clone())
+}
+priv fn Saved.wrong(mut s: Saved, name: str) {
+    if s.odd.len() < 8 { s.odd.push(name.replace("\n", " ").replace("\r", " ")) }
+}
+/// To the last bit as it is. One that is infinite or none at all isn't kept.
+pub fn Saved.number(mut s: Saved, name: str, x: f32) {
+    if !x.is_finite() { s.wrong(name) ; return }
+    s.put(name, "number ${x.to_bits()}")
+}
+pub fn Saved.whole(mut s: Saved, name: str, x: i32) { s.put(name, "whole $x") }
+pub fn Saved.flag(mut s: Saved, name: str, on: bool) { s.put(name, if on { "flag 1" } else { "flag 0" }) }
+/// A short text, such as a name: on one line, for the end of a line becomes a space.
+pub fn Saved.words(mut s: Saved, name: str, text: str) { s.put(name, "words ${text.replace("\n", " ").replace("\r", " ")}") }
+
+/// What stands behind the kind, when it is of that kind.
+priv fn Saved.as_kind(s: Saved, name: str, kind: str) -> Option<str> {
+    let .Some(line) = s.kept.get_view(name) else { return .None }
+    if !line.starts_with(kind) { return .None }
+    let rest: str = line[kind.len()..line.len()].clone()
+    .Some(rest)
+}
+/// The number of this name, brought between `low` and `high`; `first` when there is none.
+pub fn Saved.number_in(s: Saved, name: str, low: f32, high: f32, first: f32) -> f32 {
+    let .Some(text) = s.as_kind(name, "number ") else { return first }
+    let whole: Option<u64> = try std.num.parse_u64(text)
+    let .Some(bits) = whole else { return first }
+    if bits > 0xFFFFFFFF { return first }
+    let x = std.f32.from_bits(bits.to_u32())
+    if !x.is_finite() { return first }
+    if x < low { low } else if x > high { high } else { x }
+}
+/// The same without a fraction. Good for which of several it is, too: `.whole_in("room", 0, 5, 0)`.
+pub fn Saved.whole_in(s: Saved, name: str, low: i32, high: i32, first: i32) -> i32 {
+    let .Some(text) = s.as_kind(name, "whole ") else { return first }
+    let whole: Option<i64> = try std.num.parse_i64(text)
+    let .Some(x) = whole else { return first }
+    if x < low.to_i64() { low } else if x > high.to_i64() { high } else { x.to_i32() }
+}
+pub fn Saved.flag_or(s: Saved, name: str, first: bool) -> bool {
+    match s.as_kind(name, "flag ") { .Some("1") => true, .Some("0") => false, _ => first }
+}
+/// The text, or its first `most` letters.
+pub fn Saved.words_or(s: Saved, name: str, most: u64, first: str) -> str {
+    let .Some(text) = s.as_kind(name, "words ") else { return first.clone() }
+    let out = ""
+    let n: u64 = 0
+    for c in text.chars() {
+        if n >= most { break }
+        std.text.push_char(mut out, c)
+        n += 1
+    }
+    out
+}
+
+/// As one text, a line for each: what the page keeps. Empty when the game wrote nothing down.
+pub fn Saved.text(s: Saved) -> str {
+    if s.kept.len() == 0 && s.odd.is_empty() { return "" }
+    let out = "$SAVED_AS\n"
+    for (name, line) in s.kept.entries() { out.push("$name $line\n") }
+    for name in s.odd { out.push("! $name\n") }
+    out
+}
+/// Reads it again. `.None` when it is no save at all; a line that can't be read is passed over.
+pub fn saved_from(text: str) -> Option<Saved> {
+    let lines = text.lines()
+    if lines.is_empty() || lines[0] != SAVED_AS { return .None }
+    let s = Saved.new()
+    for line in lines {
+        let .Ok(at) = (try line.find(" ")) else { continue }
+        let name: str = line[0..at].clone()
+        if line == SAVED_AS || !saved_name(name) || s.kept.contains(name) { continue }
+        let rest: str = line[at + 1..line.len()].clone()
+        s.kept.insert(move name, move rest)
+    }
+    .Some(s)
+}

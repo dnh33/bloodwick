@@ -50,6 +50,10 @@ impl kit.Game for Play {
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [hoop_mesh(k) for k in 0..HOOPS] }
     fn start(seed: u64, level: u32) -> Self { Play { seed, detail: level, tips: [] } }
 
+    /// The best time outlasts the visit.
+    fn save(g: Self, mut to: kit.Saved) { if g.best > 0 { to.whole("best", g.best.to_i32()) } }
+    fn load(mut g: Self, from: kit.Saved) { g.best = from.whole_in("best", 0, 1000000, 0).to_u32() }
+
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
         let over = g.flight.over()
         let again = i.pressed(RESTART) && g.flying || i.pressed(GO) && (!g.flying || over && g.ended > REST)

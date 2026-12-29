@@ -7,7 +7,7 @@ import { asideState, setAside, unjudged } from './aside.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { engineFor } from './new.mjs';
-import { badLines, kept, loadPlay } from './play.mjs';
+import { badLines, kept, loadPlay, lostSaves } from './play.mjs';
 import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
 import { strangers } from './names.mjs';
 import { runPlay } from './run.mjs';
@@ -212,6 +212,7 @@ export async function judge(game, quick, onlyTests = false) {
   const told = new Set(problems.map((x) => `${x.where} ${x.what}`));
   ran.forEach((r, i) => {
     for (const f of r.files ?? []) asked.add(f);
+    if (r.saves?.lost.length && !hints.some((h) => h.where === 'saves')) hints.push({ where: 'saves', what: `after ${p.good[i].name}, not all that the game keeps comes back: ${r.saves.lost.join(', ')}`, fix: lostSaves(r.saves) });
     if (r.verdict === 'void') r.problems[0].what += ', and it is one of those that passed once';
     add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
     for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }

@@ -80,4 +80,4 @@ Only when somebody wants it, and with the game's state in Git. `git -C bloodwick
 - Your answer ends with how to play, as its last line: `orc open` and the game folder's full path, with `orc` called the way you call it yourself. Say above it to open a terminal, paste the line and press Enter. For somebody who doesn't want one, `orc publish --one-file` makes `publish.html`, a page that opens by a double click in Chrome.
 
 ## What it can't do
-No gamepad, no touch, no saved games, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.
+No gamepad, no touch, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.

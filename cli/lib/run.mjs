@@ -99,9 +99,20 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       unknown: { what: `it was asked for in step ${step}, and orc_sounds doesn't name it`, fix: 'Give it the name that stands there, or add it.' },
       form: { what: `it wrote in step ${step}: ${JSON.stringify(name)}`, fix: 'A line is `play NAME LOUD PITCH` or `hold NAME LOUD PITCH`, with X Y Z REACH after it for a place. See "Sound" in CONTRACT.md.' },
     }[why] ?? { what: `the game says that something is wrong with it in step ${step}: ${why}`, fix: 'Look for that word in the code that writes orc_heard.' }) });
+    // What it keeps for the next visit has to come back as it was, in a game that knows nothing yet.
+    let saves = null;
+    if (!problems.length && one.i.has('orc_save')) {
+      const text = one.saved(), next = newGame(module, play), lines = (t) => t.split('\n').slice(1, -1);
+      for (const l of lines(text)) if (l.startsWith('! ')) problems.push({ where: `the save, ${l.slice(2) || 'a name of nothing'}`, what: `it can't be kept: after ${one.steps} steps that name is there twice, isn't a name, or the number is infinite`, fix: 'A name has letters, digits, _ and . only, 64 at most, and stands once in `save`. A number is infinite when something was divided by 0.' });
+      if (text) {
+        try { next.load(text); } catch (e) { if (!isGameError(e)) throw e; throw Object.assign(e, { message: `the game stops when it is given its own save: ${e.message}`, fix: 'Look at `load` in game/game.blood: say of each what it may be, `from.whole_in("room", 0, 5, 0)`.' }); }
+        const back = new Set(lines(next.saved())), names = (all) => all.map((l) => l.split(' ', 1)[0]);
+        saves = { names: names(lines(text).filter((l) => !l.startsWith('! '))), letters: text.length, lost: names(lines(text).filter((l) => !l.startsWith('! ') && !back.has(l))) };
+      }
+    }
     const judged = player.judged;
     for (const j of judged) if (!j.ok) problems.push({ where: at(j.line), what: `${j.said}: it is ${j.got} after ${j.step} steps (${clock(j.step)})`, fix: j.said.startsWith('until') ? 'Watch the numbers on the way with --watch, or look with: orc see. What comes after this line was not played.' : 'Either the game is wrong or the play expects the wrong thing. Look with: orc see' });
-    return done(judged.length || auto ? 'pass' : 'void', { judged, numbers, memory: { began, ended: one.memory() } });
+    return done(judged.length || auto ? 'pass' : 'void', { judged, numbers, ...(saves && { saves }), memory: { began, ended: one.memory() } });
   } catch (e) {
     if (!isGameError(e)) throw e;
     const line = e.line ?? player?.play.orders[player.order]?.line, held = input && one ? one.about.actions.filter((_, k) => input.held & (1 << k)).map((a) => a.name).join('+') : '';

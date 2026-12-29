@@ -28,6 +28,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- Games remember: `fn save(g: Self, mut to: kit.Saved)` writes down what is to be there on the next visit, and `fn load(mut g: Self, from: kit.Saved)` takes it over, each value within what it may be. The page keeps it in the player's browser. `orc play` tries it at the end of every play. Slipstream keeps its best time. A game from before needs `orc_save` and `orc_load` in `game/web.blood`: take them from a game that `orc new` just made. (kit/README.md, "What is there again on the next visit")
 - Ground that keeps what happens to it: `kit.ground`, `press`, `raise`, `change`, `fill`, and `p.ground` draws it. Up to 512 by 512 heights stay on the graphics card, and only rows that changed are sent again (`kit/README.md`, "Ground that keeps what happens to it"; `docs/examples/tracks.blood`).
 - A lamp can shine in a cone, as a torch or a headlamp does: `aim`, `cone` and `soft` on `kit.Lamp`. With shadows, in smoky air and in a figure's hand, too (`kit/README.md`, "A torch or a headlamp"). Without `aim` a lamp is as before.
 - A surface of the game's own, in WGSL: `fn surface() -> str` beside `meshes`, and `own: .Some(0)` on the things that have it. It knows the place in the world, the way to the eye and the sun, the size of a pixel and eight numbers from the game (`p.tells`), and changes colour, roughness, metal, relief, glow and soft light (`kit/README.md`, "A surface of your own"; `docs/examples/own-surface.blood`). Games without it have the same shaders as before.

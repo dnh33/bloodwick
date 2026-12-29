@@ -6,6 +6,7 @@ import { Bench } from './bench.js';
 import { LEVELS, Player } from './play.js';
 import { Pair } from './pair.js';
 import { Sounds, decoded, SoundLog, mixed, opus, readHeard } from './sound.js';
+import { Saves, store } from './saves.js';
 import { Values, listen } from './values.js';
 import { Words, readWords } from './words.js';
 
@@ -82,7 +83,20 @@ async function open() {
   const level = LEVELS[params.get('level')] ?? (phone ? 0 : 2), seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed'))
     // a visitor gets a game of its own each time; `orc see` and written plays say theirs, or get the first
     : params.has('tool') ? 1n : BigInt(crypto.getRandomValues(new Uint32Array(1))[0]);
-  const game = new Game(module, { seed, level });
+  let game = new Game(module, { seed, level }), saves = null;
+  // Whoever names a seed wants that game and no other: it begins without what was kept, and keeps nothing.
+  if (!tool && !params.has('seed')) {
+    const keeps = () => new Saves(game, store(), (text) => note({ kind: 'save', text }));
+    saves = keeps();
+    try { saves.give(); } catch (e) {
+      // A save that stops the game would stop it on every visit. It is put aside, and the game begins from the start.
+      note({ kind: 'save', text: `the game stopped over its own save, and begins without it: ${e.message}` });
+      saves.aside();
+      game = new Game(module, { seed, level });
+      saves = keeps();
+      saves.give();
+    }
+  }
   document.title = game.about.name;
   // A game may bring a page of its own (assets/page/page.js): it sets the words and signs, holds actions of its own and can pause.
   const named = document.querySelector('meta[name="orc-page"]')?.content;
@@ -101,7 +115,7 @@ async function open() {
   // The card begins with the drawing programs while the files are still on their way.
   if (!tool) { host.sideBySide(true); game.sendAhead(); }
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, saves, host, module, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -234,7 +248,7 @@ function curtain(name) {
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, build, letters, words }, cover) {
+function live({ game, saves, host, module, build, letters, words }, cover) {
   const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
   const look = [0, 0], point = [0, 0];
@@ -285,7 +299,7 @@ function live({ game, host, module, build, letters, words }, cover) {
   addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
   sound = sounds({ game, module });
-  const wrong = (e) => { console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
+  const wrong = (e) => { saves?.broke(); console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
   // Each keeps the memory that its largest picture took, and a phone has little: there they are few.
   const hire = (most) => Array.from({ length: Math.min(most, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
     const w = worker('worker');
@@ -419,9 +433,15 @@ function live({ game, host, module, build, letters, words }, cover) {
     /** The friend is gone: whoever is left goes on alone in the same night. */
     left() { pair?.close(); pair = null; last = null; owed = 0; },
     /** Back to a game for one, from its beginning. */
-    end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); values.again(); },
+    end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); safely(() => saves?.give()); values.again(); },
   };
-  own?.live({ sound: sound ?? { loud() {} }, two, values, resume: () => canvas.requestPointerLock(), locked: () => document.pointerLockElement === canvas });
+  // Written while it goes on and when the player leaves; a phone often tells of no more than that the page was hidden.
+  const keep = (now) => { if (running && solo) saves?.look(now); };
+  const leaves = () => safely(() => keep(true));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) leaves(); });
+  addEventListener('pagehide', leaves);
+  const kept = { get any() { return !!saves?.any; }, forget: () => saves?.forget() };
+  own?.live({ sound: sound ?? { loud() {} }, two, values, saves: kept, resume: () => canvas.requestPointerLock(), locked: () => document.pointerLockElement === canvas });
   listen(values, game.pages, { told: (text) => console.warn(text), numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
@@ -456,6 +476,7 @@ function live({ game, host, module, build, letters, words }, cover) {
         sound?.hear(game.heard, game.steps, () => game.camera());
         owed -= 1;
       }
+      keep(false);
       background();
       const why = game.problem();
       if (why) throw Error(why);

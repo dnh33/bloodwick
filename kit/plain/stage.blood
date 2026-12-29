@@ -126,6 +126,21 @@ pub fn set<G: kit.Game + std.Storable>(h: u64, which: u32, value: f32) -> u32 {
     std.hot.box_put(h, move s)
     if taken { 1 } else { 0 }
 }
+/// What the game wants to have again on the next visit, as text.
+pub fn save<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let text = s.run.saved()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}
+/// Gives it back. 1 when it was a save, 0 when it can't be read.
+pub fn load<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) -> u32 {
+    let .Ok(text) = (try std.text.from_utf8_slice(bytes)) else { return 0 }
+    let s = std.hot.box_take<Stage<G>>(h)
+    let taken = s.run.load(text)
+    std.hot.box_put(h, move s)
+    if taken { 1 } else { 0 }
+}
 /// How many dots the light was worked out for in the last picture, wide and high.
 pub fn sharp<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
     let s = std.hot.box_take<Stage<G>>(h)

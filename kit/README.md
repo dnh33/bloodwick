@@ -29,6 +29,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `scene.blood` | A short scene told in shots, like a film: cuts, lenses, cues on time, and a skip | `g.scene.step(i.pressed(SKIP))`, `p.camera = g.scene.seen(shots, p.camera, p.between)`, `p.cut = g.scene.cut(shots, p.between)` |
 | `lessons.blood` | A quick tutorial: each thing done once, in the game itself, with progress, skipping and help for whoever is stuck | `g.lessons.step(done, i.pressed(SKIP))`, `g.lessons.show(mut p.words, "Jump the gap", "Space", "Enter skips")` |
 | `values.blood` | What a page around the game may set while it runs: sliders, choices, colours | `.number("door_width", 0.6, 1.8, 0.78)` in `about`, `g.door = v.number(DOOR)` in `set_from` |
+| `saved.blood` | What is there again on the next visit | `to.whole("room", g.room)` in `save`, `g.room = from.whole_in("room", 0, 5, 0)` in `load` |
 | `sound.blood`, `tone.blood` | What is heard: once, or for as long as a step says it | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
@@ -68,6 +69,26 @@ For a configurator, a shop or a page with sliders: name in `about` what may be s
 - A play sets them, too: `set door_width 0.9`.
 
 A whole small one with its web page: [Made to Measure](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.blood). How a page sends them, and what is let in, stands in `cli/CONTRACT.md` of the engine, "Values".
+
+## What is there again on the next visit
+
+```
+fn save(g: Self, mut to: kit.Saved) { to.whole("room", g.room) ; to.number("oil", g.oil) ; to.flag("letter", g.letter) }
+fn load(mut g: Self, from: kit.Saved) {
+    g.room = from.whole_in("room", 0, 5, 0)
+    g.oil = from.number_in("oil", 0.0, 1.0, 1.0)
+    g.letter = from.flag_or("letter", false)
+}
+```
+
+That is all: the page asks for it about once a second and when the player leaves, keeps it in their browser, and gives it to `load` right after `start` on the next visit. Slipstream keeps its best time so.
+
+- **Say what each may be.** The two numbers are the lowest and the highest, the last one counts when nothing fitting is there: a player can write anything into their own browser, and an older version of your game knew less. Nothing in a save can stop the game this way.
+- **Keep facts, not the moment:** which room, what was found, the best time. Put the player at the room's door and let `load` do what is needed for it to be true, such as opening what was open.
+- `load` comes once in a visit. A game that begins again by `start` within a step brings over itself what is to outlast that, as Slipstream does with `best`.
+- `.words("name", text)` and `.words_or("name", 20, "")` keep a short text. Names have letters, digits, `_` and `.`; `to.flag("door.$i", open)` in a loop is fine.
+- `orc play` gives a new game what the old one kept at the end of every play, and says what doesn't come back.
+- With `?seed=` in the address nothing is read or kept, and neither in a game for two. To begin anew while testing: a private window, or `?seed=1`.
 
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch.

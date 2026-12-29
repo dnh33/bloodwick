@@ -86,6 +86,12 @@ test "a new flight after the end is like the very first one" {
     assert r.game.ended == 0 && r.game.clock == first.game.clock && r.game.best > 0
 }
 
+test "the best time is there again on the next visit" {
+    let r = whole(7)
+    let next = kit.run<Play>(8, 1)
+    assert next.saved() == "" && next.load(r.saved()) && next.game.best == r.game.best && next.game.best > 0 && !next.game.flying
+}
+
 test "no rock is jumped over at full speed, and its back is hard too" {
     let r = rock(4)
     for k in 0..12u32 {

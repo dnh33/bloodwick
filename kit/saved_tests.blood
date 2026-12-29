@@ -1,0 +1,59 @@
+namespace kit
+
+struct Night { room: i32, oil: f32, letter: bool, name: str, steps: u32 }
+impl Game for Night {
+    fn about() -> About { about("Night").number("dim", 0.0, 1.0, 0.5) }
+    fn meshes(_level: u32) -> Vec<Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { Night { room: 0, oil: 1.0, letter: false, name: "", steps: 0 } }
+    fn step(mut g: Self, _i: Input, mut _s: Sound) { g.steps += 1 ; g.oil -= 0.1 ; g.room = 3 ; g.letter = true ; g.name = "Ida ü" }
+    fn draw(_g: Self, mut _p: Picture) {}
+    fn state(_g: Self) -> State { .Playing }
+    fn numbers(_g: Self, mut _n: Numbers) {}
+    fn auto(_g: Self) -> Option<Moves> { .None }
+    fn save(g: Self, mut to: Saved) { to.whole("room", g.room) ; to.number("oil", g.oil) ; to.flag("letter", g.letter) ; to.words("name", g.name) }
+    fn load(mut g: Self, from: Saved) { g.room = from.whole_in("room", 0, 5, 0) ; g.oil = from.number_in("oil", 0.0, 1.0, 1.0) ; g.letter = from.flag_or("letter", false) ; g.name = from.words_or("name", 20, "") }
+}
+test "what was saved is there again to the last bit" {
+    let r = run<Night>(1, 0)
+    r.step(Moves {})
+    let kept = r.saved()
+    let next = run<Night>(2, 0)
+    assert next.load(kept)
+    assert next.game.room == 3 && next.game.oil == r.game.oil && next.game.letter && next.game.name == "Ida ü" && next.game.steps == 0
+    assert next.saved() == kept
+}
+test "whatever stands in a save, the game goes on" {
+    for bad in ["", "\n", "orc save 2\nroom whole 3\n", "room whole 3\n", "orc save 11"] {
+        let r = run<Night>(1, 0)
+        assert !r.load(bad) && r.game.room == 0 && r.game.oil == 1.0
+    }
+    for odd in ["", "room", "room ", " whole 3", "room whole", "room whole ", "room whole x", "room whole 99999999999999999999999", "room number 3", "oil number 2143289344", "oil number 4286578688",
+        "oil number 4294967296", "oil number -1", "letter flag 2", "letter flag", "ü whole 1", "! room", "oil words 3"] {
+        let r = run<Night>(1, 0)
+        assert r.load("orc save 1\n$odd\n") && r.game.room == 0 && r.game.oil == 1.0 && !r.game.letter
+    }
+}
+test "a value out of its range is brought into it, and the first of a name counts" {
+    let r = run<Night>(1, 0)
+    assert r.load("orc save 1\r\nroom whole 900\r\nroom whole 2\noil number 3212836864\nname words aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n")
+    assert r.game.room == 5 && r.game.oil == 0.0 && r.game.name.len() == 20
+    let r = run<Night>(1, 0)
+    assert r.load("orc save 1\nroom whole -9000000000\n") && r.game.room == 0
+}
+test "a mistake in the game stands in the text and hurts nothing" {
+    let s = Saved.new()
+    s.whole("a", 1)
+    s.whole("a", 2)
+    s.whole("two words", 1)
+    s.number("endless", std.f32.from_bits(0x7F800000))
+    s.words("b", "one\ntwo\r\nthree")
+    assert s.text() == "orc save 1\na whole 1\nb words one two  three\n! a\n! two words\n! endless\n"
+    let .Some(again) = saved_from(s.text()) else { assert false ; return }
+    assert again.whole_in("a", 0, 9, 7) == 1 && again.words_or("b", 7, "") == "one two" && !again.has("endless") && !again.has("!")
+}
+test "a game that keeps nothing, and a game for two, have no save" {
+    assert Saved.new().text() == ""
+    let r = run_for_two<Night>(1, 0)
+    r.step(Moves {})
+    assert r.saved() == "" && !r.load("orc save 1\nroom whole 2\n") && r.game.room == 3
+}
