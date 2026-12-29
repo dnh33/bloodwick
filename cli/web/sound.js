@@ -117,9 +117,9 @@ export class Sounds {
       const l = this.late.get(s.name);
       this.late.delete(s.name);
       if (l) {
-        if (this.ctx?.state === 'running' && this.ctx.currentTime - l.since < LATE) {
+        if (this.runs && this.ctx.currentTime - l.since < LATE) {
           if (this.safe(() => this.strike(l.a, l.chance, l.step)) === undefined) this.drop(s.name, 'failed', l.step, l.since);
-        } else this.drop(s.name, this.ctx?.state === 'running' ? 'late' : 'locked', l.step, l.since);
+        } else this.drop(s.name, this.runs ? 'late' : 'locked', l.step, l.since);
       }
       return true;
     }, () => { this.fail(s.name); return false; });
@@ -138,6 +138,8 @@ export class Sounds {
     for (const { i } of [...all.filter(is), ...all.filter((x) => !is(x))]) if (!this.loading.has(i)) this.load(i);
     this.safe(() => this.told());
   }
+  /** Whether time goes on for the sounds. In a mix without a device (`mixed`) it always does. */
+  get runs() { return !!this.steady || this.ctx?.state === 'running'; }
   safe(work) { try { return work(); } catch { return undefined; } }
   /** From a key or a click, as often as there is one: browsers let sound begin only there, and Safari stops it now and then. */
   wake() {
@@ -154,13 +156,13 @@ export class Sounds {
         Object.assign(this, { ctx, out });
         if (this.list.some((s) => s.echo)) this.house();
       }
-      if (this.ctx && this.ctx.state !== 'running' && !this.page?.hidden && !this.resting) this.ctx.resume()?.then?.(() => this.opened(), () => {});
+      if (this.ctx && !this.runs && !this.page?.hidden && !this.resting) this.ctx.resume()?.then?.(() => this.opened(), () => {});
     });
   }
   /** The first click may begin the game, too, and the sound itself takes a moment to come on. What was asked for meanwhile is played then, if that
    *  moment was short. Its own clock stands still until it runs, so the page's clock counts. */
   opened() {
-    if (this.ctx?.state !== 'running') return;
+    if (!this.runs) return;
     const all = [...this.opening];
     this.opening.clear();
     if (all.length) this.safe(() => this.enter(this.entered));      // its echo, too
@@ -294,7 +296,7 @@ export class Sounds {
     if (this.ctx && asked.some((a) => a.at)) { this.places = true; if (!this.camera) this.look(camera); }
     this.opened();
     for (const [name, o] of this.opening) if (this.clock() - o.since >= LATE) { this.opening.delete(name); this.drop(name, 'locked', o.step); }
-    const running = this.ctx?.state === 'running', { known } = this, still = new Set(), once = new Map();
+    const running = this.runs, { known } = this, still = new Set(), once = new Map();
     if (running) this.safe(() => this.enter(asked.room));
     for (const a of asked) {
       if (a.hold) {
@@ -353,4 +355,74 @@ export class Sounds {
   }
   /** The game is over for good. */
   close() { this.late.clear(); this.opening.clear(); this.waitingHeld.clear(); this.safe(() => { for (const v of [...this.held.values(), ...this.voices]) this.end(v); this.held.clear(); this.voices.clear(); }); }
+}
+
+/** What a film keeps of its sounds: for each step the lines of orc_heard, and where they were heard from. */
+export class SoundLog {
+  constructor() { this.steps = []; }
+  record(text, step, camera) { this.steps.push({ step, text, camera: text ? camera() : null }); }
+}
+/** Seconds before the film begins that are played along and cut away, so that loops, echoes and long sounds are in full swing in its first picture. */
+const LEAD = 8;
+/** The step from which a mix has to play along, so that at `begin` everything sounds that a player would still hear: the loops held then from where they
+ *  began, and whatever was struck and is longer than the time since. `made`: a sound's name to its samples or, if it is a file, its buffer. */
+export function leads(log, { list, made, begin, rate = 60 }) {
+  const least = Math.max(0, begin - LEAD * rate), about = new Map(list.map((s) => [s.name, s]));
+  const lasts = (a) => { const m = made.get(a.name), vary = about.get(a.name)?.vary ?? 0.03; return m ? (about.get(a.name)?.long || (m.buffer ? m.buffer.duration : m.samples.length / (m.channels ?? 1) / RATE)) / (Math.max(0.1, a.pitch) * (1 - vary)) : 0; };
+  let from = least, held = new Map();
+  for (const { step, text } of log.steps) {
+    if (step > begin) break;
+    const now = new Map();
+    for (const a of readHeard(text)) {
+      if (a.hold) now.set(a.key, held.get(a.key) ?? step);
+      else if (step + lasts(a) * rate > begin) from = Math.min(from, step);
+    }
+    held = now;
+  }
+  return Math.min(from, ...held.values());
+}
+/** The sound of a film, as an AudioBuffer: from step `begin` on, `seconds` long. The same `Sounds` as in a played game does it, on a clock that waits for each
+ *  step, so rooms, walls and everything a game can ask for sound as they do there. `made`: a sound's name to its samples or its buffer. */
+export async function mixed(log, { list, made, begin, seconds, rate = 60 }) {
+  const first = leads(log, { list, made, begin, rate }), lead = (begin - first) / rate, frames = Math.max(1, Math.round(seconds * RATE)), skip = Math.round(lead * RATE);
+  const ctx = new OfflineAudioContext(2, skip + frames, RATE), s = new Sounds(list, () => null, { Context: function Mix() { return ctx; }, page: null, user: null, keep: false });
+  Object.assign(s, { steady: true, used: true, places: true });
+  for (const one of list) if (made.get(one.name)) s.ready.set(one.name, { ...made.get(one.name), ...one }); else s.failed.add(one.name);
+  s.wake();
+  for (const { step, text, camera } of log.steps) {
+    const at = (step - first) / rate;
+    if (at < 0 || at * RATE >= skip + frames - 128) continue;
+    ctx.suspend(at).then(() => { if (camera) s.camera = camera; s.hear(text, step, () => camera ?? s.camera); }).finally(() => ctx.resume());
+  }
+  const all = await ctx.startRendering(), out = new AudioBuffer({ length: frames, numberOfChannels: 2, sampleRate: RATE });
+  for (let c = 0; c < 2; c++) out.copyToChannel(all.getChannelData(c).subarray(skip, skip + frames), c);
+  return { buffer: out, began: s.stats.started };
+}
+/** An AudioBuffer as Opus, for a film: { packets: [{ at (milliseconds), data }], head }. */
+export async function opus(buffer) {
+  const config = { codec: 'opus', sampleRate: RATE, numberOfChannels: 2, bitrate: 160000 }, packets = [];
+  if (!globalThis.AudioEncoder || !(await AudioEncoder.isConfigSupported(config)).supported) throw Error('this browser can\'t write Opus sound');
+  let head = null, wrong = null;
+  const coder = new AudioEncoder({
+    output: (chunk, about) => {
+      const d = about?.decoderConfig?.description, b = new Uint8Array(chunk.byteLength);
+      if (d && !head) head = d instanceof ArrayBuffer ? new Uint8Array(d) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
+      chunk.copyTo(b);
+      packets.push({ at: Math.round(chunk.timestamp / 1000), data: b });
+    },
+    error: (e) => { wrong = e; },
+  });
+  coder.configure(config);
+  const PART = 960, [left, right] = [0, 1].map((c) => buffer.getChannelData(c));
+  for (let from = 0; from < buffer.length; from += PART) {
+    const n = Math.min(PART, buffer.length - from), data = new Float32Array(n * 2);
+    data.set(left.subarray(from, from + n), 0); data.set(right.subarray(from, from + n), n);
+    const part = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(from * 1e6 / RATE), data });
+    coder.encode(part);
+    part.close();
+  }
+  await coder.flush();
+  coder.close();
+  if (wrong) throw wrong;
+  return { packets, head };
 }

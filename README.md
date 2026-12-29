@@ -102,6 +102,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `stops_sun` | Walls and ceilings that nobody sees, so that a room one looks into from outside gets its sun through the windows only |
 | `.covering` | A game's own pictures of wood, tiles or cloth on boxes and its own shapes, at their true size |
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
+| `p.sign` | Writing in the world: ink on a wall that only the candle shows, or a gauge that shines |
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
 | `p.polish` | A polished floor mirrors what stands on it, softer the rougher it is. With `wet` there are puddles and damp stone on it |
 | `p.touch` | Small shadows where things touch, so that a finger or a book doesn't seem to float |
@@ -117,6 +118,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `.echo` | A room answers: its echo is worked out from its size and walls, and changes as you walk into the next one |
 | `behind`, `open` | A sound behind a wall gets dull, and under water everything does |
 | `.cut` | Many short sounds in one file, such as the steps of one real walk |
+| `orc see --film --sound` | A film with everything the game asks to be heard, rooms and walls included |
 | `.preload` | A sound that has to be there in the first second comes with the loading page |
 
 **Teaching the player**
@@ -139,6 +141,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `focus`, `open`, `shutter` | A lens: what is nearer or farther goes soft, and what moves is drawn out |
 | Settling | Each picture builds on those before it, for calmer edges and light. `p.cut` begins anew |
 | `p.effort`, `p.sharp` | How much work goes into a picture, and how large its light is worked out |
+| `kit.scene`, `kit.Shot` | A short scene told in shots with cuts, lenses and cues, that a player can skip and that ends in the player's own view |
 
 **Making models**
 
