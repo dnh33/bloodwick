@@ -1,4 +1,4 @@
-/// Tracks: ground that keeps what happens to it. A ball rolls over sand, sinks in and leaves a track, and the wind slowly fills it again. An
+/// Tracks: ground that keeps what happens to it. A ball rolls over sand, sinks in and leaves a dark, damp track, and the wind slowly fills it again. An
 /// example, not a game.
 ///
 /// To see it: `orc new tracks --from space`, put this file in place of all files in `tracks/game/` but `package.blood` and `web.blood`, delete the
@@ -12,6 +12,16 @@ const BACK: u32 = 3
 const RADIUS: f32 = 0.35
 /// How far it sinks in, metres.
 const SINKS: f32 = 0.10
+
+/// Where it rolled the damp sand from below comes up, darker and smoother: a surface of the example's own, by the marks in the ground.
+const SURFACE: str = r#"
+fn surface(o: Own) -> Own {
+  var out = o;
+  out.color = o.color * mix(1.0, 0.45, o.mark);
+  out.rough = mix(o.rough, 0.45, o.mark);
+  return out;
+}
+"#
 
 /// `fresh` is the sand as it was, which the wind goes back to.
 pub struct Play { sand: kit.Ground, fresh: kit.Ground, x: f32, z: f32, steps: u64 }
@@ -27,6 +37,7 @@ fn dunes() -> kit.Ground {
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("Tracks").action("left", ["ArrowLeft"]).action("right", ["ArrowRight"]).action("ahead", ["ArrowUp"]).action("back", ["ArrowDown"]) }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn surface() -> str { SURFACE }
     fn start(_seed: u64, _detail: u32) -> Self { let g = dunes() ; Play { sand: g.clone(), fresh: g, x: 0.0, z: 2.0, steps: 0 } }
     fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
         g.steps += 1
@@ -34,6 +45,9 @@ impl kit.Game for Play {
         g.z = (g.z + i.axis(AHEAD, BACK) * 1.6 * kit.STEP).clamp(-5.0, 4.0)
         // measured from the sand as it was, or it would sink deeper in each step
         g.sand.press(g.x, g.z, RADIUS * 0.8, g.fresh.height(g.x, g.z) - SINKS)
+        g.sand.mark(g.x, g.z, RADIUS * 0.9) { (was: f32, much: f32) -> f32 => was.max((much * 3.0).min(1.0)) }
+        // it dries in about three minutes
+        g.sand.fade(0.01, 2)
         // two of its 200 rows in each step: a height comes up by half a millimetre each time, so a track is gone after about six minutes
         g.sand.fill(g.fresh, 0.0005, 2)
     }
@@ -41,7 +55,7 @@ impl kit.Game for Play {
         p.time = g.steps.to_f32() * kit.STEP
         p.camera = kit.camera(kit.vec3(0.0, 2.4, 5.6), kit.vec3(0.0, 0.0, 0.4), 50.0)
         p.sun = kit.vec3(0.8, 0.35, -0.3)
-        p.ground(g.sand, kit.Thing { shape: .Plane, at: kit.Vec3 {}, color: kit.rgb(0xC9A878), rough: 0.9, stuff: .Sand })
+        p.ground(g.sand, kit.Thing { shape: .Plane, at: kit.Vec3 {}, color: kit.rgb(0xC9A878), rough: 0.9, stuff: .Sand, own: .Some(0) })
         p.ball(kit.vec3(g.x, g.sand.height(g.x, g.z) + RADIUS, g.z), RADIUS, kit.rgb(0x7A2A22))
     }
     fn state(_g: Self) -> kit.State { .Playing }

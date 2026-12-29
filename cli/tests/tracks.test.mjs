@@ -31,5 +31,13 @@ test('a ball leaves a track in the sand, and it stays', () => {
     const checked = JSON.parse(orc(to, 'check', '--json').stdout);
     assert.equal(checked.verdict, 'pass', JSON.stringify(checked.problems));
     assert.equal(checked.hints, undefined, JSON.stringify(checked.hints));
+    // the marks reach the surface of the game's own: without them the same track looks another way
+    const game = path.join(to, 'game/game.blood'), text = fs.readFileSync(game, 'utf8'), [on, off] = [text, text.replace('was.max((much * 3.0).min(1.0))', '0.0')].map((t, i) => {
+      fs.writeFileSync(game, t);
+      const seen = JSON.parse(orc(to, 'see', 'tracks', '--size', '320x200', '--json', '--out', `${i}.png`).stdout);
+      assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
+      return fs.readFileSync(path.join(to, `${i}.png`));
+    });
+    assert.ok(text.includes('was.max((much * 3.0).min(1.0))') && !on.equals(off), 'the track looks the same without its marks');
   } finally { throwAway(at); }
 });

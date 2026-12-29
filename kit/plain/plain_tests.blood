@@ -1581,6 +1581,44 @@ test "light wanders in snow and in nothing else" {
     // the edge of its shade gets more light and nothing gets less; package sun's own way takes some, so the sun doesn't go by that
     assert text.contains("max(vec3f(nl), saturate((vec3f(raw) + wrap)") && text.contains("if (!by_itself && s.soft == 0.0) {")
 }
+/// Which pipelines a picture uses, in the order in which it does.
+fn used(all: [Command]) -> Vec<u32> { [w[0] for w in of(all, 13)] }
+test "frost has shaders of its own, made when the first of it comes and used by nothing else" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        let bare = painted(mut p, a_picture(), 640, 360)
+        assert !used(bare).contains(FROST_LIGHT) && [w[0] for w in of(bare, OP_SHADER) if w[0] == FROST_LIGHT + FROST_SHADERS].is_empty()
+        let q = a_picture()
+        q.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.0, 1.0, 0.0), frost: 0.5 })
+        // it brings the clear layer with it, so that a wet thing with frost needs no other
+        q.add(kit.Thing { shape: .Cylinder, at: kit.vec3(1.0, 1.0, 0.0), coat: 1.0 })
+        let cold = painted(mut p, q, 640, 360)
+        assert [w[0] for w in of(cold, OP_SHADER) if w[0] == FROST_LIGHT + FROST_SHADERS].len() == 1
+        assert [n for n in used(cold) if n == FROST_LIGHT].len() == 1 && !used(cold).contains(PIPELINES + COAT_LIGHT)
+        // the second picture makes nothing again, and one without frost doesn't use it
+        assert of(painted(mut p, q, 640, 360), OP_SHADER).is_empty() && !used(painted(mut p, a_picture(), 640, 360)).contains(FROST_LIGHT)
+        // the opening has it ready
+        let r = Painter.new(level)
+        r.prepare([])
+        r.expects(q)
+        assert [w[0] for w in of(painted(mut r, q, 640, 360), OP_PIPELINE) if w[0] == FROST_LIGHT].is_empty()
+    }
+}
+test "the frost stands only in the shaders for frost" {
+    assert with_frost(thing_text()).contains("fn frost_on(") && !with_frost(thing_text()).contains("// FROST") && !thing_text().contains("frost_on(")
+}
+test "how much frost a thing has stands above its seed and its own surface, exactly" {
+    let b = std.bytes.Bytes.new()
+    assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, seed: 3, frost: 0.2 }, kit.Vec3 {}).is_some() && float(b.view_of(), 18) == 1.0 + 12.0 + 51.0 * 65536.0
+    // the largest that can come is still a number that a float holds exactly
+    b.clear()
+    assert thing_bytes(mut b, kit.Thing { shape: .Cylinder, at: kit.Vec3 {}, seed: 1023, own: .Some(14), frost: 7.0 }, kit.Vec3 {}).is_some() && float(b.view_of(), 18) == 16777214.0
+    b.clear()
+    assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, frost: -1.0 }, kit.Vec3 {}).is_some() && float(b.view_of(), 18) == 1.0
+    b.clear()
+    assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, frost: std.f32.NAN }, kit.Vec3 {}).is_none()
+}
 test "what the first picture needs is made at the opening, and not again when it is drawn" {
     let first = a_picture()
     first.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.0, 1.0, 0.0), coat: 1.0 })
@@ -1886,6 +1924,33 @@ test "of a ground only the rows that changed go to the card again" {
     let other = kit.ground(8.0, 8.0, 32, 32)
     assert laid_down(painted(mut p, on_ground([other]), 64, 64), p) == [(0, 32 * 32 * 4)]
     assert p.wrong.is_empty()
+}
+test "marks of a ground lie behind its heights, and only their rows go again when they alone changed" {
+    let p = ready([])
+    let g = kit.ground(8.0, 8.0, 64, 32)
+    let _ = painted(mut p, on_ground([g.clone()]), 64, 64)
+    let mesh = p.pools[p.lies[0].pool].mesh.to_u64()
+    assert p.poses[mesh].1 == 64 + 1024 * 32
+    // the first mark makes it larger: all of it goes once
+    g.set_mark(3, 2, 0.5)
+    assert laid_down(painted(mut p, on_ground([g.clone()]), 64, 64), p) == [(0, 2 * 64 * 32 * 4)] && p.poses[mesh].1 == 64 + 1024 * 32 + 1048576
+    let turns = p.lies[0].turns
+    g.set_mark(5, 7, 1.0)
+    assert laid_down(painted(mut p, on_ground([g.clone()]), 64, 64), p) == [((32 + 7) * 256, 256)]
+    // its shadow is the same as before
+    assert p.lies[0].turns == turns
+    g.set(5, 31, 0.2)
+    g.set_mark(5, 0, 1.0)
+    assert laid_down(painted(mut p, on_ground([g.clone()]), 64, 64), p) == [(31 * 256, 512)] && p.lies[0].turns == turns + 1
+    // too few of them are told, and nothing is read that isn't there
+    let bad = on_ground([g])
+    bad.grounds[0].marks.truncate(3)
+    let _ = painted(mut p, bad, 64, 64)
+    assert p.wrong.contains("ground")
+}
+test "only the shaders for a surface of the game's own take the marks along" {
+    let own = with_own(thing_text(), "fn surface(o: Own) -> Own { return o; }", 1)
+    assert own.contains("@location(14) mark: f32,") && own.contains("out.mark = mark_of(vertex, how);") && !thing_text().contains("@location(14)")
 }
 test "grounds, liquids and a model that bends lie beside each other, and nothing is lost when the buffer grows" {
     let p = ready([])
