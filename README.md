@@ -24,7 +24,7 @@ Bloodwick is dnh33's fork of [ORC BLOOD](https://github.com/TheOrcDev/orc-blood)
 ## The tech demos
 <p align="center">
   <a href="docs/readme/demo-shadow.webp"><img src="docs/readme/demo-shadow.webp" width="400" alt="A dim timbered room by candlelight. A woman sits up in bed, and the shadow behind her on the wall has the wings and beak of a huge crow. The player holds a candle and a cross"></a>
-  <a href="docs/readme/demo-pool.webp"><img src="docs/readme/demo-pool.webp" width="400" alt="A drained swimming pool where everything is pink. Lane stripes run down the slope to a lone egg-shaped chair in the deep end, under a clock on the far wall"></a><br>
+  <a href="docs/readme/demo-lobby.webp"><img src="docs/readme/demo-lobby.webp" width="400" alt="The lobby, where everything is pink. Two open doors lead to a red stair with five steps up"></a><br>
   <a href="docs/readme/demo-cross.webp"><img src="docs/readme/demo-cross.webp" width="400" alt="The player holds a small cross out towards the woman in the bed. Sparks fly from it, and its light falls on her face, the linen and the striped blanket"></a>
   <a href="docs/readme/demo-egg.webp"><img src="docs/readme/demo-egg.webp" width="400" alt="Seen from inside the egg-shaped chair: its dark pink rim frames the sloping floor of the empty pool"></a>
 </p>
