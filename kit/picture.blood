@@ -20,6 +20,8 @@ pub enum Shape {
     Model(u32)
     /// The skin of a liquid that ripples: `p.liquid` puts it in (liquid.blood). Seen from above only.
     Liquid(u32)
+    /// Ground that keeps what happens to it: `p.ground` puts it in (ground.blood). Seen from above only.
+    Ground(u32)
 }
 
 /// What a thing is made of. The pattern is worked out from numbers, in metres, so it is as large on a small thing as on a
@@ -316,6 +318,8 @@ pub struct Picture {
     pub shades: Vec<Shade>
     /// The liquids of this picture, by `p.liquid`.
     pub liquids: Vec<Skin> = []
+    /// The grounds of this picture, by `p.ground`.
+    pub grounds: Vec<Skin> = []
     /// The joints of all skeletons, 1365 at most: `Thing.bones` says where one begins.
     pub bones: Vec<Bone>
     /// How much work goes into a picture: 0 little, 1 middle, 2 much, 3 all there is. As it begins, and with any number above
@@ -374,6 +378,11 @@ pub fn Picture.plane(mut p: Picture, middle: Vec3, wide: f32, deep: f32, color: 
 pub fn Picture.liquid(mut p: Picture, l: Liquid, thing: Thing) {
     p.add(Thing { shape: .Liquid(p.liquids.len().to_u32()), size: vec3(l.wide, 1.0, l.deep), ..thing })
     p.liquids.push(l.seen(p.between))
+}
+/// Ground as it is. `thing` says where its middle at height 0 is, how it is turned and what it looks like. Its shape and size are its own.
+pub fn Picture.ground(mut p: Picture, g: Ground, thing: Thing) {
+    p.add(Thing { shape: .Ground(p.grounds.len().to_u32()), size: vec3(g.wide, 1.0, g.deep), ..thing })
+    p.grounds.push(g.seen())
 }
 /// A solid as it is for collisions: what one sees is what one bumps into.
 pub fn Picture.solid(mut p: Picture, s: Solid, color: Color) {
