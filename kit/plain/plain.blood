@@ -382,7 +382,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         (DUST, "$FRAME_WGSL${sun.WGSL}$CUBE_WGSL$ROOM_WGSL$DUST_WGSL"), (DUSTY, "$FRAME_WGSL$DUSTY_WGSL"), (SETTLE, "$FRAME_WGSL$SETTLE_WGSL"), (FILM, "$FRAME_WGSL$FILM_WGSL"), (DEVELOP, "$FRAME_WGSL$TONE_WGSL$DEVELOP_WGSL"), (PRINT, "$FRAME_WGSL$PRINT_WGSL"), (VEIL, BRIGHT_WGSL.replace("const ALL = false;", "const ALL = true;"))] {
         p.out.shader(MORE + n, wgsl)
     }
-    if !p.skin.is_empty() { p.out.shader(OWN_SHADER, for_level(with_own(thing_text(), p.skin), level)) }
+    if !p.skin.is_empty() { p.out.shader(OWN_SHADER, for_level(with_own(thing_text(), p.skin, level), level)) }
     let any = if p.skin.is_empty() { SHADERS + THING } else { OWN_SHADER }
     let slots = thing_slots()
     let (corner, thing) = (slots[0].clone(), slots[1].clone())
@@ -425,13 +425,13 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
 fn thing_text() -> str { "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL" }
 /// The same shader with a surface of the game's own. All others run through it as they are, but a card is quicker with a shader that hasn't got it:
 /// so what is seen directly has one for each, and only mirrors, glass and the clear layer take this one for all.
-fn with_own(wgsl: str, skin: str) -> str {
+fn with_own(wgsl: str, skin: str, level: u32) -> str {
     if skin.is_empty() { return wgsl.clone() }
     let call = r#"let mine = p.kind.w >> 10u;
   var out_by = 0.0;
   if (mine > 0u) {
     let far = length(frame.eye.xyz - p.place);
-    let o = surface(Own(mine - 1u, p.kind.z, u32(frame.right.w), p.place + sun.eye.xyz, p.within, view, far, length(abs(across) + abs(down)), normalize(p.normal), sun.to_sun.xyz, sun.sun_light.rgb * shade,
+    let o = surface(Own(mine - 1u, p.kind.z, LEVEL, p.place + sun.eye.xyz, p.within, view, far, length(abs(across) + abs(down)), normalize(p.normal), sun.to_sun.xyz, sun.sun_light.rgb * shade,
       frame.more.w, frame.tells, s.albedo, s.roughness, max(s.metallic, 0.0), s.normal, 0.0, s.occlusion, shine_of_its_own, s.soft));
     s.albedo = clamp(o.color, vec3f(0.0), vec3f(16.0));
     s.roughness = clamp(o.rough, 0.045, 1.0);
@@ -446,8 +446,12 @@ fn with_own(wgsl: str, skin: str) -> str {
   // a slope may only be asked for where all pixels come by
   let own_x = clamp(dpdx(out_by), -most, most);
   let own_y = clamp(dpdy(out_by), -most, most);
-  if (own_x != 0.0 || own_y != 0.0) { s.normal = bumped(s.normal, across, down, own_x, own_y); }"#
-    "${wgsl.replace("// OWN", "$call$OWN_LOOKED")}\n$OWN_WGSL$skin\n"
+  if (own_x != 0.0 || own_y != 0.0) { s.normal = bumped(s.normal, across, down, own_x, own_y); }
+  // its relief, too, becomes roughness where it is finer than a pixel
+  let own_turn_x = dpdx(s.normal);
+  let own_turn_y = dpdy(s.normal);
+  if (mine > 0u) { uneven = dot(own_turn_x, own_turn_x) + dot(own_turn_y, own_turn_y); relief = 1.0; }"#
+    "${wgsl.replace("// OWN", "$call$OWN_LOOKED")}\n$OWN_WGSL\nconst LEVEL = ${level}u;\n$skin\n"
 }
 /// Before `prepare`. The text comes from the game's own program and from nowhere else (kit.Game's `surface`).
 fn Painter.own_surface(mut p: Painter, skin: str) {
@@ -573,7 +577,7 @@ priv fn Painter.prepare_thin(mut p: Painter) {
     let form = FORM_WGSL.replace("const THIN = false;", "const THIN = true;")
     p.out.shader(SHADERS + THIN_FORM, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$form")
     p.out.shader(SHADERS + THIN_COVER, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}${form.replace("const COVER = false;", "const COVER = true;")}")
-    p.out.shader(SHADERS + THIN_LIGHT, with_own(for_level(thing_text().replace("const THIN = false;", "const THIN = true;"), p.level), p.skin))
+    p.out.shader(SHADERS + THIN_LIGHT, with_own(for_level(thing_text().replace("const THIN = false;", "const THIN = true;"), p.level), p.skin, p.level))
     // a ribbon that is turned to the eye has no back
     p.out.pipeline(PIPELINES + THIN_COVER, render.Pipeline { shader: SHADERS + THIN_COVER, layouts: [FRAME_LAYOUT], slots: p.slots.clone(), targets: [.Rgba8], depth: .Some(.GreaterEqual), depth_write: false, cull: 0, blend: 1 })
     p.out.pipeline(PIPELINES + THIN_FORM, render.Pipeline { shader: SHADERS + THIN_FORM, layouts: [FRAME_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
@@ -592,7 +596,7 @@ fn Painter.expects(mut p: Painter, first: kit.Picture) {
 priv fn Painter.prepare_coat(mut p: Painter) {
     if p.coat_ready { return }
     p.coat_ready = true
-    p.out.shader(SHADERS + COAT_LIGHT, with_own(coated_text(), p.skin))
+    p.out.shader(SHADERS + COAT_LIGHT, with_own(coated_text(), p.skin, p.level))
     let before = p.seen.is_some()
     p.out.pipeline(PIPELINES + COAT_LIGHT, render.Pipeline { shader: SHADERS + COAT_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
 }
@@ -604,7 +608,7 @@ fn coated_text() -> str { thing_text().replace("const COATED = false;", "const C
 priv fn Painter.prepare_polish(mut p: Painter) {
     if p.polish_ready { return }
     p.polish_ready = true
-    p.out.shader(MORE + IN_POLISH, above_the_floor(for_level(with_own(thing_text(), p.skin), p.level)))
+    p.out.shader(MORE + IN_POLISH, above_the_floor(for_level(with_own(thing_text(), p.skin, p.level), p.level)))
     // a mirror turns the triangles round
     p.out.pipeline(MORE + 100 + IN_POLISH, render.Pipeline { shader: MORE + IN_POLISH, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: thing_slots(), targets: [.Rgba16Float], depth: .Some(.Greater), clockwise: true })
 }

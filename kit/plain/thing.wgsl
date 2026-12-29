@@ -590,7 +590,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
 
   // how much the normal turns from one pixel to the next
   let n_across = dpdx(n); let n_down = dpdy(n);
-  let uneven = dot(n_across, n_across) + dot(n_down, n_down);
+  var uneven = dot(n_across, n_across) + dot(n_down, n_down);
 
   var s: Surface;
   s.albedo = p.color * paint.rgb;

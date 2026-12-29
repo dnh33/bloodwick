@@ -1668,9 +1668,10 @@ test "a game's own surface has a shader of its own, and what hasn't got one is d
     assert light(painted(mut p, a_picture(), 64, 64)) == [PIPELINES + THING]
 }
 test "a game's own text goes in front of nothing but itself, and a text without `fn surface` is refused" {
-    assert with_own(thing_text(), "") == thing_text()
-    let text = with_own(thing_text(), "fn surface(o: Own) -> Own { return o; }")
-    assert text.contains("let o = surface(Own(") && text.contains("struct Own {") && !text.contains("// OWN\n")
+    assert with_own(thing_text(), "", 1) == thing_text()
+    let text = with_own(thing_text(), "fn surface(o: Own) -> Own { return o; }", 0)
+    // the level is the page's, whatever the detail of a film is
+    assert text.contains("const LEVEL = 0u;") && text.contains("let o = surface(Own(") && text.contains("struct Own {") && !text.contains("// OWN\n")
     // its slope is worked out before a floor's mirror looks away: a card refuses slopes behind a branch
     let floor = above_the_floor(text)
     assert floor.find("- 0.002) { return vec4f(0.0); }")? > floor.find("dpdy(out_by)")?
