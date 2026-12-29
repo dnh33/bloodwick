@@ -123,10 +123,13 @@ export const assetsOf = (game) => new Map([
   ...filesIn(path.join(game, SURFACES)).filter((f) => /\.(glb|png|jpe?g)$/.test(f)).map((f) => [`engine/surfaces/${f}`, path.join(game, SURFACES, f)]),
 ]);
 
+/** The line that names a game's own page module, if it has one. */
+export const ownPage = (names) => (names.includes('page/page.js') ? '<meta name="orc-page" content="assets/page/page.js">\n' : '');
+
 /** The page of a game with its name and the size of each file that it will load: { 'game.wasm': bytes, 'assets/..': bytes }. */
 export function pageOf(page, name, sizes, more = '') {
   const html = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const out = page.replace(/<title>[^<]*<\/title>/, () => `<title>${html(name)}</title>\n${more}<script type="application/json" id="orc-files">${JSON.stringify(sizes).replaceAll('<', '\\u003c')}</script>`);
+  const out = page.replace(/<title>[^<]*<\/title>/, () => `<title>${html(name)}</title>\n${more}${ownPage(Object.keys(sizes).map((n) => n.slice(7)))}<script type="application/json" id="orc-files">${JSON.stringify(sizes).replaceAll('<', '\\u003c')}</script>`);
   if (out === page) throw stopped('the page has no title to write the game\'s name into', 'This is a fault of orc. Please report it.');
   return out;
 }

@@ -98,7 +98,9 @@ fn lamp_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, size: f32, turn: f3
   var many = 0.0;
   let first = max(looks * 2 / 3, 4);
   for (var i = 0; i < first; i++) {
-    let r = sqrt((f32(i) + 0.5) / f32(first)) * wide;
+    // close to the middle most of all: a thin thing near the wall is hit only there, and what is missed there shows as dots
+    let x = f32(i) / f32(first);
+    let r = max(x * x * wide, 0.7 / frame.shake.z);
     let d = mid + (t * way.x + b * way.y) * r;
     let along = clamp(facing / min(dot(d, n), -0.02), 0.75, 1.15);
     let there = first_in(cube, d * far * along);

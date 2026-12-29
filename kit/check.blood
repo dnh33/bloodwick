@@ -48,7 +48,7 @@ priv fn odd_held(h: Held) -> str {
     if by.is_empty() { "" } else { "is held by a figure that $by" }
 }
 priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright)) }
-priv fn odd_sprite(s: Sprite) -> bool { !(whole3(s.at) && whole3(s.tail) && whole(s.size) && whole(s.bright) && whole(s.fade) && whole(s.kind)) }
+priv fn odd_sprite(s: Sprite) -> bool { !(whole3(s.at) && whole3(s.tail) && whole(s.size) && whole(s.bright) && whole(s.fade) && whole(s.kind) && whole3(s.bed) && whole(s.wild)) }
 
 /// The first complaint is the one that counts.
 priv fn complain(mut why: str, more: str) { if why.is_empty() { why = more.clone() } }

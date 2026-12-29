@@ -1,8 +1,10 @@
 namespace plain
 
+priv const OP_SHADER: u32 = 8
 priv const OP_BUFFER: u32 = 1
 priv const OP_FREE: u32 = 2
 priv const OP_WRITE_BUFFER: u32 = 3
+priv const OP_PIPELINE: u32 = 11
 priv const OP_PASS: u32 = 12
 priv const OP_DRAW_INDEXED: u32 = 18
 
@@ -797,11 +799,11 @@ test "a light game gets the whole sharpness of a sharp screen, a heavy one keeps
         p.prepare([])
         p.took(16.667, 0.0)
         for _ in 0..12000u64 {
-            let (w, h) = p.light_size(1.0, 3024, 1722)
+            let (w, h) = p.light_size(1.0, 0.4, 3024, 1722)
             let work = 3.0 + 1.8 + ms * w.to_f32() * h.to_f32() / 1000000.0
             p.took(16.667 * (work / 16.667).ceil(), work)
         }
-        let (_, high) = p.light_size(1.0, 3024, 1722)
+        let (_, high) = p.light_size(1.0, 0.4, 3024, 1722)
         assert high >= least && high <= most
     }
 }
@@ -811,18 +813,18 @@ test "on a small screen a heavy game after an easy title ends where sixty hold" 
     p.prepare([])
     p.took(16.667, 0.0)
     for _ in 0..2000u64 { p.took(16.667, 4.0) }
-    let (_, title) = p.light_size(1.0, 1280, 720)
+    let (_, title) = p.light_size(1.0, 0.4, 1280, 720)
     assert title == 720
     let late = 0u32
     for i in 0..3000u64 {
         // 4 ms and 18 more for each million pixels: a computer much slower than those we know
-        let (w, h) = p.light_size(1.0, 1280, 720)
+        let (w, h) = p.light_size(1.0, 0.4, 1280, 720)
         let work = 4.0 + 18.0 * w.to_f32() * h.to_f32() / 1000000.0
         let between = 16.667 * (work / 16.667).ceil().max(1.0)
         p.took(between, work)
         if i >= 1500 && between > 18.5 { late += 1 }
     }
-    let (_, game) = p.light_size(1.0, 1280, 720)
+    let (_, game) = p.light_size(1.0, 0.4, 1280, 720)
     assert game < 720 && late == 0
 }
 test "each step is at least as large as the one before, on every screen" {
@@ -836,7 +838,7 @@ test "each step is at least as large as the one before, on every screen" {
                 next.step = step.to_u32()
                 p.pace = .Some(move next)
             }
-            let (w, h) = p.light_size(1.0, wide, high)
+            let (w, h) = p.light_size(1.0, 0.4, wide, high)
             assert w >= 1 && w <= 8192 && h >= 1 && h <= 8192 && w >= before_w && h >= before_h
             before_w = w
             before_h = h
@@ -1036,8 +1038,8 @@ fn two_flames(mut p: Painter, time: f32, left: f32, right: f32) -> [f32; 4] {
     for (x, bright) in [(-2.0f32, left), (2.0, right)] { if bright > 0.0 { q.flame(kit.vec3(x, 1.0, 0.0), kit.rgb(0xFFC080), 8.0, bright, 0.01) } }
     let w = of_id(painted(mut p, q, 64, 64), FRAME)
     let all = [std.f32.from_bits(v) for v in w]
-    // the lamps stand before four numbers more for each, and those before 180 others
-    let from = w.len() - 180 - 64
+    // the lamps stand before four numbers more for each, and those before 212 others
+    let from = w.len() - 212 - 64
     let out: [f32; 4] = [0.0, 0.0, -1.0, -1.0]
     for i in 0..2u64 {
         if all[from + i * 4 + 1] <= 0.0 { continue }
@@ -1092,4 +1094,59 @@ test "a closeup keeps the flame that looks at it while two waver" {
         if i == 0 { first = way }
         assert first > 0.5 && (i, way) == (i, first)
     }
+}
+
+fn hair(shine: [f32; 3]) -> model.Material { let m = paint([0.2, 0.1, 0.05], 0.5, 0.0, shine) ; m.name = "Hair" ; m }
+
+/// One model of one part: corners at these places, joined so, of this material.
+fn a_shape(places: [(f32, f32)], move indices: Vec<u32>, move m: model.Material) -> model.Model {
+    let verts: Vec<f32> = []
+    for (x, y) in places { for v in [x, y, 0.0, 0.0, 0.0, 1.0, x, y] { verts.push(v) } }
+    let many = indices.len()
+    let only = model.Primitive { first_index: 0, index_count: many, first_vertex: 0, vertex_count: places.len(), material: .Some(0), bounds: model.Box3 {} }
+    let mesh = model.Mesh { name: "m", verts, skin: [], indices, tangents: [], uv1: [], colors: [], morphs: [], primitives: [only] }
+    let node = model.Node { name: "n", parent: .None, rest: model.Trs {}, mesh: .Some(0), skin: .None, first_morph: 0, extras: "" }
+    model.Model { nodes: [node], meshes: [mesh], skins: [], clips: [], materials: [m], textures: [], images: [], morph_count: 0 }
+}
+
+test "a ribbon of hair says how wide it is, and a card or what glows doesn't" {
+    // two millimetres wide, two centimetres from one point along it to the next
+    let ribbon: [(f32, f32); 6] = [(-0.001, 0.0), (0.001, 0.0), (-0.001, 0.02), (0.001, 0.02), (-0.001, 0.04), (0.001, 0.04)]
+    let strip: [u32; 12] = [0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4]
+    let strands = pieces(a_shape(ribbon, move strip.to_vec(), hair([0.0, 0.0, 0.0])))
+    assert strands.len() == 1 && strands[0].thin
+    let b = strands[0].corners.view_of()
+    for k in 0..6u64 {
+        // a normal twice as long, and from the middle of the ribbon to the corner where a glow and the metal would stand
+        assert float(b, k * 16 + 5) == 2.0
+        assert float(b, k * 16 + 13) == if k % 2 == 0 { -0.001f32 } else { 0.001f32 }
+        assert float(b, k * 16 + 14) == 0.0 && float(b, k * 16 + 15) == 0.0
+    }
+    // one that runs out to a point has a width there too, as good as none: brows were drawn solid without it
+    let brow: [(f32, f32); 5] = [(-0.001, 0.0), (0.001, 0.0), (-0.001, 0.02), (0.001, 0.02), (0.0, 0.04)]
+    let point: [u32; 9] = [0, 1, 3, 0, 3, 2, 2, 3, 4]
+    let ends = pieces(a_shape(brow, move point.to_vec(), hair([0.0, 0.0, 0.0])))
+    let tip = float(ends[0].corners.view_of(), 4 * 16 + 13).abs()
+    assert float(ends[0].corners.view_of(), 4 * 16 + 5) == 2.0 && tip > 0.0 && tip < 0.00001
+    let card: [(f32, f32); 4] = [(0.0, 0.0), (0.02, 0.0), (0.02, 0.02), (0.0, 0.02)]
+    let square: [u32; 6] = [0, 1, 2, 0, 2, 3]
+    let wide = pieces(a_shape(card, move square.to_vec(), hair([0.0, 0.0, 0.0])))
+    assert !wide[0].thin && float(wide[0].corners.view_of(), 5) == 1.0 && float(wide[0].corners.view_of(), 13) == 0.0
+    let lit = pieces(a_shape(ribbon, move strip.to_vec(), hair([0.0, 1.0, 0.0])))
+    assert !lit[0].thin && float(lit[0].corners.view_of(), 13) == 1.0
+}
+
+test "what draws thin ribbons is made when the first model with them comes, and once" {
+    let strip: [u32; 6] = [0, 1, 3, 0, 3, 2]
+    let ribbon: [(f32, f32); 4] = [(-0.001, 0.0), (0.001, 0.0), (-0.001, 0.02), (0.001, 0.02)]
+    let p = ready([])
+    p.out.clear()
+    p.model(0, a_model())
+    assert of(read(p.out.bytes()), OP_SHADER).is_empty()
+    p.model(1, a_shape(ribbon, move strip.to_vec(), hair([0.0, 0.0, 0.0])))
+    assert of(read(p.out.bytes()), OP_SHADER).len() == 3
+    p.out.clear()
+    p.model(2, a_shape(ribbon, move strip.to_vec(), hair([0.0, 0.0, 0.0])))
+    let again = read(p.out.bytes())
+    assert of(again, OP_SHADER).is_empty() && of(again, OP_PIPELINE).is_empty()
 }

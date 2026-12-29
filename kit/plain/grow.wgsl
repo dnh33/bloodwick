@@ -1,4 +1,5 @@
-// Glow: twice the size again, softly, added to the next bigger one. After a change: node kit/plain/make-shader.mjs
+// Glow: twice the size again, softly, added to the next bigger one. With a film each wider one counts a little
+// less (the painter sets `LEFT`), so that the glow stays close to the light and is no veil over the picture. After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var smooth_: sampler;
@@ -14,6 +15,9 @@ struct Spot {
   return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
 }
 
+// How much of a wider one is left.
+const LEFT = 1.0;
+
 @fragment fn fs(p: Spot) -> @location(0) vec4f {
   let one = 1.0 / vec2f(textureDimensions(picture));
   var sum = vec3f(0.0);
@@ -22,5 +26,5 @@ struct Spot {
       sum += textureSampleLevel(picture, smooth_, p.uv + one * vec2f(f32(x), f32(y)), 0.0).rgb * f32((2 - abs(x)) * (2 - abs(y)));
     }
   }
-  return vec4f(sum / 16.0, 1.0);
+  return vec4f(sum * (LEFT / 16.0), 1.0);
 }

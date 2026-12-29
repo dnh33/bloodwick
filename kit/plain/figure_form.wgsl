@@ -3,9 +3,10 @@
 
 @group(0) @binding(1) var<storage, read> figure_joints: array<vec4f>;
 
-// A figure is moved by its joints, not by poses: thing.wgsl's and form.wgsl's own corners stay as they are, and these two
+// A figure is moved by its joints, not by poses: thing.wgsl's and form.wgsl's own corners stay as they are, and these
 // stand in for bend.wgsl, whose storage would take the place of the joints'.
 struct Bent { place: vec3f, normal: vec3f }
+fn posed_side(v: u32, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f { return side; }
 fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> Bent { return Bent(corner, normal); }
 fn bent_before(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> vec3f { return corner; }
 

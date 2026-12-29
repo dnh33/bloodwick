@@ -70,6 +70,14 @@ priv const FORM: u32 = 10
 priv const MIRROR: u32 = 11
 priv const GLASS: u32 = 12
 priv const SEA: u32 = 13
+/// Thin ribbons (thin.wgsl): how much they cover, their depth and movement, their light.
+priv const THIN_COVER: u32 = 14
+priv const THIN_FORM: u32 = 15
+priv const THIN_LIGHT: u32 = 16
+/// Flames, made when the first of them comes (fire.wgsl).
+priv const FIRE: u32 = 17
+/// The glow's way back up for a film (grow.wgsl).
+priv const GROW_LESS: u32 = 18
 
 // --- What the indoor painter adds. Numbers 120 to 420 are its own.
 priv const POSES: u32 = 121
@@ -111,6 +119,8 @@ priv const BOUNCED: u32 = 223
 priv const KEPT: u32 = 224
 priv const DUSTS: u32 = 226
 priv const LENSED: u32 = 227
+/// How much of each pixel the thin ribbons cover. A dot until there are some.
+priv const COVERED: u32 = 228
 /// Two of each, for the picture before is now in the one and now in the other.
 priv const SEEN_GROUPS: u32 = 240
 priv const OPEN_GROUPS: u32 = 242
@@ -125,6 +135,8 @@ priv const CALM_LAST: u32 = 258
 priv const DUSTY_GROUP: u32 = 259
 priv const LENSED_GROUP: u32 = 260
 priv const DEVELOP_LAST: u32 = 261
+/// As SEEN_GROUPS, with COVERED where the sky stands, for the light of thin ribbons.
+priv const THIN_GROUPS: u32 = 262
 priv const BOUNCE_LAYOUT: u32 = 270
 priv const CALM_LAYOUT: u32 = 271
 priv const DUST_LAYOUT: u32 = 272
@@ -174,6 +186,14 @@ struct Painter {
     sets_of: Vec<Option<u64>>
     /// And whether one looks through it.
     glassy: Vec<bool>
+    /// Or has ribbons as thin as hair on it.
+    thin: Vec<bool>
+    /// Whether what draws those is made yet, and how the corners and places of things are laid out for it.
+    thin_ready: bool = false
+    fire_ready: bool = false
+    /// Whether the picture before had some in it.
+    hairy: bool = false
+    slots: Vec<render.VertexSlot> = []
     sets: Vec<PictureSet>
     /// The next number of a picture or its group.
     next: u32 = PICTURES
@@ -262,7 +282,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = .Some(lens.Occlusion.new(LENS, mut out))
-    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], known: [], made: [], balls: [], patches: [], boxes: [], begins: [], poses: [], were: [], bends_were: [], bones_were: std.bytes.Bytes.with_capacity(0), cubes: [], bare: [], close_were: [] }
+    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], thin: [], sets: [], jobs: [], tickets: [], asked: [], known: [], made: [], balls: [], patches: [], boxes: [], begins: [], poses: [], were: [], bends_were: [], bones_were: std.bytes.Bytes.with_capacity(0), cubes: [], bare: [], close_were: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -298,7 +318,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.layout(CALM_LAYOUT, [.Texture, .Texture, .Sampler])
     p.out.layout(DUST_LAYOUT, [.DepthTexture, .DepthArray, .CompareSampler, .Texture, .Texture, .Sampler])
     p.out.layout(DUSTY_LAYOUT, [.DepthTexture, .Texture])
-    p.out.layout(SETTLE_LAYOUT, [.Texture, .Texture, .DepthTexture, .Texture, .Sampler])
+    p.out.layout(SETTLE_LAYOUT, [.Texture, .Texture, .DepthTexture, .Texture, .Sampler, .Texture])
     p.out.layout(FILM_LAYOUT, [.Texture, .Texture, .DepthTexture, .Sampler])
     p.out.texture(AROUND, around_size(level), around_size(level), 1, around_sizes(level), .Rgba16Float, render.SAMPLED | render.TARGET)
     for n in 0..around_sizes(level) {
@@ -306,7 +326,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL$BEND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL)] {
+    for (n, wgsl) in [(THING, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (GROW_LESS, GROW_WGSL.replace("const LEFT = 1.0;", "const LEFT = 0.72;"))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     for (n, wgsl) in [(LAMPSHADE, "$FRAME_WGSL$BEND_WGSL$LAMPSHADE_WGSL"), (FOLDED, FOLDED_WGSL), (BOUNCE, "$FRAME_WGSL${lens.NORMAL_WGSL}$ROOM_WGSL$BOUNCE_WGSL"),
@@ -324,6 +344,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(MORE + 100 + IN_MIRROR, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) })
     p.out.pipeline(MORE + 100 + LAMPSHADE, render.Pipeline { shader: MORE + LAMPSHADE, layouts: [FRAME_LAYOUT, CUBE_LAYOUT], slots: [corner.clone(), thing.clone()], depth: .Some(.Greater), cull: 0, has_fragment: false })
     p.out.pipeline(PIPELINES + SKY, render.Pipeline { shader: SHADERS + SKY, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0 })
+    p.slots = [corner.clone(), thing.clone()].to_vec()
     p.out.pipeline(PIPELINES + SHADE, render.Pipeline { shader: SHADERS + SHADE, layouts: [FRAME_LAYOUT, p.light.cast_layout()], slots: [corner, thing], depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     p.out.pipeline(PIPELINES + MIRROR, render.Pipeline { shader: SHADERS + MIRROR, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], cull: 0 })
     p.out.layout(DEPTH_LAYOUT, [.DepthTexture])
@@ -334,7 +355,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     }
     p.out.pipeline(PIPELINES + BRIGHT, render.Pipeline { shader: SHADERS + BRIGHT, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + SHRINK, render.Pipeline { shader: SHADERS + SHRINK, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
-    p.out.pipeline(PIPELINES + GROW, render.Pipeline { shader: SHADERS + GROW, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 2 })
+    for n in [GROW, GROW_LESS] { p.out.pipeline(PIPELINES + n, render.Pipeline { shader: SHADERS + n, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 2 }) }
     for (n, layouts, target, blend) in [(FOLDED, [SIDES_LAYOUT].to_vec(), render.Format.Rgba16Float, 0u32), (BOUNCE, [FRAME_LAYOUT, BOUNCE_LAYOUT].to_vec(), .Rgba16Float, 0), (CALM, [FRAME_LAYOUT, CALM_LAYOUT].to_vec(), .Rgba16Float, 0),
         (CALM_WIDE, [FRAME_LAYOUT, CALM_LAYOUT].to_vec(), .Rgba16Float, 0), (DUST, [FRAME_LAYOUT, p.light.layout(), DUST_LAYOUT].to_vec(), .Rgba16Float, 0), (DUSTY, [FRAME_LAYOUT, DUSTY_LAYOUT].to_vec(), .Rgba16Float, 1),
         (VEIL, [ONE_LAYOUT].to_vec(), .Rgba16Float, 0), (SETTLE, [FRAME_LAYOUT, SETTLE_LAYOUT].to_vec(), .Rgba16Float, 0), (FILM, [FRAME_LAYOUT, FILM_LAYOUT].to_vec(), .Rgba16Float, 0), (DEVELOP, [FRAME_LAYOUT, FINISH_LAYOUT].to_vec(), .Rgba8, 0), (PRINT, [FRAME_LAYOUT, ONE_LAYOUT].to_vec(), .Screen, 0)] {
@@ -356,6 +377,29 @@ priv fn Painter.room_for_poses(mut p: Painter, bytes: u64) {
     p.out.buffer(POSES, bytes, render.STORAGE)
     p.out.group(FRAME_GROUP, FRAME_LAYOUT, [(.Uniform, FRAME), (.Storage, POSES)])
     for i in 0..6u32 { p.out.group(SIDE_FRAME_GROUPS + i, FRAME_LAYOUT, [(.Uniform, SIDE_FRAMES + i), (.Storage, POSES)]) }
+}
+/// What draws ribbons as thin as hair (thin.wgsl). Made when the first of them comes, so that a game without any never
+/// compiles it.
+priv fn Painter.prepare_thin(mut p: Painter) {
+    if p.thin_ready { return }
+    p.thin_ready = true
+    let form = FORM_WGSL.replace("const THIN = false;", "const THIN = true;")
+    p.out.shader(SHADERS + THIN_FORM, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$form")
+    p.out.shader(SHADERS + THIN_COVER, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}${form.replace("const COVER = false;", "const COVER = true;")}")
+    p.out.shader(SHADERS + THIN_LIGHT, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL${THING_WGSL.replace("const THIN = false;", "const THIN = true;")}")
+    // a ribbon that is turned to the eye has no back
+    p.out.pipeline(PIPELINES + THIN_COVER, render.Pipeline { shader: SHADERS + THIN_COVER, layouts: [FRAME_LAYOUT], slots: p.slots.clone(), targets: [.Rgba8], depth: .Some(.GreaterEqual), depth_write: false, cull: 0, blend: 1 })
+    p.out.pipeline(PIPELINES + THIN_FORM, render.Pipeline { shader: SHADERS + THIN_FORM, layouts: [FRAME_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
+    // only what stands in the depth is lit, and nothing is thrown away in the shader, so a card needn't work out what lies behind
+    p.out.pipeline(PIPELINES + THIN_LIGHT, render.Pipeline { shader: SHADERS + THIN_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0, blend: 1 })
+}
+/// What draws flames. A game without any never compiles it.
+priv fn Painter.prepare_fire(mut p: Painter) {
+    if p.fire_ready { return }
+    p.fire_ready = true
+    let slot = render.VertexSlot { stride: SPRITE_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4)] }
+    p.out.shader(SHADERS + FIRE, "$FRAME_WGSL$FIRE_WGSL")
+    p.out.pipeline(PIPELINES + FIRE, render.Pipeline { shader: SHADERS + FIRE, layouts: [FRAME_LAYOUT, DEPTH_LAYOUT], slots: [slot], targets: [.Rgba16Float], cull: 0, blend: 2 })
 }
 /// A shape without a surface of its own.
 priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
@@ -384,6 +428,7 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32], skin: [f32],
     p.counts.push(indices.len().to_u32())
     p.sets_of.push(.None)
     p.glassy.push(false)
+    p.thin.push(false)
     p.balls.push((kit.Vec3 {}, 1.0e6))
     p.poses.push((0, 0, 0))
     p.were.push([])
@@ -459,10 +504,10 @@ fn Painter.took(mut p: Painter, between: f32, work: f32) {
 /// The sizes the glow is spread over, each reaching twice as far. Without a film it reaches as it did before there were films.
 fn Painter.glows_for(p: Painter, film: bool) -> u32 { if film { p.glows } else { std.num.min(p.glows, if p.level == 0 { 4 } else { 6 }) } }
 
-/// The size of the light for a screen of this size: `part` of it, and less while the computer can't keep up.
-fn Painter.light_size(p: Painter, part: f32, wide: u32, high: u32) -> (u32, u32) {
+/// The size of the light for a screen of this size: `part` of it, and less while the computer can't keep up, down to `least`.
+fn Painter.light_size(p: Painter, part: f32, least: f32, wide: u32, high: u32) -> (u32, u32) {
     let share = part
-    if p.pace is .Some(now) { share = (part * SHRUNK[now.step.to_u64()]).max(0.4) }
+    if p.pace is .Some(now) { share = (part * SHRUNK[now.step.to_u64()]).max(part.min(least)) }
     (std.num.clamp((wide.to_f32() * share).to_u32(), 1, 8192), std.num.clamp((high.to_f32() * share).to_u32(), 1, 8192))
 }
 
@@ -481,9 +526,11 @@ struct Uses {
     air: bool = false
     /// The film's lens and shutter.
     lens: bool = false
+    /// Ribbons as thin as hair.
+    thin: bool = false
 }
 priv fn Uses.and(a: Uses, b: Uses) -> Uses {
-    Uses { flames: a.flames || b.flames, closes: a.closes || b.closes, shades: a.shades || b.shades, room: a.room || b.room, bounce: a.bounce || b.bounce, air: a.air || b.air, lens: a.lens || b.lens }
+    Uses { flames: a.flames || b.flames, closes: a.closes || b.closes, shades: a.shades || b.shades, room: a.room || b.room, bounce: a.bounce || b.bounce, air: a.air || b.air, lens: a.lens || b.lens, thin: a.thin || b.thin }
 }
 /// The shadow pictures of the lamps. Until there is a flame a dot stands in for them, for the groups need one.
 priv fn Painter.cube_pictures(mut p: Painter, u: Uses) {
@@ -498,6 +545,7 @@ priv fn shade_layer(u: Uses) -> u32 { if u.flames { 6 * MOST_CUBES.to_u32() + if
 priv fn Painter.let_groups_go(mut p: Painter) {
     for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS, SETTLE_GROUPS, KEPT_GROUPS, DEVELOP_GROUPS] { p.out.free(id + n) } }
     for id in [DEPTH_GROUP, COLORS_GROUP] { p.out.free(id) }
+    if p.uses.thin { for n in 0..2u32 { p.out.free(THIN_GROUPS + n) } }
     if p.uses.bounce { for id in [BOUNCE_GROUPS, BOUNCE_GROUPS + 1, CALM_GROUPS, CALM_GROUPS + 1, CALM_LAST] { p.out.free(id) } }
     if p.uses.air { for id in [DUST_GROUPS, DUST_GROUPS + 1, DUSTY_GROUP] { p.out.free(id) } }
     if p.uses.lens { for id in [FILM_GROUPS, FILM_GROUPS + 1, LENSED_GROUP, DEVELOP_LAST] { p.out.free(id) } }
@@ -506,6 +554,7 @@ priv fn Painter.let_groups_go(mut p: Painter) {
 /// by itself.
 priv fn Painter.let_uses_go(mut p: Painter) {
     p.out.free(BOUNCED)
+    p.out.free(COVERED)
     if p.uses.bounce { for id in [RAW, RAW + 1, CALMER] { p.out.free(id) } }
     if p.uses.air { p.out.free(DUSTS) }
 }
@@ -513,6 +562,8 @@ priv fn Painter.make_uses(mut p: Painter) {
     let use = render.SAMPLED | render.TARGET
     let (w, h) = (std.num.max(p.inner.0 / 2, 1), std.num.max(p.inner.1 / 2, 1))
     if p.uses.bounce { for id in [RAW, RAW + 1, CALMER, BOUNCED] { p.out.texture(id, w, h, 1, 1, .Rgba16Float, use) } } else { p.out.texture(BOUNCED, 1, 1, 1, 1, .Rgba16Float, use) }
+    let (all, high) = if p.uses.thin { p.inner } else { (1u32, 1u32) }
+    p.out.texture(COVERED, all, high, 1, 1, .Rgba8, use)
     if p.uses.air { p.out.texture(DUSTS, w, h, 1, 1, .Rgba16Float, use) }
 }
 priv fn Painter.let_lens_go(mut p: Painter) { if p.uses.lens { p.out.free(LENSED) } }
@@ -593,7 +644,7 @@ priv fn Painter.make_groups(mut p: Painter) {
     for n in 0..2u32 {
         // the picture before is in the other one
         let old = 1 - n
-        p.out.group(SETTLE_GROUPS + n, SETTLE_LAYOUT, [(.Texture, LIGHT), (.Texture, NORMALS), (.DepthTexture, DEPTH), (.Texture, KEPT + old), (.Sampler, SMOOTH)])
+        p.out.group(SETTLE_GROUPS + n, SETTLE_LAYOUT, [(.Texture, LIGHT), (.Texture, NORMALS), (.DepthTexture, DEPTH), (.Texture, KEPT + old), (.Sampler, SMOOTH), (.Texture, COVERED)])
         p.out.group(KEPT_GROUPS + n, ONE_LAYOUT, [(.Texture, KEPT + n), (.Sampler, SMOOTH)])
         p.out.group(DEVELOP_GROUPS + n, FINISH_LAYOUT, [(.Texture, KEPT + n), (.Texture, GLOW_VIEWS), (.Sampler, SMOOTH)])
         if p.uses.bounce {
@@ -621,8 +672,12 @@ fn Painter.seen_groups(mut p: Painter) {
         p.out.group(id + n, SEEN_LAYOUT, [(.Texture, shade), (.Sampler, SMOOTH), (.Texture, AROUND), (.Texture, BOUNCED), (.DepthArray, CUBES), (.CompareSampler, NEARER), (.Texture, KEPT + 1 - n), (.DepthTexture, DEPTH),
             (.TextureArray, p.laid.colors), (.TextureArray, p.laid.reliefs), (.Sampler, REPEAT)])
     } }
+    if p.uses.thin { for n in 0..2u32 {
+        p.out.group(THIN_GROUPS + n, SEEN_LAYOUT, [(.Texture, COVERED), (.Sampler, SMOOTH), (.Texture, AROUND), (.Texture, BOUNCED), (.DepthArray, CUBES), (.CompareSampler, NEARER), (.Texture, KEPT + 1 - n), (.DepthTexture, DEPTH),
+            (.TextureArray, p.laid.colors), (.TextureArray, p.laid.reliefs), (.Sampler, REPEAT)])
+    } }
 }
-fn Painter.free_seen_groups(mut p: Painter) { for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS] { p.out.free(id + n) } } }
+fn Painter.free_seen_groups(mut p: Painter) { for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS] { p.out.free(id + n) } ; if p.uses.thin { p.out.free(THIN_GROUPS + n) } } }
 
 /// Which meshes a shape is. Nothing: there is no such shape, or its file hasn't come yet.
 priv fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
@@ -644,6 +699,8 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
         let mesh = p.mesh(piece.corners.view_of(), piece.indices, piece.skin, piece.poses, piece.glass)
         p.models[n].push(mesh)
         p.glassy[mesh.to_u64()] = piece.glass
+        p.thin[mesh.to_u64()] = piece.thin
+        if piece.thin { p.prepare_thin() }
         if piece.count > 0 {
             let far = piece.high.minus(piece.low).length() * 0.5
             p.balls[mesh.to_u64()] = (piece.low.mix(piece.high, 0.5), if !piece.skin.is_empty() { far * 1.5 + 0.2 } else if piece.poses.is_empty() { far } else { far * 1.15 + 0.05 })
@@ -678,8 +735,10 @@ fn Painter.set_for(mut p: Painter, m: model.Model, material: u64, asker: u64, mu
     let wanted = pictures_of(m, material)
     for place in 0..4u64 {
         let .Some(i) = wanted[place] else { continue }
+        // a colour without relief is something painted or written, and is there to be read
+        let flat = place == 0 && wanted[1].is_none() && wanted[2].is_none()
         let way = if place == 1 { 1u64 } else if place == 2 { 2 } else { 0 }
-        if tickets[i * 3 + way] is .None { tickets[i * 3 + way] = .Some(p.ticket_for(m.images[i].bytes, way, asker)) }
+        if tickets[i * 3 + way] is .None { tickets[i * 3 + way] = .Some(p.ticket_for(m.images[i].bytes, way, asker, flat)) }
         let .Some(t) = tickets[i * 3 + way] else { continue }
         // one that another model brought may be on the card already
         if p.made[t] != 0 { shown[place] = p.made[t] } else { p.tickets[t].push((set, place)) }
@@ -689,7 +748,7 @@ fn Painter.set_for(mut p: Painter, m: model.Model, material: u64, asker: u64, mu
     set
 }
 /// The ticket of a picture with these bytes, read in this way (0 colour, 1 normals, 2 surface). A picture that is new becomes a job.
-priv fn Painter.ticket_for(mut p: Painter, bytes: [u8], way: u64, asker: u64) -> u64 {
+priv fn Painter.ticket_for(mut p: Painter, bytes: [u8], way: u64, asker: u64, flat: bool) -> u64 {
     let sum = std.hash.Xxh64.new(0)
     sum.update(bytes)
     let (mark, size) = (sum.finish(), bytes.len() * 3 + way)
@@ -700,7 +759,7 @@ priv fn Painter.ticket_for(mut p: Painter, bytes: [u8], way: u64, asker: u64) ->
     p.made.push(0)
     p.known.push((mark, size, ticket))
     let use_as: texture.Use = if way == 1 { .Normal } else if way == 2 { .Data } else { .Color }
-    p.jobs.push(texture.job(ticket.to_u32(), bytes, use_as, if p.level == 0 { 512 } else if p.level == 1 { 1024 } else { 2048 }))
+    p.jobs.push(texture.job(ticket.to_u32(), bytes, use_as, if p.level == 0 && flat { 1280 } else if p.level == 0 { 512 } else if p.level == 1 { 1024 } else { 2048 }))
     ticket
 }
 /// Whether a result is what it says: every size of the picture is there, and none is empty.
@@ -782,7 +841,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let darkens = film || level > 0
     p.ease = e
     let part = if picture.sharp > 0.0 { picture.sharp.clamp(0.4, 1.0) } else { e.scale }
-    let inner = p.light_size(part, width, height)
+    let inner = p.light_size(part, if picture.least.is_finite() { picture.least.clamp(0.4, 1.0) } else { 0.4 }, width, height)
     let aspect = width.to_f32() / height.to_f32()
     // nothing is kept of a picture from another place or moment: the game plays at most a tenth of a second between two
     let fresh = p.number == 0 || p.cut != picture.cut || c.at.minus(p.eye).length() > 2.0 || (picture.time - p.moment).abs() > 0.15
@@ -792,7 +851,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let lit = flames.view_of().find_index({ f => f > 0.0 }).is_some()
     let shades = shades_of(picture, c)
     let uses = p.uses.and(Uses { flames: lit, shades: !shades.is_empty(), closes: lit && picture.closeup.is_some() && e.closes > 0, room: picture.room.is_some(), bounce: picture.room.is_some() && e.rays > 0,
-        air: picture.air.thick > 0.0 && e.air > 0, lens: through })
+        air: picture.air.thick > 0.0 && e.air > 0, lens: through, thin: p.thin_ready })
     if uses != p.uses { p.take_on(uses) }
     let whole = width != p.wide || height != p.high
     if whole || inner != p.inner {
@@ -925,7 +984,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.matrix = c.matrix(aspect)
     p.number = number + 1
 
-    let (smoke, sparks) = p.sprites(picture)
+    let (smoke, sparks, fires) = p.sprites(picture)
+    if fires > 0 { p.prepare_fire() }
     others.send(mut p)
 
     // where the sun doesn't come
@@ -1006,7 +1066,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_pipeline(PIPELINES + FORM)
     if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
-    for d in draws { p.draw_seen(d, d.count, balls, eye, false) }
+    for d in draws { if !p.thin[d.mesh.to_u64()] { p.draw_seen(d, d.count, balls, eye, false) } }
     others.form(mut p)
     p.out.end_pass()
     if p.seen is .Some(o) {
@@ -1056,11 +1116,13 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(3, if darkens { SEEN_GROUPS + turn } else { OPEN_GROUPS + turn })
         p.out.vertices(1, THINGS, 0)
     }
-    for d in draws { p.draw_seen(d, d.count, balls, eye, true) }
+    for d in draws { if !p.thin[d.mesh.to_u64()] { p.draw_seen(d, d.count, balls, eye, true) } }
     others.light(mut p)
     // only where nothing else is
     p.out.use_pipeline(PIPELINES + SKY)
     p.out.draw(3, 1, 0, 0)
+    // hair and what else is thin lies over all that is behind it, the sky too
+    p.thin_ribbons(draws, balls, eye, turn)
 
     let waters = if picture.sea is .Some(s) { s.level < c.at.y } else { false }
     if waters {
@@ -1098,8 +1160,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.end_pass()
     }
     // what the air adds, and the smoke and the sparks over it, in one pass onto the light
-    if dusty || smoke + sparks > 0 {
-        p.out.pass(if smoke + sparks > 0 { 1 } else { 2 }, [render.ColorTarget { texture: LIGHT }], .None)
+    if dusty || smoke + sparks + fires > 0 {
+        p.out.pass(if smoke + sparks + fires > 0 { 1 } else { 2 }, [render.ColorTarget { texture: LIGHT }], .None)
         if dusty {
             p.out.use_pipeline(MORE + 100 + DUSTY)
             p.out.use_group(0, FRAME_GROUP)
@@ -1114,6 +1176,13 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             if smoke > 0 { p.out.use_pipeline(PIPELINES + SMOKE) ; p.out.draw(6, smoke, 0, 0) }
             if sparks > 0 { p.out.use_pipeline(PIPELINES + SPARK) ; p.out.draw(6, sparks, 0, smoke) }
         }
+        if fires > 0 {
+            p.out.use_pipeline(PIPELINES + FIRE)
+            p.out.use_group(0, FRAME_GROUP)
+            p.out.use_group(1, DEPTH_GROUP)
+            p.out.vertices(0, SPRITES, 0)
+            p.out.draw(6, fires, 0, smoke + sparks)
+        }
         p.out.end_pass()
     }
 
@@ -1125,7 +1194,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let bright = if through { LENSED_GROUP } else { KEPT_GROUPS + turn }
     if film { p.layer(VEIL, GLOW, [bright], black) } else { p.over(BRIGHT, GLOW, 0, bright, black) }
     for n in 1..glows { p.over(SHRINK, GLOW, n, GLOW_GROUPS + n - 1, black) }
-    for k in 1..glows { p.over(GROW, GLOW, glows - 1 - k, GLOW_GROUPS + glows - k, .None) }
+    for k in 1..glows { p.over(if film { GROW_LESS } else { GROW }, GLOW, glows - 1 - k, GLOW_GROUPS + glows - k, .None) }
 
     p.layer(DEVELOP, COLORS, [FRAME_GROUP, if through { DEVELOP_LAST } else { DEVELOP_GROUPS + turn }], black)
     p.layer(PRINT, 0, [FRAME_GROUP, COLORS_GROUP], black)
@@ -1421,6 +1490,34 @@ priv fn well_inside(b: Box3, x: kit.Vec3, y: kit.Vec3, z: kit.Vec3, v: [f32; 12]
     // the shader mixes two maps over a tenth, from 0.87 on
     wide < 0.865 && high < 0.865 && deep < 0.998
 }
+/// The ribbons that are thinner than a pixel, after all else that is solid (thin.wgsl). It ends the pass of the light and leaves
+/// a new one open that goes on with it.
+priv fn Painter.thin_ribbons(mut p: Painter, draws: [Draw], balls: [Ball], eye: Look, turn: u32) {
+    if draws.find_index({ d => p.thin[d.mesh.to_u64()] }) is .None && !p.hairy { return }
+    let empty: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 0.0])
+    // the first picture without any still clears what the last ones covered
+    p.hairy = draws.find_index({ d => p.thin[d.mesh.to_u64()] }) is .Some(_)
+    p.out.end_pass()
+    // how much of each pixel they cover, behind what is solid
+    p.out.pass(1, [render.ColorTarget { texture: COVERED, clear: empty }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
+    p.thin_draws(PIPELINES + THIN_COVER, draws, balls, eye, false)
+    p.out.end_pass()
+    // the nearest of them into the depth, with its way through the picture
+    p.out.pass(1, [render.ColorTarget { texture: NORMALS }], .Some(render.DepthTarget { texture: DEPTH }))
+    p.thin_draws(PIPELINES + THIN_FORM, draws, balls, eye, false)
+    p.out.end_pass()
+    // and the light of that one, over what is there
+    p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
+    p.out.use_group(1, p.light.group())
+    p.out.use_group(3, THIN_GROUPS + turn)
+    p.thin_draws(PIPELINES + THIN_LIGHT, draws, balls, eye, true)
+}
+priv fn Painter.thin_draws(mut p: Painter, pipeline: u32, draws: [Draw], balls: [Ball], eye: Look, surface: bool) {
+    p.out.use_pipeline(pipeline)
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.vertices(1, THINGS, 0)
+    for d in draws { if p.thin[d.mesh.to_u64()] { p.draw_seen(d, d.count, balls, eye, surface) } }
+}
 /// One step over a whole picture with one of the indoor shaders.
 priv fn Painter.layer(mut p: Painter, n: u32, to: u32, groups: [u32], clear: Option<[f32; 4]>) {
     p.out.pass(if n >= SETTLE && n <= PRINT { 3 } else { 2 }, [render.ColorTarget { texture: to, clear }], .None)
@@ -1434,31 +1531,34 @@ priv fn Painter.mesh_draw(mut p: Painter, mesh: u32, count: u32, first: u32) {
     p.out.indices(MESHES + mesh * 2 + 1, 0)
     p.out.draw_indexed(p.counts[mesh.to_u64()], count, 0, 0, first)
 }
-/// Hands over the sprites, smoke first and from far to near. How many of it there are, and how many that shine.
-priv fn Painter.sprites(mut p: Painter, picture: kit.Picture) -> (u32, u32) {
+/// Hands over the sprites, smoke first and from far to near, flames last. How many of it there are, how many that shine, how many flames.
+priv fn Painter.sprites(mut p: Painter, picture: kit.Picture) -> (u32, u32, u32) {
     let smoke: Vec<(f32, u64)> = []
     let sparks: Vec<u64> = []
+    let flames: Vec<u64> = []
     for i in 0..std.num.min(picture.sprites.len(), MOST_SPRITES) {
         let s = picture.sprites[i]
-        if !(s.at.is_finite() && s.tail.is_finite() && s.size.is_finite() && s.fade.is_finite() && s.bright.is_finite() && s.kind.is_finite()) {
+        if !(s.at.is_finite() && s.tail.is_finite() && s.size.is_finite() && s.fade.is_finite() && s.bright.is_finite() && s.kind.is_finite() && s.bed.is_finite() && s.wild.is_finite()) {
             p.says("Sprite number $i of the picture has a place, size, brightness or fade that is infinite or none at all (NaN). Something was divided by 0.")
             continue
         }
         if !(s.fade > 0.0 && s.size > 0.0) { continue }
-        if s.look == .Smoke { smoke.push((s.at.minus(picture.camera.at).dot(picture.camera.ahead), i)) } else { sparks.push(i) }
+        if s.look == .Smoke { smoke.push((s.at.minus(picture.camera.at).dot(picture.camera.ahead), i)) } else if s.look == .Fire { flames.push(i) } else { sparks.push(i) }
     }
     smoke.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
-    let b = std.bytes.Bytes.with_capacity((smoke.len() + sparks.len()) * SPRITE_BYTES.to_u64())
-    let (thick, bright) = (0u32, 0u32)
+    let b = std.bytes.Bytes.with_capacity((smoke.len() + sparks.len() + flames.len()) * SPRITE_BYTES.to_u64())
+    let (thick, bright, burning) = (0u32, 0u32, 0u32)
     for (_, i) in smoke { if sprite_bytes(mut b, picture.sprites[i], picture.camera.at) { thick += 1 } }
     for i in sparks { if sprite_bytes(mut b, picture.sprites[i], picture.camera.at) { bright += 1 } }
-    if thick + bright > p.sprite_room {
+    for i in flames { if sprite_bytes(mut b, picture.sprites[i], picture.camera.at) { burning += 1 } }
+    let all = thick + bright + burning
+    if all > p.sprite_room {
         if p.sprite_room > 0 { p.out.free(SPRITES) }
-        p.sprite_room = std.num.max((thick + bright) * 3 / 2, 256)
+        p.sprite_room = std.num.max(all * 3 / 2, 256)
         p.out.buffer(SPRITES, (p.sprite_room * SPRITE_BYTES).to_u64(), render.VERTEX)
     }
-    if thick + bright > 0 { p.out.write_buffer(SPRITES, 0, b.view_of()) }
-    (thick, bright)
+    if all > 0 { p.out.write_buffer(SPRITES, 0, b.view_of()) }
+    (thick, bright, burning)
 }
 /// One step over a whole picture. Without `clear` it adds to what is there.
 priv fn Painter.over(mut p: Painter, pipeline: u32, to: u32, mip: u32, from: u32, clear: Option<[f32; 4]>) {
@@ -1519,11 +1619,11 @@ fn reach_of(p: kit.Picture, more: [(kit.Vec3, f32)]) -> f32 {
     while near < wanted && near < 60.0 { near = near * 2.0 }
     near
 }
-/// Place and size, where it was, its light, its look: as sprite.wgsl reads them.
+/// Place and size, where it was, its light, its look: as sprite.wgsl and fire.wgsl read them.
 fn sprite_bytes(mut b: std.bytes.Bytes, s: kit.Sprite, eye: kit.Vec3) -> bool {
     let (at, tail, light) = (s.at.minus(eye), s.tail.minus(eye), s.color.light().times(s.bright.clamp(0.0, 1000.0)))
-    put(mut b, [at.x, at.y, at.z, s.size, tail.x, tail.y, tail.z, 0.0, light.x, light.y, light.z, 0.0,
-        match s.look { .Spark => 0.0, .Smoke => 1.0, .Dust => 2.0 }, s.fade.clamp(0.0, 1.0), s.kind.clamp(0.0, 1.0), s.size])
+    put(mut b, [at.x, at.y, at.z, s.size, tail.x, tail.y, tail.z, s.wild.clamp(0.0, 1.0), light.x, light.y, light.z, s.bed.x,
+        match s.look { .Spark => 0.0, .Smoke => 1.0, .Dust => 2.0, .Fire => 3.0 }, s.fade.clamp(0.0, 1.0), s.kind.clamp(0.0, 1.0), if s.look == .Fire { s.bed.z } else { s.size }])
 }
 /// The struct `Frame` of the shaders.
 /// `side`: not for the camera but for one side of the mirror in the room.

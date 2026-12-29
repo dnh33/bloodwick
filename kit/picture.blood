@@ -272,6 +272,9 @@ pub struct Picture {
     pub effort: u32 = 9
     /// Share of the screen's size that the light is worked out in, 0.5 to 1. 0: as the effort says.
     pub sharp: f32 = 0.0
+    /// While the computer can't keep up the light gets smaller, down to this share. Where faces are to be read across a room 0.7 is
+    /// the least that keeps their eyes and brows.
+    pub least: f32 = 0.4
     /// Another moment or place: nothing of the picture before is kept.
     pub cut: u32 = 0
 }

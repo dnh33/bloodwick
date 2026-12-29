@@ -80,3 +80,14 @@ test "a ring closes, and faces the way it is turned" {
     assert p.sprites.len() == 48 && p.sprites[47].at.far_from(p.sprites[0].tail) < 0.001
     for s in p.sprites { assert near(s.at.far_from(vec3(1.0, 2.0, 3.0)), 3.0) && near(s.at.x, 1.0) }
 }
+
+test "a fire stands on its foot, leans where it is drawn, and is gone when it is out" {
+    let p = Picture.new()
+    p.fire(1, "hearth", vec3(1.0, 0.0, 2.0), Fire { wide: 0.6, deep: 0.2, high: 0.5, leans: vec3(0.1, 0.0, 0.0) })
+    p.fire(1, "out", Vec3 {}, Fire { strength: 0.0 })
+    assert p.sprites.len() == 1
+    let s = p.sprites[0]
+    assert s.look == .Fire && near3(s.at, vec3(1.0, 0.0, 2.0)) && near3(s.tail, vec3(1.1, 0.5, 2.0)) && near3(s.bed, vec3(0.2, 0.0, 0.0))
+    p.fire(1, "candle", Vec3 {}, Fire { wide: 0.01, deep: 0.01, high: 0.04, wild: 0.0 })
+    assert near3(p.sprites[1].bed, Vec3 {}) && p.sprites[1].kind != s.kind
+}
