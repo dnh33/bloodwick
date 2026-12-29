@@ -205,6 +205,21 @@ export class Player {
   }
 }
 
+/** Which `see` never becomes a picture as it stands, because a later `set` comes into the same one: its line, and that of the `set`. */
+export function overtaken(orders) {
+  const out = new Map();
+  let waiting = [];
+  const lost = () => { for (const [line, by] of waiting) if (by) out.set(line, by); };
+  for (const o of orders) {
+    if (o.kind === 'expect' || (o.kind === 'see' && o.at !== undefined)) continue;
+    if (o.kind === 'set') { waiting = waiting.map(([line, by]) => [line, by || o.line]); continue; }
+    if (o.kind === 'see') { lost(); waiting = waiting.filter(([, by]) => !by); waiting.push([o.line, 0]); continue; }
+    waiting = [];      // a step is taken: what was set before it is in the next picture only
+  }
+  lost();
+  return out;
+}
+
 /** How many steps a play has, if every `until` takes its whole time. */
 export const longest = (play) => play.orders.reduce((n, o) => n + (o.kind === 'expect' || o.kind === 'set' || o.kind === 'see' ? 0 : o.kind === 'tap' ? 2 : o.steps), 0);
 

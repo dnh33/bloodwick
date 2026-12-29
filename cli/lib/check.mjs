@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Instance, STEPS, readAbout } from '../web/game.js';
-import { LEVELS } from '../web/play.js';
+import { LEVELS, overtaken } from '../web/play.js';
 import { asideState, setAside, unjudged } from './aside.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
@@ -136,13 +136,17 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
     const plans = opened && checkpoints ? await checkpoints.catch(() => []) : [];
     for (const { play, sees, steps: playedSteps } of plans) {
       if (!sees?.length) continue;
-      const byStep = new Map();
+      const byStep = new Map(), over = overtaken(play.orders);
       for (const s of sees) {
         if (s.at && s.step > playedSteps) {
           checkpointHints.push({ where: `${play.name}:${s.line}`, what: `see at step ${s.step} is past the end of the play (${playedSteps} steps)`, fix: 'Move the checkpoint earlier, or let the play run longer.' });
           continue;
         }
-        // of two at one step the last counts, for between them something may be set
+        if (over.has(s.line)) {
+          checkpointHints.push({ where: `${play.name}:${s.line}`, what: `see${s.label ? ` ${s.label}` : ''} was not looked at: line ${over.get(s.line)} sets something in the same moment, and a moment is drawn once`, fix: `Write \`wait 1\` before line ${over.get(s.line)}.` });
+          continue;
+        }
+        // of two at one step the last counts: nothing is set between them, so it is the same picture
         if (!s.at || !byStep.has(s.step)) byStep.set(s.step, s);
       }
       const points = [...byStep.values()].sort((a, b) => a.step - b.step);

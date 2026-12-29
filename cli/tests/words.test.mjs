@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { fromBlood } from '../lib/project.mjs';
 import { webm } from '../lib/webm.mjs';
 import { Game, readAbout, readNumbers } from '../web/game.js';
-import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
+import { Player, longest, overtaken, readPlay, steps, writePlay } from '../web/play.js';
 import { readWords } from '../web/words.js';
 
 /** A game in JavaScript: x goes right while `right` is held, and it has won at 5. */
@@ -53,6 +53,13 @@ test('a play: see checkpoints take zero steps and record exact reached steps', (
   assert.deepEqual(failed.p.sees, [], 'see after a failed until is not reached');
   const bad = readPlay('see at\nsee at nope\nsee two words\nsee at 10 two words\nsee bad/label\n');
   assert.deepEqual(bad.wrong.map((w) => w.line), [1, 2, 3, 4, 5]);
+});
+
+test('a play: a look that a later value of the same moment comes into is known', () => {
+  const lines = (text) => [...overtaken(readPlay(text).orders)];
+  assert.deepEqual(lines('wait 5\nset a 1\nsee first\nset a 4\nexpect x = 0\nsee second\nwait 1\n'), [[3, 4]]);
+  assert.deepEqual(lines('wait 2\nsee end\nset a 6\nset a 7\n'), [[2, 3]], 'what is set at the end comes into the last picture');
+  assert.deepEqual(lines('see one\nsee two\nwait 1\nsee three\nset a 1\nwait 1\nsee four\n'), [], 'the same picture twice, and one that is drawn before the next value');
 });
 
 test('a play: each line that can\'t be read says its number and what to write', () => {
