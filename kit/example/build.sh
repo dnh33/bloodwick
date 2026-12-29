@@ -28,6 +28,7 @@ cp -r kit/plain packages/render packages/model packages/texture packages/sun pac
 cp package.lock "$to/"
 # without its own example and sample file
 mkdir "$to/engine/figure" && cp figure/*.blood "$to/engine/figure/"
+mkdir "$to/engine/echo" && cp echo/*.blood "$to/engine/echo/"
 rm "$to"/engine/*/*_tests.blood
 cat >"$to/workspace.blood" <<'W'
 Workspace {
