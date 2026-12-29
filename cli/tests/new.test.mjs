@@ -181,7 +181,7 @@ test('the real engine: every file that a new game\'s docs name is there', () => 
     const text = fs.readFileSync(path.join(game, d), 'utf8');
     // What stands in `code` or behind a [link](...), has a / in it, and ends like a file or a folder.
     for (const [, code, link] of text.matchAll(/`([^`\n]+)`|\]\(([^)\s]+)\)/g)) for (const word of (link ?? code).split(/[\s,()'"]+/)) {
-      if (!word.includes('/') || !/(\.(blood|md|mjs|js|sh|play|json|wgsl)|\/)(#.*)?$/.test(word) || /[*<>$|]|^https?:|^\/\/|NAME|FILE|^\.orc\/|^assets\/(page\/.*|light\/)?$/.test(word)) continue;      // the last are of the game alone, if it has them
+      if (!word.includes('/') || !/(\.(blood|md|mjs|js|sh|play|json|wgsl)|\/)(#.*)?$/.test(word) || /[*<>$|]|^https?:|^\/\/|NAME|FILE|^\.orc\/|^models\/$|^assets\/(page\/.*|light\/)?$/.test(word)) continue;      // the last are of the game alone, if it has them
       const file = word.replace(/#.*$/, '');
       if (![path.dirname(path.join(game, d)), game, path.join(game, 'engine')].some((b) => fs.existsSync(path.join(b, file)))) missing.push(`${d}: ${word}`);
     }

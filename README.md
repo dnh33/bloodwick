@@ -144,7 +144,11 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | Figures | Joints and movements stand in the same script, for beings of stone, clay or metal |
 | Shut in | A script gets no files, no network and no other programs |
 
-[docs/models.md](docs/models.md) has a whole lantern and a figure to begin from.
+<p align="center">
+  <img src="docs/readme/made.webp" width="640" alt="Night. A weathered stone cross with moss on its foot and an iron band, lit by an iron lantern with a red candle that stands before it">
+</p>
+
+The cross and the lantern are two scripts of about 40 and 25 lines, drawn by this engine: [wayside-cross.py](docs/examples/wayside-cross.py), and the lantern in [docs/models.md](docs/models.md). The guide has a figure that moves, too. Making one takes from half a minute to two without a graphics card. Faces and hands of people still want a sculptor's program.
 
 **Loading and speed**
 
