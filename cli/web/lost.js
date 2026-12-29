@@ -19,4 +19,5 @@ globalThis.orcLost = async () => {
   stopped.hidden = false;
   button.focus();
 };
-addEventListener('error', (e) => { if (e.target?.tagName === 'SCRIPT' && !new URLSearchParams(location.search).has('tool')) orcLost(); }, true);
+// Only for the page's own two: a script that a host or the game added, such as one that counts visitors, may be blocked and nobody misses it.
+addEventListener('error', (e) => { if (['main.js', 'unpack.js'].some((name) => e.target?.src === new URL(name, document.baseURI).href) && !new URLSearchParams(location.search).has('tool')) orcLost(); }, true);
