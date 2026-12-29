@@ -29,6 +29,7 @@ priv fn odd_thing(t: Thing) -> str {
     if !whole3(t.at) { return "stands at ${say(t.at)}" }
     if !whole3(t.size) { return "has the size ${say(t.size)}" }
     if !(whole(t.turn.x) && whole(t.turn.y) && whole(t.turn.z) && whole(t.turn.w)) { return "has a turn of (${t.turn.x}, ${t.turn.y}, ${t.turn.z}, ${t.turn.w})" }
+    if !whole(t.frost) { return "has a frost of ${t.frost}" }
     if !(whole(t.glow) && whole(t.rough) && whole(t.metal)) { return "has a glow of ${t.glow}, rough ${t.rough} and metal ${t.metal}" }
     ""
 }

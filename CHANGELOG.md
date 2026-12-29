@@ -21,13 +21,15 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Shape` has a new value, `Liquid`. Only a `match` on a `Shape` that names them all needs an arm for it.
 - `kit.Shape` has a new value, `Ground`. Only a `match` on a `Shape` that names them all needs an arm for it.
 - `kit.Picture` has a new field, `shades`. Only a game that writes `kit.Picture { .. }` out itself has to add `shades: []`.
-- `kit.Picture` has a new field, `tells`, and `kit.Thing` has `own`. Only a game that writes `kit.Picture { .. }` out itself has to add `tells: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]`.
+- `kit.Picture` has a new field, `tells`, and `kit.Thing` has `own` and `frost`. Only a game that writes `kit.Picture { .. }` out itself has to add `tells: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]`.
 - The page now uses the P key: it shows and hides how fast the game runs. A game that asks for `KeyP` gets both, so give its action another key.
 - A page gave every visitor the seed 1. Now each visit gets a seed of its own, so `start` is told another `seed` each time. `?seed=`, `orc see`, `orc play` and written plays are as before. A game that wants the same start for everyone uses a fixed number there instead of `seed`, in `fn start`.
 - A page without `?level=` drew on `medium`. Now it draws on `high`, with more lamps and finer surfaces and more work for the graphics card, and `start` is told level 2, not 1. `?level=medium` gives what it was; the size of the light still follows the speed.
 
 ### New
 
+- A `kit.ground` keeps a second number for each corner, by `mark`, `mark_at`, `set_mark` and `fade`: how trodden or how wet it is. A surface of the game's own finds it as `o.mark`.
+- `frost: 0.6` on a `kit.Thing` lets ice crystals grow over glass, metal or anything else, from the first stars to white all over (`kit/README.md`, "Frost"). A game that uses it nowhere pays nothing.
 - Ground that keeps what happens to it: `kit.ground`, `press`, `raise`, `change`, `fill`, and `p.ground` draws it. Up to 512 by 512 heights stay on the graphics card, and only rows that changed are sent again (`kit/README.md`, "Ground that keeps what happens to it"; `docs/examples/tracks.blood`).
 - A lamp can shine in a cone, as a torch or a headlamp does: `aim`, `cone` and `soft` on `kit.Lamp`. With shadows, in smoky air and in a figure's hand, too (`kit/README.md`, "A torch or a headlamp"). Without `aim` a lamp is as before.
 - A surface of the game's own, in WGSL: `fn surface() -> str` beside `meshes`, and `own: .Some(0)` on the things that have it. It knows the place in the world, the way to the eye and the sun, the size of a pixel and eight numbers from the game (`p.tells`), and changes colour, roughness, metal, relief, glow and soft light (`kit/README.md`, "A surface of your own"; `docs/examples/own-surface.blood`). Games without it have the same shaders as before.

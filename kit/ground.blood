@@ -21,6 +21,10 @@ pub struct Ground {
     pub along: u32
     /// Row after row.
     priv heights: Vec<f32>
+    /// The second number of each corner, as `heights`. Empty until the first `mark`.
+    priv marks: Vec<f32> = []
+    /// The row that `fade` goes on with.
+    priv next_mark: u32 = 0
     /// The row that `fill` goes on with.
     priv next: u32 = 0
 }
@@ -124,5 +128,39 @@ pub fn Ground.up(g: Ground, x: f32, z: f32) -> Vec3 {
     let (gx, gz) = g.gaps()
     vec3((g.height(x - gx, z) - g.height(x + gx, z)) / (2.0 * gx), 1.0, (g.height(x, z - gz) - g.height(x, z + gz)) / (2.0 * gz)).unit_or(UP)
 }
+/// A second number for each corner, 0 at first, that no height shows: how trodden it is, how wet, how burnt. A surface of the game's own finds it as
+/// `o.mark` (`fn surface`), smooth from corner to corner. As `change`: `f` is told what it was and how much of the touch reaches it, and says
+/// the new one. The first call makes room for these numbers, and a ground without any costs nothing for them.
+///
+///     g.snow.mark(foot.x, foot.z, 0.2) { (was: f32, much: f32) -> f32 => was.max(much) }
+pub fn Ground.mark(mut g: Ground, x: f32, z: f32, radius: f32, f: fn(f32, f32) -> f32) {
+    if !(x.is_finite() && z.is_finite() && radius.is_finite()) { return }
+    let (gx, gz) = g.gaps()
+    let r = radius.max(gx.max(gz) * 2.0)
+    let (a, b, c, d) = g.under(x, z, r)
+    for row in c..d { for column in a..b {
+        let k = g.felt_at(column, row, x, z, r)
+        if k > 0.0 { g.set_mark(column, row, f(g.mark_at(column, row), k)) }
+    } }
+}
+/// This number of one corner; 0 where there is none.
+pub fn Ground.mark_at(g: Ground, column: u32, row: u32) -> f32 { if column < g.across && row < g.along && !g.marks.is_empty() { g.marks[row.to_u64() * g.across.to_u64() + column.to_u64()] } else { 0.0 } }
+/// Gives one corner this number. What is no number is left out.
+pub fn Ground.set_mark(mut g: Ground, column: u32, row: u32, much: f32) {
+    if column >= g.across || row >= g.along || !much.is_finite() { return }
+    if g.marks.is_empty() { g.marks = Vec.filled(g.heights.len(), 0.0f32) }
+    g.marks[row.to_u64() * g.across.to_u64() + column.to_u64()] = much
+}
+/// Brings the marks back towards 0, each by at most `by`, so many rows in one call, as `fill` does with the heights.
+pub fn Ground.fade(mut g: Ground, by: f32, rows: u32) {
+    if g.marks.is_empty() || !(by > 0.0) { return }
+    let n = g.across.to_u64()
+    for _ in 0..std.num.min(rows, g.along) {
+        if g.next_mark >= g.along { g.next_mark = 0 }
+        let from = g.next_mark.to_u64() * n
+        for i in from..from + n { let m = g.marks[i] ; if m != 0.0 { g.marks[i] = if m.abs() <= by { 0.0 } else if m > 0.0 { m - by } else { m + by } } }
+        g.next_mark += 1
+    }
+}
 /// What `p.ground` puts into the picture.
-pub fn Ground.seen(g: Ground) -> Skin { Skin { wide: g.wide, deep: g.deep, across: g.across, along: g.along, heights: g.heights.clone() } }
+pub fn Ground.seen(g: Ground) -> Skin { Skin { wide: g.wide, deep: g.deep, across: g.across, along: g.along, heights: g.heights.clone(), marks: g.marks.clone() } }

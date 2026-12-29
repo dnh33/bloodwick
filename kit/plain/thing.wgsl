@@ -49,6 +49,7 @@ struct Point {
   // for a ribbon as thin as hair (thin.wgsl): from its middle in pixels, and half its width
   @location(12) @interpolate(linear) across: vec2f,
   @location(13) half_: f32,
+  // MORE OF A POINT
 }
 
 // True in the copy of this shader that lights the thin ribbons. There `sky_seen` holds how much they cover, not the sky.
@@ -115,11 +116,12 @@ const EYE = 19u;
   // a corner without pictures may say what it is made of where its place in them would stand
   // surface.w: what it is made of, 0 to 31, and 32 more when no shadow falls on it; above that its clear layer,
   // how much and how rough, 0 to 15 (thing_bytes in plain.blood). surface.z: its kind, its number from 0 to 1023, and which of the game's own
-  // surfaces it has, one more than its number; that goes on top of what stands above the stuff
+  // surfaces it has, one more than its number, 0 to 15, and above that its frost, 0 to 255; these two go on top of what stands above the stuff
   out.kind = vec4u(u32(surface.z) & 3u, max(max(u32(surface.w) & 31u, u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), (u32(surface.z) >> 2u) & 1023u, (u32(surface.w) >> 5u) | ((u32(surface.z) >> 12u) << 10u));
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
+  // MORE OF A CORNER
   return out;
 }
 
@@ -642,6 +644,9 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // the way out of the triangle itself, or the bent edges would shade themselves
   let shade = max(sun_shadow(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w & 1u));
   var shine_of_its_own = p.glow * shine.rgb;
+  // how much ice covers it here
+  var ice = 0.0;
+  // FROST
   // OWN
   var whole = vec3f(1.0);
   if (FINER && frame.finer.y > 0.5 && p.kind.y != EYE) {
@@ -654,7 +659,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
-    let tint = clamp(-p.surface.y * paint.a, 0.0, 1.0);
+    let tint = max(clamp(-p.surface.y * paint.a, 0.0, 1.0), ice * 0.94);
     s.metallic = 0.0;
     s.occlusion = 1.0;
     let painted = lit(s, into, even, view, p.place, shade);
@@ -665,7 +670,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     let bare = mirror * glassy;
     let flat_on = (0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0)) * glassy;
     let cover = max(tint + (1.0 - tint) * flat_on, 1e-4);
-    return vec4f(min(in_haze((mix(bare, max(painted - mirror * (1.0 - glassy), vec3f(0.0)), 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
+    return vec4f(min(in_haze((mix(bare, max(painted - mirror * (1.0 - glassy), vec3f(0.0)), mix(0.35, 1.0, ice)) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
   }
   // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
   var c = lit(s, into, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35));

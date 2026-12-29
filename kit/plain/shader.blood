@@ -71,10 +71,16 @@ struct Bent { place: vec3f, normal: vec3f }
 // along x. Four heights lie in each vec4.
 const GROUND: u32 = 15u;
 fn height_of(first: u32, i: u32) -> f32 { return poses[first + (i >> 2u)][i & 3u]; }
+// The second number of a corner of ground, behind all the heights; 0 for ground without any and for all else.
+fn mark_of(v: u32, how: vec4f) -> f32 {
+  let y = u32(how.y);
+  if ((u32(how.z) & 15u) != GROUND || (y >> 20u) == 0u) { return 0.0; }
+  return height_of(u32(how.x), (y & 1023u) * ((y >> 10u) & 1023u) + v);
+}
 fn on_ground(v: u32, corner: vec3f, how: vec4f) -> Bent {
   let first = u32(how.x);
   let across = u32(how.y) & 1023u;
-  let along = u32(how.y) >> 10u;
+  let along = (u32(how.y) >> 10u) & 1023u;
   let x = v % across;
   let z = v / across;
   let a = max(x, 1u) - 1u; let b = min(x + 1u, across - 1u);
@@ -1360,6 +1366,82 @@ fn in_cone(lamp: u32, away: vec3f) -> f32 {
 }
 "#
 
+pub const FROST_WGSL: str = r#"// Ice crystals on a pane or on cold metal: stars that grow from many places, each its own way, until they meet. Worked out from numbers, in
+// metres, so nothing repeats. Only in the shaders for things with `frost` (with_frost in plain.blood). After a change:
+// node kit/plain/make-shader.mjs
+
+// How much of a line is on a spot this far from its middle, when a spot is so wide: it gets paler and never thinner than that.
+fn hairline(off: f32, wide: f32, spot: f32) -> f32 {
+  let w = max(wide, spot);
+  return (1.0 - smoothstep(0.35 * w, w, off)) * wide / w;
+}
+// 1 on whole numbers, 0 halfway between them.
+fn ridges(v: f32) -> f32 { return abs(fract(v) - 0.5) * 2.0; }
+// The stars that grow in squares this wide. `much`: how far the ice has come here.
+fn stars(at: vec2f, wide: f32, much: f32, seed: i32, spot: f32) -> f32 {
+  let c = vec2i(floor(at / wide));
+  let gap = wide * 0.11;
+  let small = wide * 0.034;
+  // finer than a pixel is no pattern but one even grey
+  let see = clamp(1.0 - spot / (vec2f(gap, small) * 0.35), vec2f(0.0), vec2f(1.0));
+  var nearest = 9.0;
+  var ice = 0.0;
+  for (var i = 0; i < 9; i++) {
+    let n = vec3i(c + vec2i(i % 3 - 1, i / 3 - 1), seed);
+    let to = at - (vec2f(n.xy) + vec2f(chance(n), chance(n + vec3i(911, 0, 0)))) * wide;
+    let late = chance(n + vec3i(0, 0, 4096));
+    let far = length(to);
+    // six arms: the way there, folded into half of one of them
+    var turn = (atan2(to.y, to.x + 1e-7) - chance(n + vec3i(0, 577, 0)) * 6.2831853) / 1.0471976;
+    turn = abs(turn - round(turn)) * 1.0471976;
+    let on = far * vec2f(cos(turn), sin(turn));
+    // barbs that leave the arm at 60 degrees, and barbs on these
+    let barb = ridges((on.x - on.y * 0.577) / gap + late);
+    let hook = ridges((on.y * 1.155 + barb * gap * 0.4) / small);
+    let high = max(0.5 + (barb - 0.5) * 0.75 * see.x + (hook - 0.5) * 0.45 * see.y, hairline(on.y, wide * 0.012, spot));
+    // those that began first have come furthest, and push their barbs into the others
+    let first = far / wide - 0.16 * high + 0.25 * late;
+    if (first < nearest) {
+      nearest = first;
+      // furthest along its arms, so that it is a star from afar too
+      let reach = wide * 1.25 * clamp(much * 1.45 - late * 0.45, 0.0, 1.0);
+      ice = smoothstep(0.0, 0.35 * wide, reach * (0.68 + 0.6 * high) - on.x - on.y * 0.8) * (0.18 + 0.82 * high) * (0.72 + 0.28 * chance(n + vec3i(77, 0, 0)));
+    }
+  }
+  return ice;
+}
+struct Frost { cover: f32, high: f32 }
+// `much`: 0 none, 1 all of it white. `side`: the way the surface looks, along the thing's own sides. `spot`: metres that a pixel covers.
+fn frost_on(within: vec3f, side: vec3f, number: u32, much: f32, spot: f32) -> Frost {
+  // laid on from the side that it looks to most
+  let s = abs(side);
+  var at = within.xy;
+  var plane = 0;
+  if (s.x > s.y && s.x > s.z) { at = within.zy; plane = 1; } else if (s.y > s.z) { at = within.xz; plane = 2; }
+  let shift = f32(number) * 7.31;
+  let seed = plane * 64 + i32(number) * 256;
+  // bent a little, for nothing grows quite straight
+  let wander = vec2f(cloudy(vec3f(at * 7.0, shift)), cloudy(vec3f(at * 7.0, shift + 40.0))) - 0.5;
+  let shiver = vec2f(cloudy(vec3f(at * 45.0, shift + 60.0)), cloudy(vec3f(at * 45.0, shift + 80.0))) - 0.5;
+  let here = at + wander * 0.03 + shiver * 0.004;
+  // some places are colder: there it is further along
+  let warm = cloudy(vec3f(at * 2.6, shift + 11.0)) * 0.65 + cloudy(vec3f(at * 7.0, shift + 23.0)) * 0.35;
+  let come = clamp(0.16 + much * 0.84 - 0.42 * warm * (1.0 - much), 0.0, 1.0) * clamp(much * 20.0, 0.0, 1.0);
+  // big ones, and small ones in what they leave open; on the lowest level the big ones have to do
+  var lines = stars(here, 0.11, come, seed, spot);
+  var grain = 0.5;
+  if (FINER) {
+    let little = stars(here + vec2f(3.3, 1.7), 0.045, clamp(come * 1.1 - 0.1, 0.0, 1.0), seed + 32, spot);
+    lines = 1.0 - (1.0 - lines) * (1.0 - little * 0.45);
+    grain = mix(cloudy(vec3f(at * 900.0, shift)), 0.5, smoothstep(0.0003, 0.0012, spot));
+  }
+  // in the end a white crust lies over all of it
+  let crust = smoothstep(0.35, 1.05, come) * 0.72 * (0.7 + 0.6 * grain);
+  let cover = clamp(1.0 - (1.0 - lines) * (1.0 - crust), 0.0, 1.0);
+  return Frost(cover, (lines * 0.0006 + crust * grain * 0.0003) * (1.0 - smoothstep(0.0005, 0.003, spot)));
+}
+"#
+
 pub const GROW_WGSL: str = r#"// Glow: twice the size again, softly, added to the next bigger one. With a film each wider one counts a little
 // less (the painter sets `LEFT`), so that the glow stays close to the light and is no veil over the picture. After a change: node kit/plain/make-shader.mjs
 
@@ -1670,6 +1752,8 @@ struct Own {
   // Seconds of the game, and the eight numbers of `Picture.tells`.
   time: f32,
   tells: array<vec4f, 2>,
+  // On ground that keeps what happens to it: the number that the game's `mark` left here, between corners in between. Elsewhere 0.
+  mark: f32,
   // --- What it may change. It begins as the thing's stuff, pictures and colour made it.
   color: vec3f,
   // 0 a mirror, 1 chalk; 1 for bare metal
@@ -2817,6 +2901,7 @@ struct Point {
   // for a ribbon as thin as hair (thin.wgsl): from its middle in pixels, and half its width
   @location(12) @interpolate(linear) across: vec2f,
   @location(13) half_: f32,
+  // MORE OF A POINT
 }
 
 // True in the copy of this shader that lights the thin ribbons. There `sky_seen` holds how much they cover, not the sky.
@@ -2883,11 +2968,12 @@ const EYE = 19u;
   // a corner without pictures may say what it is made of where its place in them would stand
   // surface.w: what it is made of, 0 to 31, and 32 more when no shadow falls on it; above that its clear layer,
   // how much and how rough, 0 to 15 (thing_bytes in plain.blood). surface.z: its kind, its number from 0 to 1023, and which of the game's own
-  // surfaces it has, one more than its number; that goes on top of what stands above the stuff
+  // surfaces it has, one more than its number, 0 to 15, and above that its frost, 0 to 255; these two go on top of what stands above the stuff
   out.kind = vec4u(u32(surface.z) & 3u, max(max(u32(surface.w) & 31u, u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), (u32(surface.z) >> 2u) & 1023u, (u32(surface.w) >> 5u) | ((u32(surface.z) >> 12u) << 10u));
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
+  // MORE OF A CORNER
   return out;
 }
 
@@ -3410,6 +3496,9 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // the way out of the triangle itself, or the bent edges would shade themselves
   let shade = max(sun_shadow(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w & 1u));
   var shine_of_its_own = p.glow * shine.rgb;
+  // how much ice covers it here
+  var ice = 0.0;
+  // FROST
   // OWN
   var whole = vec3f(1.0);
   if (FINER && frame.finer.y > 0.5 && p.kind.y != EYE) {
@@ -3422,7 +3511,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
-    let tint = clamp(-p.surface.y * paint.a, 0.0, 1.0);
+    let tint = max(clamp(-p.surface.y * paint.a, 0.0, 1.0), ice * 0.94);
     s.metallic = 0.0;
     s.occlusion = 1.0;
     let painted = lit(s, into, even, view, p.place, shade);
@@ -3433,7 +3522,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     let bare = mirror * glassy;
     let flat_on = (0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0)) * glassy;
     let cover = max(tint + (1.0 - tint) * flat_on, 1e-4);
-    return vec4f(min(in_haze((mix(bare, max(painted - mirror * (1.0 - glassy), vec3f(0.0)), 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
+    return vec4f(min(in_haze((mix(bare, max(painted - mirror * (1.0 - glassy), vec3f(0.0)), mix(0.35, 1.0, ice)) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
   }
   // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
   var c = lit(s, into, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
