@@ -1679,3 +1679,52 @@ test "a game's own text goes in front of nothing but itself, and a text without 
     p.own_surface("fn other() {}")
     assert p.skin.is_empty() && p.wrong.contains("without `fn surface")
 }
+priv fn a_covering(color: str, metres: f32) -> kit.Covering { kit.Covering { color: color.clone(), metres } }
+test "a game's surface pictures: each file once, and what can't be is told" {
+    let oak = kit.Covering { color: "oak.png", relief: "even.png", surface: "oak_s.png", metres: 0.5, grain: true }
+    let tiles = kit.Covering { color: "tiles.png", relief: "even.png" }
+    assert covering_files([oak.clone(), tiles.clone(), oak.clone()]) == ["oak.png", "even.png", "oak_s.png", "tiles.png"]
+    let p = Painter.new(1)
+    p.covers([oak, tiles])
+    assert p.wrong.is_empty()
+    // told to the shader: how often a metre, and which way the grain runs
+    let f = p.laid_floats(false)
+    assert f[3] == -2.0 && f[7] == 1.0 && f[11] == 0.0 && f[0] == 0.0
+    for metres in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY] {
+        let q = Painter.new(1)
+        q.covers([a_covering("a.png", metres)])
+        assert q.wrong.contains("a.png") && q.coverings[0].metres == 1.0
+    }
+    let q = Painter.new(1)
+    q.covers([a_covering("a.png", 1.0) for _ in 0..17])
+    assert q.wrong.contains("16 is the most") && q.coverings.len() == 16
+}
+test "things with a surface picture are drawn by themselves, with their pictures, and all others as before" {
+    let q = a_picture()
+    q.things.clear()
+    let box: fn(Option<u32>, bool) -> kit.Thing = { c, casts => kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, -5.0), covering: c, casts } }
+    for t in [box(.Some(1), true), box(.None, true), box(.Some(0), false), box(.Some(1), true), box(.Some(1), false)] { q.add(t) }
+    let p = Painter.new(1)
+    p.covers([a_covering("a.png", 1.0), a_covering("b.png", 2.0)])
+    p.prepare([])
+    let all = painted(mut p, q, 64, 64)
+    assert p.wrong.is_empty()
+    assert light(all) == [PIPELINES + THING, OWN_LIGHT]
+    let numbers = of_id(all, THINGS)
+    let kinds: Vec<u32> = []
+    for i in 0..5u64 { kinds.push(std.f32.from_bits(numbers[3 + i * THING_BYTES.to_u64() / 4 + 19]).to_u32() >> 15) }
+    assert kinds == [0, 1, 2, 2, 2]
+    // its pictures go to every covering that names them, and one picture under two names is decoded once
+    let before = p.jobs.len()
+    p.covering_came("a.png", [1, 2, 3], 4)
+    p.covering_came("b.png", [1, 2, 3], 5)
+    assert p.jobs.len() == before + 1
+    assert p.picture(one_color(p.jobs.len().to_u32() - 1, 4, [9, 9, 9, 255]))
+    let shown = p.sets[p.cover_sets[0]].pictures[0]
+    assert shown >= PICTURES && p.sets[p.cover_sets[1]].pictures[0] == shown
+    // a game without any has no such shader, and one that isn't there is told
+    let bare = ready([])
+    assert light(painted(mut bare, q, 64, 64)) == [PIPELINES + THING]
+    assert bare.wrong.contains("surface picture") && !thing_text().contains("covered_on")
+    assert with_coverings(thing_text()).contains("const COVERED = true;") && with_coverings(thing_text()).contains("let on = covered_on(")
+}

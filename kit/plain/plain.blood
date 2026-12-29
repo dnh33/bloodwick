@@ -118,6 +118,8 @@ priv const MOST_CLOSES: u64 = 2
 priv const MOST_SHADES: u64 = 2
 priv const LAYERS: u32 = 28
 /// Things with a surface of the game's own.
+/// And surface pictures of the game's own (`kit.Covering`): so many the frame has room for.
+pub const MOST_COVERINGS: u64 = 16
 priv const OWN_SHADER: u32 = 680
 priv const OWN_LIGHT: u32 = 681
 priv const MOST_OWN: u32 = 15
@@ -233,6 +235,9 @@ struct Painter {
     fire_ready: bool = false
     /// The game's own text for its surfaces. Empty: it has none, and its shaders are as they are for all.
     skin: str = ""
+    /// Its surface pictures: how each is laid on, and its place in `sets`.
+    coverings: Vec<kit.Covering> = []
+    cover_sets: Vec<u64> = []
     /// Whether the picture before had some in it.
     hairy: bool = false
     slots: Vec<render.VertexSlot> = []
@@ -382,14 +387,16 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         (DUST, "$FRAME_WGSL${sun.WGSL}$CUBE_WGSL$ROOM_WGSL$DUST_WGSL"), (DUSTY, "$FRAME_WGSL$DUSTY_WGSL"), (SETTLE, "$FRAME_WGSL$SETTLE_WGSL"), (FILM, "$FRAME_WGSL$FILM_WGSL"), (DEVELOP, "$FRAME_WGSL$TONE_WGSL$DEVELOP_WGSL"), (PRINT, "$FRAME_WGSL$PRINT_WGSL"), (VEIL, BRIGHT_WGSL.replace("const ALL = false;", "const ALL = true;"))] {
         p.out.shader(MORE + n, wgsl)
     }
-    if !p.skin.is_empty() { p.out.shader(OWN_SHADER, for_level(with_own(thing_text(), p.skin, level), level)) }
-    let any = if p.skin.is_empty() { SHADERS + THING } else { OWN_SHADER }
+    // one shader more for whatever the game brings of its own: a surface in WGSL, surface pictures, or both
+    let special = !p.skin.is_empty() || !p.coverings.is_empty()
+    if special { p.out.shader(OWN_SHADER, for_level(p.own_text(thing_text()), level)) }
+    let any = if special { OWN_SHADER } else { SHADERS + THING }
     let slots = thing_slots()
     let (corner, thing) = (slots[0].clone(), slots[1].clone())
     // where a pass before it has made the depth, only what is really seen is lit
     let before = p.seen.is_some()
     p.out.pipeline(PIPELINES + THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
-    if !p.skin.is_empty() { p.out.pipeline(OWN_LIGHT, render.Pipeline { shader: OWN_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before }) }
+    if special { p.out.pipeline(OWN_LIGHT, render.Pipeline { shader: OWN_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before }) }
     p.out.pipeline(PIPELINES + GLASS, render.Pipeline { shader: any, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
     if before { p.out.pipeline(PIPELINES + FORM, render.Pipeline { shader: SHADERS + FORM, layouts: [FRAME_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) }) }
     p.out.pipeline(MORE + 100 + IN_MIRROR, render.Pipeline { shader: any, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) })
@@ -421,13 +428,22 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         let _ = p.shape(own[i])
     }
     p.own = own.len().to_u32()
+    for _ in p.coverings {
+        let id = p.next
+        p.next += 1
+        p.cover_sets.push(p.sets.len())
+        p.sets.push(PictureSet { pictures: [WHITE, STRAIGHT, WHITE, WHITE], group: id })
+        p.surface_group(id, [WHITE, STRAIGHT, WHITE, WHITE])
+    }
 }
 fn thing_text() -> str { "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL" }
+/// A shader for things with all that this game brings of its own.
+fn Painter.own_text(p: Painter, wgsl: str) -> str { with_own(if p.coverings.is_empty() { wgsl.clone() } else { with_coverings(wgsl) }, p.skin, p.level) }
 /// The same shader with a surface of the game's own. All others run through it as they are, but a card is quicker with a shader that hasn't got it:
 /// so what is seen directly has one for each, and only mirrors, glass and the clear layer take this one for all.
 fn with_own(wgsl: str, skin: str, level: u32) -> str {
     if skin.is_empty() { return wgsl.clone() }
-    let call = r#"let mine = p.kind.w >> 10u;
+    let call = r#"let mine = (p.kind.w >> 10u) & 15u;
   var out_by = 0.0;
   if (mine > 0u) {
     let far = length(frame.eye.xyz - p.place);
@@ -577,7 +593,7 @@ priv fn Painter.prepare_thin(mut p: Painter) {
     let form = FORM_WGSL.replace("const THIN = false;", "const THIN = true;")
     p.out.shader(SHADERS + THIN_FORM, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$form")
     p.out.shader(SHADERS + THIN_COVER, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}${form.replace("const COVER = false;", "const COVER = true;")}")
-    p.out.shader(SHADERS + THIN_LIGHT, with_own(for_level(thing_text().replace("const THIN = false;", "const THIN = true;"), p.level), p.skin, p.level))
+    p.out.shader(SHADERS + THIN_LIGHT, p.own_text(for_level(thing_text().replace("const THIN = false;", "const THIN = true;"), p.level)))
     // a ribbon that is turned to the eye has no back
     p.out.pipeline(PIPELINES + THIN_COVER, render.Pipeline { shader: SHADERS + THIN_COVER, layouts: [FRAME_LAYOUT], slots: p.slots.clone(), targets: [.Rgba8], depth: .Some(.GreaterEqual), depth_write: false, cull: 0, blend: 1 })
     p.out.pipeline(PIPELINES + THIN_FORM, render.Pipeline { shader: SHADERS + THIN_FORM, layouts: [FRAME_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
@@ -596,7 +612,7 @@ fn Painter.expects(mut p: Painter, first: kit.Picture) {
 priv fn Painter.prepare_coat(mut p: Painter) {
     if p.coat_ready { return }
     p.coat_ready = true
-    p.out.shader(SHADERS + COAT_LIGHT, with_own(coated_text(), p.skin, p.level))
+    p.out.shader(SHADERS + COAT_LIGHT, p.own_text(coated_text()))
     let before = p.seen.is_some()
     p.out.pipeline(PIPELINES + COAT_LIGHT, render.Pipeline { shader: SHADERS + COAT_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
 }
@@ -608,7 +624,7 @@ fn coated_text() -> str { thing_text().replace("const COATED = false;", "const C
 priv fn Painter.prepare_polish(mut p: Painter) {
     if p.polish_ready { return }
     p.polish_ready = true
-    p.out.shader(MORE + IN_POLISH, above_the_floor(for_level(with_own(thing_text(), p.skin, p.level), p.level)))
+    p.out.shader(MORE + IN_POLISH, above_the_floor(for_level(p.own_text(thing_text()), p.level)))
     // a mirror turns the triangles round
     p.out.pipeline(MORE + 100 + IN_POLISH, render.Pipeline { shader: MORE + IN_POLISH, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: thing_slots(), targets: [.Rgba16Float], depth: .Some(.Greater), clockwise: true })
 }
@@ -1013,7 +1029,7 @@ fn Painter.set_for(mut p: Painter, m: model.Model, material: u64, asker: u64, mu
     set
 }
 /// The ticket of a picture with these bytes, read in this way (0 colour, 1 normals, 2 surface). A picture that is new becomes a job.
-priv fn Painter.ticket_for(mut p: Painter, bytes: [u8], way: u64, asker: u64, flat: bool) -> u64 {
+fn Painter.ticket_for(mut p: Painter, bytes: [u8], way: u64, asker: u64, flat: bool) -> u64 {
     let sum = std.hash.Xxh64.new(0)
     sum.update(bytes)
     let (mark, size) = (sum.finish(), bytes.len() * 3 + way)
@@ -1055,13 +1071,15 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
         p.out.write_texture(id, i.to_u32(), 0, w, h, w * 4, result[from..from + w.to_u64() * h.to_u64() * 4])
     }
     p.made[head.ticket.to_u64()] = id
-    for (set, place) in waiting {
-        p.sets[set].pictures[place] = id
-        let (group, all) = (p.sets[set].group, p.sets[set].pictures)
-        p.out.free(group)
-        p.surface_group(group, all)
-    }
+    for (set, place) in waiting { p.shows(set, place, id) }
     true
+}
+/// This picture has its place in that set from now on.
+fn Painter.shows(mut p: Painter, set: u64, place: u64, picture: u32) {
+    p.sets[set].pictures[place] = picture
+    let (group, all) = (p.sets[set].group, p.sets[set].pictures)
+    p.out.free(group)
+    p.surface_group(group, all)
 }
 
 /// What else goes through the passes beside things. A game without figures has `Nobody`.
@@ -1191,65 +1209,73 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let first: u32 = 0
     let (olds, bends_at_all): (Vec<[f32; 8]>, bool) = ([], false)
     for m in 0..sorted.len() {
-        let (count, casting, unseen) = (0u32, 0u32, 0u32)
-        let (coated, owned) = (false, false)
         let now: Vec<[f32; 12]> = []
         let bends: Vec<[f32; 8]> = []
-        // those that throw a shadow first, so that they are one draw as well
-        // and what nobody sees last, so that no other draw reaches it
-        for kind in 0..3u32 {
-            for i in sorted[m] {
-                let t = picture.things[i]
-                if kind != if t.unseen { 2 } else if t.casts { 0 } else { 1 } { continue }
-                // a liquid is the first of its two poses, and was the second
-                let pool: Option<u64> = if t.shape is .Liquid(k) { .Some(p.skins[k.to_u64()]) } else { .None }
-                if pool.is_some() { t.bends = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
-                if thing_bytes(mut bytes, t, c.at) is .Some(rows) {
-                    // where it was: the one at the same place in the row, if that can be it
-                    let was = rows
-                    was[3] += v.moved.x
-                    was[7] += v.moved.y
-                    was[11] += v.moved.z
-                    let k = now.len()
-                    let b = t.bends
-                    for j in 0..8u64 { b[j] = tidy(b[j]) }
-                    let old = b
-                    if !fresh && k < p.were[m].len() {
-                        let o = p.were[m][k]
-                        let (x, y, z) = (o[3] - was[3], o[7] - was[7], o[11] - was[11])
-                        if x * x + y * y + z * z < 0.16 { was = o ; if k < p.bends_were[m].len() { old = p.bends_were[m][k] } }
+        // what other pictures lie on is a draw of its own. What has pictures itself, glass and ribbons keep theirs
+        let bare = p.sets_of[m].is_none() && !p.glassy[m] && !p.thin[m]
+        for cover in coverings_on(picture.things, sorted[m], if bare { p.coverings.len() } else { 0 }) {
+            let (count, casting, unseen) = (0u32, 0u32, 0u32)
+            let (coated, owned) = (false, cover > 0)
+            // those that throw a shadow first, so that they are one draw as well
+            // and what nobody sees last, so that no other draw reaches it
+            for kind in 0..3u32 {
+                for i in sorted[m] {
+                    let t = picture.things[i]
+                    if kind != if t.unseen { 2 } else if t.casts { 0 } else { 1 } { continue }
+                    if (if bare { covering_of(t, p.coverings.len()) } else { 0 }) != cover { continue }
+                    // a liquid is the first of its two poses, and was the second
+                    let pool: Option<u64> = if t.shape is .Liquid(k) { .Some(p.skins[k.to_u64()]) } else { .None }
+                    if pool.is_some() { t.bends = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+                    if thing_bytes_with(mut bytes, t, c.at, cover) is .Some(rows) {
+                        // where it was: the one at the same place in the row, if that can be it
+                        let was = rows
+                        was[3] += v.moved.x
+                        was[7] += v.moved.y
+                        was[11] += v.moved.z
+                        let k = now.len()
+                        let b = t.bends
+                        for j in 0..8u64 { b[j] = tidy(b[j]) }
+                        let old = b
+                        if !fresh && k < p.were[m].len() {
+                            let o = p.were[m][k]
+                            let (x, y, z) = (o[3] - was[3], o[7] - was[7], o[11] - was[11])
+                            if x * x + y * y + z * z < 0.16 { was = o ; if k < p.bends_were[m].len() { old = p.bends_were[m][k] } }
+                        }
+                        if pool is .Some(k) { if p.pools[k].moves { old = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] } }
+                        let (at, corners, poses) = p.poses[m]
+                        let joint: u32 = if t.bones is .Some(n) { if n.to_u64() < std.num.min(picture.bones.len(), MOST_BONES) { n + 1 } else { 0 } } else { 0 }
+                        let slot: u32 = 0
+                        if poses > 0 && old != b && olds.len() < MOST_OLD { olds.push(old) ; slot = olds.len().to_u32() }
+                        if slot > 0 || joint > 0 || t.sways != 0.0 { bends_at_all = true }
+                        // as many bits as bend.wgsl says; together they fit into a number of 32 bits to the last one
+                        let _ = put(mut bytes, [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], at.to_f32(), corners.to_f32(), (poses + 16 * joint + 32768 * slot).to_f32(), tidy(t.sways)])
+                        let _ = put(mut bytes, was)
+                        let (mid, r) = p.balls[m]
+                        let big = t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs())
+                        balls.push(Ball { at: t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size))), r: r * big + tidy(t.sways).abs() * 2.0 + 0.002, casts: kind == 0
+                            mark: if kind != 0 || joint > 0 || t.sways != 0.0 || pool.is_some() { 0 } else { marked(marked(MARK, [m.to_f32(), t.at.x, t.at.y, t.at.z, t.size.x, t.size.y, t.size.z, t.turn.x, t.turn.y, t.turn.z, t.turn.w]), b) } })
+                        p.begins.push(p.boxes.len())
+                        if !t.unseen { for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) } }
+                        now.push(rows)
+                        bends.push(b)
+                        if t.unseen { unseen += 1 } else { count += 1 ; if t.coat > 0.0 && p.level > 0 { coated = true } ; if t.own is .Some(n) { owned = true ; if n >= MOST_OWN || p.skin.is_empty() { p.says(if p.skin.is_empty() { "Thing number $i of the picture has a surface of the game's own (`own`), but the game has no `fn surface`." } else { "Thing number $i of the picture has the surface $n of the game's own: the last one is 14." }) } } }
+                    } else {
+                        p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
                     }
-                    if pool is .Some(k) { if p.pools[k].moves { old = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] } }
-                    let (at, corners, poses) = p.poses[m]
-                    let joint: u32 = if t.bones is .Some(n) { if n.to_u64() < std.num.min(picture.bones.len(), MOST_BONES) { n + 1 } else { 0 } } else { 0 }
-                    let slot: u32 = 0
-                    if poses > 0 && old != b && olds.len() < MOST_OLD { olds.push(old) ; slot = olds.len().to_u32() }
-                    if slot > 0 || joint > 0 || t.sways != 0.0 { bends_at_all = true }
-                    // as many bits as bend.wgsl says; together they fit into a number of 32 bits to the last one
-                    let _ = put(mut bytes, [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], at.to_f32(), corners.to_f32(), (poses + 16 * joint + 32768 * slot).to_f32(), tidy(t.sways)])
-                    let _ = put(mut bytes, was)
-                    let (mid, r) = p.balls[m]
-                    let big = t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs())
-                    balls.push(Ball { at: t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size))), r: r * big + tidy(t.sways).abs() * 2.0 + 0.002, casts: kind == 0
-                        mark: if kind != 0 || joint > 0 || t.sways != 0.0 || pool.is_some() { 0 } else { marked(marked(MARK, [m.to_f32(), t.at.x, t.at.y, t.at.z, t.size.x, t.size.y, t.size.z, t.turn.x, t.turn.y, t.turn.z, t.turn.w]), b) } })
-                    p.begins.push(p.boxes.len())
-                    if !t.unseen { for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) } }
-                    now.push(rows)
-                    bends.push(b)
-                    if t.unseen { unseen += 1 } else { count += 1 ; if t.coat > 0.0 && p.level > 0 { coated = true } ; if t.own is .Some(n) { owned = true ; if n >= MOST_OWN || p.skin.is_empty() { p.says(if p.skin.is_empty() { "Thing number $i of the picture has a surface of the game's own (`own`), but the game has no `fn surface`." } else { "Thing number $i of the picture has the surface $n of the game's own: the last one is 14." }) } } }
-                } else {
-                    p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
                 }
+                if kind == 0 { casting = count }
             }
-            if kind == 0 { casting = count }
+            if count + unseen > 0 {
+                let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, coated, owned: owned && (cover > 0 || !p.skin.is_empty()), set: if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
+                if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if coated && !p.thin[m] { p.prepare_coat() } }
+            }
+            first += count + unseen
         }
         p.were[m] = now
         p.bends_were[m] = bends
-        if count + unseen > 0 {
-            let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, coated, owned: owned && !p.skin.is_empty() }
-            if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if coated && !p.thin[m] { p.prepare_coat() } }
-        }
-        first += count + unseen
+    }
+    for i in 0..picture.things.len() {
+        if picture.things[i].covering is .Some(n) { if n.to_u64() >= p.coverings.len() { p.says("Thing number $i of the picture has the surface picture $n (`covering`), and `about` names ${p.coverings.len()}. The first is 0.") } }
     }
     if first > p.room {
         if p.room > 0 { p.out.free(THINGS) }
@@ -1836,7 +1862,8 @@ priv fn both_marks(a: u64, b: u64) -> u64 { let m = (a ^ b) * 0x100000001b3 ; if
 priv fn marked(h: u64, floats: [f32]) -> u64 { let out = h ; for v in floats { out = both_marks(out, v.to_bits().to_u64()) } ; out }
 @derive(Copy)
 /// `coated`: one of them at least has a clear layer; `owned`: a surface of the game's own.
-priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32, coated: bool, owned: bool }
+/// `set`: its pictures, from its model or the game's own surface picture.
+priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32, coated: bool, owned: bool, set: Option<u64> }
 /// The first so many of a shape, but only those that somebody sees. With their pictures if `surface`.
 priv fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], look: Look, surface: bool) {
     if p.patches[d.mesh.to_u64()].len() > 1 { p.draw_patches(d, count, balls, look, surface) ; return }
@@ -1849,7 +1876,7 @@ priv fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], lo
             begun = false
             if !ready {
                 ready = true
-                if surface { p.out.use_group(2, if p.sets_of[d.mesh.to_u64()] is .Some(set) { p.sets[set].group } else { NO_PICTURES }) }
+                if surface { p.out.use_group(2, if d.set is .Some(set) { p.sets[set].group } else { NO_PICTURES }) }
                 p.out.vertices(0, MESHES + d.mesh * 2, 0)
                 p.out.indices(MESHES + d.mesh * 2 + 1, 0)
             }
@@ -1875,7 +1902,7 @@ priv fn Painter.draw_patches(mut p: Painter, d: Draw, count: u32, balls: [Ball],
             if many == 0 { continue }
             if !ready {
                 ready = true
-                if surface { p.out.use_group(2, if p.sets_of[m] is .Some(set) { p.sets[set].group } else { NO_PICTURES }) }
+                if surface { p.out.use_group(2, if d.set is .Some(set) { p.sets[set].group } else { NO_PICTURES }) }
                 p.out.vertices(0, MESHES + d.mesh * 2, 0)
                 p.out.indices(MESHES + d.mesh * 2 + 1, 0)
             }
@@ -2246,7 +2273,9 @@ priv const BRIGHTEST: f32 = 2000.0
 /// The clear layer over a thing, sixteen steps of how much and of how rough, above what else stands in the same number.
 priv fn coat_of(t: kit.Thing) -> f32 { (t.coat.clamp(0.0, 1.0) * 15.0).round() * 64.0 + if t.coat > 0.0 { (t.coat_rough.clamp(0.0, 1.0) * 15.0).round() * 1024.0 } else { 0.0 } }
 /// Three rows that take a corner to its place seen from the camera, its colour as light with the glow, its surface.
-fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> Option<[f32; 12]> {
+fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> Option<[f32; 12]> { thing_bytes_with(mut b, t, eye, 0) }
+/// `cover`: which of the game's surface pictures lies on it, one more than its number.
+fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, cover: u32) -> Option<[f32; 12]> {
     // nothing is quite flat, or its normals would have no length
     let (sx, sy, sz) = (t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
     let turn = t.turn.tidy()
@@ -2259,6 +2288,6 @@ fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> Option<[f
     if !(at.is_finite() && t.glow.is_finite() && t.rough.is_finite() && t.metal.is_finite() && t.coat.is_finite() && t.coat_rough.is_finite()) { return .None }
     let _ = put(mut b, rows)
     let _ = put(mut b, [color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + if t.own is .Some(n) { (std.num.min(n, MOST_OWN - 1) + 1).to_f32() * 4096.0 } else { 0.0 }, look_of(t).to_f32() + if t.shaded { 0.0 } else { 32.0 } + coat_of(t) + if t.smooth { 16384.0 } else { 0.0 }])
+        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + if t.own is .Some(n) { (std.num.min(n, MOST_OWN - 1) + 1).to_f32() * 4096.0 } else { 0.0 }, look_of(t).to_f32() + if t.shaded { 0.0 } else { 32.0 } + coat_of(t) + if t.smooth { 16384.0 } else { 0.0 } + cover.to_f32() * 32768.0])
     .Some(rows)
 }

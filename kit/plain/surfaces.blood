@@ -176,9 +176,11 @@ fn Painter.laid_textures(mut p: Painter, side: u32, layers: u32, mips: u32) {
     p.out.texture(p.laid.colors, side, side, layers, mips, .Rgba8Srgb, render.SAMPLED)
     p.out.texture(p.laid.reliefs, side, side, layers, mips, .Rgba8, render.SAMPLED)
 }
-/// For the frame, four for each stuff: its layer and one more, 0 for none; how many pictures go on a metre; its gain; 0.
+/// For the frame, four for each stuff: its layer and one more, 0 for none; how many pictures go on a metre; its gain; `kit.Covering`.
 fn Painter.laid_floats(p: Painter, wanted: bool) -> Vec<f32> {
     let out: Vec<f32> = Vec.filled(STUFFS * 4, 0.0f32)
+    // the fourth is another list, told here because it is empty: how often each of the game's own pictures lies on a metre, below 0 with `grain`
+    for k in 0..p.coverings.len() { out[k * 4 + 3] = (if p.coverings[k].grain { -1.0 } else { 1.0 }) / p.coverings[k].metres }
     if !wanted { return out }
     let all = tilings()
     for k in 0..p.laid.asked.len() {

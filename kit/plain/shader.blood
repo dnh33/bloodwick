@@ -262,6 +262,60 @@ struct Spot {
 }
 "#
 
+pub const COVERED_WGSL: str = r#"// Surface pictures of the game's own (kit.Covering), laid on from the sides at their true size: what lies there is known in metres of the
+// thing itself, so nothing needs places in a picture. Unlike laid.wgsl it changes nothing: no tint, no spots, no other place of the picture,
+// for this is what the game wants to be seen. Between frame.wgsl and thing.wgsl, whose pictures it reads. After a change:
+// node kit/plain/make-shader.mjs
+
+struct Covered {
+  color: vec3f,
+  // how closed in, how rough, how much metal
+  more: vec3f,
+  // how it leans, along the thing's own sides, and how much of the thing's own way out is left
+  lean: vec3f,
+  out_: f32,
+}
+// `often`: pictures for each metre, below 0 when the picture's height runs along `long`. `right` and `down`: how `at` changes from
+// pixel to pixel. `side`: the way out of it. All along the thing's own sides.
+fn covered_on(often: f32, at: vec3f, right: vec3f, down: vec3f, side: vec3f, long: vec3f) -> Covered {
+  let dots = vec2f(textureDimensions(color_picture));
+  // a picture that is twice as high as wide shows twice as many metres that way
+  let many = abs(often) * vec2f(1.0, dots.x / dots.y);
+  let has_lean = textureDimensions(normal_picture).x > 1u;
+  let has_more = textureDimensions(surface_picture).x > 1u;
+  let a = abs(side);
+  // round things go over from one side to the next in a narrow band, or a board's grain would be blurred there
+  var w = a * a * a * a;
+  w *= w;
+  w /= w.x + w.y + w.z;
+  w = select(w, vec3f(0.0), w < vec3f(0.02));
+  w /= w.x + w.y + w.z;
+  var out = Covered(vec3f(0.0), vec3f(0.0), vec3f(0.0), 0.0);
+  for (var i = 0u; i < 3u; i++) {
+    if (w[i] <= 0.0) { continue; }
+    var n = vec3f(0.0);
+    n[i] = select(-1.0, 1.0, side[i] >= 0.0);
+    // the picture stands upright on what is upright, and lies with its top ahead on what lies
+    var up = select(vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, -1.0), i == 1u);
+    if (often < 0.0 && long[i] < 0.5) { up = long; }
+    // never the wrong way round, whichever side one looks at
+    let across = cross(up, n);
+    let uv = vec2f(dot(at, across), -dot(at, up)) * many + 0.5;
+    let gx = vec2f(dot(right, across), -dot(right, up)) * many;
+    let gy = vec2f(dot(down, across), -dot(down, up)) * many;
+    out.color += textureSampleGrad(color_picture, pictures, uv, gx, gy).rgb * w[i];
+    if (has_more) { out.more += textureSampleGrad(surface_picture, pictures, uv, gx, gy).rgb * w[i]; }
+    if (has_lean) {
+      let t = textureSampleGrad(normal_picture, pictures, uv, gx, gy).xyz * 2.0 - 1.0;
+      out.lean += (across * t.x + up * t.y) * w[i];
+      out.out_ += max(t.z, 0.05) * w[i];
+    }
+  }
+  if (!has_lean) { out.out_ = 1.0; }
+  return out;
+}
+"#
+
 pub const CUBE_WGSL: str = r#"// Looking into the six sides around a point, and what a lamp's flame throws of shadow. Whoever takes this in has `lamp_depths`
 // and `small_depths` (texture_depth_2d_array) and `lamp_sampler` (sampler_comparison). Behind frame.wgsl. After a change: node kit/plain/make-shader.mjs
 
@@ -2670,6 +2724,8 @@ struct Point {
 const THIN = false;
 // And another for what has a clear layer, so that nothing else pays for its second mirror (prepare_coat in plain.blood).
 const COATED = false;
+// And in those for what a game's own surface picture lies on (covered.wgsl).
+const COVERED = false;
 // Whether there are small shadows and truer metal at all. False in the shaders of the lowest level (for_level in plain.blood).
 const FINER = true;
 
@@ -2730,8 +2786,9 @@ const EYE = 19u;
   // a corner without pictures may say what it is made of where its place in them would stand
   // surface.w: what it is made of, 0 to 31, and 32 more when no shadow falls on it; above that its clear layer,
   // how much and how rough, 0 to 15 (thing_bytes in plain.blood). surface.z: its kind, its number from 0 to 1023, and which of the game's own
-  // surfaces it has, one more than its number; that goes on top of what stands above the stuff
-  out.kind = vec4u(u32(surface.z) & 3u, max(max(u32(surface.w) & 31u, u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), (u32(surface.z) >> 2u) & 1023u, (u32(surface.w) >> 5u) | ((u32(surface.z) >> 12u) << 10u));
+  // surfaces it has, one more than its number; that goes on top of what stands above the stuff. Above the clear layer in surface.w: which of
+  // the game's surface pictures lies on it, one more than its number
+  out.kind = vec4u(u32(surface.z) & 3u, max(max(u32(surface.w) & 31u, u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), (u32(surface.z) >> 2u) & 1023u, ((u32(surface.w) >> 5u) & 1023u) | ((u32(surface.z) >> 12u) << 10u) | ((u32(surface.w) >> 15u) << 16u));
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -3124,9 +3181,10 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   let finer = select(clamp(log2(frame.size.x * frame.screen.z) - 0.5, -1.5, 0.0), 0.0, frame.room_mid.w > 0.5 || frame.room_low.w < 0.5);
   var paint = textureSampleBias(color_picture, pictures, p.uv, finer);
   let bump = textureSampleBias(normal_picture, pictures, p.uv, finer).xyz * 2.0 - 1.0;
-  let more = textureSampleBias(surface_picture, pictures, p.uv, finer);
+  var more = textureSampleBias(surface_picture, pictures, p.uv, finer);
   let shine = textureSample(glow_picture, pictures, p.uv);
 
+  let covering = select(0u, p.kind.w >> 16u, COVERED && p.surface.y >= 0.0);
   var n = normalize(p.normal);
   // where the picture's right and its top point to, in the world
   let area = uv_across.x * uv_down.y - uv_down.x * uv_across.y;
@@ -3134,13 +3192,20 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   let flat_right = right - n * dot(n, right);
   // measured against how far a pixel reaches here: a fixed limit would take the relief away from whatever is seen from very near
   let reach = dot(uv_across, uv_across) + dot(uv_down, uv_down);
-  if (dot(flat_right, flat_right) > 1e-8 * (dot(across, across) + dot(down, down)) * reach && abs(area) > 1e-5 * reach) {
+  if (dot(flat_right, flat_right) > 1e-8 * (dot(across, across) + dot(down, down)) * reach && abs(area) > 1e-5 * reach && covering == 0u) {
     let t = normalize(flat_right);
     let top = -(down * uv_across.x - across * uv_down.x) * sign(area);
     let b = cross(n, t);
     n = normalize(t * bump.x + b * select(-1.0, 1.0, dot(b, top) > 0.0) * bump.y + n * max(bump.z, 0.05));
   }
   if (p.kind.x != 0u) { n = worn(p, n); }
+  var without_relief = n;
+  let h = p.half_size;
+  // wood grows along the longest side
+  let long = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x > h.z), vec3f(0.0, 1.0, 0.0), h.y >= max(h.x, h.z));
+  // what a picture brings itself doesn't wait for the thing's own number of metal
+  var metal = p.surface.y;
+  // COVER
   // an eye: the clear cornea stands out over the iris, which lies deep behind it and hollow like a bowl
   var behind = n;
   var lids = 1.0;
@@ -3165,13 +3230,10 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     if (frame.room_mid.w < 0.5) { lids = under_lids(p.place, ball, t, b, p.at.xy); }
   }
   // what it is made of. Whatever brings normals of its own has said that already
-  let painted_on = textureDimensions(normal_picture).x > 1u;
+  let painted_on = covering > 0u || textureDimensions(normal_picture).x > 1u;
   // places in a picture may be below 0 too, and then they say nothing about what it is made of
   let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), textureDimensions(glow_picture).x) > 1u);
   let side = vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z));
-  let h = p.half_size;
-  // wood grows along the longest side
-  let long = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x > h.z), vec3f(0.0, 1.0, 0.0), h.y >= max(h.x, h.z));
   let pixel = length(size_of_pixel);
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
   let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
@@ -3199,7 +3261,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   let by_x = clamp(dpdx(made.high), -most, most) * much;
   let by_y = clamp(dpdy(made.high), -most, most) * much;
   // every blade of grass would throw its own dark edge in the low light of a lantern
-  let even = vec4f(select(n, normalize(p.normal), painted_on), select(0.3, 1.4, kind == GRASS));
+  let even = vec4f(select(n, select(normalize(p.normal), without_relief, covering > 0u), painted_on), select(0.3, 1.4, kind == GRASS));
   if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
   else if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
@@ -3210,7 +3272,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   var s: Surface;
   s.albedo = p.color * paint.rgb;
   s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
-  s.metallic = p.surface.y * more.b;
+  s.metallic = metal * more.b;
   s.normal = n;
   // only snow lets light wander in it (one_light, and direct_light of package sun)
   s.soft = select(0.0, 1.0, kind == SNOW);

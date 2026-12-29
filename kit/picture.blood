@@ -94,6 +94,9 @@ pub struct Thing {
     pub thin: bool = false
     /// Which of the game's own surfaces it has (`fn surface` of the game): that comes on top of its `stuff`, `color` and pictures. 0 to 14.
     pub own: Option<u32> = .None
+    /// Which of the game's own surface pictures lies on it (`.covering` in `about`), in place of its `stuff`. On a model it lies on the parts
+    /// that have no pictures themselves. Not on glass, on ribbons as thin as hair, or on figures.
+    pub covering: Option<u32> = .None
     /// Equal things have the same spots in the same place. Another number for each, such as its place in the game's own list,
     /// and each shows another part of the picture. Keep it as long as the thing is there.
     pub seed: u32 = 0

@@ -1,0 +1,63 @@
+/// Surface pictures of the game's own: wood, tiles or cloth from files, at their true size on whatever has no pictures itself. The
+/// game names them in `about` (`.covering(..)`); covered.wgsl lays them on. Each is a set of pictures as a model's material has.
+namespace plain
+
+/// Before `prepare`: what this game brings.
+fn Painter.covers(mut p: Painter, all: [kit.Covering]) {
+    if all.len() > MOST_COVERINGS { p.says("`about` names ${all.len()} surface pictures with `.covering`: $MOST_COVERINGS is the most.") }
+    for i in 0..std.num.min(all.len(), MOST_COVERINGS) {
+        let c = all[i].clone()
+        if !(c.metres.is_finite() && c.metres >= 0.001 && c.metres <= 1000.0) {
+            p.says("The surface picture $i of `about` (${c.color}) says that it shows ${c.metres} metres. That is how much of a wall lies across the picture, from 0.001 to 1000.")
+            c.metres = 1.0
+        }
+        if c.color.is_empty() { p.says("The surface picture $i of `about` names no `color` file.") }
+        p.coverings.push(c)
+    }
+}
+/// The files they need, each once, below `assets/`.
+fn covering_files(all: [kit.Covering]) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in all { for f in [c.color, c.relief, c.surface] { if !f.is_empty() && !out.contains(f) { out.push(f.clone()) } } }
+    out
+}
+/// One of these files has come. `asker`: its number among all files.
+fn Painter.covering_came(mut p: Painter, file: str, bytes: [u8], asker: u64) {
+    for i in 0..p.coverings.len() {
+        let c = p.coverings[i].clone()
+        let parts = [c.color, c.relief, c.surface]
+        for way in 0..3u64 {
+            if parts[way] != file { continue }
+            let t = p.ticket_for(bytes, way, asker, false)
+            // the same bytes may have come before under another name
+            if p.made[t] != 0 { p.shows(p.cover_sets[i], way, p.made[t]) } else { p.tickets[t].push((p.cover_sets[i], way)) }
+        }
+    }
+}
+/// Which lies on it, one more than its number; 0 for none, or for one that there isn't.
+fn covering_of(t: kit.Thing, many: u64) -> u32 { if t.covering is .Some(n) { if n.to_u64() < many { return n + 1 } } ; 0 }
+/// Those that lie on these things, each once and in the order of their numbers.
+fn coverings_on(things: [kit.Thing], these: [u64], many: u64) -> Vec<u32> {
+    if many == 0 { return [0] }
+    let out: Vec<u32> = []
+    for k in 0..many.to_u32() + 1 { if these.find_index({ i => covering_of(things[i], many) == k }) is .Some(_) { out.push(k) } }
+    out
+}
+/// The same shader for things that such pictures lie on. All others run through it as they are, but it has more to do, so it is only used where
+/// the game has some.
+fn with_coverings(wgsl: str) -> str {
+    let call = r#"if (covering > 0u) {
+    let out_ = normalize(p.normal);
+    let at = p.within + select(vec3f(0.0), three(vec3i(i32(p.kind.z), 11, 5)) * 8.0, p.kind.z > 0u);
+    let on = covered_on(frame.laid[min(covering, 16u) - 1u].w, at, within_right * exp2(finer), within_down * exp2(finer), vec3f(dot(out_, p.side_x), dot(out_, p.side_y), dot(out_, p.side_z)), long);
+    paint = vec4f(on.color, 1.0);
+    more = vec4f(1.0);
+    if (textureDimensions(surface_picture).x > 1u) {
+      // 0.6, what a thing has if nobody says anything, is the picture as it was made
+      more = vec4f(on.more.r, clamp(on.more.g + p.surface.x - 0.6, 0.045, 1.0) / max(p.surface.x, 0.001), 1.0, 1.0);
+      metal = on.more.b;
+    }
+    n = normalize(n * on.out_ + p.side_x * on.lean.x + p.side_y * on.lean.y + p.side_z * on.lean.z);
+  }"#
+    "${wgsl.replace("const COVERED = false;", "const COVERED = true;").replace("// COVER\n", "$call\n")}\n$COVERED_WGSL"
+}
