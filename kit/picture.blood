@@ -284,6 +284,9 @@ pub struct Picture {
     pub words: Words
     /// With a room the picture is painted for indoors: see `Room`.
     pub room: Option<Room> = .None
+    /// Figures throw shadows in the light of flames, too: `true`. Each is drawn once more for every side of a flame that sees it, so ask for it where
+    /// that is seen. In the light of a lamp with `casts` they always throw one.
+    pub figures_by_flame: bool = false
     /// One floor that mirrors what stands on it: `p.polish = .Some(kit.Polish { level: 0.0 })`.
     pub polish: Option<Polish> = .None
     pub air: Air = Air {}

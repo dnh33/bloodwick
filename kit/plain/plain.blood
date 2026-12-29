@@ -1258,8 +1258,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
 
     // where the lamps don't come
-    p.lamp_sides(others, sides, false, draws, balls, c.at)
-    p.lamp_sides(others, small_sides, true, draws, balls, c.at)
+    p.lamp_sides(others, sides, false, picture.figures_by_flame, draws, balls, c.at)
+    p.lamp_sides(others, small_sides, true, true, draws, balls, c.at)
 
     // and those that look closely
     for i in 0..closes.len() {
@@ -1273,7 +1273,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_pipeline(MORE + 100 + LAMPSHADE)
         if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
         for d in draws { if d.casting > 0 { p.draw_seen(d, d.casting, balls, look, false) } }
-        if stands_in(others, look, c.at) { others.shade_lamp(mut p) }
+        if picture.figures_by_flame && stands_in(others, look, c.at) { others.shade_lamp(mut p) }
         p.out.end_pass()
     }
 
@@ -1717,12 +1717,12 @@ priv fn Cubes.told(p: Cubes, many: u64, eye: kit.Vec3) -> Vec<f32> {
     out
 }
 /// Draws the sides on which something is another than it was. A lamp in a room that stands still costs only the looks into its shadows.
-priv fn Painter.lamp_sides<O: Others>(mut p: Painter, others: O, sides: [Side], small: bool, draws: [Draw], balls: [Ball], eye: kit.Vec3) {
+priv fn Painter.lamp_sides<O: Others>(mut p: Painter, others: O, sides: [Side], small: bool, figures: bool, draws: [Draw], balls: [Ball], eye: kit.Vec3) {
     if sides.is_empty() { return }
     let casters: Vec<u64> = []
     for d in draws { for i in 0..d.casting { casters.push((d.first + i).to_u64()) } }
     // figures move in every picture
-    let bodies = [body(at, size, eye) for (at, size) in others.stand()]
+    let bodies: Vec<Ball> = if figures { [body(at, size, eye) for (at, size) in others.stand()] } else { [] }
     let (near, whose): (Vec<Ball>, u64) = ([], NOBODY)
     for s in sides {
         if s.cube != whose {

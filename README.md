@@ -93,7 +93,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 
 | | |
 |---|---|
-| `p.flame` | Lamps that throw soft shadows, three at once on high and four at most. Figures are in them, too |
+| `p.flame` | Lamps that throw soft shadows, three at once on high and four at most. Figures too, with `p.figures_by_flame = true` |
 | `casts` | On a `kit.Lamp`: simpler shadows for up to twelve lamps more, drawn again only where something moves |
 | `p.fire` | A flame with depth, from a candle to a hall that burns. A polished floor shows it too |
 | `p.closeup` | Fine shadows on one place, such as a face or a hand |
