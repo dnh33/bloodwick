@@ -54,7 +54,7 @@ async function open() {
   const host = new Host(device, canvas, note);
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -94,7 +94,7 @@ async function file(asked) {
 }
 
 /** The game's own letters. Ours stay behind them, and take over when they don't come. */
-async function own(font) {
+async function ownLetters(font) {
   const bytes = font && await file(font);
   if (!bytes) return;
   try { document.fonts.add(await new FontFace('Own', bytes, { weight: '600' }).load()); } catch { note({ kind: 'file', text: `assets/${font} can't be read as a font` }); }
