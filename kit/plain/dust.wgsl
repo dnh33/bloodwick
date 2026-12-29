@@ -75,7 +75,7 @@ fn onward(c: f32) -> f32 {
       if (reach <= 0.0) { continue; }
       let more = frame.lamp_more[j];
       var open = 1.0;
-      if (more.x >= 0.0) { open = lamp_open(u32(more.x), at); }
+      if (more.x >= 0.0) { open = mix(1.0, lamp_open(u32(more.x), at), more.z); }
       light += frame.lamps[j * 2u + 1u].rgb * (reach * reach / (d * d + 0.02) * open * onward(dot(way, to / max(d, 0.001))));
     }
     if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), s.at.xy, 1) * onward(dot(way, sun.to_sun.xyz)) * frame.shake.w); }

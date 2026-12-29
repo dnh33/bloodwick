@@ -151,8 +151,9 @@ fn mirrored(n: vec3f, view: vec3f, l: vec3f, rough: f32, f0: vec3f, wide: f32) -
   let f = f0 + (1.0 - f0) * pow(1.0 - saturate(dot(view, h)), 5.0);
   return f * (ndf * vis * nl);
 }
-// One light on it. `light`: what comes there if nothing is between, `open`: how much of it comes, `deep`: through how many metres of it.
-fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32, deep: f32, wide: f32, relief: f32) -> vec3f {
+// One light on it. `light`: what comes there if nothing is between, `open`: how much of it comes, `deep`: through how many metres of it,
+// `glows`: how much of what comes through it shows.
+fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32, deep: f32, glows: f32, wide: f32, relief: f32) -> vec3f {
   let raw = dot(s.normal, l);
   let flat_ = dot(m.even, l);
   let nl = saturate(mix(flat_, raw, relief));
@@ -167,7 +168,7 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       let turned = vec3f(mix(flat_, raw, 0.35), mix(flat_, raw, 0.75), raw);
       let soft = 0.5 * (turned + sqrt(turned * turned + 4.0 * wander * wander)) * saturate(1.0 + turned * 1.6);
       let shade = pow(vec3f(open), vec3f(0.74, 0.94, 1.03));
-      let through = exp(-deep / vec3f(0.0040, 0.0019, 0.0013)) * saturate(0.32 - flat_) * 0.26;
+      let through = glows * exp(-deep / vec3f(0.0040, 0.0019, 0.0013)) * saturate(0.32 - flat_) * 0.26;
       let shine = mirrored(s.normal, view, l, s.roughness, f0, wide) * 0.72 + mirrored(s.normal, view, l, min(s.roughness * 1.7, 1.0), f0, wide) * 0.38;
       // what the skin mirrors doesn't go into it
       let kept = 1.0 - mirror_share(f0, s.roughness, saturate(dot(s.normal, view)));
@@ -176,7 +177,7 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
     case WAX: {
       let wrap = vec3f(0.55, 0.45, 0.32);
       let soft = saturate((vec3f(raw) + wrap) / ((1.0 + wrap) * (1.0 + wrap)));
-      let through = exp(-deep / vec3f(0.020, 0.0105, 0.0048)) * (0.55 - 0.35 * flat_);
+      let through = glows * exp(-deep / vec3f(0.020, 0.0105, 0.0048)) * (0.55 - 0.35 * flat_);
       return (paint * 0.7 * (soft * open + through * vec3f(1.0, 0.78, 0.55)) + mirrored(s.normal, view, l, s.roughness, f0, wide) * open) * light;
     }
     case HAIR: {
@@ -189,12 +190,12 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       let first = pow(sqrt(max(1.0 - th * th, 0.0)), 120.0) * 0.018;
       let second = pow(sqrt(max(1.0 - th2 * th2, 0.0)), 26.0) * 0.7;
       let side = saturate(flat_ * 0.8 + 0.2);
-      let through = exp(-deep / 0.012);
+      let through = glows * exp(-deep / 0.012);
       return (paint * round * 0.4 * side + (vec3f(first) + s.albedo * second / PI) * side) * light * mix(open, 1.0, through * 0.25);
     }
     case CLOTH, LEAVES: {
       let fuzz = pow(1.0 - saturate(dot(s.normal, view)), 3.0) * 0.55;
-      let through = exp(-deep / 0.0045) * saturate(-flat_ * 1.1 + 0.05) * 0.42;
+      let through = glows * exp(-deep / 0.0045) * saturate(-flat_ * 1.1 + 0.05) * 0.42;
       return (paint * (nl * (1.0 + fuzz) * open + through) + mirrored(s.normal, view, l, s.roughness, f0, wide) * open * 0.6) * light;
     }
     default: {
@@ -279,10 +280,12 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
       let off = select(0.0, 0.0035, m.kind == SKIN || m.kind == WAX || m.kind == HAIR);
       open = lamp_shadow(cube, place, even.xyz, off, more.y, turn + f32(i), looks);
       if (goes_in) { deep = lamp_deep(cube, place, even.xyz, turn + f32(i)); }
+      // shadows that come or go. `deep` stays as it is: a little more of it already takes all of the glow
+      open = mix(1.0, open, more.z);
     }
     if (open <= 0.0 && deep > 0.06) { continue; }
     if (by_itself) {
-      sum += one_light(s, m, view, to_lamp, come, open, deep, (light.w + more.y) / max(far, 0.02), smoothstep(0.0, even.w, along));
+      sum += one_light(s, m, view, to_lamp, come, open, deep, more.z, (light.w + more.y) / max(far, 0.02), smoothstep(0.0, even.w, along));
     } else {
       // near a lamp a face is fully lit at the least tilt. Where the light only grazes it the relief would be nothing but
       // bright and black blotches, so there the even face decides
@@ -299,7 +302,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   if (!by_itself) {
     sum += direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade);
   } else if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) {
-    sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, select(1.0, 0.004, shade > 0.5), 0.009, 1.0);
+    sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, select(1.0, 0.004, shade > 0.5), 1.0, 0.009, 1.0);
   }
   var stays = 1.0;
   if (!m.unshaded) { stays = unseen_shadow(place, even.xyz, turn, looks); }

@@ -1027,3 +1027,101 @@ test "a colour in a corner that is no number never gets to the card, and somebod
         assert std.f32.from_bits(corners[corners.len() - 48 + 8]) == sent.x && std.f32.from_bits(corners[corners.len() - 48 + 9]) == sent.y && std.f32.from_bits(corners[corners.len() - 48 + 10]) == sent.z
     }
 }
+/// How much of its shadows each of two flames shows, the left and the right one, and which cubes they have. Left stands at x -2 and right at 2.
+fn two_flames(mut p: Painter, time: f32, left: f32, right: f32) -> [f32; 4] { flames_beside(mut p, 2.0, time, left, right) }
+/// The same with so many metres from the middle to each.
+fn flames_beside(mut p: Painter, x: f32, time: f32, left: f32, right: f32) -> [f32; 4] {
+    let q = a_rich_picture()
+    q.lamps.clear()
+    q.effort = 0
+    q.time = time
+    for (x, bright) in [(-x, left), (x, right)] { if bright > 0.0 { q.flame(kit.vec3(x, 1.0, 0.0), kit.rgb(0xFFC080), 8.0, bright, 0.01) } }
+    let w = of_id(painted(mut p, q, 64, 64), FRAME)
+    let all = [std.f32.from_bits(v) for v in w]
+    // the lamps stand before four numbers more for each, and those before 212 others
+    let from = w.len() - 212 - 64
+    let out: [f32; 4] = [0.0, 0.0, -1.0, -1.0]
+    for i in 0..2u64 {
+        if all[from + i * 4 + 1] <= 0.0 { continue }
+        let side = if all[from - 128 + i * 8] + q.camera.at.x < 0.0 { 0u64 } else { 1 }
+        out[side] = all[from + i * 4 + 2]
+        out[side + 2] = all[from + i * 4]
+    }
+    out
+}
+test "two flames that waver don't take each other's shadows, and a much stronger one gets them little by little" {
+    // on low only one of them has shadows
+    let p = ready([])
+    assert two_flames(mut p, 1.0, 1.0, 0.95) == [1.0, 0.0, 0.0, -1.0]
+    let time = 1.0f32
+    for i in 0..20 {
+        time += 1.0 / 60.0
+        let waver = if i % 2 == 0 { 0.1f32 } else { -0.1 }
+        assert (i, two_flames(mut p, time, 1.0 - waver, 1.0 + waver)) == (i, [1.0, 0.0, 0.0, -1.0])
+    }
+    // twice as strong: the shadows of the one go before those of the other come, never two at once and never in one jump
+    let (was, both, gone) = ([1.0f32, 0.0], false, 0u32)
+    for i in 0..60 {
+        time += 1.0 / 60.0
+        let now = two_flames(mut p, time, 1.0, 2.0)
+        for k in 0..2u64 { assert (i, k, (now[k] - was[k]).abs() < 0.06) == (i, k, true) }
+        if now[0] > 0.0 && now[1] > 0.0 { both = true }
+        if now[0] == 0.0 { gone += 1 }
+        was = [now[0], now[1]]
+    }
+    assert !both && gone > 20 && was == [0.0, 1.0]
+    // another moment of the game keeps nothing
+    assert two_flames(mut p, time + 5.0, 1.0, 0.95)[0] == 1.0
+    // one that is blown out leaves them to the other, and one that is lit has them at once if they are free
+    assert two_flames(mut p, time + 5.01, 0.0, 0.95)[1] < 0.1
+    let q = ready([])
+    assert two_flames(mut q, 1.0, 0.0, 0.0) == [0.0, 0.0, -1.0, -1.0] && two_flames(mut q, 1.01, 0.0, 1.0)[1] == 1.0
+    assert p.wrong.is_empty() && q.wrong.is_empty()
+}
+test "flames on one candlestick keep their own shadows while they waver" {
+    let p = ready([])
+    assert flames_beside(mut p, 0.1, 1.0, 1.0, 0.8) == [1.0, 0.0, 0.0, -1.0]
+    let time = 1.0f32
+    for i in 0..20 {
+        time += 1.0 / 60.0
+        let waver = if i % 2 == 0 { 0.1f32 } else { -0.1 }
+        assert (i, flames_beside(mut p, 0.1, time, 1.0 - waver, 1.0 + waver)) == (i, [1.0, 0.0, 0.0, -1.0])
+    }
+    // the one that is left when the other goes out doesn't pass for it: its shadows come little by little
+    assert flames_beside(mut p, 0.1, time + 0.01, 0.0, 1.0)[1] < 0.1
+    assert p.wrong.is_empty()
+}
+test "after a cut a closeup is lit as if nothing had been shown before" {
+    let p = ready([])
+    let first: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for cut in 0..4u32 {
+        let q = a_rich_picture()
+        q.lamps.clear()
+        q.effort = 2
+        q.cut = cut
+        for (x, z, bright) in [(-2.0f32, 0.0f32, 1.2f32), (2.0, 0.0, 1.1), (0.0, 2.0, 1.0)] { q.flame(kit.vec3(x, 1.0, z), kit.rgb(0xFFC080), 8.0, bright, 0.01) }
+        q.closeup = .Some(kit.Closeup { at: kit.Vec3 {}, radius: 0.1 })
+        // which way both look
+        let c = closes_in(painted(mut p, q, 64, 64))
+        let ways = [c[0], c[2], c[8], c[10]]
+        if cut == 0 { first = ways }
+        assert (cut, ways) == (cut, first)
+    }
+}
+test "a closeup keeps the flame that looks at it while two waver" {
+    let p = ready([])
+    let first = 0.0f32
+    for i in 0..6 {
+        let q = a_rich_picture()
+        q.lamps.clear()
+        q.effort = 1
+        q.time = 1.0 + i.to_f32() / 60.0
+        let waver = if i % 2 == 0 { 0.1f32 } else { -0.1 }
+        for (x, bright) in [(-2.0f32, 1.0 + waver), (2.0, 1.0 - waver)] { q.flame(kit.vec3(x, 1.0, 0.0), kit.rgb(0xFFC080), 8.0, bright, 0.01) }
+        q.closeup = .Some(kit.Closeup { at: kit.Vec3 {}, radius: 0.1 })
+        // which way it looks
+        let way = closes_in(painted(mut p, q, 64, 64))[0]
+        if i == 0 { first = way }
+        assert first > 0.5 && (i, way) == (i, first)
+    }
+}
