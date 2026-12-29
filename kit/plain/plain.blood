@@ -1744,7 +1744,7 @@ priv fn sun_close_of(p: kit.Picture, c: kit.Camera) -> Option<Look> {
     let ahead = sun.times(-1.0)
     let right = ahead.cross(if ahead.y.abs() > 0.9 { kit.RIGHT } else { kit.UP }).unit()
     // a little room around it, for there the sun's own maps take over
-    let wide = o.radius.min(SUN_AWAY * 0.25) * 1.2 / SUN_AWAY
+    let wide = o.radius.clamp(0.001, SUN_AWAY * 0.25) * 1.2 / SUN_AWAY
     .Some(Look { at: o.at.minus(c.at).plus(sun.times(SUN_AWAY)), ahead, up: right.cross(ahead), right, wide, high: wide, reach: 1.0e6 })
 }
 priv fn sun_told(look: Option<Look>, layer: u32) -> [f32; 12] {
