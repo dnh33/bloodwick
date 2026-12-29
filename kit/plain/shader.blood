@@ -1421,11 +1421,14 @@ fn frost_on(within: vec3f, side: vec3f, number: u32, much: f32, spot: f32) -> Fr
   // some places are colder: there it is further along
   let warm = cloudy(vec3f(at * 2.6, shift + 11.0)) * 0.65 + cloudy(vec3f(at * 7.0, shift + 23.0)) * 0.35;
   let come = clamp(0.16 + much * 0.84 - 0.42 * warm * (1.0 - much), 0.0, 1.0) * clamp(much * 20.0, 0.0, 1.0);
-  // big ones, and small ones in what they leave open
-  let big = stars(here, 0.11, come, seed, spot);
-  let little = stars(here + vec2f(3.3, 1.7), 0.045, clamp(come * 1.1 - 0.1, 0.0, 1.0), seed + 32, spot);
-  let lines = 1.0 - (1.0 - big) * (1.0 - little * 0.45);
-  let grain = mix(cloudy(vec3f(at * 900.0, shift)), 0.5, smoothstep(0.0003, 0.0012, spot));
+  // big ones, and small ones in what they leave open; on the lowest level the big ones have to do
+  var lines = stars(here, 0.11, come, seed, spot);
+  var grain = 0.5;
+  if (FINER) {
+    let little = stars(here + vec2f(3.3, 1.7), 0.045, clamp(come * 1.1 - 0.1, 0.0, 1.0), seed + 32, spot);
+    lines = 1.0 - (1.0 - lines) * (1.0 - little * 0.45);
+    grain = mix(cloudy(vec3f(at * 900.0, shift)), 0.5, smoothstep(0.0003, 0.0012, spot));
+  }
   // in the end a white crust lies over all of it
   let crust = smoothstep(0.35, 1.05, come) * 0.72 * (0.7 + 0.6 * grain);
   let cover = clamp(1.0 - (1.0 - lines) * (1.0 - crust), 0.0, 1.0);
