@@ -21,17 +21,19 @@ The horror we are after happens in the player's head: walls that breathe while y
 
 Bloodwick is dnh33's fork of [ORC BLOOD](https://github.com/TheOrcDev/orc-blood) by [OrcDev](https://github.com/TheOrcDev), and not the official engine. It is written in [Blood](https://blood-lang.org/), as the original is. It takes in the original's changes, and what is useful to everyone is meant to go back there. The original is experimental, and so is this. The command and the folders keep their names, so guides for ORC BLOOD hold here too.
 
-## The tech demo
+## The tech demos
 <p align="center">
-  <a href="docs/readme/demo-shadow.webp"><img src="docs/readme/demo-shadow.webp" width="804" alt="A dim timbered room by candlelight. A woman sits up in bed, and the shadow behind her on the wall has the wings and beak of a huge crow. The player holds a candle and a cross"></a>
+  <a href="docs/readme/demo-shadow.webp"><img src="docs/readme/demo-shadow.webp" width="400" alt="A dim timbered room by candlelight. A woman sits up in bed, and the shadow behind her on the wall has the wings and beak of a huge crow. The player holds a candle and a cross"></a>
+  <a href="docs/readme/demo-lobby.webp"><img src="docs/readme/demo-lobby.webp" width="400" alt="The lobby, where everything is pink. Two open doors lead to a red stair with five steps up"></a><br>
+  <a href="docs/readme/demo-cross.webp"><img src="docs/readme/demo-cross.webp" width="400" alt="The player holds a small cross out towards the woman in the bed. Sparks fly from it, and its light falls on her face, the linen and the striped blanket"></a>
+  <a href="docs/readme/demo-egg.webp"><img src="docs/readme/demo-egg.webp" width="400" alt="Seen from inside the egg-shaped chair: its dark pink rim frames the sloping floor of the empty pool"></a>
 </p>
-<p align="center"><a href="https://vade-retro.pages.dev"><b>Play Vade Retro: Exorcismus</b></a> in a current Chrome or Edge, on a computer.</p>
-
 <p align="center">
-  <a href="docs/readme/demo-cross.webp"><img src="docs/readme/demo-cross.webp" width="804" alt="The player holds a small cross out towards the woman in the bed. Sparks fly from it, and its light falls on her face, the linen and the striped blanket"></a>
+  Left: <a href="https://vade-retro.pages.dev"><b>Play Vade Retro: Exorcismus</b></a> in a current Chrome or Edge, on a computer.<br>
+  Right: <a href="https://p618-prototype.pages.dev"><b>Play the P-618 prototype</b></a> in the same browsers, on a computer or a phone.
 </p>
 
-It is where we push the engine: one woman who moves, struggles and speaks, in one room that answers to what you do. Most of what stands under [What this fork adds](#what-this-fork-adds) was first needed there. The game runs on a copy of this engine that is sometimes ahead of this repo. The game itself is not in here, and its pictures are only shown.
+They are where we push the engine, from two ends. **The first** is one woman who moves, struggles and speaks, in one room that answers to what you do. Most of what stands under [What this fork adds](#what-this-fork-adds) was first needed there. **P-618** is two empty rooms in one single pink, where some walls turn liquid when you walk into them. It brings its own painter and touch controls. Both run on copies of this engine, and the first one's is sometimes ahead of this repo. The games themselves are not in here, and their pictures are only shown.
 
 ## One line to give your agent
 In an empty folder, start your coding agent and say:
@@ -121,7 +123,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | P and F9 | How fast a game runs, and what each part of a picture costs on your computer |
 
 ## Where it is going
-Everything here is a plan, without dates. Some of it already runs in the tech demo, such as the shadow with wings in the first picture, but no other game can use it yet.
+Everything here is a plan, without dates. Some of it already runs in the first tech demo, such as the shadow with wings in the first picture, but no other game can use it yet.
 
 | | |
 |---|---|
@@ -170,6 +172,6 @@ Games have models, figures that move by the clips in their file, light and shado
 - [AGENTS.md](AGENTS.md): for those who want to change the engine
 
 ## Licence
-As the original: [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The two pictures of the tech demo on this page are under neither licence. Who made the pictures: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
+As the original: [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The four pictures of the two tech demos on this page are under neither licence. Who made the pictures: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
 
 What you contribute is under both licences too, unless you say otherwise.

@@ -45,8 +45,8 @@ const BARE = new Set(['LICENSE-MIT', 'LICENSE-APACHE', '.gitignore', '.gitattrib
 const NOTICES = 'THIRD-PARTY-NOTICES.md', LIST = 'tools/files.json';
 // What may lie here beside our own work. Another one: OrcDev or a lawyer first, then a line here.
 const LICENCES = new Set(['MIT OR Apache-2.0', 'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'BSL-1.0', 'Zlib', 'ISC', 'CC0-1.0', 'OFL-1.1']);
-// And these pictures, which are shown here and given to nobody: one of OrcDev's game, two of this fork's tech demo. Exactly these files with exactly these words.
-const SHOWN = { 'docs/readme/our-game.webp': 'only shown, no licence', 'docs/readme/demo-shadow.webp': 'only shown, no licence', 'docs/readme/demo-cross.webp': 'only shown, no licence' };
+// And these pictures, which are shown here and given to nobody: one of OrcDev's game, four of this fork's tech demos. Exactly these files with exactly these words.
+const SHOWN = { 'docs/readme/our-game.webp': 'only shown, no licence', 'docs/readme/demo-shadow.webp': 'only shown, no licence', 'docs/readme/demo-cross.webp': 'only shown, no licence', 'docs/readme/demo-lobby.webp': 'only shown, no licence', 'docs/readme/demo-egg.webp': 'only shown, no licence' };
 const HIDDEN = /^(\d+\+)?[A-Za-z0-9-]+(\[bot\])?@users\.noreply\.github\.com$|^noreply@github\.com$/;
 const FINE = /@(users\.noreply\.github\.com|example\.(com|org|net|invalid))$|^(noreply|git)@github\.com$|@\d+(\.\d+)?x\.(png|jpe?g|webp|svg)$|@\d+\.\d+\.\d+[-.]/i;
 // Every repeat has an upper limit: without one a long line of letters takes hours.
