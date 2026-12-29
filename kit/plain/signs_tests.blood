@@ -206,3 +206,34 @@ test "signs come after the water, in a pass that only reads the depth, and are m
         assert water < sign && (water > 0) == sea && p.wrong.is_empty()
     }
 }
+test "of two signs one behind the other the nearer is drawn last, whichever came first" {
+    for near_first in [true, false] {
+        let p = ready([])
+        let q = a_picture()
+        q.camera = kit.camera(kit.vec3(0.0, 1.0, 5.0), kit.vec3(0.0, 1.0, 0.0), 50.0)
+        for z in if near_first { [2.0f32, -2.0] } else { [-2.0f32, 2.0] } { q.sign(kit.Sign { at: kit.vec3(0.0, 1.0, z), wide: 0.4 - z * 0.05, back: .Some(kit.rgb(0x101010)), text: "" }) }
+        let w = [std.f32.from_bits(v) for v in of_id(painted(mut p, q, 640, 360), SIGNS)]
+        // how wide each panel is, after three words of where they go
+        assert (w[3 + 4] - 0.5).abs() < 0.001 && (w[3 + 24] - 0.3).abs() < 0.001 && p.wrong.is_empty()
+    }
+}
+test "ink far behind all things has its sun map drawn, and the shadow of somebody unseen falls on it" {
+    let maps: Vec<u64> = []
+    for (lit, at) in [(false, -40.0f32), (true, -40.0), (true, 60.0)] {
+        let p = Painter.new(2)
+        p.prepare([])
+        let last = 0u64
+        for t in 0..4u64 {
+            let q = kit.Picture.new()
+            q.time = t.to_f32() / 60.0
+            q.camera = kit.camera(kit.vec3(0.0, 1.0, 3.0), kit.vec3(0.0, 0.5, 0.0), 50.0)
+            q.box(kit.vec3(0.0, 0.5, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF))
+            q.sign(kit.Sign { at: kit.vec3(0.0, 1.0, at), text: "FAR", lit })
+            last = [w[0] for w in of(painted(mut p, q, 640, 360), OP_PASS) if w[w.len() - 4] >= SUN && w[w.len() - 4] < LENS].len()
+        }
+        maps.push(last)
+    }
+    // one that shines asks for none, and neither does ink that is behind the camera
+    assert maps[1] > maps[0] && maps[2] == maps[0]
+    assert SIGN_WGSL.contains("unseen_shadow(place, n, turn, 6)")
+}

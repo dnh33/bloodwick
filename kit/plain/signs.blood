@@ -144,7 +144,11 @@ fn Painter.build_signs(mut p: Painter, picture: kit.Picture) -> u32 {
     if picture.signs.is_empty() { return 0 }
     let b = std.bytes.Bytes.new()
     let quads: u32 = 0
-    for i in 0..picture.signs.len() {
+    // the far ones first, or one behind would be drawn over one before it: they write no depth
+    let c = picture.camera
+    let order: Vec<(f32, u64)> = [(picture.signs[i].at.minus(c.at).dot(c.ahead), i) for i in 0..picture.signs.len()]
+    order.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
+    for (_, i) in order {
         let s = picture.signs[i]
         if !(s.at.is_finite() && s.turn.x.is_finite() && s.turn.y.is_finite() && s.turn.z.is_finite() && s.turn.w.is_finite() && s.wide.is_finite() && s.high.is_finite() && s.size.is_finite() && s.glow.is_finite()) {
             p.says("Sign number $i of the picture has a place, turn, size or glow that is infinite or none at all (NaN). Something was divided by 0.")
@@ -166,6 +170,22 @@ fn Painter.build_signs(mut p: Painter, picture: kit.Picture) -> u32 {
     }
     p.out.write_buffer(SIGNS, 0, b.view_of())
     quads
+}
+
+/// Where writing is that the sun may light, for the choice of its shadow maps: the middle and how far it goes round it.
+fn inks(picture: kit.Picture, eye: Look) -> Vec<(kit.Vec3, f32)> {
+    let out: Vec<(kit.Vec3, f32)> = []
+    for s in picture.signs {
+        if !(s.lit && s.at.is_finite() && s.wide.is_finite() && s.high.is_finite() && s.size.is_finite()) { continue }
+        let lines = sign_lines(s.text)
+        let most: u64 = 0
+        for l in lines { most = std.num.max(most, l.len()) }
+        // letters of a size of their own may run past the panel
+        let (wide, high) = (s.wide.max(most.to_f32() * s.size * SIGN_ADVANCE), s.high.max(lines.len().to_f32() * s.size * SIGN_LEAD))
+        let round = std.f32.sqrt(wide * wide + high * high) * 0.5
+        if eye.sees_box(Box3 { at: s.at.minus(picture.camera.at), half: kit.vec3(round, round, round) }) { out.push((s.at, round)) }
+    }
+    out
 }
 
 /// In the pass of the light, after all that is solid and after the water, and before the glass that one may see them through.

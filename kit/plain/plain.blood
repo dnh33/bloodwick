@@ -1265,7 +1265,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let below: Option<Look> = if floor is .Some(f) { .Some(eye.below(f.level - c.at.y)) } else { .None }
     let looks = mirrors.clone()
     if below is .Some(l) { looks.push((6, l)) }
-    let read = p.maps_read(throws, picture, e, aspect, eye, looks, others.stand())
+    let standing = others.stand()
+    for k in inks(picture, eye) { standing.push(k) }
+    let read = p.maps_read(throws, picture, e, aspect, eye, looks, standing)
     for t in throws {
         // nothing looks into it: see `maps_read`
         if t.map >= read { continue }
