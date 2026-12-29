@@ -268,7 +268,7 @@ test "a lamp on a joint is where a lantern hangs, with the arm down and up, and 
     let place = kit.vec3(2.0, 0.0, 1.0)
     let a = post(2.0, place)
     a.step(place, kit.RIGHT)
-    let lamp = kit.Lamp { at: kit.vec3(0.0, -0.2, -0.1), color: kit.rgb(0xFFB040), reach: 5.0, bright: 2.0 }
+    let lamp = kit.Lamp { at: kit.vec3(0.0, -0.2, -0.1), color: kit.rgb(0xFFB040), reach: 5.0, bright: 2.0, aim: kit.vec3(0.0, 0.0, -1.0) }
     for up in [false, true] {
         if up { for _ in 0..90u32 { a.play_once("Raise") ; a.step(place, kit.RIGHT) } }
         let hung = s.hung(a, kit.Thing { shape: .Box, at: lamp.at })
@@ -278,6 +278,8 @@ test "a lamp on a joint is where a lantern hangs, with the arm down and up, and 
         s.cast.pose(mut q, mut s.p)
         assert q.lamps.len() == 2 && q.lamps[0].at == kit.UP && q.lamps[1].at == hung.at
         assert q.lamps[1].color == lamp.color && q.lamps[1].reach == 5.0 && q.lamps[1].bright == 2.0
+        // it shines the way the hand points
+        assert s.hung(a, kit.Thing { shape: .Box, at: lamp.at.plus(lamp.aim) }).at.minus(hung.at).minus(q.lamps[1].aim).length() < 0.001
     }
     let late = kit.Picture.new()
     late.lamp_on(kit.actor("late.glb", 1.0, kit.Vec3 {}), "hand", lamp)
