@@ -20,7 +20,8 @@ orc see [PLAY] --film [--at TIME] [--for TIME]       a film without sound, 30 pi
   takes each moment, and --from eyes is the player's own view among them:
     orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6
   A strip or a film begins at --at and is --for long: --strip 12 --at 7.6s --for 1s shows how feet go.
-  --from, --to   a free camera there that looks there; without them the player's own eyes
+  --from, --to   a free camera there that looks there; without them the player's own eyes. It moves only the camera: what draw()
+                 leaves out because the player can't see it is missing here, and the player's own hand hangs in the air
   --no-words     leaves out what the game writes over its picture
   --level low|medium|high   also with a play; low is the quickest
   --seed N       only without a play, which says its own

@@ -171,6 +171,7 @@ A fault that also happens there is best reported there. What concerns anything l
 | `play` | Plays written input, the same every time, and says whether what you expect came true |
 | `sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `open` | The game in your own browser, built again when a file changes |
+| `speed` | Pictures a second on this computer's own graphics card, at chosen moments of a play, and how much of the processor the game takes. It uses the card fully, so an agent asks you first |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences. Asks whose each model, picture, sound and font is. You put it online yourself |
@@ -180,7 +181,7 @@ A fault that also happens there is best reported there. What concerns anything l
 Games have models, figures that move by the clips in their file, light and shadows, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.
 
 ## What doesn't, yet
-- **Speed is hardly measured.** Our tests draw in software and say nothing about it. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
+- **Speed is hardly measured.** Our tests draw in software and say nothing about it, and `orc speed`, which measures on a real card, is new here. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
 - **The polished floor, the liquid, small shadows, the clear layer and the check for iPhones are new.** They haven't run on a real graphics card or an iPhone yet.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer, and we take over its changes for both.
 - **At most four flames throw shadows at once**, and figures throw none in their light.

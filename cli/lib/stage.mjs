@@ -49,19 +49,19 @@ const PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
 // A picture is drawn several times over, until light and edges have come together. Asking for it may take so many answers' time.
 export const drawings = (usual) => Math.max(1, Math.floor(Number(process.env.ORC_WARM)) || usual);
 export class Stage {
-  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', files, ownEnd, warm = 12 }) {
+  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', files, ownEnd, warm = 12, card = false }) {
     const s = new Stage();
     s.warm = drawings(warm);
     s.game = game;
     s.found = [];
     try {
       // One after the other, and what is open is closed whatever happens: an open server or browser keeps orc from ending.
-      s.browser = await launch({ ownEnd });
+      s.browser = await launch({ ownEnd, card });
       s.server = await serve(game, wasm, files);
       s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
       s.page.on('pageerror', (e) => s.found.push({ kind: 'page', text: e.message }));
-      await s.page.goto(`${s.address}/?tool&seed=${seed}&level=${level}&warm=${s.warm}${process.env.ORC_MOVING ? '&moving' : ''}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
+      await s.page.goto(`${s.address}/?tool${card ? '&card' : ''}&seed=${seed}&level=${level}&warm=${s.warm}${process.env.ORC_MOVING ? '&moving' : ''}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
       const o = await s.ask(() => window.orc.then((x) => ({ ok: x.ok, wrong: x.wrong, about: x.about })));
       s.stands = o.ok;
       s.about = o.about;

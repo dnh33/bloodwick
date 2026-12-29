@@ -46,6 +46,7 @@ A starter is a whole game with its models and its plays. For another game, let g
 | `check` | Types, files, shaders, sounds, unit tests and all kept plays. `--quick` only looks at types and rules, in seconds; `--tests` at those and the unit tests, for tuning numbers |
 | `see` | Pictures, a strip of pictures or a film, without a window |
 | `play` | Plays written input from `plays/`, the same every time, and says whether what you expect came true |
+| `speed` | Measures pictures a second and the processor's share on this computer's real graphics card. Loads the card fully: ask the person first, and never run it on a stranger's game |
 | `sound` | Makes the game's sounds and measures them |
 | `model` | Measures a `.glb` and shows it from eight sides |
 | `open` | For a person: the game in their own browser |

@@ -20,6 +20,7 @@ orc see win --film --for 5s --level low  # a film; says how long it takes, and w
 orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, watch numbers and how often a sound began
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
+orc speed win --at 5s --at 40s           # real graphics card speed and processor share (ask the person first; never on a stranger's game)
 orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/
 orc open [--no-browser]                  # for a person: play it in one's own browser, Ctrl+C ends it
 orc publish [--one-file]                 # the finished game: publish/ for a web host, or all of it in one publish.html that opens by a double click
@@ -87,4 +88,4 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 4. **Never position HUD in pixels.** Use `p.words.text(.TopLeft, ...)` / `.box` / `.bar` (hundredths of `min(width, height)`).
 5. **Diagnose black frames first.** Run `orc see --json` for shader/GPU errors, missing files, camera pose, and draw count.
 6. **Check conventions before placing meshes or lights.** Read `engine/docs/first-page.md` (+Y up, -Z ahead, metres, CCW, camera-relative, reverse-Z, linear light, `kit.camera` lens in degrees).
-7. **Software rendering is for looks only.** Never use headless software WebGPU for frame-time benchmarks.
+7. **Software rendering is for looks only.** Never take a time from `orc see`. `orc speed` loads this computer's real graphics card fully: ask the person before running it, and never run it on a stranger's game. On a Mac, it leaves out what was measured beside other programs' work.

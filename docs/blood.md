@@ -128,6 +128,10 @@ Not (mixed integer widths):
 ```blood fail type_mismatch
 pub fn mix(a: u32, b: u64) -> u64 { a + b }
 ```
+Not (a list of plain numbers that is indexed at once; write the type on its first number, `[1u32, 2, 3][i]`):
+```blood fail has no type
+pub fn pick(i: u64) -> u32 { [1, 2, 3][i] }
+```
 
 ### 6. Enum values need `.Variant` or `Enum.Variant` — never bare `Some` / `None`
 

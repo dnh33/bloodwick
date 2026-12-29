@@ -69,7 +69,7 @@ async function open() {
   const no = (text) => Object.assign(new Error(text), { kind: 'card' });
   if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
   if (!navigator.gpu) throw no(`This browser can’t draw the game: it has no WebGPU. ${phone ? 'An iPhone or iPad needs iOS 26 or newer, an Android phone a current Chrome and Android 12 or newer.' : 'Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.'}`);
-  const adapter = await navigator.gpu.requestAdapter(tool ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
+  const adapter = await navigator.gpu.requestAdapter(tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
   if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
   // timing the passes is for the speed readout (F9 or ?bench); a card without it is as good as any other
   const device = await adapter.requestDevice(adapter.features?.has('timestamp-query') ? { requiredFeatures: ['timestamp-query'] } : {});
@@ -99,7 +99,7 @@ async function open() {
   const host = new Host(device, canvas, note);
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -511,7 +511,7 @@ function live({ game, host, module, build, letters, words }, cover) {
 }
 
 /** For the tools: everything happens when it is asked for, and nothing by the clock. */
-function driven({ game, host, words, module, letters }) {
+function driven({ game, host, words, module, letters, card }) {
   const settle = async () => { await letters; return game.settle(file); };
   return {
     about: game.about,
@@ -519,10 +519,39 @@ function driven({ game, host, words, module, letters }) {
     /** Plays on for `n` steps at most: { gone, over, judged }. */
     start(play) { this.player = new Player(game, play); },
     /** The same from the beginning, in a new game. */
-    again(play) { const { flush } = game; game.free(); host.clear(); game = new Game(module, play); game.flush = flush; this.player = new Player(game, play); },
+    again(play) { const { flush } = game; game.free(); host.clear(); game = new Game(module, play); game.flush = flush; this.player = play.orders ? new Player(game, play) : null; },
     look(...a) { game.look(...a); },
     /** The texts of all shaders that the game has made so far. */
     shaders() { return host.shaders(); },
+    card: () => card,
+    /** For orc speed: plays on for so many seconds, one step and one picture at a time. `rate` 0 goes as fast as the card and the computer can,
+     *  60 waits between two pictures as a screen does. Gives the milliseconds between pictures, and of the game's own work on each. */
+    async pace(seconds, rate) {
+      const width = canvas.width = innerWidth, height = canvas.height = innerHeight, between = [], work = [], waits = [];
+      const soon = () => new Promise((done) => { requestAnimationFrame(done); });
+      const from = performance.now();
+      let last = null, steps = 0, over = false;
+      for (let n = 0; performance.now() - from < seconds * 1000; n++) {
+        if (rate) { const due = from + n * 1000 / rate, left = due - performance.now(); if (left > 1) await new Promise((done) => { setTimeout(done, left); }); } else await soon();
+        const now = performance.now();
+        if (last !== null) between.push(now - last);
+        last = now;
+        await settle();
+        const begun = performance.now();
+        // after the end of a play its last moment is drawn on
+        if (!over) { if (this.player ? this.player.next() : (game.step(), true)) steps += 1; else over = true; }
+        const why = game.problem();
+        if (why) throw Error(why);
+        host.run(game.draw(width, height, 1));
+        if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now: game.steps / STEPS * 1000, width, height }); else words.show(game.words(), width, height);
+        work.push(performance.now() - begun);
+        // two pictures may be on their way to the card, as in a browser that somebody plays in; the third waits
+        waits.push(host.done());
+        if (waits.length > 2) await waits.shift();
+      }
+      await host.done();
+      return { pictures: work.length, seconds: (performance.now() - from) / 1000, between, own: work, steps, over };
+    },
     async go(n) {
       let gone = 0, over = false;
       for (await settle(); gone < n; gone++, await settle()) if (!this.player?.next()) { if (this.player) { over = true; break; } game.step(); }
@@ -551,7 +580,7 @@ const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : '
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
-  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), shaders: safe(() => o.shaders()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
+  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), shaders: safe(() => o.shaders()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else if (!globalThis.orcGone) {      // unpack.js runs before this one: without it the page is about to load anew, and nothing may begin beneath
   // The name stands in the page's title before the game itself is there.
   const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) { cover.show(coming.part()); own?.comes?.(coming.part()); } else clearInterval(moves); }, 50);
