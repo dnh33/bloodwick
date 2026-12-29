@@ -1834,7 +1834,9 @@ fn puffs(p: vec2f, which: u32) -> f32 {
   // it goes softly into what stands behind it
   let there = frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(p.at.xy), 0), 0.0000001);
   let here = dot(p.place - frame.eye.xyz, frame.ahead.xyz);
-  let free = clamp((there - here) / max(p.look.w * 0.5, 0.02), 0.0, 1.0) * clamp((here - frame.matrix[3].z) * 2.0, 0.0, 1.0);
+  var free = clamp((there - here) / max(p.look.w * 0.5, 0.02), 0.0, 1.0) * clamp((here - frame.matrix[3].z) * 2.0, 0.0, 1.0);
+  // what a polished floor mirrors is only what is above it, and a cloud goes softly into the floor from there as well
+  if (frame.room_high.w == 1.0) { free *= clamp((p.place.y - frame.horizon.w) / max(p.look.w * 0.5, 0.02), 0.0, 1.0); }
   if (free <= 0.0 || off >= 1.0) { discard; }
   if (p.look.x == 1.0) {
     let which = u32(p.look.z * 1024.0);

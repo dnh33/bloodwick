@@ -175,6 +175,8 @@ priv const BUILT_IN: u32 = 4
 
 /// Room for liquids in the buffer of the poses, for a game that has no model that bends: 65536 corners.
 priv const LIQUID_BYTES: u64 = 4194304
+/// So many meshes of liquids stay on the card for sizes that come back; more only if one picture has more.
+priv const MOST_POOLS: u64 = 8
 /// The mesh of a liquid with so many corners along each side. Where these are now and where they were in the picture before stand as two
 /// poses in the buffer of the poses: so shadows, mirrors and what smooths a movement take it as any thing that bends.
 struct Pool { across: u32, along: u32, mesh: u32, taken: bool, last: Vec<f32>, moves: bool }
@@ -397,43 +399,66 @@ priv fn Painter.free_poses(mut p: Painter) {
     p.out.free(POSES)
 }
 /// Brings the liquids of this picture to the card. Each takes a mesh of as many corners that no other in the picture has: the first
-/// liquid the first of them, so that it keeps its own from picture to picture.
+/// liquid the first of them, so that it keeps its own from picture to picture. Their poses lie at the end of the buffer, laid out anew
+/// for each picture, so a liquid that is gone needs no room.
 priv fn Painter.pour(mut p: Painter, skins: [kit.Skin], fresh: bool) {
     p.skins.clear()
     for i in 0..p.pools.len() { p.pools[i].taken = false }
+    let used: u64 = 0
     for s in skins {
         let many = s.across.to_u64() * s.along.to_u64()
-        let whole = many > 0 && s.heights.len() == many && s.wide > 0.0 && s.deep > 0.0
+        let whole = s.across > 1 && s.along > 1 && s.heights.len() == many && s.wide > 0.0 && s.deep > 0.0
         for h in s.heights { if !h.is_finite() { whole = false } }
         if !whole { p.says("A liquid of the picture has a size or height that is infinite or none at all (NaN), or too few heights.") }
-        let at = p.pools.len()
-        for i in 0..p.pools.len() { if !p.pools[i].taken && p.pools[i].across == s.across && p.pools[i].along == s.along { at = i ; break } }
-        if at == p.pools.len() {
-            if whole { if !p.dig(s.across, s.along) { whole = false } }
-            // one that is broken still has its number, and is not drawn
-            if !whole { p.pools.push(Pool { across: 0, along: 0, mesh: p.nothing(), taken: false, last: [], moves: false }) }
-        }
-        p.pools[at].taken = true
+        else if !p.has_room(used + many * 64) { p.says("The poses of all models and the liquids of one picture together are too large.") ; whole = false }
+        let at = p.pool_for(if whole { (s.across, s.along) } else { (0, 0) })
         p.skins.push(at)
-        if !whole || p.pools[at].across == 0 { continue }
+        if !whole { continue }
+        used += many * 64
+        let place = p.pose_bytes - POSE_END - used
+        p.poses[p.pools[at].mesh.to_u64()] = ((place / 16).to_u32(), many.to_u32(), 2)
         let known = !fresh && p.pools[at].last.len() == s.heights.len()
         p.pools[at].moves = known && p.pools[at].last != s.heights
         let b = std.bytes.Bytes.with_capacity(many * 64)
         put_skin(mut b, s, s.heights)
         put_skin(mut b, s, if known { p.pools[at].last.view_of() } else { s.heights.view_of() })
-        p.out.write_buffer(POSES, p.poses[p.pools[at].mesh.to_u64()].0 * 16, b.view_of())
+        p.out.write_buffer(POSES, place.to_u32(), b.view_of())
         p.pools[at].last = s.heights.clone()
     }
 }
-/// A mesh that has nothing in it.
-priv fn Painter.nothing(mut p: Painter) -> u32 { p.mesh([], [], [], [], true) }
-/// A flat mesh of so many corners, one metre wide and deep, and the room for its two poses. False: there is none left.
-priv fn Painter.dig(mut p: Painter, across: u32, along: u32) -> bool {
-    let many = across.to_u64() * along.to_u64()
-    let bytes = many * 64
-    let room = if p.pose_bytes < POSE_END + LIQUID_BYTES { POSE_END + LIQUID_BYTES } else { p.pose_bytes }
-    if p.pose_next + bytes > room - POSE_END { p.says("The poses of all models and the liquids together are too large.") ; return false }
+/// Whether the liquids of a picture have so many bytes behind the poses of the models. The buffer grows for the first of them.
+priv fn Painter.has_room(mut p: Painter, bytes: u64) -> bool {
+    let room = std.num.max(p.pose_bytes, POSE_END + LIQUID_BYTES)
+    if p.pose_next + bytes > room - POSE_END { return false }
     if room != p.pose_bytes { p.free_poses() ; p.room_for_poses(room) }
+    true
+}
+/// The place in `pools` of a mesh with so many corners along each side. With 0 by 0, for a liquid that can't be drawn, it is one with
+/// nothing in it, which all of them share.
+priv fn Painter.pool_for(mut p: Painter, size: (u32, u32)) -> u64 {
+    let (across, along) = size
+    let free: Option<u64> = .None
+    for i in 0..p.pools.len() {
+        if !p.pools[i].taken && p.pools[i].across == across && p.pools[i].along == along { p.pools[i].taken = across > 0 ; return i }
+        if !p.pools[i].taken && p.pools[i].across > 0 { free = .Some(i) }
+    }
+    // from here on the mesh of a size that this picture hasn't used so far makes room for the new one
+    if p.pools.len() >= MOST_POOLS && across > 0 { if free is .Some(i) {
+        let mesh = p.pools[i].mesh
+        p.out.free(MESHES + mesh * 2)
+        p.out.free(MESHES + mesh * 2 + 1)
+        p.dig(mesh, across, along)
+        p.pools[i] = Pool { across, along, mesh, taken: true, last: [], moves: false }
+        return i
+    } }
+    let mesh = p.new_mesh()
+    if across > 0 { p.dig(mesh, across, along) }
+    p.pools.push(Pool { across, along, mesh, taken: across > 0, last: [], moves: false })
+    p.pools.len() - 1
+}
+/// Makes this mesh a flat one of so many corners, one metre wide and deep.
+priv fn Painter.dig(mut p: Painter, mesh: u32, across: u32, along: u32) {
+    let many = across.to_u64() * along.to_u64()
     let b = std.bytes.Bytes.with_capacity(many * CORNER_BYTES.to_u64())
     for z in 0..along { for x in 0..across {
         for v in [x.to_f32() / (across - 1).to_f32() - 0.5, 0.0f32, z.to_f32() / (along - 1).to_f32() - 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
@@ -448,12 +473,10 @@ priv fn Painter.dig(mut p: Painter, across: u32, along: u32) -> bool {
     // it may be anywhere within a metre up and down: what is told here only says when it is surely out of the picture
     let reach: Vec<f32> = Vec.filled(many * 8, 0.0f32)
     for i in 0..many { reach[i * 8 + 1] = 0.5 }
-    let mesh = p.mesh(b.view_of(), order, [], [reach], false)
+    p.fill(mesh, b.view_of(), order, [], [reach], false)
     p.balls[mesh.to_u64()] = (kit.Vec3 {}, 0.8)
-    p.poses[mesh.to_u64()] = ((p.pose_next / 16).to_u32(), many.to_u32(), 2)
-    p.pose_next += bytes
-    p.pools.push(Pool { across, along, mesh, taken: false, last: [], moves: false })
-    true
+    p.were[mesh.to_u64()] = []
+    p.bends_were[mesh.to_u64()] = []
 }
 /// A shape without a surface of its own.
 priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
@@ -477,25 +500,34 @@ priv fn Painter.surface_group(mut p: Painter, id: u32, pictures: [u32; 4]) {
 /// Gives it to the card, its triangles in the order in which the card has least to do, and says which one it is. Glass keeps the
 /// order it has.
 priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32], skin: [f32], poses: [Vec<f32>], glass: bool) -> u32 {
+    let n = p.new_mesh()
+    if !corners.is_empty() && !indices.is_empty() { p.fill(n, corners, indices, skin, poses, glass) }
+    n
+}
+/// The number of a mesh that has nothing in it yet.
+priv fn Painter.new_mesh(mut p: Painter) -> u32 {
     let n = p.counts.len().to_u32()
-    let id = MESHES + n * 2
-    p.counts.push(indices.len().to_u32())
+    p.counts.push(0)
     p.sets_of.push(.None)
     p.glassy.push(false)
     p.balls.push((kit.Vec3 {}, 1.0e6))
     p.poses.push((0, 0, 0))
     p.were.push([])
     p.bends_were.push([])
-    if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; p.patches.push([]) ; return n }
+    p.patches.push([])
+    n
+}
+priv fn Painter.fill(mut p: Painter, n: u32, corners: [u8], indices: [u32], skin: [f32], poses: [Vec<f32>], glass: bool) {
+    let id = MESHES + n * 2
+    p.counts[n.to_u64()] = indices.len().to_u32()
     let (order, patches) = if glass { as_it_is(corners, indices, skin, poses) } else { arranged(corners, indices, skin, poses) }
-    p.patches.push(move patches)
+    p.patches[n.to_u64()] = move patches
     let b = std.bytes.Bytes.with_capacity(order.len() * 4)
     for i in order { b.push_u32_le(i) }
     p.out.buffer(id, corners.len(), render.VERTEX)
     p.out.write_buffer(id, 0, corners)
     p.out.buffer(id + 1, b.len(), render.INDEX)
     p.out.write_buffer(id + 1, 0, b.view_of())
-    n
 }
 
 /// How much is spent on a picture. The game says it with `Picture.effort`, or else the level does.

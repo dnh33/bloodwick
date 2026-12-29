@@ -26,6 +26,9 @@ const CALLS = {
   mix: (a, b, t) => both(a, b, () => (t && t[0] >= 0 && t[1] <= 1 ? span(...ends(a), ...ends(b)) : null)), select: (a, b) => both(a, b, () => span(...ends(a), ...ends(b))),
 };
 
+/** Whether these are the same text twice, with a comma between. */
+const twice = (text) => { const t = text.replace(/\s/g, ''), half = (t.length - 1) / 2; return half > 0 && t[half] === ',' && t.slice(0, half) === t.slice(half + 1); };
+
 /** Reads one expression from `at` on: { range, end }. `range` is null where the text doesn't tell. `named(name, at)` looks a name up. */
 function reader(code, at, named) {
   const blank = () => { while (/\s/.test(code[at] ?? '')) at += 1; };
@@ -43,8 +46,10 @@ function reader(code, at, named) {
       blank();
       if (code[at] === '(') {
         at += 1;
-        const all = args(')');
+        const from = at, all = args(')');
         if (/^(vec[234]|f32$)/.test(name)) out = all.length && all.every(Boolean) ? [Math.min(...all.map((x) => x[0])), Math.max(...all.map((x) => x[1])), all.some((x) => x[2])] : null;
+        // a sum of squares is never below 0, as x * x isn't
+        else if (name === 'dot' && twice(code.slice(from, at - 1))) out = ANY;
         else out = Object.hasOwn(CALLS, name) ? CALLS[name](...all) : null;
       } else out = named(name, here);
     }

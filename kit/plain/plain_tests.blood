@@ -1167,6 +1167,39 @@ test "a polished floor draws what is above it once more, half as large, before t
     }
     assert p.wrong.is_empty()
 }
+test "sparks and smoke below a polished floor are not in its mirror" {
+    assert SPRITE_WGSL.contains("if (frame.room_high.w == 1.0) { free *= clamp((p.place.y - frame.horizon.w)")
+}
+test "liquids that can't be drawn or are gone leave nothing behind" {
+    let p = ready([])
+    let nowhere = kit.liquid(1.0, 1.0, 8, 6)
+    nowhere.wide = std.f32.NAN
+    for _ in 0..3 { let _ = painted(mut p, with_a_pool(nowhere), 64, 64) }
+    let (pools, meshes) = (p.pools.len(), p.counts.len())
+    for _ in 0..5 { let _ = painted(mut p, with_a_pool(nowhere), 64, 64) }
+    assert p.pools.len() == pools && p.counts.len() == meshes
+    // one after the other, far more than there is room for at once
+    let q = ready([])
+    for i in 0..40u32 {
+        let all = painted(mut q, with_a_pool(kit.liquid(1.0, 1.0, 128 - i % 20, 128 - i / 20)), 64, 64)
+        assert (i, poured_anywhere(all)) == (i, (128 - i % 20).to_u64() * (128 - i / 20).to_u64() * 16)
+    }
+    assert q.wrong.is_empty() && q.pools.len() == MOST_POOLS
+    // and at once only as many as there is room for: the fifth is said and not drawn
+    let full = a_picture()
+    for _ in 0..5 { full.liquid(kit.liquid(1.0, 1.0, 128, 128), kit.Thing { shape: .Plane, at: kit.vec3(0.0, 1.0, 0.0) }) }
+    let count = q.counts.len()
+    let _ = painted(mut q, full, 64, 64)
+    assert !q.wrong.is_empty() && q.pools[q.skins[3]].across == 128 && q.pools[q.skins[4]].across == 0
+    let _ = painted(mut q, full, 64, 64)
+    assert q.counts.len() <= count + 1
+}
+/// How many words of poses this picture writes for liquids.
+fn poured_anywhere(all: [Command]) -> u64 {
+    let sum: u64 = 0
+    for w in of(all, OP_WRITE_BUFFER) { if w[0] == POSES && w[1].to_u64() < LIQUID_BYTES { sum += w.len() - 3 } }
+    sum
+}
 test "a polished floor doesn't show what nobody sees" {
     let q = on_a_floor(false)
     q.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, -3.0), unseen: true })
@@ -1200,7 +1233,7 @@ fn with_a_pool(l: kit.Liquid) -> kit.Picture {
     p
 }
 /// What this picture writes into the buffer of the poses at the first liquid's place.
-fn poured(all: [Command]) -> Vec<Vec<u32>> { [w.clone() for w in of(all, OP_WRITE_BUFFER) if w[0] == POSES && w[1] == 0] }
+fn poured(all: [Command]) -> Vec<Vec<u32>> { [w.clone() for w in of(all, OP_WRITE_BUFFER) if w[0] == POSES && w[1].to_u64() < LIQUID_BYTES] }
 test "a liquid is a mesh of its own, and the card hears how it is and how it was" {
     let p = ready([])
     let l = kit.liquid(2.0, 1.0, 8, 6)

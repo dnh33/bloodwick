@@ -28,7 +28,7 @@ test('a power, a root or an angle of what rounding can push over the end', () =>
 test('what is right, or can\'t be told from the text, is left alone', () => {
   for (const fine of [
     'return 1.0 - smoothstep(0.35, 1.15, x);', 'return smoothstep(x, 0.0, 1.0);', 'return pow(x, 2.0);', 'return pow(max(1.0 - x, 0.0), 5.0);',
-    'return pow(clamp(1.0 - dot(n, v), 0.0, 1.0), 5.0);', 'return pow(saturate(dot(n, v)), 2.0);', 'return sqrt(x * x + 1.0);', 'return acos(clamp(dot(n, v), -1.0, 1.0));',
+    'return pow(clamp(1.0 - dot(n, v), 0.0, 1.0), 5.0);', 'return pow(saturate(dot(n, v)), 2.0);', 'return sqrt(x * x + 1.0);', 'return acos(clamp(dot(n, v), -1.0, 1.0));', 'return sqrt(dot(v, v)) + pow(dot(n - v, n - v), 0.5) + log(dot( v.xz, v.xz ));',
     'let k = clamp(x, 0.0, 1.0);\nreturn sqrt(1.0 - k);', 'var far = 4.0;\nfar = 0.0;\nreturn smoothstep(far, 1.0, x);', '// smoothstep(1.0, 0.0, x)\nreturn 0.0;', 'return min(x, 1.0) + sqrt(min(x, 1.0));',
   ]) assert.deepEqual(said(fine), [], fine);
   assert.deepEqual(said('return smoothstep(x, 1.0, 0.5);', 'const x = 4.0;\n'), [], 'a parameter hides a constant of its name');
