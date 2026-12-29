@@ -183,9 +183,9 @@ test('made to measure: a play sets values, and a page of another site does it th
     for (const f of ['wrong', 'none']) fs.rmSync(path.join(to, `plays/${f}.play`));
     // a look that a later value of the same moment comes into is told by its name, and never passed off as a picture of it
     const looked = JSON.parse(orc(to, 'check', '--save-shots', '--json').stdout);
-    assert.deepEqual([looked.verdict, looked.shots.length], ['pass', 1], JSON.stringify(looked.problems));
-    assert.match(looked.shots[0], /-tile\.png$/);
-    assert.deepEqual(looked.hints.filter((h) => /was not looked at/.test(h.what)).map((h) => /^see (\w+) .* line (\d+) /.exec(h.what).slice(1)), [['oak', '10'], ['small', '24']], JSON.stringify(looked.hints));
+    assert.deepEqual([looked.verdict, looked.shots.length], ['pass', 2], JSON.stringify(looked.problems));
+    assert.deepEqual(looked.shots.map((s) => /-(\w+)\.png$/.exec(s)[1]), ['tile', 'small']);
+    assert.deepEqual(looked.hints.filter((h) => /was not looked at/.test(h.what)).map((h) => /^see (\w+) .* line (\d+) /.exec(h.what).slice(1)), [['oak', '10']], JSON.stringify(looked.hints));
     const published = JSON.parse(orc(to, 'publish', '--json').stdout);
     assert.equal(published.verdict, 'pass', JSON.stringify(published.problems));
 

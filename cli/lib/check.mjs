@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Instance, STEPS, readAbout } from '../web/game.js';
-import { LEVELS, overtaken } from '../web/play.js';
+import { LEVELS } from '../web/play.js';
 import { asideState, setAside, unjudged } from './aside.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
@@ -134,9 +134,9 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
     const checkpointProblems = [], checkpointHints = [], shots = [];
     let cpCount = 0, cpPlays = 0;
     const plans = opened && checkpoints ? await checkpoints.catch(() => []) : [];
-    for (const { play, sees, steps: playedSteps } of plans) {
+    for (const { play, sees, looks, unseen, steps: playedSteps } of plans) {
       if (!sees?.length) continue;
-      const byStep = new Map(), over = overtaken(play.orders);
+      const byStep = new Map(), over = new Map(unseen.map((s) => [s.line, s.by]));
       for (const s of sees) {
         if (s.at && s.step > playedSteps) {
           checkpointHints.push({ where: `${play.name}:${s.line}`, what: `see at step ${s.step} is past the end of the play (${playedSteps} steps)`, fix: 'Move the checkpoint earlier, or let the play run longer.' });
@@ -153,7 +153,7 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
       if (!points.length) continue;
       cpPlays += 1;
       const levelName = Object.keys(LEVELS)[play.level];
-      if (!await stage.reset({ seed: String(play.seed), level: play.level, orders: play.orders })) {
+      if (!await stage.reset({ seed: String(play.seed), level: play.level, orders: play.orders, looks })) {
         const found = await stage.problems();
         const tag = `${play.name} (level ${levelName})`;
         const list = found.length ? found : [{ what: 'the page could not start this play from the beginning', fix: `Reproduce with: orc see ${play.name} --at ${points[0].step} --level ${levelName}` }];
@@ -281,7 +281,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
 
   // These three don't touch each other's files, so they go side by side.
   const ranPromise = some(p.good, Math.max(1, Math.floor(Number(process.env.ORC_SIDE)) || 4), (one) => runPlay(game, made.module, one, { name: one.name }));
-  const plansPromise = ranPromise.then((ran) => p.good.map((play, i) => ({ play, sees: ran[i].sees, steps: ran[i].steps })));
+  const plansPromise = ranPromise.then((ran) => p.good.map((play, i) => ({ play, sees: ran[i].sees, looks: ran[i].looks, unseen: ran[i].unseen, steps: ran[i].steps })));
   const [ran, seen, unit] = await Promise.all([
     ranPromise,
     pictures(game, made.bytes, { checkpoints: plansPromise, saveShots, openStage }).catch((e) => { if (e.name !== 'Stopped') throw e; return { stop: e }; }),

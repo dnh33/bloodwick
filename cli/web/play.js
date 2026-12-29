@@ -135,6 +135,11 @@ export class Player {
     this.play = play;
     this.judged = [];
     this.sees = [];
+    this.looks = new Map();      // for each step with a `see` how many orders belong into the picture that it asks for
+    this.unseen = [];            // each `see` that a later one of the same moment took the place of, after a `set` between them
+    this.since = [];             // each `see` of this moment, and the `set` that came after it
+    // who played it before may tell where its looks were: only playing shows whether an `until` takes a step
+    this.known = new Map(play.looks ?? []);
     this.point = [0, 0];
     this.order = 0;
     this.gone = 0;       // steps of this order that are done
@@ -142,7 +147,7 @@ export class Player {
     for (const o of play.orders) {
       try { game.held(o.held); if (o.kind === 'set') o.put = game.value(o.name, o.value); } catch (e) { e.line = o.line; throw e; }
     }
-    const first = this.till(0);
+    const first = this.known.get(0) ?? this.till(0);
     if (first) this.input(first);
   }
   judge(o, numbers) {
@@ -158,6 +163,10 @@ export class Player {
       const o = this.play.orders[this.order], now = () => this.game.told();
       if (o.kind === 'see') {
         this.sees.push({ line: o.line, step: o.at ?? this.game.steps, ...(o.label && { label: o.label }), ...(o.at !== undefined && { at: true }) });
+        if (o.at !== undefined) continue;
+        for (const s of this.since) if (s.by) this.unseen.push(s);
+        this.since = [...this.since.filter((s) => !s.by), { line: o.line, by: 0 }];
+        this.looks.set(this.game.steps, this.order + 1);
         continue;
       }
       if (o.kind === 'expect' || o.kind === 'until') {
@@ -167,12 +176,17 @@ export class Player {
         if (late) { this.stopped = true; return null; }
         if (o.kind === 'expect' || ok) continue;
       }
-      if (o.kind === 'set') { for (const g of this.games) g.put(o.put.name, o.put.number); continue; }
+      if (o.kind === 'set') {
+        for (const g of this.games) g.put(o.put.name, o.put.number);
+        for (const s of this.since) s.by ||= o.line;
+        continue;
+      }
       const long = o.kind === 'tap' ? 2 : o.steps;
       if (this.gone >= long) continue;
       if (o.point) this.point = o.point;
       const first = this.gone === 0;
       this.gone += 1;
+      this.since = [];
       return {
         held: o.kind === 'tap' && !first ? 0 : this.game.held(o.held),
         look: [o.look[0] * rad / o.steps, o.look[1] * rad / o.steps],
@@ -199,25 +213,12 @@ export class Player {
   }
   /** Who takes a picture, a strip or a film never asks for one step more, so what belongs into this one is done now. */
   ending() {
+    const known = this.known.get(this.game.steps);
+    if (known) { if (known > this.order) this.input(known); return; }
     const o = this.play.orders[this.order], till = this.till(this.order + 1);
     if (!till) return;
     if (o.kind === 'until' ? this.judge(o, this.game.told()) : this.gone >= (o.kind === 'tap' ? 2 : o.steps)) this.input(till);
   }
-}
-
-/** Which `see` never becomes a picture as it stands, because a later `set` comes into the same one: its line, and that of the `set`. */
-export function overtaken(orders) {
-  const out = new Map();
-  let waiting = [];
-  const lost = () => { for (const [line, by] of waiting) if (by) out.set(line, by); };
-  for (const o of orders) {
-    if (o.kind === 'expect' || (o.kind === 'see' && o.at !== undefined)) continue;
-    if (o.kind === 'set') { waiting = waiting.map(([line, by]) => [line, by || o.line]); continue; }
-    if (o.kind === 'see') { lost(); waiting = waiting.filter(([, by]) => !by); waiting.push([o.line, 0]); continue; }
-    waiting = [];      // a step is taken: what was set before it is in the next picture only
-  }
-  lost();
-  return out;
 }
 
 /** How many steps a play has, if every `until` takes its whole time. */

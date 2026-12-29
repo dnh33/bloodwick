@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { fromBlood } from '../lib/project.mjs';
 import { webm } from '../lib/webm.mjs';
 import { Game, readAbout, readNumbers } from '../web/game.js';
-import { Player, longest, overtaken, readPlay, steps, writePlay } from '../web/play.js';
+import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
 import { readWords } from '../web/words.js';
 
 /** A game in JavaScript: x goes right while `right` is held, and it has won at 5. */
@@ -55,11 +55,24 @@ test('a play: see checkpoints take zero steps and record exact reached steps', (
   assert.deepEqual(bad.wrong.map((w) => w.line), [1, 2, 3, 4, 5]);
 });
 
-test('a play: a look that a later value of the same moment comes into is known', () => {
-  const lines = (text) => [...overtaken(readPlay(text).orders)];
-  assert.deepEqual(lines('wait 5\nset a 1\nsee first\nset a 4\nexpect x = 0\nsee second\nwait 1\n'), [[3, 4]]);
-  assert.deepEqual(lines('wait 2\nsee end\nset a 6\nset a 7\n'), [[2, 3]], 'what is set at the end comes into the last picture');
-  assert.deepEqual(lines('see one\nsee two\nwait 1\nsee three\nset a 1\nwait 1\nsee four\n'), [], 'the same picture twice, and one that is drawn before the next value');
+test('a play: each look knows what belongs into its picture, and one that nobody can draw is known', () => {
+  const played = (text, looks) => {
+    const game = { steps: 0, a: 0, held: () => 0, value: (name, word) => ({ name, number: Number(word) }), put(_, number) { this.a = number; }, told() { return { a: this.a, late: this.steps >= 3 }; }, step() { this.steps += 1; } };
+    const play = readPlay(text), player = new Player(game, { ...play, looks }), seen = { 0: game.a };
+    assert.deepEqual(play.wrong, []);
+    while (player.next()) seen[game.steps] = game.a;
+    return { seen, looks: [...player.looks], unseen: player.unseen };
+  };
+  // what each step's picture shows of `a`, once it is known where the looks are, and what is told as not looked at
+  const shows = (text) => { const { looks, unseen } = played(text); return [played(text, looks).seen, unseen.map((s) => [s.line, s.by])]; };
+  assert.deepEqual(shows('wait 2\nset a 5\nsee one\nset a 4\nexpect a = 4\nsee two\nwait 1\n'), [{ 0: 0, 2: 4, 1: 0, 3: 4 }, [[3, 4]]]);
+  assert.deepEqual(shows('wait 2\nsee end\nset a 6\nset a 7\n'), [{ 0: 0, 1: 0, 2: 0 }, []], 'what is set after the last look stays out of it');
+  assert.deepEqual(shows('see one\nsee two\nwait 1\nsee three\nset a 1\nwait 1\nsee four\n'), [{ 0: 0, 1: 0, 2: 1 }, []], 'the same picture twice, and one before the next value');
+  // an `until` that is true at once takes no step
+  assert.deepEqual(shows('wait 2\nuntil a = 0 within 9\nset a 5\nsee tile\nwait 1\n'), [{ 0: 0, 1: 0, 2: 5, 3: 5 }, []]);
+  assert.deepEqual(shows('until a = 0 within 9\nset a 5\nuntil a = 5 within 9\nsee start\nwait 1\n'), [{ 0: 5, 1: 5 }, []]);
+  assert.deepEqual(shows('wait 2\nsee one\nuntil a = 0 within 9\nset a 5\nsee two\nwait 1\n'), [{ 0: 0, 1: 0, 2: 5, 3: 5 }, [[2, 4]]]);
+  assert.deepEqual(shows('wait 2\nsee one\nset a 5\nuntil late = true within 9\nsee two\n'), [{ 0: 0, 1: 0, 2: 0, 3: 5 }, []], 'and one that waits takes some');
 });
 
 test('a play: each line that can\'t be read says its number and what to write', () => {
