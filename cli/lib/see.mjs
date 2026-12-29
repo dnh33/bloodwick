@@ -11,6 +11,9 @@ import { options, stopped, tell } from './say.mjs';
 import { Stage } from './stage.mjs';
 import { webm } from './webm.mjs';
 
+/** Lamps and glowing things that found no room light nothing, and nobody sees why. */
+const lights = (l) => (l?.all ? `, ${l.used} of ${l.all} lights${l.all > l.used ? ` (there is room for ${l.room} on this level, the others light nothing)` : ''}${l.casting ? `, ${l.cast} of ${l.casting} with \`casts\`` : ''}` : '');
+
 export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
 orc see [PLAY] --film [--sound] [--at TIME] [--for TIME]
@@ -125,7 +128,7 @@ async function look(stage, { game, play, eyes, width, height, count, film, sound
     const { camera, drawn } = last;
     lines.push(`${short(game, file)}: ${what}after ${step} steps (${(step / STEPS).toFixed(2)}s)`);
     lines.push(`camera at ${triple(camera.eye)}, looks along ${triple(camera.ahead)}, lens ${round(camera.lens)} degrees`);
-    lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes, ${drawn.words} words and boxes; ${look.colours} colours without the words, ${Math.round(look.share * 100)}% of it is ${look.most}`);
+    lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes, ${drawn.words} words and boxes${lights(drawn.lights)}; ${look.colours} colours without the words, ${Math.round(look.share * 100)}% of it is ${look.most}`);
     if (numbers) lines.push(`numbers: ${Object.entries(last.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   };
   const missing = () => { const missed = judged.filter((j) => !j.ok); if (missed.length) lines.push(`On the way ${missed.length} expected things did not come true; orc play says which.`); };

@@ -1,0 +1,214 @@
+/// Writing in the world (`kit.Sign` and `p.sign`), after OrcDev's in-world text.
+/// The R8 SDF atlas and pipeline are created lazily on the first picture that has a sign, so games without any emit zero
+/// extra commands. Each frame writes only the instanced glyph/background quads into a vertex buffer.
+namespace plain
+
+priv const SIGN_LAYOUT: u32 = 650
+priv const SIGN_ATLAS: u32 = 651
+priv const SIGN_GROUP: u32 = 652
+priv const SIGN_SHADER: u32 = 653
+priv const SIGN_PIPELINE: u32 = 654
+priv const SIGNS: u32 = 655
+priv const SIGNED_SHADER: u32 = 656
+priv const SIGNED_PIPELINE: u32 = 657
+
+priv const SIGN_BYTES: u32 = 80
+/// More than this many quads in one picture are left out, the last ones first.
+priv const MOST_SIGN_QUADS: u32 = 16000
+/// Monospaced cell aspect (width / height) and line spacing.
+priv const SIGN_ADVANCE: f32 = 0.62
+priv const SIGN_LEAD: f32 = 1.15
+
+struct SignRoom {
+    has_room: bool = false
+    room: u32 = 0
+}
+
+/// Creates the SDF atlas texture, bind group, shader and pipeline once when the first sign appears.
+fn Painter.make_sign_room(mut p: Painter) {
+    p.sign_room.has_room = true
+    p.out.layout(SIGN_LAYOUT, [.Texture, .Sampler])
+    p.out.texture(SIGN_ATLAS, ATLAS_W, ATLAS_H, 1, 1, .R8, render.SAMPLED)
+    let atlas = build_sign_atlas()
+    p.out.write_texture(SIGN_ATLAS, 0, 0, ATLAS_W, ATLAS_H, ATLAS_W, atlas)
+    p.out.group(SIGN_GROUP, SIGN_LAYOUT, [(.Texture, SIGN_ATLAS), (.Sampler, SMOOTH)])
+    p.out.shader(SIGN_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$CUBE_WGSL$ROOM_WGSL$SIGN_WGSL")
+    p.out.shader(SIGNED_SHADER, "$FRAME_WGSL$SIGNED_WGSL")
+    let quad = render.VertexSlot { stride: SIGN_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4), (4, 64, .F32x4)] }
+    p.out.pipeline(SIGNED_PIPELINE, render.Pipeline { shader: SIGNED_SHADER, layouts: [FRAME_LAYOUT, SIGN_LAYOUT], slots: [quad.clone()], depth: .Some(.Greater), cull: 1 })
+    p.out.pipeline(SIGN_PIPELINE, render.Pipeline { shader: SIGN_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SIGN_LAYOUT, SEEN_LAYOUT], slots: [quad], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, cull: 1, blend: 1 })
+}
+
+/// Splits a sign's text into lines of atlas cell indices (0 space, 1..94 ASCII 33..126, 95 `°`; unknown scalars become `?`, cell 31).
+priv fn sign_lines(text: str) -> Vec<Vec<u32>> {
+    let lines: Vec<Vec<u32>> = [[]]
+    for c in text.chars() {
+        if c == 13 { continue }
+        if c == 10 { lines.push([]) ; continue }
+        let idx: u32 = match glyph_index(c) {
+            .Some(i) => i,
+            .None => 31
+        }
+        let last = lines.len() - 1
+        lines[last].push(idx)
+    }
+    lines
+}
+
+/// Appends one quad (panel or glyph) as 20 floats (80 bytes) into `b`.
+priv fn push_sign_quad(mut b: std.bytes.Bytes, origin: kit.Vec3, kind: f32, right: kit.Vec3, u0: f32, down: kit.Vec3, v0: f32, du: f32, dv: f32, alpha: f32, light: kit.Vec3) -> bool {
+    put(mut b, [
+        origin.x, origin.y, origin.z, kind,
+        right.x, right.y, right.z, u0,
+        down.x, down.y, down.z, v0,
+        du, dv, 0.0, alpha,
+        light.x, light.y, light.z, 0.0,
+    ])
+}
+
+/// Appends all quads of one sign into `b`, returning how many were written (at most `limit`).
+fn sign_quads(mut b: std.bytes.Bytes, s: kit.Sign, eye: kit.Vec3, limit: u32) -> u32 {
+    sign_quads_checked(mut b, s, eye, limit).0
+}
+/// Same, also reporting whether any panel or glyph had to be left out for `limit`.
+priv fn sign_quads_checked(mut b: std.bytes.Bytes, s: kit.Sign, eye: kit.Vec3, limit: u32) -> (u32, bool) {
+    if !(s.at.is_finite() && s.turn.x.is_finite() && s.turn.y.is_finite() && s.turn.z.is_finite() && s.turn.w.is_finite() && s.wide.is_finite() && s.high.is_finite() && s.size.is_finite() && s.glow.is_finite()) { return (0, false) }
+    if !(s.wide > 0.0 && s.high > 0.0) { return (0, false) }
+    let turn = s.turn.tidy()
+    let right = turn.apply(kit.RIGHT)
+    let up = turn.apply(kit.UP)
+    let center = s.at.minus(eye)
+    let count: u32 = 0
+    // the shader works out the light of what doesn't shine by itself
+    let lit: f32 = if s.lit { 2.0 } else { 0.0 }
+
+    let lines = sign_lines(s.text)
+
+    if s.back is .Some(bg) {
+        let alpha = bg.a.to_f32() / 255.0
+        if alpha > 0.0 {
+            if count >= limit { return (count, true) }
+            let origin = center.minus(right.times(s.wide * 0.5)).plus(up.times(s.high * 0.5))
+            if push_sign_quad(mut b, origin, lit, right.times(s.wide), 0.0, up.times(-s.high), 0.0, 0.0, 0.0, alpha, bg.light()) {
+                count += 1
+            }
+        }
+    }
+
+    let max_cols: u64 = 0
+    for line in lines { if line.len() > max_cols { max_cols = line.len() } }
+    if max_cols == 0 { return (count, false) }
+
+    let rows = lines.len().to_f32()
+    let line_h = if s.size > 0.0 { s.size } else {
+        let h_v = (s.high * 0.88) / (rows * SIGN_LEAD - (SIGN_LEAD - 1.0))
+        let h_h = (s.wide * 0.92) / (max_cols.to_f32() * SIGN_ADVANCE)
+        h_v.min(h_h)
+    }
+    if !(line_h > 0.0) { return (count, false) }
+    let glyph_w = line_h * SIGN_ADVANCE
+    let step_y = line_h * SIGN_LEAD
+    let block_h = line_h + (rows - 1.0) * step_y
+    let top_y = block_h * 0.5
+    let text_light = s.color.light().times(if s.lit { 1.0 } else { s.glow.clamp(0.0, 1000.0) })
+    let text_alpha = s.color.a.to_f32() / 255.0
+    if !(text_alpha > 0.0) { return (count, false) }
+
+    let cell_u = CELL_W.to_f32() / ATLAS_W.to_f32()
+    let cell_v = CELL_H.to_f32() / ATLAS_H.to_f32()
+    let half_u = 0.5 / ATLAS_W.to_f32()
+    let half_v = 0.5 / ATLAS_H.to_f32()
+    let du = cell_u - half_u * 2.0
+    let dv = cell_v - half_v * 2.0
+    let r_vec = right.times(glyph_w)
+    let d_vec = up.times(-line_h)
+
+    for row in 0..lines.len() {
+        let line = lines[row]
+        let left_x = -(line.len().to_f32() * glyph_w) * 0.5
+        let y_top = top_y - row.to_f32() * step_y
+        for col in 0..line.len() {
+            let idx = line[col]
+            if idx == 0 { continue }
+            if count >= limit { return (count, true) }
+            let u0 = (idx % ATLAS_COLS).to_f32() * cell_u + half_u
+            let v0 = (idx / ATLAS_COLS).to_f32() * cell_v + half_v
+            let x_left = left_x + col.to_f32() * glyph_w
+            let origin = center.plus(right.times(x_left)).plus(up.times(y_top))
+            if push_sign_quad(mut b, origin, lit + 1.0, r_vec, u0, d_vec, v0, du, dv, text_alpha, text_light) {
+                count += 1
+            }
+        }
+    }
+    (count, false)
+}
+
+/// Uploads the picture's signs to the card, creating the atlas and pipeline on first use. Returns how many quads to draw.
+fn Painter.build_signs(mut p: Painter, picture: kit.Picture) -> u32 {
+    if picture.signs.is_empty() { return 0 }
+    let b = std.bytes.Bytes.new()
+    let quads: u32 = 0
+    // the far ones first, or one behind would be drawn over one before it: they write no depth
+    let c = picture.camera
+    let order: Vec<(f32, u64)> = [(picture.signs[i].at.minus(c.at).dot(c.ahead), i) for i in 0..picture.signs.len()]
+    order.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
+    for (_, i) in order {
+        let s = picture.signs[i]
+        if !(s.at.is_finite() && s.turn.x.is_finite() && s.turn.y.is_finite() && s.turn.z.is_finite() && s.turn.w.is_finite() && s.wide.is_finite() && s.high.is_finite() && s.size.is_finite() && s.glow.is_finite()) {
+            p.says("Sign number $i of the picture has a place, turn, size or glow that is infinite or none at all (NaN). Something was divided by 0.")
+            continue
+        }
+        let (written, overflowed) = sign_quads_checked(mut b, s, picture.camera.at, MOST_SIGN_QUADS - quads)
+        quads += written
+        if overflowed {
+            p.says("The picture has more than $MOST_SIGN_QUADS letters and panels in `signs`; the game stops here. Keep signs short or leave out those that are far away.")
+            break
+        }
+    }
+    if quads == 0 { return 0 }
+    if !p.sign_room.has_room { p.make_sign_room() }
+    if quads > p.sign_room.room {
+        if p.sign_room.room > 0 { p.out.free(SIGNS) }
+        p.sign_room.room = std.num.max(quads + quads / 2, 64)
+        p.out.buffer(SIGNS, (p.sign_room.room * SIGN_BYTES).to_u64(), render.VERTEX)
+    }
+    p.out.write_buffer(SIGNS, 0, b.view_of())
+    quads
+}
+
+/// Where writing is that the sun may light, for the choice of its shadow maps: the middle and how far it goes round it.
+fn inks(picture: kit.Picture, eye: Look) -> Vec<(kit.Vec3, f32)> {
+    let out: Vec<(kit.Vec3, f32)> = []
+    for s in picture.signs {
+        if !(s.lit && s.at.is_finite() && s.wide.is_finite() && s.high.is_finite() && s.size.is_finite()) { continue }
+        let lines = sign_lines(s.text)
+        let most: u64 = 0
+        for l in lines { most = std.num.max(most, l.len()) }
+        // letters of a size of their own may run past the panel
+        let (wide, high) = (s.wide.max(most.to_f32() * s.size * SIGN_ADVANCE), s.high.max(lines.len().to_f32() * s.size * SIGN_LEAD))
+        let round = std.f32.sqrt(wide * wide + high * high) * 0.5
+        if eye.sees_box(Box3 { at: s.at.minus(picture.camera.at), half: kit.vec3(round, round, round) }) { out.push((s.at, round)) }
+    }
+    out
+}
+
+/// In the pass of the light, after all that is solid and after the water, and before the glass that one may see them through. It leaves a new pass of the light open.
+fn Painter.paint_signs(mut p: Painter, quads: u32, turn: u32) {
+    p.out.use_pipeline(SIGN_PIPELINE)
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_group(1, p.light.group())
+    p.out.use_group(2, SIGN_GROUP)
+    p.out.use_group(3, OPEN_GROUPS + turn)
+    p.out.vertices(0, SIGNS, 0)
+    p.out.draw(6, quads, 0, 0)
+    p.out.end_pass()
+    // into the depth only now: a panel and its letters lie in one plane and would hide each other here and there
+    p.out.pass(0, [], .Some(render.DepthTarget { texture: DEPTH }))
+    p.out.use_pipeline(SIGNED_PIPELINE)
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_group(1, SIGN_GROUP)
+    p.out.vertices(0, SIGNS, 0)
+    p.out.draw(6, quads, 0, 0)
+    p.out.end_pass()
+    p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
+}
