@@ -70,9 +70,9 @@ export const varied = (step, vary = 0.03) => { const x = Math.sin(step * 12.9898
 export class Sounds {
   /** `list`: what orc_sounds names. `make(i)`: a promise of its samples, { samples, channels }, or of a whole { buffer }, or null. It is asked for all of
    *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. Sounds with `preload: true` may be loaded earlier via `preload()`. */
-  constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, keep = true, used = () => {}, store } = {}) {
+  constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, keep = true, used = () => {}, store, clock = () => performance.now() / 1000 } = {}) {
     const stats = { requested: 0, started: 0, droppedLate: 0, unavailable: 0, byName: Object.create(null), recentDrops: [] }, known = new Set(list.map((s) => s.name));
-    Object.assign(this, { list, make, known, stats, told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false, rooms: new Map(), room: null });
+    Object.assign(this, { list, make, known, stats, clock, opening: new Map(), told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false, rooms: new Map(), room: null });
     // A game that uses M itself can't be unmuted, so it doesn't ask what another game on this address was told.
     this.store = !keep ? null : store ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
     try { this.off = this.store?.getItem('orc sound') === 'off'; } catch { this.off = false; }
@@ -154,14 +154,33 @@ export class Sounds {
         Object.assign(this, { ctx, out });
         if (this.list.some((s) => s.echo)) this.house();
       }
-      if (this.ctx && this.ctx.state !== 'running' && !this.page?.hidden && !this.resting) this.ctx.resume()?.catch?.(() => {});
+      if (this.ctx && this.ctx.state !== 'running' && !this.page?.hidden && !this.resting) this.ctx.resume()?.then?.(() => this.opened(), () => {});
     });
+  }
+  /** The first click may begin the game, too, and the sound itself takes a moment to come on. What was asked for meanwhile is played then, if that
+   *  moment was short. Its own clock stands still until it runs, so the page's clock counts. */
+  opened() {
+    if (this.ctx?.state !== 'running') return;
+    const all = [...this.opening];
+    this.opening.clear();
+    for (const [name, o] of all) {
+      if (this.clock() - o.since >= LATE) this.drop(name, 'late', o.step);
+      else if (this.safe(() => this.strike(o.a, o.chance, o.step)) === undefined) this.drop(name, 'failed', o.step);
+    }
+  }
+  /** One for `opened`. False when nothing is about to come on. */
+  waits(a, chance, step) {
+    if (!this.ctx || this.page?.hidden || this.resting) return false;
+    const had = this.opening.get(a.name);
+    if (had) this.drop(a.name, 'replaced', had.step);
+    this.opening.set(a.name, { a, chance, since: this.clock(), step });
+    return true;
   }
   /** The game's page lets everything stand still, or go on in the middle of the sound. */
   rest(on) { if (this.resting === on) return; this.resting = on; this.sleep(!!this.page?.hidden); }
   sleep(hidden) {
     // The clock of the sounds stands still then, so one that waited would be played much too late.
-    if (hidden || this.resting) { for (const [name, l] of this.late) this.drop(name, 'hidden', l.step, l.since); this.late.clear(); }
+    if (hidden || this.resting) { for (const [name, l] of this.late) this.drop(name, 'hidden', l.step, l.since); this.late.clear(); for (const [name, o] of this.opening) this.drop(name, 'hidden', o.step); this.opening.clear(); }
     this.safe(() => { if (this.ctx) (hidden || this.resting ? this.ctx.suspend() : this.ctx.resume())?.catch?.(() => {}); });
   }
   /** Only a game with rooms has these: `world` is what the ears get, and can be dulled as a whole; `sent` is what the room gets. */
@@ -268,6 +287,8 @@ export class Sounds {
     if (!this.used && !text) return;
     const asked = readHeard(text);
     if (!this.used && asked.length) this.begins(new Set([...asked.map((a) => a.name), asked.room?.name]));
+    this.opened();
+    for (const [name, o] of this.opening) if (this.clock() - o.since >= LATE) { this.opening.delete(name); this.drop(name, 'locked', o.step); }
     const running = this.ctx?.state === 'running', { known } = this, still = new Set(), once = new Map();
     if (running) this.safe(() => this.enter(asked.room));
     if (running && asked.some((a) => a.at)) { this.places = true; if (!this.camera) this.look(camera); }
@@ -297,8 +318,8 @@ export class Sounds {
     for (const { a } of once.values()) {
       if (!known.has(a.name)) continue;
       this.count(a.name, 'requested');
-      if (!running) { this.drop(a.name, this.Context ? 'locked' : 'no-device', step); continue; }
-      if (this.failed.has(a.name)) { this.drop(a.name, 'unavailable', step); continue; }
+      if (this.failed.has(a.name)) { this.drop(a.name, running || !this.Context ? 'unavailable' : 'locked', step); continue; }
+      if (!running) { const chance = step * 64 + n++; if (!this.waits(a, chance, step)) this.drop(a.name, this.Context ? 'locked' : 'no-device', step); continue; }
       if (this.safe(() => this.strike(a, step * 64 + n++, step)) === undefined) this.drop(a.name, 'failed', step);
     }
     if (running) for (const [key, v] of this.held) if (!still.has(key)) { this.held.delete(key); this.end(v); }
@@ -326,5 +347,5 @@ export class Sounds {
     return true;
   }
   /** The game is over for good. */
-  close() { this.late.clear(); this.waitingHeld.clear(); this.safe(() => { for (const v of [...this.held.values(), ...this.voices]) this.end(v); this.held.clear(); this.voices.clear(); }); }
+  close() { this.late.clear(); this.opening.clear(); this.waitingHeld.clear(); this.safe(() => { for (const v of [...this.held.values(), ...this.voices]) this.end(v); this.held.clear(); this.voices.clear(); }); }
 }

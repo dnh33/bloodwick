@@ -92,7 +92,7 @@ const MAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/i;
 /** What can be read in a file: its bytes as text, letters of two bytes, the packed words inside a PNG, and what is packed whole.
  *  It throws when it can't open such a one, or not all of it: then nobody knows what is in there. */
 function readable(b, most, deep = 0) {
-  const out = [b.toString('latin1'), b.toString('utf16le'), b.subarray(1).toString('utf16le')], open = (x) => { try { return zlib.inflateSync(x, { maxOutputLength: 1 << 24 }).toString('latin1'); } catch { return ''; } };
+  const out = [b.toString('latin1'), b.toString('utf16le'), b.subarray(1).toString('utf16le')], open = (x) => zlib.inflateSync(x, { maxOutputLength: most }).toString('latin1');
   if (b.length > 8 && b.readUInt32BE(0) === 0x89504e47) for (let at = 8; at + 12 <= b.length;) {
     const long = b.readUInt32BE(at), kind = b.toString('latin1', at + 4, at + 8), data = b.subarray(at + 8, at + 8 + long), zero = data.indexOf(0);
     if (kind === 'zTXt') out.push(open(data.subarray(zero + 2)));

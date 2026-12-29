@@ -33,8 +33,10 @@ test('software cards are refused before measuring begins', async () => {
     await assert.rejects(() => measure(stage, { play: null, asked: [60], least: null, seed: 1n, level: 'medium', size: '320x200' }), /no real graphics card/);
   }
 });
-test('multiple --at moments without a play reset to the start before each moment', async () => {
+test('every window begins at the moment that was asked for, and one cut short by the end of the play doesn\'t count', async () => {
   const calls = [];
+  let at = 0, end = Infinity;
+  const windows = [];
   const stage = {
     stands: true,
     browser: { newBrowserCDPSession: async () => ({ send: async () => ({ processInfo: [{ cpuTime: 0 }] }) }) },
@@ -42,16 +44,23 @@ test('multiple --at moments without a play reset to the start before each moment
     do: async (k, ...a) => {
       if (k === 'card') return { fallback: false, name: 'Test GPU' };
       calls.push([k, ...a]);
-      if (k === 'again') return true;
-      if (k === 'go') return { gone: a[0], over: false };
+      if (k === 'again') { at = 0; return true; }
+      if (k === 'go') { const gone = Math.min(a[0], end - at); at += gone; return { gone, over: gone < a[0] }; }
       if (k === 'draw') return true;
-      if (k === 'pace') return { pictures: 120, seconds: 1, between: [8], own: [1], steps: 400, over: false };
+      if (k === 'pace') { windows.push(at); const steps = Math.min(a[0] * 60, end - at); at += steps; return { pictures: 120, seconds: steps / 60, between: [8], own: [1], stepping: [0.5], steps, over: at === end }; }
       return null;
     },
   };
   const out = await measure(stage, { play: null, asked: [60, 180], least: null, seed: 7n, level: 'medium', size: '320x200', quiet: async () => null, pause: async () => {} });
   assert.equal(out.verdict, 'pass');
-  assert.deepEqual(calls.filter(([k]) => k === 'again' || k === 'go'), [['go', 60], ['again', { seed: '7', level: 1 }], ['go', 180]]);
+  // for each moment one to warm up, three that count, and the slow one
+  assert.deepEqual(windows, [60, 60, 60, 60, 60, 180, 180, 180, 180, 180]);
+  assert.deepEqual(calls.slice(0, 3), [['go', 60], ['draw'], ['pace', 0.5, 0]]);
+  assert.equal(out.moments[0].own, 1.5, 'a picture and a step');
+  end = 190;
+  const late = await measure(stage, { play: { seed: 7n, level: 1, orders: [] }, asked: [180], least: null, seed: 7n, level: 'medium', size: '320x200', quiet: async () => null, pause: async () => {} });
+  assert.equal(late.verdict, 'void');
+  assert.match(late.lines.join(), /the play ends too soon/);
 });
 test('a software page reports fallback, resets without a play, and is refused by measure', async () => {
   const made = await build(g.at);

@@ -15,18 +15,18 @@ export const help = `orc speed [PLAY] [--at TIME]... [--level low|medium|high] [
   How fast the game is on this computer, with its real graphics card and without a window: pictures a second as fast as it
   can, milliseconds of the game's own work on each, and how much of the processor it takes at 60 pictures a second.
   With a play it is measured at those moments of it, or at a quarter, a half and three quarters: orc speed win --at 5s --at 40s
-  Each moment is measured until three times count, and the middle one is told. A browser that somebody plays in never shows more than its
+  Each moment is measured from its beginning until three times count, and the middle one is told. A browser that somebody plays in never shows more than its
   screen can; what is over 60 here is what is left for a slower computer, or for more in the picture.
   --least 60     fails when a moment has fewer pictures a second. Without it nothing is too slow
   Uses this computer's real graphics card fully: ask the person first, and never run it on a stranger's game.
   Close other games, films and builds first. Where orc can ask (on a Mac) it waits until the card is idle, and what was
   measured beside other work doesn't count: it is tried again, nine times at most.`;
 
-const IDLE = 40, TIMES = 3, MOST = 9, LONG = 1.2;
+const IDLE = 40, TIMES = 3, MOST = 9, LONG = 1.2, ENOUGH = 0.3;
 const at = (list, share) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * share))] : 0; };
 const short = (x) => Math.round(x * 10) / 10;
 /** What one window of measuring says. */
-export const summary = ({ pictures, seconds, between, own }) => ({ perSecond: short(pictures / seconds), slowest: short(at(between, 0.99)), own: Math.round(at(own, 0.5) * 100) / 100 });
+export const summary = ({ pictures, seconds, between, own, stepping = [] }) => ({ perSecond: short(pictures / seconds), slowest: short(at(between, 0.99)), own: Math.round((at(own, 0.5) + at(stepping, 0.5)) * 100) / 100 });
 /** The middle one of several, by pictures a second. */
 export const middle = (all) => [...all].sort((a, b) => a.perSecond - b.perSecond)[Math.floor((all.length - 1) / 2)];
 
@@ -88,36 +88,38 @@ export async function measure(stage, { play, asked, least, seed, level, size, qu
   const cdp = await stage.browser.newBrowserCDPSession(), used = async () => (await cdp.send('SystemInfo.getProcessInfo')).processInfo.reduce((sum, p) => sum + p.cpuTime, 0);
   const found = [];
   let told = true;
+  // Back to the moment before each window: measuring plays on, and the next one would see another scene. All shaders are made for the first
+  // picture, which says nothing about the others, so `draw` comes before.
+  const back = async (moment) => { if (play || here) { here = 0; if (!await begin()) return false; } return await go(moment) && !!await stage.do('draw'); };
   for (const moment of moments) {
-    // from the beginning each time: measuring plays on, and a fast computer would come further than a slow one
-    if (play || here) { here = 0; if (!await begin()) return failed(); }
-    if (!await go(moment - here)) return failed();
-    // all shaders are made for the first picture, which says nothing about the others
-    if (!await stage.do('draw')) return failed();
+    if (!await back(moment)) return failed();
     tell(`measuring at ${(moment / STEPS).toFixed(1)}s, about ${Math.ceil(TIMES * (LONG + 1.5) + 4)}s`);
     const warm = await stage.do('pace', 0.5, 0);
     if (!warm) return failed();
-    here += warm.steps;
+    here += warm.steps || 1;
     const all = [];
     for (let k = 0; k < MOST && all.filter((r) => r.counts).length < TIMES; k++) {
+      if (!await back(moment)) return failed();
       const before = await quiet(10), r = await stage.do('pace', LONG, 0);
       if (!r) return failed();
       await pause(500);
       const after = await quiet(2);
       told &&= before !== null;
-      here += r.steps;
-      all.push({ ...summary(r), counts: (before ?? 0) < IDLE && (after ?? 0) < IDLE });
+      here += r.steps || 1;
+      all.push({ ...summary(r), short: r.seconds < ENOUGH, counts: r.seconds >= ENOUGH && (before ?? 0) < IDLE && (after ?? 0) < IDLE });
+      if (r.seconds < ENOUGH) break;      // the play ends here, and will the next time, too
     }
+    if (!await back(moment)) return failed();
     await quiet(10);
     const cpu = await used(), slow = await stage.do('pace', 2, STEPS);
     if (!slow) return failed();
     const share = (await used() - cpu) / slow.seconds * 100;
     here += slow.steps;
     const good = all.filter((r) => r.counts), one = middle(good.length ? good : all);      // one alone may be luck
-    found.push({ at: moment / STEPS, ...one, counts: good.length > 1, times: (good.length > 1 ? good : all).map((r) => r.perSecond), others: all.length - good.length, cpu: Math.round(share), at60: short(slow.pictures / slow.seconds) });
+    found.push({ at: moment / STEPS, ...one, counts: good.length > 1, short: all.at(-1).short, times: (good.length > 1 ? good : all).map((r) => r.perSecond), others: all.length - good.length, cpu: Math.round(share), at60: short(slow.pictures / slow.seconds) });
   }
   const problems = await stage.problems(), lines = [`${card.name || 'the graphics card'}, ${os.cpus()[0]?.model ?? os.arch()}, ${size}, level ${level}, seed ${seed}`];
-  for (const f of found) lines.push(`at ${f.at.toFixed(1)}s: ${f.perSecond} pictures a second (${f.times.join(', ')}), 1 in 100 takes ${f.slowest} ms or more; the game's own work ${f.own} ms each; ${f.cpu}% of one processor core at ${f.at60} a second${f.counts ? f.others ? `   (${f.others} more beside other programs' work, left out)` : '' : '   DOESN\'T COUNT: something else used the graphics card'}`);
+  for (const f of found) lines.push(`at ${f.at.toFixed(1)}s: ${f.perSecond} pictures a second (${f.times.join(', ')}), 1 in 100 takes ${f.slowest} ms or more; the game's own work ${f.own} ms each; ${f.cpu}% of one processor core at ${f.at60} a second${f.counts ? f.others ? `   (${f.others} more beside other programs' work, left out)` : '' : f.short ? '   DOESN\'T COUNT: the play ends too soon after it, take an earlier moment' : '   DOESN\'T COUNT: something else used the graphics card'}`);
   const counted = found.filter((f) => f.counts), slow = least === null ? [] : counted.filter((f) => f.perSecond < least);
   for (const f of slow) problems.push({ where: `at ${f.at.toFixed(1)}s`, what: `${f.perSecond} pictures a second, fewer than ${least}`, fix: 'orc see --json tells how many draws and triangles there are at that moment. Flames with shadows, a polished floor, smoky air and many large things near the eye cost most (engine/kit/README.md); F9 in the running game says what each part of a picture costs.' });
   const unchecked = ['other computers, and how warm this one gets after a longer time', ...(told ? [] : ['whether other programs used the graphics card meanwhile: here nobody tells'])];

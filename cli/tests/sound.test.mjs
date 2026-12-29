@@ -236,17 +236,33 @@ test('hidden tab, overwritten late cues, missing files and locked first click ar
   // Async resume on first click: context is still suspended at the step; counted as unavailable and never fires late.
   let finishResume;
   class SlowResume extends Fake { resume() { return new Promise((d) => { finishResume = () => { this.state = 'running'; d(); }; }); } }
-  const firstClick = new Sounds([{ name: 'radio', preload: true }], async () => ({ buffer: { length: 100, duration: 1 } }), { Context: SlowResume, page: { hidden: false }, store: null });
-  await Promise.all(firstClick.preload());
-  firstClick.wake();
-  assert.equal(firstClick.ctx.state, 'suspended');
-  firstClick.hear('play radio 1 1\n', 1, () => cam);
-  assert.deepEqual([firstClick.ctx.made.length, firstClick.report().requested, firstClick.report().started, firstClick.report().unavailable], [0, 1, 0, 1]);
-  assert.equal(firstClick.report().recentDrops[0].reason, 'locked');
+  let now = 0;
+  const first = async () => {
+    now = 0;
+    const x = new Sounds([{ name: 'radio', preload: true }], async () => ({ buffer: { length: 100, duration: 1 } }), { Context: SlowResume, page: { hidden: false }, store: null, clock: () => now });
+    await Promise.all(x.preload());
+    x.wake();
+    assert.equal(x.ctx.state, 'suspended');
+    x.hear('play radio 1 1\n', 1, () => cam);
+    assert.deepEqual([x.ctx.made.length, x.report().requested, x.report().started], [0, 1, 0]);
+    return x;
+  };
+  const soon = await first();
+  now = 0.1;
   finishResume();
   await new Promise((d) => setTimeout(d));
-  firstClick.hear('', 2, () => cam);
-  assert.equal(firstClick.ctx.made.length, 0, 'no stale speech after leaving the moment');
+  assert.deepEqual([soon.ctx.made.length, soon.report().started, soon.report().unavailable], [1, 1, 0], 'the click that begins the game also lets its first word through');
+  soon.hear('', 2, () => cam);
+  assert.equal(soon.ctx.made.length, 1, 'once');
+  const slow = await first();
+  now = 0.3;
+  finishResume();
+  await new Promise((d) => setTimeout(d));
+  assert.deepEqual([slow.ctx.made.length, slow.report().recentDrops[0].reason], [0, 'late'], 'no stale speech after leaving the moment');
+  const never = await first();
+  now = 0.3;
+  never.hear('', 20, () => cam);
+  assert.deepEqual([never.report().unavailable, never.report().recentDrops[0].reason], [1, 'locked']);
 });
 
 test('readSounds checks optional preload flag', () => {

@@ -524,24 +524,31 @@ function driven({ game, host, words, module, letters, card }) {
     /** The texts of all shaders that the game has made so far. */
     shaders() { return host.shaders(); },
     card: () => card,
-    /** For orc speed: plays on for so many seconds, one step and one picture at a time. `rate` 0 goes as fast as the card and the computer can,
-     *  60 waits between two pictures as a screen does. Gives the milliseconds between pictures, and of the game's own work on each. */
+    /** For orc speed: plays on for so many seconds, in step with the clock as for a player, whatever the number of pictures: so a fast computer
+     *  sees the same moments as a slow one. `rate` 0 draws as fast as the card and the computer can, 60 waits between two pictures as a screen
+     *  does. It ends early where the play ends. Gives the milliseconds between pictures, and of the game's own work on each picture and each step. */
     async pace(seconds, rate) {
-      const width = canvas.width = innerWidth, height = canvas.height = innerHeight, between = [], work = [], waits = [];
+      const width = canvas.width = innerWidth, height = canvas.height = innerHeight, between = [], work = [], stepping = [], waits = [];
       const soon = () => new Promise((done) => { requestAnimationFrame(done); });
       const from = performance.now();
       let last = null, steps = 0, over = false;
-      for (let n = 0; performance.now() - from < seconds * 1000; n++) {
+      for (let n = 0; !over && performance.now() - from < seconds * 1000; n++) {
         if (rate) { const due = from + n * 1000 / rate, left = due - performance.now(); if (left > 1) await new Promise((done) => { setTimeout(done, left); }); } else await soon();
         const now = performance.now();
         if (last !== null) between.push(now - last);
         last = now;
         await settle();
-        const begun = performance.now();
-        // after the end of a play its last moment is drawn on
-        if (!over) { if (this.player ? this.player.next() : (game.step(), true)) steps += 1; else over = true; }
+        // a slow computer takes several steps between two pictures, four at most, as in a game that somebody plays
+        for (let most = 4; most > 0 && steps <= (performance.now() - from) * STEPS / 1000; most--) {
+          const began = performance.now();
+          if (this.player ? !this.player.next() : (game.step(), false)) { over = true; break; }
+          stepping.push(performance.now() - began);
+          steps += 1;
+          await settle();
+        }
         const why = game.problem();
         if (why) throw Error(why);
+        const begun = performance.now();
         host.run(game.draw(width, height, 1));
         if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now: game.steps / STEPS * 1000, width, height }); else words.show(game.words(), width, height);
         work.push(performance.now() - begun);
@@ -550,7 +557,7 @@ function driven({ game, host, words, module, letters, card }) {
         if (waits.length > 2) await waits.shift();
       }
       await host.done();
-      return { pictures: work.length, seconds: (performance.now() - from) / 1000, between, own: work, steps, over };
+      return { pictures: work.length, seconds: (performance.now() - from) / 1000, between, own: work, stepping, steps, over };
     },
     async go(n) {
       let gone = 0, over = false;

@@ -204,5 +204,13 @@ test('what is packed and can\'t be opened, or not all of it, is never passed ove
     assert.match(said(pack(told).subarray(0, -9)).join(), /can't look into all of it/, 'broken off');
     assert.match(said(pack(told, 9)).join(), /can't look into all of it/, 'packed again and again');
     assert.deepEqual(said(Buffer.from([0x1f, 0x8b, 0, 1, 2])), [], 'it only begins like something packed');
+    // the same for words packed inside a picture
+    const chunk = (kind, data) => { const b = Buffer.alloc(data.length + 12); b.writeUInt32BE(data.length, 0); b.write(kind, 4, 'latin1'); data.copy(b, 8); return b; };
+    const picture = (kind, head, packed) => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk(kind, Buffer.concat([Buffer.from(head), packed])), chunk('IEND', Buffer.alloc(0))]), words = zlib.deflateSync(told.padEnd(3000));
+    for (const [kind, head] of [['zTXt', 'from\0\0'], ['iTXt', 'from\0\x01\0en\0from\0']]) {
+      assert.match(said(picture(kind, head, words)).join(), /the name of a folder/);
+      assert.match(said(picture(kind, head, words.subarray(0, -9))).join(), /can't look into all of it/, `${kind} broken off`);
+      assert.match(said(picture(kind, head, words), 2000).join(), /can't look into all of it/, `${kind} with more than fits`);
+    }
   } finally { fs.rmSync(at, { recursive: true }); }
 });
