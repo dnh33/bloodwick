@@ -237,7 +237,7 @@ fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
     let spread = s.roughness * s.roughness * sqrt(k / (1.02 - k)) * 0.6;
     let way = normalize(r + (t * cos(a) + cross(r, t) * sin(a)) * min(spread, 0.8));
     let hit = traced(place + m.even * 0.004, way, 4.0, i32(frame.work.w), grain_at(m.at + 5.0));
-    there = mix(there, hit.rgb, hit.a * smoothstep(0.62, 0.42, s.roughness));
+    there = mix(there, hit.rgb, hit.a * (1.0 - smoothstep(0.42, 0.62, s.roughness)));
   }
   let open = saturate(pow(nv + s.occlusion, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.occlusion);
   return s.albedo * (1.0 - s.metallic) * given * many + there * share * open;

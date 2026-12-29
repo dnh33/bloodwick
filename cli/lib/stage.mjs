@@ -5,6 +5,7 @@ import path from 'node:path';
 import { CLI, launch } from './browser.mjs';
 import { assetsOf, filesIn, reader } from './project.mjs';
 import { stopped } from './say.mjs';
+import { shaky } from './shaders.mjs';
 
 export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
 // Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
@@ -111,6 +112,12 @@ export class Stage {
       out.push({ kind: p.kind, ...(where && { where }), what: `${p.text}${p.near ? `, in: ${p.near}` : ''}`, fix: p.fix ?? FIXES[p.kind] ?? 'Look at the page\'s own messages.' });
     }
     return out;
+  }
+  /** What in the shaders made so far may come out differently on other cards, as an iPhone's: { where, what, fix }. */
+  async shaky() {
+    const seen = new Map();
+    for (const text of await this.do('shaders') ?? []) for (const s of shaky(text)) seen.set(`${s.near} ${s.what}`, s);
+    return [...seen.values()].map((s) => ({ where: sourceOf(this.game, s.near) ?? `a shader, line ${s.line}`, what: `${s.what}, in: ${s.near}`, fix: s.fix }));
   }
   async picture() { return this.page.screenshot({ type: 'png', timeout: PATIENCE * 1000 }); }
   /** The same without the words and boxes on top: they would hide that there is nothing under them. */

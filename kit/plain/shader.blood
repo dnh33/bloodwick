@@ -49,10 +49,10 @@ struct Spot {
   light += sun.sun_light.rgb / PI * (3.5 * smoothstep(0.93, 0.975, to_sun) + 0.5 * smoothstep(0.55, 0.95, to_sun));
   if (frame.more.x <= 0.0) {
     // on the ground there is ground below, with an edge where it meets the sky
-    light = mix(light, sun.ambient_down.rgb * 0.8, smoothstep(0.015, -0.03, way.y));
+    light = mix(light, sun.ambient_down.rgb * 0.8, 1.0 - smoothstep(-0.03, 0.015, way.y));
   } else {
     // in space there would be nothing to mirror but black: a band of light as from a far sun's haze, and dark below it
-    let band = smoothstep(0.10, 0.16, way.y) * smoothstep(0.44, 0.34, way.y);
+    let band = smoothstep(0.10, 0.16, way.y) * (1.0 - smoothstep(0.34, 0.44, way.y));
     light = light * mix(0.35, 1.2, smoothstep(-0.1, 0.1, way.y)) + (sun.sun_light.rgb / PI * 0.28 + frame.nebula.rgb * 0.25) * band;
   }
   return vec4f(light, 1.0);
@@ -1195,7 +1195,7 @@ fn stars_on(way: vec3f, many: f32, part: f32, bright: f32, which: i32) -> vec3f 
   let warm = chance(cell, 6u);
   let tint = mix(vec3f(0.65, 0.8, 1.35), vec3f(1.35, 0.95, 0.6), warm * warm * warm);
   let shine = pow(chance(cell, 1u), 3.0);
-  let core = smoothstep(size * (1.0 + shine * 0.8), size * 0.25, off);
+  let core = 1.0 - smoothstep(size * 0.25, size * (1.0 + shine * 0.8), off);
   return tint * core * bright * (0.25 + shine) * share;
 }
 
@@ -1795,7 +1795,7 @@ fn puffs(p: vec2f, which: u32) -> f32 {
     return vec4f(in_haze(p.light * day, p.place), cover * 0.85);
   }
   // a hot middle and a soft hem
-  let core = pow(1.0 - off, select(2.0, 1.4, p.look.x == 0.0));
+  let core = pow(max(1.0 - off, 0.0), select(2.0, 1.4, p.look.x == 0.0));
   return vec4f(p.light * core * p.look.y * free * (1.0 - haze_at(p.place)), 0.0);
 }
 "#
@@ -1930,7 +1930,7 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       let crack = (1.0 - smoothstep(0.0, 0.05 + 0.05 * small, blocks.y)) * smoothstep(0.42, 0.56, big);
       let chip = 1.0 - smoothstep(0.0, 0.16, flakes.y);
       let dark = smoothstep(0.90, 0.95, grit) * fine;
-      let light = smoothstep(0.08, 0.04, grit) * fine;
+      let light = (1.0 - smoothstep(0.04, 0.08, grit)) * fine;
       m.tint = vec3f(0.86 + 0.26 * blocks.z + spots * 0.5 + (flakes.z - 0.5) * 0.16) * mix(vec3f(1.05, 1.0, 0.93), vec3f(0.95, 0.99, 1.06), big);
       m.tint *= (1.0 - 0.72 * crack) * (1.0 - 0.45 * dark) * (1.0 + 0.5 * light) * (0.94 + 0.12 * small);
       m.rough = 0.14 + spots * 0.2 - 0.25 * light;
@@ -1971,7 +1971,7 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
         let ring = fract(far * 62.0);
         let late = smoothstep(0.55, 0.95, ring) * (1.0 - smoothstep(0.95, 1.0, ring));
         let turn = atan2(dot(from_heart, vec3f(1.0, 0.6, 0.0)), dot(from_heart, vec3f(0.0, 0.6, 1.0)));
-        let split = (1.0 - smoothstep(0.0, 0.05, abs(fract(turn * 1.11 + 0.3) - 0.5 + (small - 0.5) * 0.08))) * smoothstep(0.25, 0.0, length(from_heart) * (0.5 + big));
+        let split = (1.0 - smoothstep(0.0, 0.05, abs(fract(turn * 1.11 + 0.3) - 0.5 + (small - 0.5) * 0.08))) * (1.0 - smoothstep(0.0, 0.25, length(from_heart) * (0.5 + big)));
         m.tint = vec3f(1.12, 1.02, 0.88) * (1.0 - 0.42 * late * near) * (1.0 - 0.7 * split) * (0.92 + 0.2 * middle);
         m.rough = 0.25;
         m.high = late * 0.0015 - split * 0.006 + (grit - 0.5) * 0.0008;
@@ -1993,7 +1993,7 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
         let knot_at = across * 5.0 + long * (along * 1.9 + own.y * 5.0);
         let knot = pieces(knot_at + 3.0);
         let eye = (1.0 - smoothstep(0.05, 0.22, knot.x)) * step(0.72, knot.z);
-        let joint = smoothstep(0.5, 0.480, from_edge);
+        let joint = 1.0 - smoothstep(0.480, 0.5, from_edge);
         m.tint = mix(vec3f(1.12, 1.04, 0.94), vec3f(0.58, 0.47, 0.38), late * 0.75) * (0.80 + 0.34 * fibre) * (0.74 + 0.5 * own.z);
         m.tint *= (1.0 - 0.5 * pore) * (1.0 - 0.62 * eye) * mix(0.22, 1.0, joint);
         m.rough = 0.08 + late * -0.12 + pore * 0.2 + (1.0 - joint) * 0.2;
@@ -2425,7 +2425,7 @@ fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
     let spread = s.roughness * s.roughness * sqrt(k / (1.02 - k)) * 0.6;
     let way = normalize(r + (t * cos(a) + cross(r, t) * sin(a)) * min(spread, 0.8));
     let hit = traced(place + m.even * 0.004, way, 4.0, i32(frame.work.w), grain_at(m.at + 5.0));
-    there = mix(there, hit.rgb, hit.a * smoothstep(0.62, 0.42, s.roughness));
+    there = mix(there, hit.rgb, hit.a * (1.0 - smoothstep(0.42, 0.62, s.roughness)));
   }
   let open = saturate(pow(nv + s.occlusion, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.occlusion);
   return s.albedo * (1.0 - s.metallic) * given * many + there * share * open;

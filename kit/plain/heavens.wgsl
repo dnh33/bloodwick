@@ -144,7 +144,7 @@ fn stars_on(way: vec3f, many: f32, part: f32, bright: f32, which: i32) -> vec3f 
   let warm = chance(cell, 6u);
   let tint = mix(vec3f(0.65, 0.8, 1.35), vec3f(1.35, 0.95, 0.6), warm * warm * warm);
   let shine = pow(chance(cell, 1u), 3.0);
-  let core = smoothstep(size * (1.0 + shine * 0.8), size * 0.25, off);
+  let core = 1.0 - smoothstep(size * 0.25, size * (1.0 + shine * 0.8), off);
   return tint * core * bright * (0.25 + shine) * share;
 }
 

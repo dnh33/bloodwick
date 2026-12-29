@@ -72,6 +72,6 @@ fn puffs(p: vec2f, which: u32) -> f32 {
     return vec4f(in_haze(p.light * day, p.place), cover * 0.85);
   }
   // a hot middle and a soft hem
-  let core = pow(1.0 - off, select(2.0, 1.4, p.look.x == 0.0));
+  let core = pow(max(1.0 - off, 0.0), select(2.0, 1.4, p.look.x == 0.0));
   return vec4f(p.light * core * p.look.y * free * (1.0 - haze_at(p.place)), 0.0);
 }

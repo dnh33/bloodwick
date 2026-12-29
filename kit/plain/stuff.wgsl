@@ -128,7 +128,7 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       let crack = (1.0 - smoothstep(0.0, 0.05 + 0.05 * small, blocks.y)) * smoothstep(0.42, 0.56, big);
       let chip = 1.0 - smoothstep(0.0, 0.16, flakes.y);
       let dark = smoothstep(0.90, 0.95, grit) * fine;
-      let light = smoothstep(0.08, 0.04, grit) * fine;
+      let light = (1.0 - smoothstep(0.04, 0.08, grit)) * fine;
       m.tint = vec3f(0.86 + 0.26 * blocks.z + spots * 0.5 + (flakes.z - 0.5) * 0.16) * mix(vec3f(1.05, 1.0, 0.93), vec3f(0.95, 0.99, 1.06), big);
       m.tint *= (1.0 - 0.72 * crack) * (1.0 - 0.45 * dark) * (1.0 + 0.5 * light) * (0.94 + 0.12 * small);
       m.rough = 0.14 + spots * 0.2 - 0.25 * light;
@@ -169,7 +169,7 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
         let ring = fract(far * 62.0);
         let late = smoothstep(0.55, 0.95, ring) * (1.0 - smoothstep(0.95, 1.0, ring));
         let turn = atan2(dot(from_heart, vec3f(1.0, 0.6, 0.0)), dot(from_heart, vec3f(0.0, 0.6, 1.0)));
-        let split = (1.0 - smoothstep(0.0, 0.05, abs(fract(turn * 1.11 + 0.3) - 0.5 + (small - 0.5) * 0.08))) * smoothstep(0.25, 0.0, length(from_heart) * (0.5 + big));
+        let split = (1.0 - smoothstep(0.0, 0.05, abs(fract(turn * 1.11 + 0.3) - 0.5 + (small - 0.5) * 0.08))) * (1.0 - smoothstep(0.0, 0.25, length(from_heart) * (0.5 + big)));
         m.tint = vec3f(1.12, 1.02, 0.88) * (1.0 - 0.42 * late * near) * (1.0 - 0.7 * split) * (0.92 + 0.2 * middle);
         m.rough = 0.25;
         m.high = late * 0.0015 - split * 0.006 + (grit - 0.5) * 0.0008;
@@ -191,7 +191,7 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
         let knot_at = across * 5.0 + long * (along * 1.9 + own.y * 5.0);
         let knot = pieces(knot_at + 3.0);
         let eye = (1.0 - smoothstep(0.05, 0.22, knot.x)) * step(0.72, knot.z);
-        let joint = smoothstep(0.5, 0.480, from_edge);
+        let joint = 1.0 - smoothstep(0.480, 0.5, from_edge);
         m.tint = mix(vec3f(1.12, 1.04, 0.94), vec3f(0.58, 0.47, 0.38), late * 0.75) * (0.80 + 0.34 * fibre) * (0.74 + 0.5 * own.z);
         m.tint *= (1.0 - 0.5 * pore) * (1.0 - 0.62 * eye) * mix(0.22, 1.0, joint);
         m.rough = 0.08 + late * -0.12 + pore * 0.2 + (1.0 - joint) * 0.2;
