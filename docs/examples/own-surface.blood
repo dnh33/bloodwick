@@ -1,0 +1,81 @@
+/// A Surface Of Your Own: what `fn surface` of a game can do. A floor with veins that glow and beat, and a ball whose skin crawls. An example,
+/// not a game.
+///
+/// To see it: `orc new skin --from space`, put this file in place of all files in `skin/game/` but `package.blood` and `web.blood`, delete the
+/// plays in `skin/plays/`, then `orc open skin`. S takes both away and gives them back.
+namespace game
+
+const SKIN: u32 = 0
+/// The numbers of its surfaces, the same as in the text below.
+const VEINS: u32 = 0
+const CRAWLS: u32 = 1
+
+const SURFACE: str = r#"
+fn my_dots(at: vec2f) -> f32 {
+  let c = vec2u(vec2i(floor(at)) + 40000) * vec2u(1597334677u, 3812015801u);
+  return f32(((c.x ^ c.y) * 1597334677u) >> 8u) / 16777216.0;
+}
+fn my_soft(at: vec2f) -> f32 {
+  let f = fract(at);
+  let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(my_dots(at), my_dots(at + vec2f(1.0, 0.0)), w.x), mix(my_dots(at + vec2f(0.0, 1.0)), my_dots(at + vec2f(1.0, 1.0)), w.x), w.y);
+}
+fn my_veins(o: Own) -> Own {
+  var out = o;
+  let bent = o.place.xz + 0.7 * vec2f(my_soft(o.place.xz * 1.3), my_soft(o.place.zx * 1.3 + 9.0));
+  let off = abs(my_soft(bent * 1.1) - 0.5);
+  // never thinner than a pixel, and paler instead: so it doesn't flicker far away
+  let thin = 0.03 + o.pixel * 0.8;
+  let vein = (1.0 - smoothstep(thin * 0.3, thin, off)) * 0.03 / thin;
+  let beat = 0.5 + 0.5 * sin(o.time * 4.0 - length(o.place.xz) * 2.5);
+  out.color = mix(o.color, vec3f(0.05, 0.0, 0.0), (1.0 - smoothstep(0.0, 0.10, off)) * 0.8);
+  out.glow = o.glow + vec3f(3.0, 0.10, 0.04) * vein * mix(0.25, 1.0, beat) * o.tells[0].x;
+  return out;
+}
+fn my_crawl(o: Own) -> Own {
+  var out = o;
+  // measured from the ball's own middle, so that it goes where the ball goes
+  let wave = my_soft(o.within.xy * 9.0 + vec2f(o.within.z * 7.0, -o.time * 1.5));
+  out.high = wave * 0.09 * (1.0 - smoothstep(0.004, 0.02, o.pixel));
+  out.rough = mix(0.55, 0.15, wave);
+  return out;
+}
+fn surface(o: Own) -> Own {
+  switch (o.which) {
+    case 0u: { return my_veins(o); }
+    case 1u: { return my_crawl(o); }
+    default: { return o; }
+  }
+}
+"#
+
+pub struct Play { skin: bool, steps: u64 }
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("A Surface Of Your Own").action("skin", ["KeyS"]) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn surface() -> str { SURFACE }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { skin: true, steps: 0 } }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        g.steps += 1
+        if i.pressed(SKIN) { g.skin = !g.skin }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        p.camera = kit.camera(kit.vec3(0.0, 1.7, 4.4), kit.vec3(0.0, 0.45, 0.0), 50.0)
+        p.sun = kit.vec3(0.6, 0.5, 0.35)
+        p.sun_color = kit.rgb(0x9AA8C0)
+        p.sky = kit.rgb(0x1C2430)
+        p.horizon = kit.rgb(0x39424E)
+        // the game tells its surfaces a number: how strong the veins are
+        p.tells[0] = 1.0
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.1, 0.0), size: kit.vec3(14.0, 0.2, 14.0), color: kit.rgb(0x5A5550), rough: 0.8, stuff: .Stone, own: if_on(g.skin, VEINS) })
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.0, 0.7, 0.0), size: kit.vec3(1.4, 1.4, 1.4), color: kit.rgb(0x6E3A34), rough: 0.4, own: if_on(g.skin, CRAWLS) })
+        p.box(kit.vec3(1.6, 0.5, -0.4), kit.vec3(0.8, 1.0, 0.8), kit.rgb(0x8A6A48))
+        p.of(.Wood)
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.flag("skin", g.skin) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+priv fn if_on(on: bool, n: u32) -> Option<u32> { if on { .Some(n) } else { .None } }

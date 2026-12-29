@@ -10,6 +10,10 @@ pub trait Game {
     fn about() -> About
     /// Own shapes, asked for once. `[]` if box, ball, cylinder and plane do.
     fn meshes(level: u32) -> Vec<Mesh>
+    /// A surface of the game's own, for whatever the kit's `Stuff` hasn't: a text in WGSL with `fn surface(o: Own) -> Own { .. }`, asked for once.
+    /// Things with `own: .Some(n)` go through it. What `Own` has stands in engine/plain/own.wgsl, and how to go about it in README.md, "A surface of
+    /// your own". It is made here, before there is a game, a player or a page: so nothing from outside can ever get into it.
+    fn surface() -> str { "" }
     /// The files of its figures, .glb with a skeleton, below `assets/`: `["fox.glb"]`. A function of its own and not a part of `about`, because the
     /// compiler then leaves all that draws figures out of a game that has none.
     fn figures() -> Vec<str> { [] }

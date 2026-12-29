@@ -15,6 +15,7 @@ struct Stage<G> {
 fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     let l = std.num.min(level, 2)
     let painter = Painter.new(l)
+    painter.own_surface(G.surface())
     painter.prepare(G.meshes(l))
     let about = G.about()
     painter.reflections_are(about.reflections())

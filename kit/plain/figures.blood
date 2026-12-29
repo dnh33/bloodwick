@@ -200,6 +200,7 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
         let .Some((place, turn)) = c.hand(b.by, b.joint, b.hangs, picture.between) else { continue }
         let l = b.lamp
         l.at = place.plus(turn.apply(b.lamp.at))
+        l.aim = turn.apply(b.lamp.aim)
         picture.lamps.push(l)
     }
     // before the painter hands the sprites over
