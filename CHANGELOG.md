@@ -28,7 +28,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `p.polish` lets a flat floor mirror what stands on it, softer the rougher the floor is (`kit/README.md`, "A polished floor").
 - `kit.liquid` is a surface that ripples and gives way, drawn with `p.liquid` (`kit/README.md`, "A liquid that gives way"). `docs/examples/still-room.blood` shows both.
-- `orc check` reads the shaders for maths that an iPhone or a Mac may work out differently, which no test in Chromium shows, and says LOOK: `smoothstep` with its edges the wrong way round, and `pow`, `sqrt` or `log` of a number that can fall below 0. It judges only what it can work out from the text. The kit's own shaders are clean.
+- `orc check` reads the shaders for maths that an iPhone or a Mac may work out differently, which no test in Chromium shows, and says LOOK: `smoothstep` with its edges the wrong way round, `pow`, `sqrt` or `log` of a number that can fall below 0, and a loop that comes after a `discard`. It judges only what it can work out from the text. The kit's own shaders are clean.
 - `ORC_STEP_PATIENCE` lets one step of a play take more than 15 seconds, for a game with large models on a computer without a graphics card, and `ORC_SIDE` says how many plays `orc check` runs side by side (`cli/README.md`, "A slow computer").
 - `p.cut` says that this is another place. `ORC_MOVING=1` lets the game play on between the drawings of one picture, which shows what smears.
 - `p.effort` (0 to 3) says how much work goes into a picture, whatever the level, and `p.sharp` (0.5 to 1) how large the light is worked out.
@@ -80,6 +80,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- The sea, and what a polished floor mirrors, threw their pixels away before they were done. Safari can make bright dots of any colour of that on an iPhone or a Mac. Now they do it last. Nothing to change in `game/`; a game with shaders of its own runs `orc check`.
 - With `p.closeup`, a false shadow could flash for one picture on a face or a hand beside a flame that moves a little: its fine shadows were drawn from the flame's new place and read from the old one. Nothing to change in `game/`.
 - On a graphics card that can't keep up, three or four pictures waited in a row, so the view followed the mouse that much later. Now two at most are on their way. The readout under P gives the card's own time for one picture, without the waiting, and the size of the light goes by that number too.
 - When the size of the light changed to keep the speed, all pictures of the screen's size were made anew as well, and what was seen before was lost: a hitch, then rough edges for a moment. Now only the light's own pictures are made anew.

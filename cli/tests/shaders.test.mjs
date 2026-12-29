@@ -34,6 +34,17 @@ test('what is right, or can\'t be told from the text, is left alone', () => {
   assert.deepEqual(said('return smoothstep(x, 1.0, 0.5);', 'const x = 4.0;\n'), [], 'a parameter hides a constant of its name');
 });
 
+test('a loop that comes after a discard, by itself or through what is called', () => {
+  const late = (text) => shaky(text).map((s) => `${s.line} ${s.what.slice(0, 22)}`), loop = 'fn sum(x: f32) -> f32 { var s = 0.0; for (var i = 0; i < 4; i++) { s += x; } return s; }\n', main = (body, name = 'fs') => `@fragment fn ${name}(p: P) -> @location(0) vec4f { ${body} }`;
+  assert.deepEqual(late(main('if (p.x < 0.0) { discard; }\nfor (var i = 0; i < 4; i++) { }\nreturn p.c;')), ['2 a loop after `discard`']);
+  assert.deepEqual(late(loop + main('if (p.x < 0.0) { discard; }\nreturn vec4f(sum(p.x));')), ['3 a loop after `discard`']);
+  assert.deepEqual(late(`${loop}fn cut(x: f32) { if (x < 0.0) { discard; } }\n${main('cut(p.x);\nlet a = sum(p.x); return vec4f(a);')}`), ['4 a loop after `discard`']);
+  for (const fine of [
+    loop + main('let a = sum(p.x); if (p.x < 0.0) { discard; } return vec4f(a);'), loop + main('if (p.x < 0.0) { discard; } return p.c;'),
+    `${loop}fn seen(p: P) -> vec4f { return vec4f(sum(p.x)); }\n${main('let c = seen(p); if (p.x < 0.0) { discard; } return c;')}`, `${main('if (p.x < 0.0) { discard; } return p.c;')}\n${main('for (var i = 0; i < 4; i++) { } return p.c;', 'other')}`,
+  ]) assert.deepEqual(late(fine), [], fine);
+});
+
 test('the engine\'s own shaders have none of it', () => {
   const root = fileURLToPath(new URL('../../', import.meta.url)), found = [];
   for (const folder of ['kit', 'packages', 'starters']) for (const f of fs.readdirSync(path.join(root, folder), { recursive: true }).filter((n) => n.endsWith('.wgsl')))
