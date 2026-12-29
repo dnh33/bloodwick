@@ -560,7 +560,7 @@ fn frame_of(mut p: Painter, picture: kit.Picture, at: u64) -> f32 { std.f32.from
 // where the struct `Frame` has them
 const FILM_AT: u64 = 23
 const LAMPS_AT: u64 = 55
-const NUMBER_AT: u64 = 359
+const NUMBER_AT: u64 = 423
 const GLOW_AT: u64 = 49
 
 test "a picture has a film only when it is given one, and without one its lamps are those of the level" {
@@ -1102,8 +1102,8 @@ fn flames_beside(mut p: Painter, x: f32, time: f32, left: f32, right: f32) -> [f
     for (x, bright) in [(-x, left), (x, right)] { if bright > 0.0 { q.flame(kit.vec3(x, 1.0, 0.0), kit.rgb(0xFFC080), 8.0, bright, 0.01) } }
     let w = of_id(painted(mut p, q, 64, 64), FRAME)
     let all = [std.f32.from_bits(v) for v in w]
-    // the lamps stand before four numbers more for each, and those before 264 others
-    let from = w.len() - 272 - 64
+    // the lamps stand before four numbers more for each, and those before 336 others
+    let from = w.len() - 336 - 64
     let out: [f32; 4] = [0.0, 0.0, -1.0, -1.0]
     for i in 0..2u64 {
         if all[from + i * 4 + 1] <= 0.0 { continue }
@@ -1202,7 +1202,7 @@ test "many lamps throw simpler shadows, and none of them takes a flame's" {
         for i in 0..14u64 { q.lamps.push(kit.Lamp { at: kit.vec3(i.to_f32() * 0.5 - 3.0, 2.0, 1.0), color: kit.rgb(0xFFC080), casts: true, clear: 0.2 }) }
         let all = painted(mut p, q, 64, 64)
         let w = [std.f32.from_bits(v) for v in of_id(all, FRAME)]
-        let from = w.len() - 272 - 64
+        let from = w.len() - 336 - 64
         let seen: Vec<f32> = []
         let flames: u64 = 0
         for i in 0..16u64 {
@@ -1212,7 +1212,7 @@ test "many lamps throw simpler shadows, and none of them takes a flame's" {
         }
         assert (level, flames, seen.len()) == (level, 1, most)
         // how near to the lamp they begin
-        assert (w[from + 64 + 16 + 3] - 0.2).abs() < 0.0001
+        assert (w[from + 64 + 64 + 16 + 3] - 0.2).abs() < 0.0001
         assert passes_into(all, SMALL_CUBES).len() == most * 6
         assert p.wrong.is_empty()
     }
@@ -1233,8 +1233,8 @@ test "lamps with shadows leave half of the places to all others, so a hall of th
     for i in 0..12u64 { q.lamps.push(kit.Lamp { at: kit.vec3(i.to_f32() - 6.0, 2.0, -20.0), color: kit.rgb(0xFFFFFF), reach: 5.0, bright: 0.3, casts: true }) }
     q.flame(kit.vec3(0.2, 0.0, -0.4), kit.rgb(0xFF0000), 6.0, 1.0, 0.01)
     for most in [4u64, 12, 16] {
-        let (flames, casts): (Vec<f32>, Vec<f32>) = ([], [])
-        let _ = lamps_of(q, [], [], most, mut flames, mut casts)
+        let (flames, casts, aims): (Vec<f32>, Vec<f32>, Vec<Beam>) = ([], [], [])
+        let _ = lamps_of(q, [], [], most, mut flames, mut casts, mut aims)
         assert [f for f in flames if f > 0.0].len() == 1 && [c for c in casts if c > 0.0].len() == std.num.min(most - 1, 12)
     }
 }
@@ -1277,6 +1277,56 @@ test "a side is drawn again when its lamp reaches further, and not for a little 
         sides.push(passes_into(painted(mut p, q, 64, 64), SMALL_CUBES).len())
     }
     assert sides[1] == 0 && sides[3] == 0 && sides[4] > 0 && sides[5] == 0
+}
+test "a lamp with a cone draws only the sides it shines on, and a side that it turns to is drawn at once" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let sides: Vec<Vec<u32>> = []
+    let (right, left) = (kit.vec3(1.0, 0.0, 0.0), kit.vec3(-2.0, 0.0, 0.0))
+    for (aim, cone) in [(right, 40.0f32), (right, 40.0), (left, 40.0), (left, 40.0), (right, 40.0), (kit.Vec3 {}, 40.0), (left, 350.0)] {
+        let q = kit.Picture.new()
+        q.box(kit.vec3(0.0, -3.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF))
+        q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 0.0, 0.0), color: kit.rgb(0xFFC080), casts: true, aim, cone })
+        let all = painted(mut p, q, 64, 64)
+        sides.push(passes_into(all, SMALL_CUBES))
+        let f = [std.f32.from_bits(v) for v in of_id(all, FRAME)]
+        let more = f.len() - 336 - 64
+        if aim.length() == 0.0 { assert f[more + 3] == 0.0 } else { assert f[more + 3] > 0.0 && (f[more + 64] - aim.x / aim.length()).abs() < 0.0001 }
+    }
+    // side 0 looks along +x and side 1 along -x, and what stands still is not drawn twice
+    assert sides[0] == [0] && sides[1].is_empty() && sides[2] == [1] && sides[3].is_empty() && sides[4].is_empty()
+    // without a cone the other four come, too
+    assert sides[5].len() + sides[6].len() == 4
+}
+test "a cone fades from its edge inwards, and one with a wrong number shines all around" {
+    let l = kit.Lamp { at: kit.Vec3 {}, color: kit.rgb(0xFFFFFF), aim: kit.vec3(0.0, 0.0, -3.0), cone: 90.0, soft: 1.0 }
+    let b = beam_of(l)
+    // the whole way from the middle to 45 degrees
+    assert (b.edge - 0.70710677).abs() < 0.0001 && ((1.0 - b.edge) * b.quick - 1.0).abs() < 0.0001 && (b.aim.z + 1.0).abs() < 0.0001
+    l.soft = 0.0
+    let hard = beam_of(l)
+    assert hard.quick > 1000.0 && hard.quick.is_finite()
+    l.cone = 0.0f32 / 0.0
+    assert beam_of(l).quick == 0.0
+    // the narrowest has its whole light in the middle, too
+    for soft in [0.0f32, 0.5, 1.0] {
+        let thin = beam_of(kit.Lamp { cone: 0.0, soft, ..l })
+        assert (1.0 - thin.edge) * thin.quick >= 0.999 && thin.on(kit.vec3(0.0, 0.0, -1.0), 0.0) > 0.99
+    }
+}
+test "a torch that is turned away from a face doesn't take the closeup from the candle that lights it" {
+    for (away, first) in [(true, 1.0f32), (false, -1.0)] {
+        let p = ready([])
+        let q = a_rich_picture()
+        q.lamps.clear()
+        q.effort = 1
+        // the torch stands at -x, the candle at +x
+        q.lamps.push(kit.Lamp { at: kit.vec3(-2.0, 0.0, 0.0), color: kit.rgb(0xFFC080), reach: 8.0, bright: 6.0, flame: 0.01, aim: if away { kit.vec3(-1.0, 0.0, 0.0) } else { kit.RIGHT }, cone: 40.0 })
+        q.flame(kit.vec3(2.0, 0.0, 0.0), kit.rgb(0xFFC080), 8.0, 1.0, 0.01)
+        q.closeup = .Some(kit.Closeup { at: kit.Vec3 {}, radius: 0.2 })
+        // which way the one that is chosen looks: from the candle that is to -x
+        assert (away, closes_in(painted(mut p, q, 64, 64))[0].round()) == (away, -first)
+    }
 }
 test "after a cut a closeup is lit as if nothing had been shown before" {
     let p = ready([])
