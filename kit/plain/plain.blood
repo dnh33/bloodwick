@@ -500,6 +500,8 @@ priv fn Painter.free_poses(mut p: Painter) {
     p.out.free(FRAME_GROUP)
     p.out.free(POSES)
 }
+/// The ball round the flat mesh of a liquid, with room for its waves.
+priv const FLAT_BALL: (kit.Vec3, f32) = (kit.Vec3 {}, 0.8)
 /// Brings the grounds of this picture to the card, before its liquids. Each keeps its place at the end of the buffer for as long as those before it
 /// keep their size, and then only the rows that changed are written.
 priv fn Painter.lay(mut p: Painter, grounds: [kit.Skin]) {
@@ -581,6 +583,10 @@ priv fn Painter.pour(mut p: Painter, skins: [kit.Skin], fresh: bool) {
         let at = p.pool_for(if whole { (s.across, s.along) } else { (0, 0) })
         p.skins.push(at)
         if !whole { continue }
+        // the mesh may have been a ground's before, with the bounds of that
+        let mesh = p.pools[at].mesh.to_u64()
+        p.balls[mesh] = FLAT_BALL
+        for k in 0..p.patches[mesh].len() { p.patches[mesh][k].low.y = 0.0 ; p.patches[mesh][k].high.y = 0.0 }
         used += many * 64
         let place = p.pose_bytes - POSE_END - used
         p.poses[p.pools[at].mesh.to_u64()] = ((place / 16).to_u32(), many.to_u32(), 2)
@@ -641,7 +647,7 @@ priv fn Painter.dig(mut p: Painter, mesh: u32, across: u32, along: u32) {
     let reach: Vec<f32> = Vec.filled(many * 8, 0.0f32)
     for i in 0..many { reach[i * 8 + 1] = 0.5 }
     p.fill(mesh, b.view_of(), order, [], [reach], false)
-    p.balls[mesh.to_u64()] = (kit.Vec3 {}, 0.8)
+    p.balls[mesh.to_u64()] = FLAT_BALL
     p.were[mesh.to_u64()] = []
     p.bends_were[mesh.to_u64()] = []
 }
