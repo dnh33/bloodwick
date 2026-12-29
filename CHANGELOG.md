@@ -29,6 +29,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - A game's own surface pictures, such as photographed wood, tiles or cloth, on boxes, cylinders, own shapes and models without pictures, at their true size: `.covering(kit.Covering { .. })` in `about`, and `covering: .Some(0)` on a `kit.Thing`. They stay as large while the thing grows. Without it nothing changes.
+- A `kit.ground` keeps a second number for each corner, by `mark`, `mark_at`, `set_mark` and `fade`: how trodden or how wet it is. A surface of the game's own finds it as `o.mark`.
 - `frost: 0.6` on a `kit.Thing` lets ice crystals grow over glass, metal or anything else, from the first stars to white all over (`kit/README.md`, "Frost"). A game that uses it nowhere pays nothing.
 - Ground that keeps what happens to it: `kit.ground`, `press`, `raise`, `change`, `fill`, and `p.ground` draws it. Up to 512 by 512 heights stay on the graphics card, and only rows that changed are sent again (`kit/README.md`, "Ground that keeps what happens to it"; `docs/examples/tracks.blood`).
 - A lamp can shine in a cone, as a torch or a headlamp does: `aim`, `cone` and `soft` on `kit.Lamp`. With shadows, in smoky air and in a figure's hand, too (`kit/README.md`, "A torch or a headlamp"). Without `aim` a lamp is as before.

@@ -49,6 +49,7 @@ struct Point {
   // for a ribbon as thin as hair (thin.wgsl): from its middle in pixels, and half its width
   @location(12) @interpolate(linear) across: vec2f,
   @location(13) half_: f32,
+  // MORE OF A POINT
 }
 
 // True in the copy of this shader that lights the thin ribbons. There `sky_seen` holds how much they cover, not the sky.
@@ -123,6 +124,7 @@ const EYE = 19u;
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
+  // MORE OF A CORNER
   return out;
 }
 
