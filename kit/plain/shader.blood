@@ -3010,7 +3010,8 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
     default: {
       // in snow and the like light wanders a few centimetres and comes out blue past the edge of the shade
       let wrap = vec3f(0.10, 0.16, 0.24) * s.soft;
-      let soft = mix(vec3f(nl), saturate((vec3f(raw) + wrap) / ((1.0 + wrap) * (1.0 + wrap))), s.soft);
+      // only the edge gets more: where it faces the light it would lose blue by this, and open snow turn yellow
+      let soft = mix(vec3f(nl), max(vec3f(nl), saturate((vec3f(raw) + wrap) / ((1.0 + wrap) * (1.0 + wrap)))), s.soft);
       return (paint * soft + mirrored(s.normal, view, l, s.roughness, f0, wide) * m.whole) * open * light;
     }
   }
@@ -3162,7 +3163,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     shade = min(shade, mix(1.0, touching(place, even.xyz, sun.to_sun.xyz, 1000.0, turn * 0.15915494), touch));
   }
   if (COATED && m.coat.x > 0.0 && sun_there) { clear += mirrored(m.even, view, sun.to_sun.xyz, m.coat.y, vec3f(0.04), 0.009) * sun.sun_light.rgb * shade; }
-  if (!by_itself) {
+  if (!by_itself && s.soft == 0.0) {
     sum += direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade);
     if (FINER && frame.finer.y > 0.5) { sum += direct_light(bare, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) * (m.whole - 1.0); }
   } else if (sun_there) {
@@ -3287,6 +3288,8 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
   s.metallic = p.surface.y * more.b;
   s.normal = n;
+  // only snow lets light wander in it (one_light, and direct_light of package sun)
+  s.soft = select(0.0, 1.0, kind == SNOW);
   let there = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
   let seen = select(there, 1.0, THIN || frame.room_mid.w > 0.5);
   // how much of the pixel is covered by what this lies in front of, itself included
