@@ -76,9 +76,10 @@ async function open() {
   // A game may bring a page of its own (assets/page/page.js): it sets the words and signs, holds actions of its own and can pause.
   const named = document.querySelector('meta[name="orc-page"]')?.content;
   if (named) {
-    // a browser may remember an address that failed, so a second try has another one
-    let why;
-    const page = await patiently((i) => { const at = new URL(named, location.href); if (i) at.searchParams.set('again', i); return import(at.href).catch((e) => { why = e; throw e; }); });
+    // A browser may remember an address that failed, so a second try has another one. A fault in the page itself is none of the line's: it is said at once.
+    let why, its = false;
+    const page = await patiently((i) => { const at = new URL(named, location.href); if (i) at.searchParams.set('again', i); return import(at.href).catch((e) => { why = e; its = !/dynamically imported module|importing a module script/i.test(e.message); throw e; }); }, () => its);
+    if (its) throw why;
     if (!page) throw Object.assign(why ?? new Error('The page of the game could not be loaded.'), { kind: 'file', lost: true });
     own = await page.default({ tool, canvas, params, phone });
   }

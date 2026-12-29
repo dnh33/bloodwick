@@ -257,6 +257,22 @@ test('a page of the game\'s own shows the words, holds actions, pauses, and can\
       assert.deepEqual([asked, await other.evaluate(() => window.mine.phone)], [[want], touch === '1']);
       await other.close();
     }
+    // A page that got lost is asked for again. One with a fault in it says so at once and isn't taken for a poor line.
+    const poor = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    let asked = 0, loads = 0;
+    poor.on('framenavigated', () => { loads++; });
+    await poor.route('**/assets/page/page.js*', (r) => (asked++ ? r.continue() : r.abort()));
+    await poor.goto(o.url);
+    assert.ok(await until(() => poor.evaluate(() => window.mine?.now).catch(() => null)));
+    assert.deepEqual([asked, loads], [2, 1]);
+    await poor.unroute('**/assets/page/page.js*');
+    asked = 0;
+    await poor.route('**/assets/page/page.js*', (r) => { asked++; return r.fulfill({ contentType: 'text/javascript', body: 'throw new Error("my own fault");' }); });
+    await poor.reload();
+    assert.ok(await until(() => poor.locator('#stop h1').isVisible().catch(() => false)));
+    assert.match(await poor.locator('#stop').innerText(), /can’t start here[\s\S]*my own fault/);
+    assert.deepEqual([asked, loads], [1, 2]);
+    await poor.close();
     const one = await g.orc('publish', '--one-file', '--json');
     assert.ok(one.code !== 0 && JSON.stringify(one.json).includes('assets/page/page.js'), JSON.stringify(one.json));
   } finally { await browser.close(); await o.end(); g.end(); }
