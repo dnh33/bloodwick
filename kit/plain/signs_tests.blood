@@ -237,3 +237,14 @@ test "ink far behind all things has its sun map drawn, and the shadow of somebod
     assert maps[1] > maps[0] && maps[2] == maps[0]
     assert SIGN_WGSL.contains("unseen_shadow(place, n, turn, 6)")
 }
+test "writing goes into the depth after its light and before the glass, so that what is behind it stays there" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.sign(kit.Sign { at: kit.vec3(0.0, 1.0, 0.0), text: "OK", back: .Some(kit.rgb(0x0B1520)) })
+    let used = [w[0] for w in of(painted(mut p, q, 640, 360), 13)]
+    let (light, deep) = (used.find_index({ w => w == SIGN_PIPELINE }), used.find_index({ w => w == SIGNED_PIPELINE }))
+    assert light.is_some() && deep == .Some((light ?? 0) + 1) && p.wrong.is_empty()
+    // a panel that is hardly there hides nothing
+    assert SIGNED_WGSL.contains("* p.how.y < 0.5) { discard; }")
+}

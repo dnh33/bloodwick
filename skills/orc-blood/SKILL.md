@@ -49,6 +49,7 @@ A starter is a whole game with its models and its plays. For another game, let g
 | `speed` | Measures pictures a second and the processor's share on this computer's real graphics card. Loads the card fully: ask the person first, and never run it on a stranger's game |
 | `sound` | Makes the game's sounds and measures them |
 | `make` | Makes a `.glb` model or a figure out of a short script in `models/`, without Blender: `docs/models.md`, also when somebody only asks for a model |
+| `bench` | For a person: they say or type what they want, and a model grows in their browser, written by their own Claude Code |
 | `model` | Measures a `.glb` and shows it from eight sides |
 | `open` | For a person: the game in their own browser |
 | `upgrade` | Brings a newer engine into the game. Shows first what would change |
