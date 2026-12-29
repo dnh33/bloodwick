@@ -40,8 +40,10 @@ struct Guest {
     /// For each material its pictures, by their place in the painter's `sets`.
     sets: Vec<Option<u64>>
     glows: Vec<figure.Glow>
-    /// Those that throw a shadow in this picture; they are put in first.
-    casting: Vec<(kit.Vec3, f32)> = []
+    /// How many throw a shadow in this picture; they are put in first.
+    casting: u32 = 0
+    /// Each of those as a ball round it, when a lamp throws shadows.
+    round: Vec<(kit.Vec3, f32)> = []
 }
 struct Cast {
     crew: figure.Crew
@@ -53,13 +55,15 @@ struct Cast {
     polished: bool = false
     shining: Vec<Light>
     standing: Vec<(kit.Vec3, f32)>
+    /// Whether a lamp throws the shadows of figures in this picture.
+    by_lamp: bool
 }
 
 /// Makes everything at the opening: a pipeline in the middle of play is a gap one sees.
 fn cast_of(files: [str], mut p: Painter) -> Cast {
     let crew = figure.Crew.new_moving(CREW, mut p.out)
     p.out.layout(FIGURE_LAYOUT, [.Uniform, .Storage, .Storage])
-    let c = Cast { crew, roles: [Role { file: f.clone(), guest: [] } for f in files], looks: [], room: 0, shining: [], standing: [] }
+    let c = Cast { crew, roles: [Role { file: f.clone(), guest: [] } for f in files], looks: [], room: 0, shining: [], standing: [], by_lamp: false }
     c.widen(16, mut p)
     c.group(mut p)
     p.out.shader(FIGURE_SHADERS, for_level(figure_text(), p.level))
@@ -176,8 +180,11 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.looks.clear()
     c.shining.clear()
     c.standing.clear()
+    c.by_lamp = picture.figures_by_flame
+    for l in picture.lamps { if l.casts { c.by_lamp = true } }
+    for b in picture.borne { if b.lamp.casts { c.by_lamp = true } }
     c.crew.clear(m3(picture.camera.at))
-    for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting.clear() } }
+    for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].round.clear() } }
     // those that throw a shadow first, so that they are one draw as well
     for casts in [true, false] { for a in picture.actors { if a.casts == casts { c.put(a, picture.between, mut p) } } }
     for h in picture.held {
@@ -238,15 +245,23 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, between: f32, mut p: Painter) {
     let (tint, glow) = (a.color.light(), a.glow.clamp(-1.0, 1000.0))
     for x in [tint.x, tint.y, tint.z, glow] { c.looks.push(x) }
     let size = g.figure.size
-    let stands = (kit.vec3(g.figure.at.x, g.figure.at.y + (g.low + g.tall * 0.5) * size, g.figure.at.z), g.tall * size)
-    if a.casts { c.standing.push(stands) }
+    if a.casts { c.standing.push((kit.vec3(g.figure.at.x, g.figure.at.y + (g.low + g.tall * 0.5) * size, g.figure.at.z), g.tall * size)) }
     for w in g.glows {
         let at = g.figure.glows_at(w)
         // seen from any side it is about a quarter of its surface
         let gain = w.area * size * size * 0.25 * MADE_TO_SHINE * (1.0 + glow)
         shine(kit.vec3(at.x, at.y, at.z), kit.vec3(w.light[0], w.light[1], w.light[2]).stretched(tint).times(gain), w.reach * size * 0.5, mut c.shining)
     }
-    if a.casts { c.roles[r].guest[0].casting.push(stands) }
+    if !a.casts { return }
+    let ball: Option<(kit.Vec3, f32)> = if c.by_lamp { .Some(ball_of(g.figure.around(g.body))) } else { .None }
+    c.roles[r].guest[0].casting += 1
+    if ball is .Some(b) { c.roles[r].guest[0].round.push(b) }
+}
+/// A little larger than the box, for faces that change.
+priv fn ball_of(b: model.Box3) -> (kit.Vec3, f32) {
+    if b.is_empty() { return (kit.Vec3 {}, 0.0) }
+    let half = kit.vec3(b.hi.x - b.lo.x, b.hi.y - b.lo.y, b.hi.z - b.lo.z).times(0.5)
+    (kit.vec3(b.lo.x, b.lo.y, b.lo.z).plus(half), half.length() * 1.05)
 }
 priv fn m3(v: kit.Vec3) -> model.Vec3 { model.Vec3 { x: v.x, y: v.y, z: v.z } }
 /// From the kit's axes, where ahead is -z, to those of a file whose front is `front`.
@@ -269,6 +284,11 @@ fn turn_of(m: [f32; 12]) -> kit.Turn {
 impl Others for Cast {
     fn lights(o: Self) -> Vec<Light> { [Light { at: l.at, reach: l.reach, light: l.light, size: l.size } for l in o.shining] }
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)> { o.standing.clone() }
+    fn balls(o: Self) -> Vec<(kit.Vec3, f32)> {
+        let out: Vec<(kit.Vec3, f32)> = []
+        for r in o.roles { for g in r.guest { for b in g.round { out.push(b) } } }
+        out
+    }
     fn send(mut o: Self, mut p: Painter) {
         let many = (o.looks.len() / 4).to_u32()
         // the painter has just begun anew: another place, another size
@@ -309,12 +329,12 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, only: Option<(Look, kit.
         for r in c.roles {
             if r.guest.is_empty() || r.guest[0].kind != part.kind { continue }
             let g = r.guest[0]
-            let many = if shadow { g.casting.len().to_u32() } else { part.many }
+            let many = if shadow { g.casting } else { part.many }
             // which of the row, and how many from there on
             let runs: Vec<(u32, u32)> = []
             if only is .Some(o) {
-                for i in 0..g.casting.len() {
-                    if !o.0.sees(body(g.casting[i].0, g.casting[i].1, o.1)) { continue }
+                for i in 0..g.round.len() {
+                    if !o.0.sees(body(g.round[i].0, g.round[i].1, o.1)) { continue }
                     let n = runs.len()
                     if n > 0 && (runs[n - 1].0 + runs[n - 1].1).to_u64() == i { runs[n - 1] = (runs[n - 1].0, runs[n - 1].1 + 1) } else { runs.push((i.to_u32(), 1)) }
                 }

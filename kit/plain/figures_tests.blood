@@ -2,8 +2,9 @@
 namespace plain
 
 fn v3(x: f32, y: f32, z: f32) -> model.Vec3 { model.Vec3 { x, y, z } }
+fn box3(lo: model.Vec3, hi: model.Vec3) -> model.Box3 { model.Box3 { lo, hi } }
 fn a_node(name: str, parent: Option<u64>, at: model.Vec3) -> model.Node { model.Node { name: name.clone(), parent, rest: model.Trs { move_by: at }, mesh: .None, skin: .None, first_morph: 0, extras: "" } }
-/// Its front is +z, so its right hand is at -x. A clip "Raise" turns the hand's arm up; the hat is a stiff mesh with a light in it.
+/// Its front is +z, so its right hand is at -x. A clip "Raise" turns the hand's arm up, and "Lie" lays it down on its side; the hat is a stiff mesh with a light in it.
 fn a_guest() -> model.Model {
     let nodes: Vec<model.Node> = [a_node("root", .None, v3(0.0, 0.0, 0.0)), a_node("arm", .Some(0), v3(0.0, 100.0, 0.0)), a_node("hand", .Some(1), v3(-50.0, 0.0, 0.0)), a_node("hat", .Some(0), v3(0.0, 190.0, 0.0)), a_node("skin", .None, v3(0.0, 0.0, 0.0))]
     nodes[3].mesh = .Some(1)
@@ -21,9 +22,10 @@ fn a_guest() -> model.Model {
     let bind: fn(model.Vec3) -> model.Affine = { at => model.Trs { move_by: at }.to_affine() }
     let half = 0.70710677f32
     let raise = model.Clip { name: "Raise", length: 1.0, loops: false, times: [0.0, 1.0], values: [0.0, 0.0, -half, half, 0.0, 0.0, -half, half], tracks: [model.Track { node: 1, path: .Turn, step: false, first_key: 0, keys: 2, first_value: 0 }], bounds: model.Box3 {} }
+    let lie = model.Clip { name: "Lie", length: 1.0, loops: false, times: [0.0, 1.0], values: [0.0, 0.0, half, half, 0.0, 0.0, half, half], tracks: [model.Track { node: 0, path: .Turn, step: false, first_key: 0, keys: 2, first_value: 0 }], bounds: model.Box3 {} }
     model.Model {
-        nodes, meshes: [body, hat], skins: [model.Skin { joints: [0, 1, 2], inverse_bind: [bind(v3(0.0, 0.0, 0.0)), bind(v3(0.0, -100.0, 0.0)), bind(v3(50.0, -100.0, 0.0))], reach: [model.Box3 {}, model.Box3 {}, model.Box3 {}] }]
-        clips: [raise], materials: [paint([1.0, 0.0, 0.0], 0.5, 0.0, [0.0, 0.0, 0.0]), paint([0.0, 1.0, 0.0], 0.5, 0.0, [1.0, 1.0, 0.0])], textures: [], images: [], morph_count: 0
+        nodes, meshes: [body, hat], skins: [model.Skin { joints: [0, 1, 2], inverse_bind: [bind(v3(0.0, 0.0, 0.0)), bind(v3(0.0, -100.0, 0.0)), bind(v3(50.0, -100.0, 0.0))], reach: [box3(v3(-10.0, -10.0, 0.0), v3(10.0, 190.0, 0.0)), box3(v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0)), box3(v3(0.0, -5.0, 0.0), v3(0.0, 5.0, 0.0))] }]
+        clips: [raise, lie], materials: [paint([1.0, 0.0, 0.0], 0.5, 0.0, [0.0, 0.0, 0.0]), paint([0.0, 1.0, 0.0], 0.5, 0.0, [1.0, 1.0, 0.0])], textures: [], images: [], morph_count: 0
     }
 }
 struct Set2 { p: Painter, cast: Cast }
@@ -130,6 +132,22 @@ test "a lamp draws only the figures that its side sees" {
     }
     assert !drawn.is_empty()
     for (some, first) in drawn { assert (some, first) == (2, 1) }
+}
+test "one that lies down or reaches far is a ball round all of it, and none is measured when no lamp asks" {
+    let s = a_stage(1)
+    for casts in [false, true] {
+        let q = kit.Picture.new()
+        let a = post(1.8, kit.vec3(2.0, 0.0, 0.0))
+        a.stay("Lie", 0.5)
+        q.actor(a)
+        q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 0.9, 0.0), color: kit.rgb(0xFFC080), reach: 8.0, casts })
+        let _ = s.shows(q)
+        assert s.cast.balls().len() == if casts { 1u64 } else { 0 }
+    }
+    let (at, r) = s.cast.balls()[0]
+    for (x, y) in [(0.0f32, 190.0f32), (-10.0, -10.0), (10.0, -10.0)] { assert s.spot(0, "root", v3(x, y, 0.0)).minus(at).length() <= r }
+    // it does lie, further from its middle than a standing one of its height goes
+    assert (s.spot(0, "root", v3(0.0, 190.0, 0.0)).y - s.spot(0, "root", v3(0.0, 0.0, 0.0)).y).abs() < 0.01
 }
 test "it stands with its feet on its place, as tall as it was asked for, and looks where it goes" {
     let s = a_stage(0)

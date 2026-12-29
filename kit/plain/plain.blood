@@ -1008,6 +1008,8 @@ trait Others {
     /// Lights of their own, and how far away they stand and how large they are, for the shadows.
     fn lights(o: Self) -> Vec<Light>
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)>
+    /// Those that throw a shadow, each as a ball round all of it as it is posed, for the lamps. Empty when no lamp needs them.
+    fn balls(o: Self) -> Vec<(kit.Vec3, f32)>
     /// Brings them to the card, before the first pass.
     fn send(mut o: Self, mut p: Painter)
     /// Each in a pass that has begun, with the groups of the things behind number 1 and up.
@@ -1023,6 +1025,7 @@ struct Nobody {}
 impl Others for Nobody {
     fn lights(o: Self) -> Vec<Light> { [] }
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)> { [] }
+    fn balls(o: Self) -> Vec<(kit.Vec3, f32)> { [] }
     fn send(mut o: Self, mut p: Painter) {}
     fn shade(o: Self, mut p: Painter) {}
     fn shade_lamp(o: Self, look: Look, eye: kit.Vec3, mut p: Painter) {}
@@ -1723,7 +1726,7 @@ priv fn Painter.lamp_sides<O: Others>(mut p: Painter, others: O, sides: [Side], 
     let casters: Vec<u64> = []
     for d in draws { for i in 0..d.casting { casters.push((d.first + i).to_u64()) } }
     // figures move in every picture
-    let bodies: Vec<Ball> = if figures { [body(at, size, eye) for (at, size) in others.stand()] } else { [] }
+    let bodies: Vec<Ball> = if figures { [body(at, r, eye) for (at, r) in others.balls()] } else { [] }
     let (near, whose): (Vec<Ball>, u64) = ([], NOBODY)
     for s in sides {
         if s.cube != whose {
@@ -1755,11 +1758,11 @@ priv fn Painter.lamp_sides<O: Others>(mut p: Painter, others: O, sides: [Side], 
 }
 /// Whether a figure is where this one looks.
 priv fn stands_in<O: Others>(others: O, look: Look, eye: kit.Vec3) -> bool {
-    for (at, size) in others.stand() { if look.sees(body(at, size, eye)) { return true } }
+    for (at, r) in others.balls() { if look.sees(body(at, r, eye)) { return true } }
     false
 }
-/// A figure as a ball: about its middle, with room for arms that reach out. It moves by itself.
-fn body(at: kit.Vec3, size: f32, eye: kit.Vec3) -> Ball { Ball { at: at.minus(eye), r: size * 0.8, casts: true, mark: 0 } }
+/// A figure as a ball that moves by itself.
+fn body(at: kit.Vec3, r: f32, eye: kit.Vec3) -> Ball { Ball { at: at.minus(eye), r, casts: true, mark: 0 } }
 priv const NOBODY: u64 = 1000
 priv const MARK: u64 = 0xcbf29ce484222325
 /// Another number for whatever is another. Never 0: that says of a thing that it moves by itself, and of a side that it has to be drawn.
