@@ -4,6 +4,7 @@ import { Game, STEPS } from './game.js';
 import { Host } from './host.js';
 import { Bench } from './bench.js';
 import { LEVELS, Player } from './play.js';
+import { Pair } from './pair.js';
 import { Sounds, decoded } from './sound.js';
 import { Words, readWords } from './words.js';
 
@@ -75,6 +76,8 @@ async function open() {
   coming.done.add('game.wasm');
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file', lost: true });
   const module = await WebAssembly.compile(code);
+  // two can only play together with the same game: its fingerprint says so
+  const build = crypto.subtle.digest('SHA-256', code).then((b) => [...new Uint8Array(b).slice(0, 12)].map((x) => x.toString(16).padStart(2, '0')).join(''));
   const level = LEVELS[params.get('level')] ?? (phone ? 0 : 2), seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed'))
     // a visitor gets a game of its own each time; `orc see` and written plays say theirs, or get the first
     : params.has('tool') ? 1n : BigInt(crypto.getRandomValues(new Uint32Array(1))[0]);
@@ -95,7 +98,7 @@ async function open() {
   const host = new Host(device, canvas, note);
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -213,7 +216,7 @@ function curtain(name) {
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, letters, words }, cover) {
+function live({ game, host, module, build, letters, words }, cover) {
   const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
   const look = [0, 0], point = [0, 0];
@@ -326,7 +329,61 @@ function live({ game, host, module, letters, words }, cover) {
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     return [width, height];
   };
-  own?.live({ sound: sound ?? { loud() {} }, resume: () => canvas.requestPointerLock(), locked: () => document.pointerLockElement === canvas });
+  /** What is pressed and turned here since the last step: it counts once. */
+  const presses = () => {
+    if (own?.paused || own?.alone) { none(); look.fill(0); wheel = 0; }
+    let held = own ? game.held(own.held()) : 0;
+    actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
+    const turned = own?.turned?.();      // what a finger has turned since the last step
+    if (turned) { look[0] += turned[0]; look[1] += turned[1]; }
+    const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] }, now = { held, ...bound, wheel };
+    taps.clear();
+    look.fill(0);
+    wheel = 0;
+    return now;
+  };
+  // ---- a game for two, when the game's page asks for one: it has the connection, and here is the game
+  const GONE = 2 ** 30, ECHO = 12, begun_at = new Map();
+  let pair = null, seat = 0, solo = true, went = 0, plays = [];
+  const moves = ([held, x, y]) => ({ held, look: [x, y], point: [0, 0], wheel: 0 });
+  /** A step that is played again is heard only in what is new in it: the rest was heard already, maybe a moment earlier or later. */
+  const hears = (k, fresh) => {
+    for (const line of game.heard.split('\n')) {
+      if (!line.startsWith('play ')) continue;
+      const name = line.split(' ', 2)[1], at = (begun_at.get(name) ?? []).filter((x) => x > k - 60);
+      if (fresh || !at.some((x) => Math.abs(x - k) <= ECHO)) { plays.push(line); at.push(k); }
+      begun_at.set(name, at);
+    }
+  };
+  /** Plays on for as long as it was since the last time. Messages do it too, so that a hidden page doesn't keep the friend waiting. */
+  const goes = (now = performance.now()) => {
+    const was = game.steps, first = !went;
+    pair.advance(first ? 0 : (now - went) / 1000);
+    went = now;
+    if (game.steps === was && !first) return;
+    sound?.hear([...plays, ...game.heard.split('\n').filter((l) => l && !l.startsWith('play '))].join('\n'), game.steps, () => game.camera());
+    plays = [];
+  };
+  const safely = (work) => { try { return work(); } catch (e) { wrong(e); } };
+  const two = {
+    /** Whether the game can be played by two, and which game it is: both need the same. */
+    can: game.pairs && mouse !== 'point', build,
+    /** The game begins anew for two, on this seat, 0 or 1. Gives { receive(bytes), stats }: every message of the friend goes there. */
+    begin({ seed, seat: mine, send, say }) {
+      two.end();
+      seat = mine; solo = false; went = 0; begun_at.clear();
+      game.two(seed, seat);
+      pair = new Pair({ seat, send, say, read: () => { const { held, look: [x, y] } = presses(); return [held, x, y]; },
+        game: { keep: () => game.keep(), back: (n) => game.back(n), mark: (n) => game.mark(n), drop: (n) => game.drop(n), step(a, b, k, fresh) { game.other(...b); game.step(moves(a)); hears(k, fresh); } } });
+      const { stats } = pair, p = pair;
+      return { stats, pair, receive: (bytes) => safely(() => { p.receive(bytes); if (p === pair && running && performance.now() - went > 90) goes(); }) };
+    },
+    /** The friend is gone: whoever is left goes on alone in the same night. */
+    left() { pair?.close(); pair = null; last = null; owed = 0; },
+    /** Back to a game for one, from its beginning. */
+    end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); },
+  };
+  own?.live({ sound: sound ?? { loud() {} }, two, resume: () => canvas.requestPointerLock(), locked: () => document.pointerLockElement === canvas });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
   addEventListener('keydown', (e) => { if (e.code === 'F9' && !e.repeat) { e.preventDefault(); bench.toggle(); } });
@@ -343,24 +400,20 @@ function live({ game, host, module, letters, words }, cover) {
     try {
       if (own) sound?.rest(!!own.still);
       // A page that covers the whole picture spares a phone the drawing. What was asked for meanwhile still comes.
+      if (pair) goes();
       if (own?.dark) { last = null; none(); look.fill(0); wheel = 0; pauses += 1; work = 0; paused = true; background(); requestAnimationFrame(frame); return; }
       // After a pause the game goes on where it was, it doesn't run after the clock.
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;
       last = now;
-      if (own?.paused) { owed = own.wants?.() ? 1 : 0; none(); look.fill(0); wheel = 0; }      // one step, when it has set something
+      if (pair) owed = pair.stuck ? 1 : Math.min(1, pair.clock);      // nothing stands still here for one of two
+      else if (own?.paused) { owed = own.wants?.() ? 1 : 0; none(); look.fill(0); wheel = 0; }      // one step, when it has set something
       const from = performance.now();
-      while (owed >= 1) {
-        let held = own ? game.held(own.held()) : 0;
-        actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
-        const turned = own?.turned?.();      // what a finger has turned since the last step
-        if (turned) { look[0] += turned[0]; look[1] += turned[1]; }
-        const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
-        game.step({ held, ...bound, wheel });
+      while (!pair && owed >= 1) {
+        const now = presses(), other = { held: GONE, look: [0, 0], point: [0, 0], wheel: 0 };
+        if (!solo) game.other(...(seat ? [now.held, ...now.look] : [GONE, 0, 0]));
+        game.step(seat ? other : now);
         sound?.hear(game.heard, game.steps, () => game.camera());
-        taps.clear();
-        look.fill(0);
-        wheel = 0;
         owed -= 1;
       }
       background();

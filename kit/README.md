@@ -51,6 +51,10 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - `haze` is how far one sees, in metres; 0 is for ever.
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
 
+## Two players
+
+Say in `fn pairs` that the game becomes one for two, read the second player's presses in `step` as `i.other` (`i.turned()` is the input with the two changed over, so rules for one serve both), and give in `fn seen_by` the game as the second player has it: then `draw`, `numbers` and `auto` need to know only one player. `s.theirs(1, at)` before a player's own sounds, and `s.theirs(0, ..)` after them, lets the friend hear them from where that player stands, and `inner: true` in a `kit.How` keeps a sound to whoever it belongs to. In `step` nothing may ask who looks. The page needs a connection between the two: see "Two players" in `cli/CONTRACT.md`. A game that leaves `pairs` and `seen_by` away is for one, and pays nothing.
+
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch.
 

@@ -174,11 +174,45 @@ pub fn words<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 }
 pub fn auto<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
     let s = std.hot.box_take<Stage<G>>(h)
-    let next = s.run.game.auto()
+    let next = s.run.auto()
     std.hot.box_put(h, move s)
     let .Some(m) = next else { return 0 }
     give_floats(mut out, [m.held.to_f32(), m.look_x, m.look_y, m.point_x, m.point_y, m.wheel])
 }
+/// The game begins anew as one for two, and here looks the player on this seat, 0 or 1; with any other as one for one. Models and
+/// pictures stay as they are.
+pub fn two<G: kit.Game + std.Storable>(h: u64, seed: u64, seat: u32) {
+    let s = std.hot.box_take<Stage<G>>(h)
+    s.run = if seat < 2 { kit.run_for_two<G>(seed, seat) } else { kit.run<G>(seed, 2) }
+    std.hot.box_put(h, move s)
+}
+/// What the second player does in the next step.
+pub fn second<G: kit.Game + std.Storable>(h: u64, now: kit.Moves) {
+    let s = std.hot.box_take<Stage<G>>(h)
+    s.run.other(now)
+    std.hot.box_put(h, move s)
+}
+/// Puts the game by, without its models and pictures, and gives a number for it that `back`, `mark` and `drop` take.
+pub fn keep<G: kit.Game + std.Storable + std.Clone>(h: u64) -> u64 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let was = s.run.clone()
+    std.hot.box_put(h, move s)
+    std.hot.box_new(move was)
+}
+/// The game goes on from there. What was put by stays, for another time.
+pub fn back<G: kit.Game + std.Storable + std.Clone>(h: u64, kept: u64) {
+    let (s, was) = (std.hot.box_take<Stage<G>>(h), std.hot.box_take<kit.Run<G>>(kept))
+    s.run.back_to(was)
+    std.hot.box_put(kept, move was)
+    std.hot.box_put(h, move s)
+}
+pub fn mark<G: kit.Game + std.Storable + std.Clone>(kept: u64) -> u32 {
+    let was = std.hot.box_take<kit.Run<G>>(kept)
+    let n = was.mark()
+    std.hot.box_put(kept, move was)
+    n
+}
+pub fn drop<G: kit.Game + std.Storable + std.Clone>(kept: u64) { std.hot.box_drop<kit.Run<G>>(kept) }
 /// `lens` in radians, as orc_camera gives it; 0 goes back to the game's own camera.
 pub fn free_camera<G: kit.Game + std.Storable>(h: u64, from: kit.Vec3, to: kit.Vec3, lens: f32) {
     let s = std.hot.box_take<Stage<G>>(h)

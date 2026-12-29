@@ -4,8 +4,8 @@
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
-const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop'];
+const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
 /** Something is wrong with the game itself. `what` says it, `fix` says what to do. */
@@ -197,6 +197,18 @@ export class Game {
     this.steps += 1;
     if (this.i.has('orc_heard')) this.listen();
   }
+  // ---- a game for two (pair.js)
+  /** Whether two can play it: it has the functions for it. */
+  get pairs() { return this.i.has('orc_two'); }
+  /** Begins anew as a game for two, seen from this seat, 0 or 1; with 2 as one for one again. */
+  two(seed, seat) { this.i.call('orc_two', this.h, BigInt.asUintN(64, BigInt(seed)), seat); this.steps = 0; this.heard = ''; this.holding = new Map(); }
+  other(held, look_x, look_y) { this.i.call('orc_other', this.h, held, look_x, look_y); }
+  /** Puts the game by, and gives a number for it. Whoever keeps one gives it to `drop` in the end, or the memory fills. */
+  keep() { return this.i.call('orc_keep', this.h); }
+  back(kept) { this.i.call('orc_back', this.h, kept); }
+  /** One number for the whole of what was put by, to compare on two machines. */
+  mark(kept) { return this.i.call('orc_mark', kept) >>> 0; }
+  drop(kept) { this.i.call('orc_drop', kept); }
   /** The same as `heard`, asked for again: it stays until the next step. */
   hearAgain() { return this.i.has('orc_heard') ? this.i.text('orc_heard', this.h) : ''; }
   // After every step, for the page may take several for one picture.

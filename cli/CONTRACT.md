@@ -85,8 +85,22 @@ The tools look whether they are there.
 | `orc_sounds(out: [u8]) -> u32` | The sounds there are, see below. Needs no running game |
 | `orc_sound(i: u32, out: [f32]) -> u32` | The samples of the `i`-th one, a minute at most. Needs no running game: the page calls it in a worker of its own |
 | `orc_heard(h, out: [u8]) -> u32` | What the last step asked to be heard. It stays until the next step, and reading it changes nothing |
+| `orc_two(h, seed: u64, seat: u32)` | Begins anew as a game for two, and the player here has this seat, 0 or 1. With 2: as one for one again. Models and pictures stay |
+| `orc_other(h, held: u32, look_x: f32, look_y: f32)` | Before each `orc_step` of a game for two: what seat 1 presses. `orc_step` gets what seat 0 presses, on both machines. Bit 30 of `held`: that player has left for good |
+| `orc_keep(h) -> u64` | Puts the game by as it is, without its models and pictures, and gives a number for it |
+| `orc_back(h, kept: u64)` | Goes on from there. What was put by stays |
+| `orc_mark(kept: u64) -> u32` | One number for all that `orc_numbers` tells of it, for both players: two machines compare it |
+| `orc_drop(kept: u64)` | Lets go of it. Every number of `orc_keep` has to come here in the end |
 
 A game has all three for sound or none of them. One without is silent.
+
+It has all six for two players or none of them.
+
+### Two players
+
+Both machines play the same game, step by step, and send each other only what is pressed (`cli/web/pair.js`). What the other one presses is guessed until it comes; when the guess was wrong, the game goes back to a step that was put by and plays on from there with the real one. So a step must depend on nothing but the game and the two players' presses, and `orc_step` must not ask who looks: only pictures, numbers and sounds may. `point` and `wheel` are not sent.
+
+The game's own page brings the connection. The engine tells it through `live({ two, .. })`: `two.can`, `two.build` (a promise: both need the same), `two.begin({ seed, seat, send, say })`, which gives `{ receive }` for every message of the friend, `two.left()` when the friend is gone, and `two.end()` for a game for one again.
 
 ### Sound
 
@@ -139,6 +153,7 @@ If the game has `assets/page/page.js`, the usual page leaves the words and signs
 | `live({ sound, resume, locked })` | Needed. Once, before the first step: the sounds (`sound.loud(0 to 1)`, also in a game without any), `resume()` holds the mouse again, `locked()` says whether it is held |
 | `paused`, `still`, `dark` | While true: the game stands still; the sounds do; nothing is drawn, because the page covers it all |
 | `wants()` | While `paused`: true asks for one step, when the page has set something |
+| `alone` | While true: keys and mouse do nothing in the game, only what the page holds counts. For a title whose menu the page draws |
 | `touch`, `turned()` | `touch: true` when the page has controls of its own for fingers; `turned()` gives `[across, up]`, how far they turned since the last step, in radians |
 | `comes(part)` | While the files come: 0 to 1 |
 

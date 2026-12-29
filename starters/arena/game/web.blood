@@ -54,3 +54,15 @@ pub fn orc_sounds(mut out: [u8]) -> u32 { plain.sounds<Play>(mut out) }
 pub fn orc_sound(i: u32, mut out: [f32]) -> u32 { plain.sound<Play>(i, mut out) }
 @export("orc_heard")
 pub fn orc_heard(h: u64, mut out: [u8]) -> u32 { plain.heard<Play>(h, mut out) }
+@export("orc_two")
+pub fn orc_two(h: u64, seed: u64, seat: u32) { plain.two<Play>(h, seed, seat) }
+@export("orc_other")
+pub fn orc_other(h: u64, held: u32, look_x: f32, look_y: f32) { plain.second<Play>(h, kit.Moves { held, look_x, look_y }) }
+@export("orc_keep")
+pub fn orc_keep(h: u64) -> u64 { plain.keep<Play>(h) }
+@export("orc_back")
+pub fn orc_back(h: u64, kept: u64) { plain.back<Play>(h, kept) }
+@export("orc_mark")
+pub fn orc_mark(kept: u64) -> u32 { plain.mark<Play>(kept) }
+@export("orc_drop")
+pub fn orc_drop(kept: u64) { plain.drop<Play>(kept) }

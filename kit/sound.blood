@@ -17,6 +17,8 @@ pub struct How {
     pub pitch: f32 = 1.0
     /// Where in the world. Without a place it is as loud everywhere: the player's own things, and the interface.
     pub at: Option<Vec3> = .None
+    /// In a game for two: only the player whose it is hears it, such as his own heart.
+    pub inner: bool = false
     /// How far such a place is heard, in metres: a tenth as loud there, and gone at twice as far.
     pub reach: f32 = 25.0
     /// How much stands between it and the ears, 0 nothing to 1 a wall: it gets quieter, and dull first. Only for a sound with a place.
@@ -33,19 +35,27 @@ pub struct Around {
 
 pub struct Sound {
     priv lines: str
+    /// What the second player hears, in a game for two: see `theirs`.
+    priv second: str
+    /// Whose doings are heard now: 0 nobody's or a game for one, 1 the first player's, 2 the second's; and where he is.
+    priv whose: u32
+    priv stands: Vec3
     priv asked: u32
     /// The game's own: their names, and whether they go on.
     priv own: Vec<(str, bool, bool)>
-    /// Whether this step has said where one is.
-    priv housed: bool
+    /// For whom this step has said where one is: 1 the first player, 2 the second, 3 both.
+    priv housed: u32
 }
 
 /// More in one step is a mistake in a loop, and nobody could tell them apart.
 priv const MOST_ASKED: u32 = 64
 
-pub fn Sound.new(about: About) -> Sound { Sound { lines: "", asked: 0, own: about.own_sounds(), housed: false } }
+pub fn Sound.new(about: About) -> Sound { Sound { lines: "", second: "", whose: 0, stands: Vec3 {}, asked: 0, own: about.own_sounds(), housed: 0 } }
 /// Before each step.
-fn Sound.clear(mut s: Sound) { s.lines = "" ; s.asked = 0 ; s.housed = false }
+fn Sound.clear(mut s: Sound) { s.lines = "" ; s.second = "" ; s.whose = 0 ; s.asked = 0 ; s.housed = 0 }
+/// In a game for two: what is asked for from now on in this step is this player's doing (1 the first, 2 the second, 0 nobody's). What has no
+/// place is as it was for him, and for the other it comes from where he `stands`. A game for one never calls it.
+pub fn Sound.theirs(mut s: Sound, whose: u32, stands: Vec3) { s.whose = whose ; s.stands = stands }
 /// Once, from its beginning to its end.
 pub fn Sound.play(mut s: Sound, what: Like, how: How) { s.ask("play", what, how) }
 /// A loop, in every step in which it is to be heard. Loudness and pitch may change with each.
@@ -54,21 +64,27 @@ pub fn Sound.hold(mut s: Sound, what: Like, how: How) { s.ask("hold", what, how)
 /// The room one is in, one of the game's own `.echo(..)`, in every step in which one is there; the first of a step counts. Without it
 /// there is none.
 pub fn Sound.room(mut s: Sound, what: Like, around: Around) {
-    if s.housed { return }
-    s.housed = true
+    let whose = if s.whose == 0 { 3u32 } else { s.whose }
+    if s.housed & whose == whose { return }
+    let line = s.room_line(what, around)
+    if whose & 1 != 0 && s.housed & 1 == 0 { s.lines.push(line) }
+    if whose & 2 != 0 && s.housed & 2 == 0 { s.second.push(line) }
+    s.housed = s.housed | whose
+}
+priv fn Sound.room_line(s: Sound, what: Like, around: Around) -> str {
     if what is .Own(k) {
         if k.to_u64() < s.own.len() && s.own[k.to_u64()].2 {
             let name = s.own[k.to_u64()].0.clone()
-            if !(whole(around.wet) && whole(around.open)) { s.lines.push("wrong $name number\n") ; return }
-            s.lines.push("room $name")
-            s.add(around.wet.clamp(0.0, 4.0), 3)
-            s.add(around.open.clamp(60.0, 20000.0), 0)
-            s.lines.push("\n")
-            return
+            if !(whole(around.wet) && whole(around.open)) { return "wrong $name number\n" }
+            let out = "room $name"
+            add_number(mut out, around.wet.clamp(0.0, 4.0), 3)
+            add_number(mut out, around.open.clamp(60.0, 20000.0), 0)
+            out.push("\n")
+            return out
         }
     }
     let name = if what is .Own(k) { if k.to_u64() < s.own.len() { s.own[k.to_u64()].0.clone() } else { "own.$k" } } else { what.name() }
-    s.lines.push("wrong $name room\n")
+    "wrong $name room\n"
 }
 
 priv fn Sound.ask(mut s: Sound, order: str, what: Like, how: How) {
@@ -79,23 +95,34 @@ priv fn Sound.ask(mut s: Sound, order: str, what: Like, how: How) {
         goes_on = !none && s.own[k.to_u64()].1
     }
     if s.asked >= MOST_ASKED {
-        if s.asked == MOST_ASKED { s.asked += 1 ; s.lines.push("wrong $name many\n") }
+        if s.asked == MOST_ASKED { s.asked += 1 ; s.both("wrong $name many\n") }
         return
     }
     s.asked += 1
-    if none { s.lines.push("wrong $name none\n") ; return }
-    if what is .Own(k) { if s.own[k.to_u64()].2 { s.lines.push("wrong $name echo\n") ; return } }
+    if none { s.both("wrong $name none\n") ; return }
+    if what is .Own(k) { if s.own[k.to_u64()].2 { s.both("wrong $name echo\n") ; return } }
     let at = how.at ?? Vec3 {}
     // lines for the tools, which name the step; the page passes them over
-    if goes_on != (order == "hold") { s.lines.push("wrong $name $order\n") ; return }
-    if !(whole(how.loud) && whole(how.pitch) && whole(how.reach) && whole(how.behind) && whole3(at)) { s.lines.push("wrong $name number\n") ; return }
-    s.lines.push("$order $name")
-    s.add(how.loud.clamp(0.0, 1.0), 4)
-    s.add(how.pitch.clamp(0.1, 4.0), 4)
-    if how.at is .Some(_) { for x in [at.x, at.y, at.z, how.reach.max(1.0)] { s.add(x, 3) } ; if how.behind > 0.0 { s.add(how.behind.min(1.0), 3) } }
-    s.lines.push("\n")
+    if goes_on != (order == "hold") { s.both("wrong $name $order\n") ; return }
+    if !(whole(how.loud) && whole(how.pitch) && whole(how.reach) && whole(how.behind) && whole3(at)) { s.both("wrong $name number\n") ; return }
+    let own = line_of(order, name, how)
+    if s.whose == 0 { s.both(own) ; return }
+    // to the other it comes from where he stands, unless it is within him
+    let far = if how.inner { "" } else if how.at is .Some(_) { own.clone() } else { line_of(order, name, How { at: .Some(s.stands), reach: how.reach.min(12.0), ..how }) }
+    if s.whose == 1 { s.lines.push(own) ; s.second.push(far) } else { s.second.push(own) ; s.lines.push(far) }
 }
-priv fn Sound.add(mut s: Sound, x: f32, places: u8) { s.lines.push(" ") ; std.text.push_f64_trimmed(mut s.lines, x.to_f64(), places) }
+priv fn Sound.both(mut s: Sound, line: str) { s.lines.push(line) ; s.second.push(line) }
+priv fn add_number(mut out: str, x: f32, places: u8) { out.push(" ") ; std.text.push_f64_trimmed(mut out, x.to_f64(), places) }
+priv fn line_of(order: str, name: str, how: How) -> str {
+    let out = "$order $name"
+    add_number(mut out, how.loud.clamp(0.0, 1.0), 4)
+    add_number(mut out, how.pitch.clamp(0.1, 4.0), 4)
+    if how.at is .Some(at) { for x in [at.x, at.y, at.z, how.reach.max(1.0)] { add_number(mut out, x, 3) } ; if how.behind > 0.0 { add_number(mut out, how.behind.min(1.0), 3) } }
+    out.push("\n")
+    out
+}
+/// What one player hears of it, 1 is the second.
+pub fn Sound.lines_for(s: Sound, seat: u32) -> view str from { s } { if seat == 1 { s.second } else { s.lines } }
 /// For the host (cli/CONTRACT.md, "Sound").
 pub fn Sound.lines(s: Sound) -> view str from { s } { s.lines }
 

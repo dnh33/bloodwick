@@ -24,6 +24,12 @@ pub trait Game {
     fn numbers(g: Self, mut n: Numbers)
     /// What the game's own simple player would press next. `.None` if there is no such player.
     fn auto(g: Self) -> Option<Moves>
+    /// It becomes a game for two, once, before its first step: `Input.other` tells what the second player does from now on. A game that
+    /// leaves this and `seen_by` away is for one, and pays nothing.
+    fn pairs(mut g: Self) {}
+    /// The game as this player has it, 1 is the second: himself in the first one's place, so that `draw`, `numbers` and `auto` know only one
+    /// player. `.None`: as it is.
+    fn seen_by(g: Self, seat: u32) -> Option<Self> { .None }
 }
 
 @derive(Copy, Eq, Show)
@@ -185,7 +191,15 @@ pub fn holding(actions: [u32]) -> u32 {
 
 /// The same with the step before, so that a new press can be told from a held key.
 @derive(Copy, Eq, Show)
-pub struct Input { pub now: Moves = Moves {}, pub before: u32 = 0 }
+pub struct Input {
+    pub now: Moves = Moves {}
+    pub before: u32 = 0
+    /// The second player's, in a game for two. Nothing is ever held there in a game for one.
+    pub other: Moves = Moves {}
+    pub other_before: u32 = 0
+}
+/// The same with the two players changed over: the rules for one then serve the other, too.
+pub fn Input.turned(i: Input) -> Input { Input { now: i.other, before: i.other_before, other: i.now, other_before: i.before } }
 
 /// There are 32 bits; an action beyond them is never held.
 priv fn is_in(held: u32, action: u32) -> bool { action < 32 && held >> action & 1 == 1 }
@@ -254,6 +268,11 @@ pub struct Run<G> {
     pub game: G
     pub steps: u64
     priv before: u32
+    /// The second player's presses for the next step, and those of the last; and who looks at the game here, 1 is the second. Nothing in
+    /// `step` can read who looks: it isn't the same on both machines.
+    priv other: Moves
+    priv other_before: u32
+    pub seat: u32
     priv free: Option<Camera>
     /// The last one that was whole.
     priv camera: Camera
@@ -268,17 +287,50 @@ pub struct Run<G> {
 
 pub fn run<G: Game>(seed: u64, level: u32) -> Run<G> {
     let told = G.about()
-    Run { game: G.start(seed, level), own_letters: told.own_font().is_some(), steps: 0, before: 0, free: .None, camera: Camera { at: vec3(0.0, 5.0, 10.0) }, seen: 0, wrong: "", sound: Sound.new(told) }
+    Run { game: G.start(seed, level), own_letters: told.own_font().is_some(), steps: 0, before: 0, other: Moves {}, other_before: 0, seat: 0, free: .None, camera: Camera { at: vec3(0.0, 5.0, 10.0) }, seen: 0, wrong: "", sound: Sound.new(told) }
 }
 pub fn Run.step<G: Game>(mut r: Run<G>, now: Moves) {
     let input = now
     r.note(mend_moves(mut input))
     // emptied here and not at the end, so that it can be read as often as somebody likes between two steps
     r.sound.clear()
-    r.game.step(Input { now: input, before: r.before }, mut r.sound)
+    let other = r.other
+    r.note(mend_moves(mut other))
+    r.game.step(Input { now: input, before: r.before, other, other_before: r.other_before }, mut r.sound)
     r.before = now.held
+    r.other_before = other.held
+    r.other = Moves {}
     r.steps += 1
 }
+/// What the second player does in the next step.
+pub fn Run.other<G: Game>(mut r: Run<G>, now: Moves) { r.other = now }
+/// A game for two, from its beginning. The two players' pictures may be made differently, so nobody's `level` counts.
+pub fn run_for_two<G: Game>(seed: u64, seat: u32) -> Run<G> {
+    let r = run<G>(seed, 2)
+    r.seat = seat
+    r.game.pairs()
+    r
+}
+/// Back to a game that was put by. Who looks, and from where, stays.
+pub fn Run.back_to<G: Game + std.Clone>(mut r: Run<G>, was: Run<G>) {
+    let (seat, free) = (r.seat, r.free)
+    r = was.clone()
+    r.seat = seat
+    r.free = free
+    r.seen = 0
+}
+/// One number for all that both players' `numbers` tell: two machines compare it to know that they have the same game.
+pub fn Run.mark<G: Game>(r: Run<G>) -> u32 {
+    let h: u32 = 0x811C9DC5
+    for seat in 0..2u32 {
+        let n = Numbers.new()
+        if r.game.seen_by(seat) is .Some(g) { g.numbers(mut n) } else { r.game.numbers(mut n) }
+        for b in std.bytes.of_str(n.lines) { h = hashed(h, b.to_u32()) }
+    }
+    h
+}
+@overflow(wrap)
+priv fn hashed(h: u32, b: u32) -> u32 { (h ^ b) * 0x01000193 }
 /// The first thing that went wrong counts, the others come from it.
 priv fn Run.note<G: Game>(mut r: Run<G>, why: str) {
     if r.wrong.is_empty() && !why.is_empty() { r.wrong = "$why (step ${r.steps})" }
@@ -287,10 +339,14 @@ priv fn Run.note<G: Game>(mut r: Run<G>, why: str) {
 pub fn Run.numbers<G: Game>(mut r: Run<G>) -> str {
     let n = Numbers.new()
     n.word("state", state_name(r.game.state()))
-    r.game.numbers(mut n)
+    if r.game.seen_by(r.seat) is .Some(g) { g.numbers(mut n) } else { r.game.numbers(mut n) }
     r.note(n.wrong)
     n.lines
 }
+/// What its own simple player would press next, for whoever looks.
+pub fn Run.auto<G: Game>(r: Run<G>) -> Option<Moves> { if r.game.seen_by(r.seat) is .Some(g) { g.auto() } else { r.game.auto() } }
+/// What the last step asked to be heard, for whoever looks.
+pub fn Run.heard<G: Game>(r: Run<G>) -> str { r.sound.lines_for(r.seat).to_owned() }
 /// Why the game can't go on. Empty while it can.
 pub fn Run.problem<G: Game>(r: Run<G>) -> view str from { r } { r.wrong }
 /// Looks from somewhere else from now on, or with `.None` as the game does. A broken camera changes nothing.
@@ -309,7 +365,7 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     p.words.own_letters = r.own_letters
     p.between = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }
     p.time = ((r.steps.to_f64() - 1.0 + p.between.to_f64()).max(0.0) * STEP.to_f64()).to_f32()
-    r.game.draw(mut p)
+    if r.game.seen_by(r.seat) is .Some(g) { g.draw(mut p) } else { r.game.draw(mut p) }
     r.note(p.mend(r.camera))
     // asked like this the compiler leaves all of it out where there are none
     if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() > 0 {

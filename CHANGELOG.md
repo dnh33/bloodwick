@@ -26,6 +26,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- Two can play one game over the internet, each on a machine of their own: `fn pairs`, `fn seen_by`, `Input.other`, `Sound.theirs` in the kit, `cli/web/pair.js` on the page, and six functions in `game/web.blood` (`orc_two` to `orc_drop`; copy them from a new game). Games for one stay as they are.
+- A game's page can say `alone`: then keys and mouse do nothing in the game, and only what the page itself holds counts, for a title with a menu of its own.
 - `p.polish` lets a flat floor mirror what stands on it, softer the rougher the floor is (`kit/README.md`, "A polished floor").
 - `p.touch` (0 to 1) gives things small shadows where they touch, so that a finger or a book no longer seems to float (`kit/README.md`, "Where things touch").
 - `coat` and `coat_rough` of a `kit.Thing` lay a clear layer over it that shines by itself: wet stone, lacquer, sweat (`kit/README.md`, "A clear layer").
