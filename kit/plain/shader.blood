@@ -523,7 +523,7 @@ fn onward(c: f32) -> f32 {
       if (reach <= 0.0) { continue; }
       let more = frame.lamp_more[j];
       var open = 1.0;
-      if (more.x >= 0.0) { open = lamp_open(u32(more.x), at); }
+      if (more.x >= 0.0) { open = mix(1.0, lamp_open(u32(more.x), at), more.z); }
       light += frame.lamps[j * 2u + 1u].rgb * (reach * reach / (d * d + 0.02) * open * onward(dot(way, to / max(d, 0.001))));
     }
     if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), s.at.xy, 1) * onward(dot(way, sun.to_sun.xyz)) * frame.shake.w); }
@@ -982,7 +982,7 @@ struct Frame {
   // two for each lamp: its place and reach, its light and how big it is
   lamps: array<vec4f, 32>,
   // --- the indoor painter
-  // for each lamp: which shadow cube it has (-1 none), and how large its flame is
+  // for each lamp: which shadow cube it has (-1 none), how large its flame is, and how much of its shadows shows
   lamp_more: array<vec4f, 16>,
   // where the middle of each cube is, and how near it begins
   cubes: array<vec4f, 4>,
@@ -2467,6 +2467,9 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
       let off = select(0.0, 0.0035, m.kind == SKIN || m.kind == WAX || m.kind == HAIR);
       open = lamp_shadow(cube, place, even.xyz, off, more.y, turn + f32(i), looks);
       if (goes_in) { deep = lamp_deep(cube, place, even.xyz, turn + f32(i)); }
+      // shadows that come or go
+      open = mix(1.0, open, more.z);
+      deep = mix(1.0, deep, more.z);
     }
     if (open <= 0.0 && deep > 0.06) { continue; }
     if (by_itself) {

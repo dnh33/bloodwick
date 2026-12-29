@@ -279,6 +279,9 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
       let off = select(0.0, 0.0035, m.kind == SKIN || m.kind == WAX || m.kind == HAIR);
       open = lamp_shadow(cube, place, even.xyz, off, more.y, turn + f32(i), looks);
       if (goes_in) { deep = lamp_deep(cube, place, even.xyz, turn + f32(i)); }
+      // shadows that come or go
+      open = mix(1.0, open, more.z);
+      deep = mix(1.0, deep, more.z);
     }
     if (open <= 0.0 && deep > 0.06) { continue; }
     if (by_itself) {

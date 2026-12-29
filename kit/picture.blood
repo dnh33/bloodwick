@@ -98,7 +98,8 @@ pub struct Thing {
 }
 
 /// A coloured light that reaches so many metres. With a `flame` it throws shadows: that is how large the flame is, metres. The
-/// flames that count most do, one to four of them by `effort`.
+/// flames that count most do, one to four of them by `effort`. One that has them keeps them until another counts
+/// clearly more.
 @derive(Copy, Eq, Show)
 pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub bright: f32 = 1.0, pub flame: f32 = 0.0 }
 

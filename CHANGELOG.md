@@ -78,6 +78,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `docs/blood.md` and `kit/README.md` show how a small helper for an own shape is written: as a `fn` beside it, because a closure kept in a `let` cannot use the local values of the function around it.
 - `AGENTS.md` of a game says how a failed unit test shows its values, and what to tell a person about a game that looks with the mouse: click the picture first, and Escape gives the mouse back.
 - `docs/looks.md` says when words need a dark box behind them: over anything bright or busy. Before, it told games to use none at all, and white words on clouds could hardly be read.
+- Flames that count nearly the same no longer take each other's shadows from one picture to the next, which made candles and the floor under them flash. A flame keeps its shadows until another counts half as much more, and then they change hands softly in 0.6 seconds.
 
 ## 0.1.1 (2026-12-28)
 

@@ -26,7 +26,7 @@ struct Frame {
   // two for each lamp: its place and reach, its light and how big it is
   lamps: array<vec4f, 32>,
   // --- the indoor painter
-  // for each lamp: which shadow cube it has (-1 none), and how large its flame is
+  // for each lamp: which shadow cube it has (-1 none), how large its flame is, and how much of its shadows shows
   lamp_more: array<vec4f, 16>,
   // where the middle of each cube is, and how near it begins
   cubes: array<vec4f, 4>,
