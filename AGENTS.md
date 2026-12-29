@@ -23,6 +23,7 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 | `packages/` | Deeper parts: places and exact maths, textures, models, the command stream, sun, lens. **Copies**, see below |
 | `cli/` | The command `orc` in Node, without packages from outside. `cli/web/` is the page of every game |
 | `cli/maker/` | What `orc make` runs in the browser: the modelling kit in Python, its materials, and the baking into one `.glb`. The guide is [docs/models.md](docs/models.md) |
+| `cli/bench/`, `cli/lib/bench.mjs` | The page of `orc bench` on the same maker, and its server. `own.js` is what differs in another edition of the page; everything else is the same there |
 | `cli/CONTRACT.md` | What a game exports. Page, tools and kit all keep to it |
 | `starters/` | Whole small games that `orc new` copies. `starters/art/` makes their models; its `sculpt.mjs` goes into every new game as `engine/art/` |
 | `docs/` | [first-page.md](docs/first-page.md): up, ahead, units, depth. [blood.md](docs/blood.md): the language. [looks.md](docs/looks.md): how a game comes to look finished. [models.md](docs/models.md): models out of scripts. `AGENTS.template.md`: the rules each new game gets |
@@ -46,6 +47,7 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 | `cli/` | `node --test cli/tests/*.test.mjs` (two minutes) |
 | A starter, or what games build on | `orc new` into a folder outside this repo, there `orc check` and `orc see`, and **look at the picture** |
 | `cli/maker/`, `docs/models.md` | `node --test cli/tests/make.test.mjs` (three minutes; it makes the guide's own examples), then `orc make` one of them without `--draft` and look at the sheet |
+| `cli/bench/`, `cli/lib/bench.mjs` | `node --test cli/tests/modelbench.test.mjs` (a made-up Claude answers there), then `orc bench` in a game, and look |
 | `docs/blood.md` | `node docs/check-snippets.mjs` |
 | `tools/guard.mjs` | `node tools/guard-test.mjs` |
 | `tools/release.mjs` | `node tools/release-test.mjs` |
