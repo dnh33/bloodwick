@@ -36,6 +36,7 @@ async function built(name, change = () => {}) {
   take(path.join(REPO, 'kit'), path.join(engine, 'kit'));
   take(path.join(REPO, 'kit/plain'), path.join(engine, 'plain'));
   take(path.join(REPO, 'figure'), path.join(engine, 'figure'));
+  take(path.join(REPO, 'echo'), path.join(engine, 'echo'));
   take(path.join(REPO, 'kit/example/game'), path.join(game, 'game'));
   fs.copyFileSync(path.join(REPO, 'package.lock'), path.join(game, 'package.lock'));
   fs.writeFileSync(path.join(game, 'workspace.blood'), `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["game", "engine/*"]\n}\n`);
