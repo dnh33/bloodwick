@@ -270,3 +270,15 @@ test('a game that never comes back holds nobody: orc see and orc check say so on
     } finally { h.end(); }
   }));
 });
+
+test('orc see says how many lights found room, and a game that tells it wrongly is told so', async () => {
+  const says = (text) => game(({ swap }) => swap('game/web.blood', '@export("orc_words")', `@export("orc_drawn")\npub fn c_drawn(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, std.bytes.of_str("${text.replaceAll('"', '\\"')}")) }\n@export("orc_words")`));
+  const g = says('{"lights": {"all": 6, "used": 4, "room": 4, "casting": 3, "cast": 2}}');
+  try {
+    const r = await g.orc('see', '--size', '320x180', '--json');
+    assert.deepEqual(r.json.drawn.lights, { all: 6, used: 4, room: 4, casting: 3, cast: 2 }, JSON.stringify(r.json));
+    assert.match((await g.orc('see', '--size', '320x180')).text, /4 of 6 lights \(there is room for 4 on this level, the others light nothing\), 2 of 3 with `casts`;/);
+  } finally { g.end(); }
+  const bad = says('{"lights": {"all": -1}}');
+  try { const r = await bad.orc('see', '--size', '320x180', '--json'); assert.equal(r.code, 1); assert.match(JSON.stringify(r.json.problems), /orc_drawn does not have the form/); } finally { bad.end(); }
+});

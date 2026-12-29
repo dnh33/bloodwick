@@ -5,7 +5,7 @@ import { Host } from './host.js';
 import { Bench } from './bench.js';
 import { LEVELS, Player } from './play.js';
 import { Pair } from './pair.js';
-import { Sounds, decoded } from './sound.js';
+import { Sounds, decoded, SoundLog, mixed, opus, readHeard } from './sound.js';
 import { Values, listen } from './values.js';
 import { Words, readWords } from './words.js';
 
@@ -570,8 +570,23 @@ function driven({ game, host, words, module, letters, card }) {
     },
     async go(n) {
       let gone = 0, over = false;
-      for (await settle(); gone < n; gone++, await settle()) if (!this.player?.next()) { if (this.player) { over = true; break; } game.step(); }
+      for (await settle(); gone < n; gone++, await settle()) {
+        if (!this.player?.next()) { if (this.player) { over = true; break; } game.step(); }
+        this.log?.record(game.heard, game.steps, () => game.camera());
+      }
       return { gone, over, judged: this.player?.judged ?? [] };
+    },
+    /** For a film with sound: from now on what is heard is kept, and `mix` makes a track of it. */
+    listen() { this.log = new SoundLog(); },
+    async mix(begin, seconds) {
+      const asked = new Set(this.log.steps.flatMap(({ text }) => { const h = readHeard(text); return [...h.map((a) => a.name), h.room?.name]; })), made = new Map(), silent = [];
+      // whatever is made and not read from a file is made all together
+      const list = game.sounds.map((s, i) => ({ s, i, on: asked.has(s.name) })).filter(({ s, on }) => on || !s.file);
+      sound ??= sounds({ game, module });
+      if (sound) for (const { s, got, on } of await Promise.all(list.map(async ({ s, i, on }) => ({ s, on, got: await sound.make(i) })))) if (got) made.set(s.name, got); else if (on) silent.push(s.name);
+      const { buffer, began } = await mixed(this.log, { list: game.sounds, made, begin, seconds, rate: STEPS }), { packets, head } = await opus(buffer);
+      const text = (b) => { let t = ''; for (const x of b) t += String.fromCharCode(x); return btoa(t); };
+      return { began, silent, head: head && text(head), packets: packets.map((p) => ({ at: p.at, data: text(p.data) })) };
     },
     async draw() {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
@@ -587,7 +602,7 @@ function driven({ game, host, words, module, letters, card }) {
       if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now: game.steps / STEPS * 1000, width, height }); else words.show(game.words(), width, height);
       await document.fonts.ready;      // a font comes only once a word uses it
       await host.done();
-      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, words: own ? readWords(game.words()).length : words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
+      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, ...game.drawn(), words: own ? readWords(game.words()).length : words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
     },
   };
 }
@@ -596,7 +611,7 @@ const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : '
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
-  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), shaders: safe(() => o.shaders()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
+  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), listen: safe(async () => o.listen()), mix: safe((...a) => o.mix(...a)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), shaders: safe(() => o.shaders()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else if (!globalThis.orcGone) {      // unpack.js runs before this one: without it the page is about to load anew, and nothing may begin beneath
   // The name stands in the page's title before the game itself is there.
   const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) { cover.show(coming.part()); own?.comes?.(coming.part()); } else clearInterval(moves); }, 50);
