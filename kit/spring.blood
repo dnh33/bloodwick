@@ -36,9 +36,7 @@ pub fn Spring.follow(mut s: Spring, goal: f32, half: f32) {
 }
 /// As `follow`, for a direction in radians, as a yaw is one: it turns the short way round, whichever side the goal is on.
 pub fn Spring.turn(mut s: Spring, goal: f32, half: f32) {
-    let off = goal - s.at
-    if off > 3.1415927 { off = off - 6.2831855 }
-    s.follow(s.at + off, half)
+    s.follow(s.at + turn_between(s.at, goal), half)
 }
 pub fn Spring3.follow(mut s: Spring3, goal: Vec3, half: f32) {
     if !(half > 0.0) { s.at = goal ; s.speed = Vec3 {} ; return }
