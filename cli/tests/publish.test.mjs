@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { launch } from '../lib/browser.mjs';
 import { NOBODY } from '../lib/new.mjs';
+import { privacy } from '../lib/publish.mjs';
 import { folderOf } from '../lib/tools.mjs';
 import { visit } from '../lib/visit.mjs';
 import { game, narrow, says } from './kit.mjs';
@@ -190,4 +191,26 @@ test('--one-file: the whole game in one page, by a double click and inside someb
     assert.deepEqual(await after(part), [part, 'block']); assert.deepEqual(await after('#'), ['', 'none']);
     assert.ok(!fs.existsSync(g.file('.orc/one-file')) && !fs.existsSync(g.file('.orc/publish')));
   } finally { await browser?.close(); server?.close(); server?.closeAllConnections(); g.end(); }
+});
+
+test('what is packed and can\'t be opened, or not all of it, is never passed over', () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-packed-')), told = path.posix.join('/', 'home', 'alice', 'model.blend'), pack = (b, times = 1) => (times ? pack(zlib.gzipSync(b), times - 1) : b);
+  const said = (b, most) => { fs.writeFileSync(path.join(at, 'thing.glb'), b); return privacy(at, most).problems.map((p) => p.what); };
+  try {
+    assert.deepEqual(said(pack('fine'.repeat(500))), []);
+    assert.match(said(pack(told)).join(), /the name of a folder/);
+    assert.match(said(pack(told, 3)).join(), /the name of a folder/);
+    assert.match(said(pack(told.padEnd(3000)), 2000).join(), /can't look into all of it/, 'more than fits');
+    assert.match(said(pack(told).subarray(0, -9)).join(), /can't look into all of it/, 'broken off');
+    assert.match(said(pack(told, 9)).join(), /can't look into all of it/, 'packed again and again');
+    assert.deepEqual(said(Buffer.from([0x1f, 0x8b, 0, 1, 2])), [], 'it only begins like something packed');
+    // the same for words packed inside a picture
+    const chunk = (kind, data) => { const b = Buffer.alloc(data.length + 12); b.writeUInt32BE(data.length, 0); b.write(kind, 4, 'latin1'); data.copy(b, 8); return b; };
+    const picture = (kind, head, packed) => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk(kind, Buffer.concat([Buffer.from(head), packed])), chunk('IEND', Buffer.alloc(0))]), words = zlib.deflateSync(told.padEnd(3000));
+    for (const [kind, head] of [['zTXt', 'from\0\0'], ['iTXt', 'from\0\x01\0en\0from\0']]) {
+      assert.match(said(picture(kind, head, words)).join(), /the name of a folder/);
+      assert.match(said(picture(kind, head, words.subarray(0, -9))).join(), /can't look into all of it/, `${kind} broken off`);
+      assert.match(said(picture(kind, head, words), 2000).join(), /can't look into all of it/, `${kind} with more than fits`);
+    }
+  } finally { fs.rmSync(at, { recursive: true }); }
 });

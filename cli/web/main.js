@@ -69,7 +69,7 @@ async function open() {
   const no = (text) => Object.assign(new Error(text), { kind: 'card' });
   if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
   if (!navigator.gpu) throw no(`This browser can’t draw the game: it has no WebGPU. ${phone ? 'An iPhone or iPad needs iOS 26 or newer, an Android phone a current Chrome and Android 12 or newer.' : 'Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.'}`);
-  const adapter = await navigator.gpu.requestAdapter(tool ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
+  const adapter = await navigator.gpu.requestAdapter(tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
   if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
   // timing the passes is for the speed readout (F9 or ?bench); a card without it is as good as any other
   const device = await adapter.requestDevice(adapter.features?.has('timestamp-query') ? { requiredFeatures: ['timestamp-query'] } : {});
@@ -99,7 +99,7 @@ async function open() {
   const host = new Host(device, canvas, note);
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -165,9 +165,11 @@ async function keyboard({ actions }) {
 function sounds({ game, module }) {
   if (!game.sounds.length) return null;
   const made = new Map(), order = [], files = game.sounds.filter((s) => s.file).map((s) => s.file), bytes = new Map(), unread = [...files];
+  const tones = [...game.sounds.keys()].filter((i) => !game.sounds[i].file), early = tones.filter((i) => game.sounds[i].preload), before = new Set(game.sounds.filter((s) => s.file && s.preload).map((s) => s.file));
   // Files come once the game stands, so that it doesn't wait for them, and are there when the first sound is asked for. The waiting page hears nothing
-  // of them.
-  const fetched = (f) => bytes.get(f) ?? bytes.set(f, patiently(() => get(address(lighter(f))).then((a) => (a.ok ? a.arrayBuffer() : null))).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
+  // of them. Only what is preloaded comes behind it like the pictures, and one that doesn't come stops no game.
+  const later = (f) => patiently(() => get(address(lighter(f))).then((a) => (a.ok ? a.arrayBuffer() : null))).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; });
+  const fetched = (f) => bytes.get(f) ?? bytes.set(f, before.has(f) ? file(f, false).then((b) => b?.slice().buffer) : later(f)).get(f);
   // Many cuts of one file are one buffer: it is unpacked once.
   const whole = new Map(), read = (s) => { if (!s.long) return unpacked(s); if (whole.has(s.file)) unread.splice(unread.indexOf(s.file), 1); else whole.set(s.file, unpacked({ file: s.file, loops: true })); return whole.get(s.file); };
   const unpacked = async ({ file: f, loops }) => {
@@ -179,24 +181,37 @@ function sounds({ game, module }) {
     // a copy, for a file may be two sounds, and decoding takes the bytes away
     try { return { buffer: await decoded(new Uint8Array(b.slice(0)), !loops) }; } catch { note({ kind: 'file', text: `assets/${f} can't be read as a sound` }); return null; }
   };
-  const make = (i) => (game.sounds[i].file ? read(game.sounds[i]) : new Promise((done) => {
-    made.set(i, done);
-    order.push(i);
-    if (order.length < game.sounds.length - files.length) return;      // all of them are asked for at once, in the order in which they are wanted
+  let promised = null;
+  const startTones = (want) => {
+    promised = new Map();
+    for (const i of want) promised.set(i, made.has(i) ? null : new Promise((done) => { made.set(i, done); }));
     const w = maker = worker('sound-worker');
-    w.onmessage = ({ data }) => { if (data.done) w.terminate(); else made.get(data.i)(data.samples && { samples: data.samples, channels: game.sounds[data.i].echo ? 2 : 1 }); };
-    w.onerror = (e) => { e.preventDefault(); w.terminate(); };
-    w.postMessage({ module, order });
-  }));
+    const finish = () => { w.terminate(); for (const done of made.values()) done(null); };      // whatever didn't come by now never will
+    w.onmessage = ({ data }) => { if (data.done) finish(); else { coming.news = performance.now(); made.get(data.i)?.(data.samples && { samples: data.samples, channels: game.sounds[data.i].echo ? 2 : 1 }); } };
+    w.onerror = (e) => { e.preventDefault(); finish(); };
+    w.postMessage({ module, order: want });
+  };
+  const make = (i) => {
+    if (game.sounds[i].file) return read(game.sounds[i]);
+    if (!promised && early.length) startTones([...early, ...tones.filter((k) => !early.includes(k))]);
+    if (promised) return promised.get(i);
+    return new Promise((done) => {
+      made.set(i, done);
+      order.push(i);
+      if (order.length === tones.length) startTones(order);      // all of them are asked for at once, in the order in which they are wanted
+    });
+  };
   const own = game.about.actions.some((a) => a.keys.includes('KeyM')), sign = document.querySelector('#sound');
   let gone = 0;
   const show = () => { sign.textContent = s.off ? 'Sound off (M)' : 'Sound on (M)'; sign.hidden = false; clearTimeout(gone); gone = setTimeout(() => { sign.hidden = true; }, 1500); };
   // If it was turned off another day, nobody should look for the reason.
   const s = new Sounds(game.sounds, make, { keep: !own, used: () => { if (s.off) show(); } });
-  s.fetch = () => files.forEach(fetched);
+  s.before = [...before];
+  s.fetch = () => files.forEach((f) => before.has(f) || fetched(f));
   for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) addEventListener(e, () => s.wake(), { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => s.sleep(document.hidden));
   if (!own) addEventListener('keydown', (e) => { if (s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
+  window.orcSound = { stats: () => s.report() };
   return s;
 }
 
@@ -230,20 +245,34 @@ function live({ game, host, module, build, letters, words }, cover) {
   });
   addEventListener('keyup', (e) => up(e.code));
   addEventListener('blur', none);
-  addEventListener('pointerup', (e) => up(`Mouse${e.button}`));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) none(); });
+  // While one button of the mouse is down, a browser tells of the others only as a move. `buttons` has all that are down at
+  // that moment, the right one before the middle one, and is right again even after one went up unseen.
+  const clicked = new Set(), bit = (b) => [1, 4, 2][b] ?? 1 << b;
+  const released = (e) => { if (e.pointerType === 'mouse') for (const b of clicked) if (!(e.buttons & bit(b))) { clicked.delete(b); up(`Mouse${b}`); } };
+  const press = (e) => { if (e.pointerType === 'mouse') clicked.add(e.button); down(`Mouse${e.button}`); };
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    released(e);
+    const fresh = e.button >= 0 && e.buttons & bit(e.button);
+    if (fresh && e.target === canvas && (mouse !== 'look' || loose || document.pointerLockElement === canvas)) press(e);
+  });
+  addEventListener('pointerup', (e) => { up(`Mouse${e.button}`); released(e); });
   // Inside somebody else's page the mouse often can't be taken. Then moving it over the picture turns the view, as far as the
   // picture goes. A page that had the mouse once is only left by Escape, and waits for the next click.
   let had = false, loose = false, near = false;
-  const refused = () => { loose = !had; };
-  document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } });
+  const refused = () => { loose = !had; }, begins = (button) => actions.some((a) => a.name === 'begin' && a.keys.includes(`Mouse${button}`));
+  document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } else for (const b of clicked) up(`Mouse${b}`); });
   document.addEventListener('pointerlockerror', refused);
   document.documentElement.addEventListener('mouseleave', () => { near = false; });      // the way outside is no turn
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
     if (own?.touch && e.pointerType === 'touch') return;      // the page has controls of its own for fingers
-    // The first click only takes the mouse.
-    if (mouse === 'look' && document.pointerLockElement !== canvas) { (async () => canvas.requestPointerLock())().catch(refused); if (!loose) return; }
-    down(`Mouse${e.button}`);
+    released(e);
+    // A click that takes the mouse is no more than that. Only the very first one also begins a game that has this button on `begin`:
+    // its title says so. Whoever comes back after Escape is in the middle of it, and there it would be a shot.
+    if (mouse === 'look' && document.pointerLockElement !== canvas) { (async () => canvas.requestPointerLock())().catch(refused); if (!loose && (had || !begins(e.button))) return; }
+    press(e);
   });
   addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022 * (own?.look.x ?? 1); look[1] -= e.movementY * 0.0022 * (own?.look.y ?? 1); }
@@ -267,8 +296,12 @@ function live({ game, host, module, build, letters, words }, cover) {
   if (game.i.has('orc_job')) workers = hire(phone ? 2 : 4);
   let asked = 0, answered = 0;
   coming.wanted = [];
-  // Letters are waited for like the other files, or the first words would be set in ours.
+  // Letters and preloaded sounds are waited for like the other files, or the first words would be set in ours.
   if (game.about.font) { asked += 1; coming.wanted.push(`assets/${lighter(game.about.font)}`); letters.then(() => { answered += 1; }); }
+  if (sound) {
+    for (const f of sound.before) coming.wanted.push(`assets/${lighter(f)}`);
+    for (const p of sound.preload()) { asked += 1; p.then(() => { coming.news = performance.now(); answered += 1; }); }
+  }
   /** Sees to files and jobs. True when there was something new. */
   const background = () => {
     const before = asked;
@@ -478,7 +511,7 @@ function live({ game, host, module, build, letters, words }, cover) {
 }
 
 /** For the tools: everything happens when it is asked for, and nothing by the clock. */
-function driven({ game, host, words, module, letters }) {
+function driven({ game, host, words, module, letters, card }) {
   const settle = async () => { await letters; return game.settle(file); };
   return {
     about: game.about,
@@ -486,10 +519,46 @@ function driven({ game, host, words, module, letters }) {
     /** Plays on for `n` steps at most: { gone, over, judged }. */
     start(play) { this.player = new Player(game, play); },
     /** The same from the beginning, in a new game. */
-    again(play) { const { flush } = game; game.free(); host.clear(); game = new Game(module, play); game.flush = flush; this.player = new Player(game, play); },
+    again(play) { const { flush } = game; game.free(); host.clear(); game = new Game(module, play); game.flush = flush; this.player = play.orders ? new Player(game, play) : null; },
     look(...a) { game.look(...a); },
     /** The texts of all shaders that the game has made so far. */
     shaders() { return host.shaders(); },
+    card: () => card,
+    /** For orc speed: plays on for so many seconds, in step with the clock as for a player, whatever the number of pictures: so a fast computer
+     *  sees the same moments as a slow one. `rate` 0 draws as fast as the card and the computer can, 60 waits between two pictures as a screen
+     *  does. It ends early where the play ends. Gives the milliseconds between pictures, and of the game's own work on each picture and each step. */
+    async pace(seconds, rate) {
+      const width = canvas.width = innerWidth, height = canvas.height = innerHeight, between = [], work = [], stepping = [], waits = [];
+      const soon = () => new Promise((done) => { requestAnimationFrame(done); });
+      const from = performance.now();
+      let last = null, steps = 0, over = false;
+      for (let n = 0; !over && performance.now() - from < seconds * 1000; n++) {
+        if (rate) { const due = from + n * 1000 / rate, left = due - performance.now(); if (left > 1) await new Promise((done) => { setTimeout(done, left); }); } else await soon();
+        const now = performance.now();
+        if (last !== null) between.push(now - last);
+        last = now;
+        await settle();
+        // a slow computer takes several steps between two pictures, four at most, as in a game that somebody plays
+        for (let most = 4; most > 0 && steps <= (performance.now() - from) * STEPS / 1000; most--) {
+          const began = performance.now();
+          if (this.player ? !this.player.next() : (game.step(), false)) { over = true; break; }
+          stepping.push(performance.now() - began);
+          steps += 1;
+          await settle();
+        }
+        const why = game.problem();
+        if (why) throw Error(why);
+        const begun = performance.now();
+        host.run(game.draw(width, height, 1));
+        if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now: game.steps / STEPS * 1000, width, height }); else words.show(game.words(), width, height);
+        work.push(performance.now() - begun);
+        // two pictures may be on their way to the card, as in a browser that somebody plays in; the third waits
+        waits.push(host.done());
+        if (waits.length > 2) await waits.shift();
+      }
+      await host.done();
+      return { pictures: work.length, seconds: (performance.now() - from) / 1000, between, own: work, stepping, steps, over };
+    },
     async go(n) {
       let gone = 0, over = false;
       for (await settle(); gone < n; gone++, await settle()) if (!this.player?.next()) { if (this.player) { over = true; break; } game.step(); }
@@ -518,7 +587,7 @@ const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : '
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
-  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), shaders: safe(() => o.shaders()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
+  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), shaders: safe(() => o.shaders()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else if (!globalThis.orcGone) {      // unpack.js runs before this one: without it the page is about to load anew, and nothing may begin beneath
   // The name stands in the page's title before the game itself is there.
   const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) { cover.show(coming.part()); own?.comes?.(coming.part()); } else clearInterval(moves); }, 50);

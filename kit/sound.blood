@@ -209,3 +209,9 @@ test "a part of a file goes round as a loop" {
     s.play(.Own(0), How {})
     assert s.lines() == "hold music 0.2 1\nwrong music play\n"
 }
+test "preload names a sound regardless of order, and an unknown one is told" {
+    let a = about("t").preload("radio").sound_file("radio", "radio.mp3").preload("hit").preload("missing")
+    assert a.preloaded("radio") && a.preloaded("hit") && !a.preloaded("pass")
+    let wrong = a.odd_sounds()
+    assert wrong.len() == 1 && wrong[0].0 == "missing" && wrong[0].1 == "preload"
+}

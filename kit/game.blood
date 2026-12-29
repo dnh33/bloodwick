@@ -75,11 +75,11 @@ pub struct Hall {
 pub fn Hall.can_be(h: Hall) -> bool { whole(h.wide) && whole(h.high) && whole(h.deep) && h.wide > 0.0 && h.high > 0.0 && h.deep > 0.0 && whole(h.low) && whole(h.middle) && whole(h.bright) }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true, .Cut(_, _, _) => false, .Echo(_) => false } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv values: Vec<Value>, priv pages: Vec<str> }
+pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv values: Vec<Value>, priv pages: Vec<str> }
 /// A value that a page may set. `words` are those of a choice.
 priv struct Value { name: str, takes: Takes, first: f32, words: Vec<str> }
 
-pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], close: [], values: [], pages: [] } }
+pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], close: [], preloads: [], values: [], pages: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
 /// Letters of the game's own for `p.words`: a .ttf file below `assets/`. The kit's stay behind them, for signs that the file
 /// hasn't. CREDITS.md has to say whose it is.
@@ -104,6 +104,11 @@ pub fn About.loop_file(move a: About, name: str, file: str) -> About { a.sounds.
 pub fn About.loop_part(move a: About, name: str, file: str, from: f32, long: f32) -> About { a.sounds.push((name.clone(), Made.Part(file.clone(), from, long))) ; a }
 /// One of the kit's own, made differently: `.retune(.Hit, kit.Tone { like: .Hit, body: 0.9 })`.
 pub fn About.retune(move a: About, what: Like, tone: Tone) -> About { a.tones.push((what, tone)) ; a }
+/// Loads and reads a sound behind the loading page before the game begins, so a critical cue isn't dropped if it decodes
+/// late: `.preload("radio")` for a file or own sound, or `.preload("hit")` for one of the kit's. Keep the list small so first load stays fast.
+pub fn About.preload(move a: About, name: str) -> About { a.preloads.push(name.clone()) ; a }
+/// Whether `about` asked to preload this sound.
+pub fn About.preloaded(a: About, name: str) -> bool { a.preloads.contains(name) }
 /// All that can be asked for: the kit's own, then the game's.
 pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     let out: Vec<(str, Made)> = []
@@ -125,9 +130,9 @@ pub fn About.echo(move a: About, name: str, hall: Hall) -> About { a.sounds.push
 /// One's own body, such as breath and heart, or the interface: this sound of the game's own is heard past the room.
 pub fn About.close(move a: About, name: str) -> About { a.close.push(name.clone()) ; a }
 pub fn About.is_close(a: About, name: str) -> bool { a.close.contains(name) }
-/// What a `retune` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
+/// What `about` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
 /// played once, nor the other way), `own` (the game's own are made as they should be, in `.sound`) or `like` (its `like` is an
-/// `.Own`, and only the kit's can be built on), `close` (`.close` names no sound, or an echo) or `hall` (a room whose numbers can't be).
+/// `.Own`, and only the kit's can be built on), `close` (`.close` names no sound, or an echo), `preload` (`.preload` names no sound) or `hall` (a room whose numbers can't be).
 pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for (what, tone) in a.tones {
@@ -140,6 +145,8 @@ pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     for name in a.close { if !heard.contains(name) { out.push((name.clone(), "close")) } }
     for (name, made) in a.sounds { if made is .Echo(h) { if !h.can_be() { out.push((name.clone(), "hall")) } } }
     for (name, made) in a.sounds { if made is .Tone(tone) { if tone.like is .Own(_) { out.push((name.clone(), "like")) } } }
+    let all = [s.0.clone() for s in a.all_sounds()]
+    for name in a.preloads { if !all.contains(name) { out.push((name.clone(), "preload")) } }
     out
 }
 /// A number that a page around the game may set while it runs, from `low` to `high`, and what it is at first: `.number("door_width", 0.6, 1.4,

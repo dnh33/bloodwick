@@ -145,3 +145,185 @@ test('a game that asks for no sound is left alone, and the first one asked for i
 test('a sound that gets longer each time doesn\'t go on for ever', () => {
   let n = 1 << 20; assert.throws(() => makeSound({ alloc: () => 0, call: (name) => (name === 'orc_sound' ? (n += 9) : 0), e: { memory: { buffer: new ArrayBuffer(8) } } }, 0), /longer each time/);
 });
+
+test('late one-shot drops at 250 ms are counted, and preloaded cues play on the step requested', async () => {
+  // Controlled-delay repro: 100 ms & 249 ms start once; 250 ms & 350 ms drop and are counted.
+  for (const [delay, started, droppedLate] of [[0.1, 1, 0], [0.249, 1, 0], [0.25, 0, 1], [0.35, 0, 1]]) {
+    let give;
+    const s = new Sounds([{ name: 'radio' }], () => new Promise((d) => { give = d; }), { Context: Fake, page: { hidden: false }, store: null });
+    s.wake();
+    s.hear('play radio 1 1\n', 1, () => cam);
+    await Promise.resolve();
+    s.ctx.currentTime += delay;
+    give({ buffer: { length: 100, duration: 1 } });
+    await new Promise((d) => setTimeout(d));
+    const r = s.report();
+    assert.deepEqual([s.ctx.made.length, r.requested, r.started, r.droppedLate, r.unavailable], [started, 1, started, droppedLate, 0], `delay ${delay}s`);
+    if (droppedLate) {
+      assert.equal(r.byName.radio.droppedLate, 1);
+      assert.equal(r.recentDrops.at(-1)?.name, 'radio');
+      assert.equal(r.recentDrops.at(-1)?.reason, 'late');
+      assert.ok(r.recentDrops.at(-1)?.waitMs >= 250);
+    }
+  }
+
+  // Preloaded cue with slow decoder: primed before hear() without triggering `used`, fetched once, starts synchronously.
+  const calls = [], told = [];
+  let giveRadio;
+  const both = [{ name: 'radio', preload: true }, { name: 'hit' }];
+  const p = new Sounds(both, (i) => {
+    calls.push(both[i].name);
+    if (both[i].name === 'radio') return new Promise((d) => { giveRadio = d; });
+    return Promise.resolve({ samples: new Float32Array(100) });
+  }, { Context: Fake, page: { hidden: false }, store: null, used: () => told.push(1) });
+  const waiting = p.preload();
+  assert.equal(waiting.length, 1);
+  await Promise.resolve();
+  assert.deepEqual([p.used, told.length, calls], [false, 0, ['radio']]);
+  giveRadio({ buffer: { length: 100, duration: 1 } });
+  await Promise.all(waiting);
+  assert.deepEqual([p.used, told.length], [false, 0]);
+  p.wake();
+  p.hear('play radio 1 1\n', 5, () => cam);
+  await Promise.resolve();
+  assert.deepEqual([p.ctx.made.length, p.used, told.length, calls], [1, true, 1, ['radio', 'hit']]);
+  assert.deepEqual([p.report().requested, p.report().started, p.report().droppedLate, p.report().unavailable], [1, 1, 0, 0]);
+});
+
+test('hidden tab, overwritten late cues, missing files and locked first click are counted and never fire stale', async () => {
+  // Hidden tab clears pending late cues so frozen ctx.currentTime never replays stale speech later.
+  let give;
+  const hidden = new Sounds([{ name: 'radio' }], () => new Promise((d) => { give = d; }), { Context: Fake, page: { hidden: false }, store: null });
+  hidden.wake();
+  hidden.hear('play radio 1 1\n', 1, () => cam);
+  await Promise.resolve();
+  hidden.sleep(true);
+  assert.equal(hidden.report().droppedLate, 1);
+  assert.equal(hidden.report().recentDrops[0].reason, 'hidden');
+  hidden.sleep(false);
+  give({ buffer: { length: 100, duration: 1 } });
+  await new Promise((d) => setTimeout(d));
+  assert.equal(hidden.ctx.made.length, 0);
+  assert.equal(hidden.report().started, 0);
+
+  // Overwritten late cue: second request while first is still loading counts the first as dropped.
+  let giveTwo;
+  const over = new Sounds([{ name: 'radio' }], () => new Promise((d) => { giveTwo = d; }), { Context: Fake, page: { hidden: false }, store: null });
+  over.wake();
+  over.hear('play radio 1 1\n', 1, () => cam);
+  await Promise.resolve();
+  over.ctx.currentTime += 0.05;
+  over.hear('play radio 1 1\n', 4, () => cam);
+  assert.equal(over.report().droppedLate, 1);
+  assert.equal(over.report().recentDrops[0].reason, 'replaced');
+  giveTwo({ buffer: { length: 100, duration: 1 } });
+  await new Promise((d) => setTimeout(d));
+  assert.deepEqual([over.ctx.made.length, over.report().requested, over.report().started, over.report().droppedLate], [1, 2, 1, 1]);
+
+  // Missing / failed file: waiting cue is counted as unavailable, and subsequent calls do not stay in `late`.
+  let giveNone;
+  const miss = new Sounds([{ name: 'radio' }], () => new Promise((d) => { giveNone = d; }), { Context: Fake, page: { hidden: false }, store: null });
+  miss.wake();
+  miss.hear('play radio 1 1\n', 1, () => cam);
+  await Promise.resolve();
+  giveNone(null);
+  await new Promise((d) => setTimeout(d));
+  assert.deepEqual([miss.late.size, miss.report().unavailable], [0, 1]);
+  assert.equal(miss.report().recentDrops[0].reason, 'unavailable');
+  miss.hear('play radio 1 1\n', 2, () => cam);
+  assert.deepEqual([miss.late.size, miss.report().unavailable], [0, 2]);
+
+  // Async resume on first click: context is still suspended at the step; counted as unavailable and never fires late.
+  let finishResume;
+  class SlowResume extends Fake { resume() { return new Promise((d) => { finishResume = () => { this.state = 'running'; d(); }; }); } }
+  let now = 0;
+  const first = async () => {
+    now = 0;
+    const x = new Sounds([{ name: 'radio', preload: true }], async () => ({ buffer: { length: 100, duration: 1 } }), { Context: SlowResume, page: { hidden: false }, store: null, clock: () => now });
+    await Promise.all(x.preload());
+    x.wake();
+    assert.equal(x.ctx.state, 'suspended');
+    x.hear('play radio 1 1\n', 1, () => cam);
+    assert.deepEqual([x.ctx.made.length, x.report().requested, x.report().started], [0, 1, 0]);
+    return x;
+  };
+  const soon = await first();
+  now = 0.1;
+  finishResume();
+  await new Promise((d) => setTimeout(d));
+  assert.deepEqual([soon.ctx.made.length, soon.report().started, soon.report().unavailable], [1, 1, 0], 'the click that begins the game also lets its first word through');
+  soon.hear('', 2, () => cam);
+  assert.equal(soon.ctx.made.length, 1, 'once');
+  const slow = await first();
+  now = 0.3;
+  finishResume();
+  await new Promise((d) => setTimeout(d));
+  assert.deepEqual([slow.ctx.made.length, slow.report().recentDrops[0].reason], [0, 'late'], 'no stale speech after leaving the moment');
+  const never = await first();
+  now = 0.3;
+  never.hear('', 20, () => cam);
+  assert.deepEqual([never.report().unavailable, never.report().recentDrops[0].reason], [1, 'locked']);
+  // One at a place is heard from there, and in its room, as if the sound had been on already.
+  now = 0;
+  const placedOne = new Sounds([{ name: 'radio', preload: true }], async () => ({ buffer: { length: 100, duration: 1 } }), { Context: SlowResume, page: { hidden: false }, store: null, clock: () => now }), rooms = [];
+  await Promise.all(placedOne.preload());
+  placedOne.wake();
+  placedOne.enter = (room) => { rooms.push([room?.name, placedOne.ctx.made.length]); };
+  placedOne.hear('room hall 0.5 400\nplay radio 1 1 10 0 0 25\n', 1, () => cam);
+  finishResume();
+  await new Promise((d) => setTimeout(d));
+  const [there] = placedOne.voices, expected = placed(cam, [10, 0, 0], 25);
+  assert.ok(Math.abs(there.level - expected.loud) < 1e-9 && there.level < 0.5 && there.side.pan.value > 0.3, JSON.stringify([there.level, expected]));
+  assert.deepEqual(rooms, [['hall', 0]], 'the room first');
+  // Coming on late and being decoded late are one wait, not two.
+  now = 0;
+  let decoded;
+  const both = new Sounds([{ name: 'radio' }], () => new Promise((d) => { decoded = () => d({ buffer: { length: 100, duration: 1 } }); }), { Context: SlowResume, page: { hidden: false }, store: null, clock: () => now });
+  both.wake();
+  both.hear('play radio 1 1\n', 1, () => cam);
+  now = 0.2;
+  finishResume();
+  await new Promise((d) => setTimeout(d));
+  both.ctx.currentTime += 0.1;
+  decoded();
+  await new Promise((d) => setTimeout(d));
+  assert.deepEqual([both.ctx.made.length, both.report().droppedLate], [0, 1]);
+});
+
+test('readSounds checks optional preload flag', () => {
+  assert.equal(readSounds(module_([{ name: 'radio', loops: false, preload: true }]))[0].preload, true);
+  assert.equal(readSounds(module_([{ name: 'hit', loops: false, preload: false }]))[0].preload, false);
+  assert.equal(readSounds(module_([{ name: 'hit', loops: false }]))[0].preload, undefined);
+  for (const preload of ['yes', 1, null]) assert.throws(() => readSounds(module_([{ name: 'radio', loops: false, preload }])), /preload/);
+});
+
+test('a one-time throw in a late strike does not silence later calls, and a locked loop counts once when it starts', async () => {
+  // Bug 1: one transient throw on the late strike must not poison `failed` for later strikes.
+  let breaks = 1;
+  class Flaky extends Fake {
+    createBufferSource() { if (breaks-- > 0) throw Error('once'); return super.createBufferSource(); }
+  }
+  const flaky = new Sounds([{ name: 'radio' }], async () => ({ buffer: { length: 100, duration: 1 } }), { Context: Flaky, page: { hidden: false }, store: null });
+  flaky.wake();
+  flaky.hear('play radio 1 1\n', 1, () => cam);
+  await new Promise((d) => setTimeout(d));
+  for (let i = 2; i < 5; i++) flaky.hear('play radio 1 1\n', i, () => cam);
+  assert.equal(flaky.ctx.made.length, 3);
+  assert.deepEqual(flaky.report().byName.radio, { requested: 4, started: 3, droppedLate: 0, unavailable: 1 });
+
+  // Bug 2: a loop held before the first key is waiting, not unavailable, and sums cleanly when it starts.
+  const loop = new Sounds([{ name: 'music', loops: true }], async () => ({ buffer: { length: 100, duration: 1 } }), { Context: Fake, page: { hidden: false }, store: null });
+  for (let i = 1; i < 3; i++) { loop.hear('hold music 1 1\n', i, () => cam); await new Promise((d) => setTimeout(d)); }
+  assert.deepEqual(loop.report().byName.music, { requested: 1, started: 0, droppedLate: 0, unavailable: 0 });
+  loop.wake();
+  loop.hear('hold music 1 1\n', 3, () => cam);
+  assert.equal(loop.ctx.made.length, 1);
+  assert.deepEqual(loop.report().byName.music, { requested: 1, started: 1, droppedLate: 0, unavailable: 0 });
+
+  // A loop released while still locked (never heard) counts as unavailable once it is no longer waiting.
+  const gone = new Sounds([{ name: 'music', loops: true }], async () => ({ buffer: { length: 100, duration: 1 } }), { Context: Fake, page: { hidden: false }, store: null });
+  gone.hear('hold music 1 1\n', 1, () => cam);
+  assert.deepEqual(gone.report().byName.music, { requested: 1, started: 0, droppedLate: 0, unavailable: 0 });
+  gone.hear('', 2, () => cam);
+  assert.deepEqual(gone.report().byName.music, { requested: 1, started: 0, droppedLate: 0, unavailable: 1 });
+});

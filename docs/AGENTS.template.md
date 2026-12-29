@@ -21,6 +21,7 @@ orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, wa
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
 orc make NAME [--draft] [--json]         # a model: models/NAME.py -> assets/NAME.glb, then judges it as orc model does. engine/docs/models.md
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
+orc speed win --at 5s --at 40s           # real graphics card speed and processor share (ask the person first; never on a stranger's game)
 orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/
 orc open [--no-browser]                  # for a person: play it in one's own browser, Ctrl+C ends it
 orc publish [--one-file]                 # the finished game: publish/ for a web host, or all of it in one publish.html that opens by a double click
@@ -32,7 +33,7 @@ orc blood show NAME                      # inspect a symbol's docs, signature, o
 
 - Every `orc` command prints short text by default or `--json`. Exit codes: `0` pass, `1` fail, `2` not counted (bad flags, missing tool, or play with no `expect`).
 - `orc check` always ends by listing what it did **not** check. Tell the person that too, above all when the game's unit tests could not run because this computer has no clang. Never report "done" without looking at a picture (`orc see`) and running a play (`orc play`).
-- End your answer to a person with how to play, as its last line: `orc open` and this folder's full path, with `orc` called the way you call it yourself. Never put that path into a file of the game. Say above it what to do with that line, for not everybody has used a terminal: open one, paste the line, press Enter; the game opens in the browser, and Ctrl+C ends it. If the game looks with the mouse (`.mouse(.Look)`), add: click the picture first, that click only takes the mouse, and Escape gives it back.
+- End your answer to a person with how to play, as its last line: `orc open` and this folder's full path, with `orc` called the way you call it yourself. Never put that path into a file of the game. Say above it what to do with that line, for not everybody has used a terminal: open one, paste the line, press Enter; the game opens in the browser, and Ctrl+C ends it. If the game looks with the mouse (`.mouse(.Look)`), add: click the picture first, that click takes the mouse, and Escape gives it back. The first click also begins the game when the action is called `begin` and has `Mouse0` among its keys; with any other name it only takes the mouse.
 - Whoever doesn't want a terminal gets a page: `orc publish --one-file` makes `publish.html`, which opens by a double click in Chrome and can be sent to a friend. Offer it, or make it at once if they seem new to this.
 - Keep passing plays in `plays/*.play`: `orc check` re-runs kept plays so earlier behavior cannot regress silently.
 - In a unit test (`game/*_tests.blood`) compare two values: `assert reached >= 5` shows both when it fails, a plain condition such as `assert all_reached` shows none. Write one test for each case instead of a loop over them, or the answer doesn't say which one failed.
@@ -88,4 +89,4 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 4. **Never position HUD in pixels.** Use `p.words.text(.TopLeft, ...)` / `.box` / `.bar` (hundredths of `min(width, height)`).
 5. **Diagnose black frames first.** Run `orc see --json` for shader/GPU errors, missing files, camera pose, and draw count.
 6. **Check conventions before placing meshes or lights.** Read `engine/docs/first-page.md` (+Y up, -Z ahead, metres, CCW, camera-relative, reverse-Z, linear light, `kit.camera` lens in degrees).
-7. **Software rendering is for looks only.** Never use headless software WebGPU for frame-time benchmarks.
+7. **Software rendering is for looks only.** Never take a time from `orc see`. `orc speed` loads this computer's real graphics card fully: ask the person before running it, and never run it on a stranger's game. On a Mac, it leaves out what was measured beside other programs' work.

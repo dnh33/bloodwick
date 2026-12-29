@@ -169,6 +169,7 @@ export async function heardOf(game, module, only = [], each = () => {}) {
     : wrong === 'like' ? { what: 'its `like` is one of the game\'s own sounds, and it is made from a click instead', fix: 'Take one of the kit\'s own as `like`: .Pass, .Hit, .Engine, ...' }
     : wrong === 'close' ? { what: '`.close` names it, and the game has no sound of that name', fix: 'Write the name as it stands in `.sound`, `.sound_file` or `.cut`. A room\'s echo can\'t be close.' }
     : wrong === 'hall' ? { what: 'one of the numbers of its kit.Hall is infinite or no number, or a size isn\'t above 0, and there is no echo', fix: 'Give `wide`, `high` and `deep` in metres, and what the walls keep from 0 to 1.' }
+    : wrong === 'preload' ? { what: '`about` asks to preload it, and there is no such sound', fix: 'Name one of the kit\'s sounds (hit, pass, ...) or one added with `.sound(..)`, `.sound_file(..)`, `.loop_file(..)`, `.loop_part(..)` or `.cut(..)`.' }
     : { what: '`about` retunes it with a `like` that ' + (of(name)?.loops ? 'sounds once, and this one is a loop' : 'is a loop, and this one sounds once') + ': it stays as the kit made it', fix: 'Take a `like` of the same kind, or add a sound of your own with `.sound(..)`.' }) }));
   const from = reader(game), there = {}, raw = (s) => Boolean(s.loops || s.long), key = (s) => `${raw(s) ? 'loop' : 'once'} ${s.file}`;      // a cut is played as it lies in the file, so it is measured so, too
   let files = {};

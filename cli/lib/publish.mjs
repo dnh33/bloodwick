@@ -89,9 +89,10 @@ const PRIVATE = [
   ['a key to some service', /gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}|npm_[A-Za-z0-9]{36}|xox[abeoprs]-[A-Za-z0-9-]{10}|AIza[A-Za-z0-9_-]{30}|(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20}/],
 ];
 const MAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/i;
-/** What can be read in a file: its bytes as text, letters of two bytes, and the packed words inside a PNG. */
-function readable(b) {
-  const out = [b.toString('latin1'), b.toString('utf16le'), b.subarray(1).toString('utf16le')], open = (x) => { try { return zlib.inflateSync(x, { maxOutputLength: 1 << 24 }).toString('latin1'); } catch { return ''; } };
+/** What can be read in a file: its bytes as text, letters of two bytes, the packed words inside a PNG, and what is packed whole.
+ *  It throws when it can't open such a one, or not all of it: then nobody knows what is in there. */
+function readable(b, most, deep = 0) {
+  const out = [b.toString('latin1'), b.toString('utf16le'), b.subarray(1).toString('utf16le')], open = (x) => zlib.inflateSync(x, { maxOutputLength: most }).toString('latin1');
   if (b.length > 8 && b.readUInt32BE(0) === 0x89504e47) for (let at = 8; at + 12 <= b.length;) {
     const long = b.readUInt32BE(at), kind = b.toString('latin1', at + 4, at + 8), data = b.subarray(at + 8, at + 8 + long), zero = data.indexOf(0);
     if (kind === 'zTXt') out.push(open(data.subarray(zero + 2)));
@@ -99,14 +100,16 @@ function readable(b) {
     if (kind === 'IEND') break;
     at += 12 + long;
   }
-  if (b[0] === 0x1f && b[1] === 0x8b) try { out.push(zlib.gunzipSync(b, { maxOutputLength: 1 << 26 }).toString('latin1')); } catch { /* it only looks packed */ }
+  if (b[0] === 0x1f && b[1] === 0x8b && b[2] === 8) { if (deep > 3) throw Error('packed too often'); out.push(...readable(zlib.gunzipSync(b, { maxOutputLength: most }), most, deep + 1)); }
   return out;
 }
-/** Nothing of this computer goes along: folders of whoever made it, keys. It says where, and never repeats what. */
-function privacy(folder) {
+/** Nothing of this computer goes along: folders of whoever made it, keys. It says where, and never repeats what.
+ *  `most`: so many bytes a packed file may have when it is unpacked. Longer texts Node can't hold. */
+export function privacy(folder, most = 1 << 29) {
   const problems = [], hints = [], home = os.homedir();
   for (const f of filesIn(folder)) {
-    const texts = readable(fs.readFileSync(path.join(folder, f)));
+    let texts;
+    try { texts = readable(fs.readFileSync(path.join(folder, f)), most); } catch { problems.push({ where: f, what: 'orc can\'t look into all of it, so nobody knows whether something private is in it', fix: `Make it smaller: unpacked, a file may have ${Math.floor(most / 1e6)} MB here. If it is packed with gzip, look whether it is whole, or put it there unpacked.` }); continue; }
     for (const [what, re] of PRIVATE) if (texts.some((t) => re.test(t) || (re === PRIVATE[0][1] && home.length > 4 && t.includes(home)))) problems.push({ where: f, what: `${what} stands in it`, fix: 'Everybody who plays could read it. Take it out of the game, or export the file anew without it.' });
     // On the page of licences addresses belong to the notices.
     if (f !== 'licences.html' && MAIL.test(texts[0]) && !/\.(png|jpe?g|glb|wav|mp3|wasm|ttf|woff2?)$/i.test(f)) hints.push({ where: f, what: 'there is a mail address in it', fix: 'Everybody who plays can read it. Take it out.' });

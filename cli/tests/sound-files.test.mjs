@@ -163,3 +163,15 @@ test('only the part is measured; a file that ends too soon and one that goes on 
   // for the shortest part there may be, the line for ffmpeg begins inside the loop's three rounds and ends there
   const [, ss, t] = /-ss (\S+) -t (\S+) /.exec(partOf([whole(0)], { from: 0.02, long: 0.2 }).hints[0].fix).map(Number); assert.ok(ss >= 0 && ss + t <= 0.6, `${ss} ${t}`);
 });
+test('a preloaded sound file is read once before begins, and unknown preload names stay in odd', async () => {
+  const list = readSounds({ has: () => true, text: () => JSON.stringify([{ name: 'radio', loops: false, file: 'radio.wav', preload: true }, { name: 'rain', loops: true, file: 'rain.wav' }, { name: 'missing', wrong: 'preload' }]) });
+  assert.deepEqual(list.map((s) => [s.name, s.preload]), [['radio', true], ['rain', undefined]]);
+  assert.deepEqual(list.odd, [{ name: 'missing', wrong: 'preload' }]);
+  const seen = [], buffer = { length: 9, duration: 1 };
+  const s = new Sounds(list, async (i) => { seen.push(list[i].name); return { buffer }; }, { store: null, page: null });
+  await Promise.all(s.preload());
+  assert.deepEqual([seen, s.used, s.buffer('radio') === buffer], [['radio'], false, true]);
+  s.begins(new Set(['radio']));
+  await new Promise((d) => setTimeout(d));
+  assert.deepEqual(seen, ['radio', 'rain'], 'preloaded file is not fetched or decoded a second time');
+});

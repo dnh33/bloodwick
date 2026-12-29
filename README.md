@@ -113,6 +113,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `.echo` | A room answers: its echo is worked out from its size and walls, and changes as you walk into the next one |
 | `behind`, `open` | A sound behind a wall gets dull, and under water everything does |
 | `.cut` | Many short sounds in one file, such as the steps of one real walk |
+| `.preload` | A sound that has to be there in the first second comes with the loading page |
 
 **Teaching the player**
 
@@ -139,7 +140,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 
 | | |
 |---|---|
-| `orc make` | A model out of a short script: parts that are cut, turned, forged or carved, each worn, dirtied and rusted, in a file that is ready for a game. No Blender, no Python and no compiler to install |
+| `orc make` | A model out of a short script: parts that are cut, turned, forged or carved, each worn, dirtied and rusted, or painted with a picture, in a file that is ready for a game. No Blender, no Python and no compiler to install |
 | Fine detail | Cracks, pits, chisel marks, hammered metal, weave and grain, baked into the pictures. They cost no triangles |
 | Figures | Joints and movements stand in the same script, for beings of stone, clay or metal |
 | Shut in | A script gets no files, no network and no other programs |
@@ -186,6 +187,7 @@ A fault that also happens there is best reported there. What concerns anything l
 | `sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `open` | The game in your own browser, built again when a file changes |
 | `make` | Makes a model or a figure out of a short script, without Blender, and shows it from eight sides |
+| `speed` | Pictures a second on this computer's own graphics card, at chosen moments of a play, and how much of the processor the game takes. It uses the card fully, so an agent asks you first |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences. Asks whose each model, picture, sound and font is. You put it online yourself |
@@ -195,7 +197,7 @@ A fault that also happens there is best reported there. What concerns anything l
 Games have models, figures that move by the clips in their file, light and shadows, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.
 
 ## What doesn't, yet
-- **Speed is hardly measured.** Our tests draw in software and say nothing about it. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
+- **Speed is hardly measured.** Our tests draw in software and say nothing about it, and `orc speed`, which measures on a real card, is new here. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
 - **The polished floor, the liquid, small shadows, the clear layer and the check for iPhones are new.** They haven't run on a real graphics card or an iPhone yet.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer, and we take over its changes for both.
 - **At most four flames throw shadows at once**, and figures throw none in their light.

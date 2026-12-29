@@ -26,7 +26,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- `orc make NAME` makes a model out of a short script, `models/NAME.py`: boxes, turned, forged and cut parts or shapes out of formulas, each worn and dirtied, with fine cracks, pits, grain and weave that cost no triangles, and with joints and clips for a figure. It writes `assets/NAME.glb` and judges it as `orc model` does. It needs no Blender, Python or compiler; the first time fetches 20 MB. A script runs shut in, without files, network or programs. The guide is `engine/docs/models.md`.
+- `orc make NAME` makes a model out of a short script, `models/NAME.py`: boxes, turned, forged and cut parts or shapes out of formulas, each worn and dirtied, with fine cracks, pits, grain and weave that cost no triangles, with pictures painted by strokes for an icon, a sign or a page, and with joints and clips for a figure. It writes `assets/NAME.glb` and judges it as `orc model` does. It needs no Blender, Python or compiler; the first time fetches 20 MB. A script runs shut in, without files, network or programs. The guide is `engine/docs/models.md`.
 - Two can play one game over the internet, each on a machine of their own: `fn pairs`, `fn seen_by`, `Input.other`, `Sound.theirs` in the kit, `cli/web/pair.js` on the page, and six functions in `game/web.blood` (`orc_two` to `orc_drop`; copy them from a new game). Games for one stay as they are.
 - A page can set numbers, choices, switches and colours in a running game, from the game's own page or from one that shows it in a frame: `.number`, `.whole`, `.choice`, `.flag`, `.color` and `.listens_to` in `about`, `fn set_from` in the game, `set NAME VALUE` in a play. Only what the game names gets in, only from sites that it names or its own, and never in a game for two (`cli/CONTRACT.md`, "Values"; `docs/examples/made-to-measure.blood` and its page). For a game made before, add this line to `game/web.blood` (new games have it): `@export("orc_set") pub fn orc_set(h: u64, which: u32, value: f32) -> u32 { plain.set<Play>(h, which, value) }`
 - A game's page can say `alone`: then keys and mouse do nothing in the game, and only what the page itself holds counts, for a title with a menu of its own.
@@ -66,6 +66,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Figures have faces: `g.man.shape("smile", 0.8)` brings a shape key of the figure's file, softly and on top of its clip, `shape_in` does it as fast as you say, for a mouth that follows a voice, and `g.man.blinks(["blink"])` lets it blink by itself (`kit/README.md`, "Figures"). `orc check` tells of a shape that no figure's file has. For those who pose figures themselves: `figure.Act` has `shapes`, and `figure.Body` has `lacks_shape`.
 - `kit.spring(at)` and `kit.spring3(at)` follow a goal with weight: they start softly, never jump and don't swing past it from rest.
 - Figures and faces stay clear while they move: the painter now knows where each point of a figure, of a changing shape (`bends`) and of what sways was in the picture before. Up to now it took a figure for one that stands still, and a face for one that never changes, and smeared both. The shutter of a film draws them out by the same measure. Whoever paints figures with their own pipelines gets it with `figure.Crew.new_moving` and `Crew.was_slot`.
+- `orc speed` measures how many pictures a second this computer's own graphics card draws and how much of the processor the game takes (on a Mac, leaving out what other programs disturbed). Loads the real card fully: ask the person first, and never run it on a stranger's game.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
 - `.font("NAME.ttf")`: letters of the game's own for its words, from a .ttf in `assets/`, with a line in CREDITS.md as for every file. Without `.font(..)` everything is as before.
 - `p.words.width(5.0, "text")` tells how wide a text comes out, so that a box can be made to fit it: `p.words.width(5.0, says) ?? 60.0`. Before, games could only guess, and words ran out of their boxes.
@@ -86,6 +87,7 @@ For those who change the engine: whoever changes something that a game notices w
 - On the low level a colour picture without relief, something painted or written, is kept at 1280 dots and not 512, so that it can be read.
 - A thin thing close to a wall throws a whole shadow from a flame and no dots.
 - `docs/looks.md` shows how an opponent of stone or metal is made that moves, a golem, a statue or a robot: stiff parts that hang on each other, sculpted with Node alone. `AGENTS.md` of a game, `orc model --help` and the kit's README lead there. It says plainly that people and animals can't be made this way.
+- `.preload("NAME")` in `about`: the page fetches and reads that sound, or works it out, behind the loading page, so that the first word or a scare in the first second is heard in its step. Before, one that was asked for first and wasn't ready within a quarter of a second was left out. Without it nothing changes. In a browser `orcSound.stats()` counts what was asked for, begun, too late and missing.
 
 ### Mended
 
@@ -99,9 +101,13 @@ For those who change the engine: whoever changes something that a game notices w
 - A see-through material (`BLEND`) with a roughness near 1 mirrored the sky and the lamps like glass. From 0.9 on it mirrors less now and from 0.98 on nothing, so it can be ink or shadow in the air.
 - A model with a normal picture could show bright and black blotches where a lamp only grazed it: there its own shape decides now, not the picture.
 - The effects of rooms, flames, smoky air and a film's lens, and the shapes of models that bend, took about 200 MB of the graphics card's memory on `high` in a window of 1920 x 1080, also in a game that uses none of them. Now each takes its place when a picture first uses it.
+- A sound that was still being made when the tab was hidden or the game paused could be heard long after its moment. Now it is let go.
+- `orc publish` stops at a packed file that it can't open, or not to the end, instead of passing over it when it looks for private things.
 - `orc publish --one-file` tells of the engine's surfaces that it leaves out only where the game may want one.
 - `CREDITS.md` of both starters says that "nothing by others" is about the game's own files, and Sun Court's says which ten models have pictures in them.
 - Without JavaScript a game's page says what is missing. Before, it stayed black.
+- "Click to begin" is true in a game that looks with the mouse: the first click takes the mouse and, where the action `begin` has `Mouse0` among its keys, also begins. Before, it took a second click. After Escape a click only takes the mouse back, as before, and so does the first one in every other game.
+- Two buttons of the mouse at once: each one is held for as long as it is down, in any order. Before, the second one was lost, and the first one could stay held after both were up. What was held also ends when the page gives the mouse back or its tab is hidden.
 - `orc upgrade` says, where it finds nothing to do, that a newer orc may be out and how to get it.
 - `orc play --auto --write` also keeps `wait` lines that you put behind the end of the play, and what you expect after them, and it looks at the file before it builds the game.
 - `orc check` writes the numbers of a failed unit test as one writes them, 1.5 and 999 instead of 1.50000000e+00 and 9.99000000e+02.

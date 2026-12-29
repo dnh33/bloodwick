@@ -18,11 +18,13 @@ orc play --forget FILE...
   --write FILE           writes what it did as a play. Written again, it keeps the expect and wait lines that you put at its end
 What a play can say:
   seed 7                                  hold thrust+left 60             (60 steps are a second; 1s is the same)
-  wait 2s                                 hold thrust 60 look 90 0        (degrees right and up, over that time)
+  wait 2s                                 hold thrust 60 look 90 0        (degrees right and up, over that time:
+                                          held keys go on, so one walks a bow. wait 30 look 90 0 turns on the spot)
   tap restart                             until state = won within 60s hold thrust
   expect score >= 3                       # a remark
   set door_width 0.78                     what a page around the game may set (a colour without its #)
-  expect sound.pass >= 3                  how often a sound was begun so far; --watch sound.pass shows it, too`;
+  expect open = true                      a flag is true or false, and never 1 or 0
+  expect sound.pass >= 3                  how often the game asked for a sound so far; --watch sound.pass shows it, too`;
 
 const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;
 
