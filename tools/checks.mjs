@@ -12,7 +12,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 const root = path.join(import.meta.dirname, '..'), node = process.execPath, orc = path.join(root, 'cli/orc.mjs');
-const MACHINES = 3;                            // how many share orc's short tests
+const MACHINES = 4;                            // how many share orc's other tests
+// The longest of those, dealt out first so that no computer gets them all. Only the time hangs on this list, never whether a test runs.
+const SLOW = ['values', 'see', 'close-light', 'figures', 'open', 'still-room', 'card', 'surfaces', 'publish', 'play', 'upgrade', 'check'];
 // These take a computer each, or two: then the first runs the tests whose names match, and the second all the others.
 const LONG = { make: null, model: 'bones|clip|from anywhere' };
 const OLD = 'deb49f5';                         // version 0.1.0: a hash is in every clone, a tag isn't
@@ -20,13 +22,13 @@ const all = fs.readdirSync(path.join(root, 'cli/tests')).filter((f) => f.endsWit
 const own = (name, ...how) => ({ name: `orc: ${name}`, run: [node, '--test', ...how, `cli/tests/${name}.test.mjs`] });
 const tool = (name, ...run) => ({ name, run: [node, ...run] });
 
-/** A small game made new, checked and drawn. Its steps need each other, so they are one test. */
-const starter = (name) => ({ name: `starter: ${name}`, run: ['bash', '-euc', `
+/** A small game made new, and then checked, drawn or both. */
+const starter = (name, check = true, see = true) => ({ name: `starter: ${name}${check ? ', checked' : ''}${see ? ', drawn' : ''}`, run: ['bash', '-euc', `
   game=$(mktemp -d)/${name}
   "$0" "$1" new "$game" --from ${name}
   cd "$game"
-  "$0" "$1" check
-  "$0" "$1" see --at 2s --out "$2/${name}.png"`, node, orc, '{out}'] });
+  ${check ? '"$0" "$1" check' : ''}
+  ${see ? `"$0" "$1" see --at 2s --out "$2/${name}.png"` : ''}`, node, orc, '{out}'] });
 
 const parts = {
   engine: { side: 2, tests: [
@@ -43,14 +45,15 @@ const parts = {
   ] },
   upgrade: { side: 1, tests: [tool('old games get here', 'tools/try-upgrade.mjs', OLD)] },
   space: { side: 1, tests: [starter('space')] },
-  arena: { side: 1, tests: [starter('arena')] },
+  'arena-1': { side: 1, tests: [starter('arena', true, false)] },
+  'arena-2': { side: 1, tests: [starter('arena', false, true)] },
 };
 for (const [name, half] of Object.entries(LONG)) {
   if (!half) parts[name] = { side: 1, tests: [own(name)] };
   else ['name', 'skip'].forEach((which, i) => { parts[`${name}-${i + 1}`] = { side: 1, tests: [own(name, `--test-${which}-pattern=${half}`)] }; });
 }
-const short = all.filter((n) => !Object.hasOwn(LONG, n));
-for (let i = 0; i < MACHINES; i++) parts[`orc-${i + 1}`] = { side: 2, tests: short.filter((_, n) => n % MACHINES === i).map(own) };
+const others = all.filter((n) => !Object.hasOwn(LONG, n)), dealt = [...SLOW.filter((n) => others.includes(n)), ...others.filter((n) => !SLOW.includes(n))];
+for (let i = 0; i < MACHINES; i++) parts[`orc-${i + 1}`] = { side: 2, tests: dealt.filter((_, n) => n % MACHINES === i).map((n) => own(n)) };
 
 const args = process.argv.slice(2), at = args.indexOf('--out');
 const out = path.resolve(at < 0 ? fs.mkdtempSync(path.join(os.tmpdir(), 'checks-')) : args.splice(at, 2)[1]);
