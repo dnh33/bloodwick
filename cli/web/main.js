@@ -114,7 +114,7 @@ function sounds({ game, module }) {
   // of them.
   const fetched = (f) => bytes.get(f) ?? bytes.set(f, get(address(f)).then((a) => (a.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
   // Many cuts of one file are one buffer: it is unpacked once.
-  const whole = new Map(), read = (s) => { if (!s.long) return unpacked(s); if (!whole.has(s.file)) whole.set(s.file, unpacked({ file: s.file, loops: true })); unread.splice(unread.indexOf(s.file), 1); return whole.get(s.file); };
+  const whole = new Map(), read = (s) => { if (!s.long) return unpacked(s); if (whole.has(s.file)) unread.splice(unread.indexOf(s.file), 1); else whole.set(s.file, unpacked({ file: s.file, loops: true })); return whole.get(s.file); };
   const unpacked = async ({ file: f, loops }) => {
     const b = await fetched(f);
     // as it came it isn't needed any more once every sound of that file has it
