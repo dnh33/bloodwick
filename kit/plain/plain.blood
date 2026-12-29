@@ -400,7 +400,8 @@ fn thing_text() -> str { "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$ST
 priv const LIT: str = "@fragment fn fs(p: Point) -> @location(0) vec4f {"
 /// The same shader for what a polished floor mirrors: nothing below it. The floor itself looks away from there. It is a shader of its own because a card is
 /// slower with one that throws points away.
-fn above_the_floor(wgsl: str) -> str { wgsl.replace(LIT, "$LIT\n  if (p.place.y < frame.horizon.w - 0.002) { discard; }") }
+/// It throws them away last: Safari can make NaN of loops that come after a discard (cli/lib/shaders.mjs).
+fn above_the_floor(wgsl: str) -> str { "${wgsl.replace(LIT, "fn seen_above(p: Point) -> vec4f {")}\n$LIT let light = seen_above(p); if (p.place.y < frame.horizon.w - 0.002) { discard; } return light; }\n" }
 /// The numbers of a corner and those of a thing.
 priv fn thing_slots() -> Vec<render.VertexSlot> {
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }

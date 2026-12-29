@@ -101,5 +101,34 @@ export function shaky(text) {
     if (!a || a[2]) continue;
     if (/^a/.test(name)) { if (a[0] < -1 || a[1] > 1) tell(`${name} of a number that can be a hair beyond 1 or -1 by rounding: some cards make NaN of it, which leaves holes or spots`, `Keep it inside: ${name}(clamp(x, -1.0, 1.0)).`); } else if (a[0] < 0) tell(`${name} of a number that can be below 0, if only by rounding: some cards make NaN of it, which leaves holes or spots`, `Keep it above: ${name}(max(x, 0.0)${name === 'pow' ? ', ..' : ''}).`);
   }
+  return [...out, ...late(code, lines)];
+}
+/** Loops that run after a `discard`. Safari puts a counter into every loop, and with a discard before it Apple's compiler has made NaN of
+ *  what the shader gives (WebKit's MetalFunctionWriter.cpp, rdar://187997601): bright dots of any colour where nothing should be drawn. */
+function late(code, lines) {
+  const does = new Map(), out = [];
+  for (const m of code.matchAll(/\bfn\s+(\w+)\s*\(/g)) {
+    let at = code.indexOf('{', m.index), deep = 0, end = at;
+    for (; end < code.length; end += 1) { if (code[end] === '{') deep += 1; else if (code[end] === '}' && (deep -= 1) === 0) break; }
+    const all = [...code.slice(at, end).matchAll(/\bdiscard\b|\b(?:for|while)\s*\(|\bloop\s*\{|\b(\w+)\s*\(/g)].map((w) => ({ at: at + w.index, kind: w[0] === 'discard' ? 'discard' : w[1] ? 'call' : 'loop', name: w[1] }));
+    does.set(m[1], { all, entry: /@fragment\b[^{};]*$/.test(code.slice(0, m.index)) });
+  }
+  // Walks in the order of the text. A discard in a loop comes before the loop's next round, and is found when that round is a loop of its own.
+  const walk = (name, gone, tell, on = []) => {
+    if (on.includes(name)) return gone;
+    for (const w of does.get(name).all) {
+      if (w.kind === 'discard') gone = true;
+      else if (w.kind === 'loop') { if (gone) tell(w.at); } else if (does.has(w.name)) gone = walk(w.name, gone, gone ? () => tell(w.at) : tell, [...on, name]);
+    }
+    return gone;
+  };
+  for (const [name, f] of does) {
+    if (!f.entry) continue;
+    let first = null;
+    walk(name, false, (at) => { first ??= at; });
+    if (first === null) continue;
+    const line = code.slice(0, first).split('\n').length;
+    out.push({ line, near: lines[line - 1].trim().slice(0, 160), what: 'a loop after `discard`: Safari on an iPhone or a Mac can make NaN of it, which shows as bright dots of any colour where nothing should be drawn', fix: 'Discard last: work everything out in a function of its own, and let the @fragment function call it, then discard, then return.' });
+  }
   return out;
 }

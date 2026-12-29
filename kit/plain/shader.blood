@@ -1738,11 +1738,19 @@ fn stands(pixel: vec2f, to_water: f32) -> f32 {
   return step(abs(high), 0.16) * step(abs(there - to_water), 0.6 + to_water * 0.05);
 }
 
+// what isn't water is thrown away at the very end: Safari can make NaN of loops that come after a discard (cli/lib/shaders.mjs)
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
+  let water = water_at(s);
+  if (water.a < 0.0) { discard; }
+  return water;
+}
+
+// alpha -1: no water here
+fn water_at(s: Spot) -> vec4f {
   // the middle of the picture is one metre ahead, so this counts metres ahead and not along the ray
   let to_water = frame.sea_at.x / min(s.way.y, -0.00001);
   let there = frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(s.at.xy), 0), 0.0000001);
-  if (s.way.y >= -0.00001 || to_water <= 0.0 || to_water >= there) { discard; }
+  if (s.way.y >= -0.00001 || to_water <= 0.0 || to_water >= there) { return vec4f(0.0, 0.0, 0.0, -1.0); }
   let place = s.way * to_water;
   let far = length(place);
   let world = place.xz + sun.eye.xz;
