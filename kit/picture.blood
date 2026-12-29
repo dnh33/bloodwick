@@ -209,7 +209,7 @@ pub struct Air {
     /// The sun's and the moon's shafts, times this.
     pub shafts: f32 = 1.0
     /// How far from the eye light shows in it, metres: as far as the hall is long. The same few looks are spread over all of it, so more than that
-    /// makes near light coarser.
+    /// makes near light coarser. The sun's shafts end where its shadows are known no more: some 20 m off on the low level, 50 on the others.
     pub reach: f32 = 9.0
 }
 

@@ -1435,6 +1435,8 @@ test "light shows in the air as far as the picture says, and 9 m when it says no
         assert same(w[w.len() - 65], told)
     }
     assert kit.Air {}.reach == 9.0
+    // no sun where no map says whether it comes there, and far things keep their edges as far as the light shows
+    assert DUST_WGSL.contains("(t < 9.0 || sun_known(at))") && DUSTY_WGSL.contains("max(50.0, frame.finer.w)")
 }
 test "where water stands is the stone's own, and water calms the relief under it" {
     let text = thing_text()
