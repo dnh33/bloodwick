@@ -9,6 +9,7 @@ import { nameless } from '../lib/credits.mjs';
 import { readSounds } from '../web/game.js';
 import { RATE, Sounds, softened } from '../web/sound.js';
 import { reader } from '../lib/project.mjs';
+import { launch } from '../lib/browser.mjs';
 import { game, says } from './kit.mjs';
 
 const tone = (seconds, loud = 0.5, soft = 0.01) => Float32Array.from({ length: Math.round(RATE * seconds) }, (_, i) => Math.sin(2 * Math.PI * 300 * i / RATE) * loud * (soft ? Math.min(1, i / RATE / soft, (seconds - i / RATE) / soft) : 1));
@@ -174,4 +175,33 @@ test('a preloaded sound file is read once before begins, and unknown preload nam
   s.begins(new Set(['radio']));
   await new Promise((d) => setTimeout(d));
   assert.deepEqual(seen, ['radio', 'rain'], 'preloaded file is not fetched or decoded a second time');
+});
+
+/** What a browser hears in a film: [seconds, the loudest]. */
+async function heard(film) {
+  const browser = await launch(), page = await browser.newPage();
+  try {
+    return await page.evaluate(async (b64) => {
+      const b = await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(await (await fetch(`data:video/webm;base64,${b64}`)).arrayBuffer());
+      return [b.duration, b.getChannelData(0).reduce((m, x) => Math.max(m, Math.abs(x)), 0)];
+    }, film.toString('base64'));
+  } finally { await browser.close(); }
+}
+test('a film with sound has what the game asks to be heard, as long as its pictures, and says what is missing', async () => {
+  const g = game(({ write, swap }) => { write('game/sounds.blood', EXPORTS); swap('game/web.blood', 'priv fn copy_out', 'fn copy_out'); });
+  try {
+    fs.mkdirSync(g.file('assets/sky'), { recursive: true }); fs.writeFileSync(g.file('assets/sky/rain.wav'), wav(tone(1, 0.5, 0)));
+    const film = (...a) => g.orc('see', 'win', '--film', '--size', '160x90', '--level', 'low', '--json', ...a);
+    const loud = await film('--sound', '--out', 'loud.webm'), mute = await film('--out', 'mute.webm');
+    assert.deepEqual([loud.code, mute.code], [0, 0], JSON.stringify([loud.json, mute.json]));
+    assert.ok(!g.read('mute.webm').includes('A_OPUS'));
+    const [seconds, peak] = await heard(g.read('loud.webm'));
+    assert.ok(Math.abs(seconds - loud.json.pictures / 30) < 0.1, `${seconds}s of sound for ${loud.json.pictures} pictures`);
+    assert.ok(peak > 0.02 && peak <= 1, `the loudest is ${peak}`);
+    fs.rmSync(g.file('assets/sky/rain.wav'));
+    const without = await film('--sound', '--out', 'without.webm');
+    assert.match(JSON.stringify(without.json), /rain/, 'a sound that is not there is named');
+    const wrong = await g.orc('see', 'win', '--sound', '--json');
+    assert.ok(wrong.code !== 0 && /only with --film/.test(JSON.stringify(wrong.json)), JSON.stringify(wrong.json));
+  } finally { g.end(); }
 });
