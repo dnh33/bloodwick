@@ -587,7 +587,7 @@ function driven({ game, host, words, module, letters, card }) {
       if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now: game.steps / STEPS * 1000, width, height }); else words.show(game.words(), width, height);
       await document.fonts.ready;      // a font comes only once a word uses it
       await host.done();
-      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, words: own ? readWords(game.words()).length : words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
+      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, ...game.drawn(), words: own ? readWords(game.words()).length : words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
     },
   };
 }

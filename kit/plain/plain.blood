@@ -218,7 +218,10 @@ struct Lies { place: u64, pool: u64, across: u32, along: u32, last: Vec<f32>, lo
 
 struct Pool { across: u32, along: u32, mesh: u32, taken: bool, last: Vec<f32>, moves: bool }
 
+/// What the last picture did with its lights, for `orc see`: how many there were and how many it had room for, and the same of those with `casts`.
+struct Lit { all: u64 = 0, used: u64 = 0, room: u64 = 0, casting: u64 = 0, cast: u64 = 0 }
 struct Painter {
+    lit: Lit = Lit {}
     out: render.Commands
     /// 0 low, 1 medium, 2 high, for as long as it lives.
     level: u32
@@ -229,6 +232,7 @@ struct Painter {
     models: Vec<Vec<u32>>
     /// What each model shines by itself.
     shines: Vec<Vec<Shine>>
+    sign_room: SignRoom = SignRoom {}
     /// For each mesh the materials' pictures, by their place in `sets`.
     sets_of: Vec<Option<u64>>
     /// And whether one looks through it.
@@ -506,6 +510,8 @@ priv fn Painter.free_poses(mut p: Painter) {
     p.out.free(FRAME_GROUP)
     p.out.free(POSES)
 }
+/// The ball round the flat mesh of a liquid, with room for its waves.
+priv const FLAT_BALL: (kit.Vec3, f32) = (kit.Vec3 {}, 0.8)
 /// Brings the grounds of this picture to the card, before its liquids. Each keeps its place at the end of the buffer for as long as those before it
 /// keep their size, and then only the rows that changed are written.
 priv fn Painter.lay(mut p: Painter, grounds: [kit.Skin]) {
@@ -587,6 +593,10 @@ priv fn Painter.pour(mut p: Painter, skins: [kit.Skin], fresh: bool) {
         let at = p.pool_for(if whole { (s.across, s.along) } else { (0, 0) })
         p.skins.push(at)
         if !whole { continue }
+        // the mesh may have been a ground's before, with the bounds of that
+        let mesh = p.pools[at].mesh.to_u64()
+        p.balls[mesh] = FLAT_BALL
+        for k in 0..p.patches[mesh].len() { p.patches[mesh][k].low.y = 0.0 ; p.patches[mesh][k].high.y = 0.0 }
         used += many * 64
         let place = p.pose_bytes - POSE_END - used
         p.poses[p.pools[at].mesh.to_u64()] = ((place / 16).to_u32(), many.to_u32(), 2)
@@ -647,7 +657,7 @@ priv fn Painter.dig(mut p: Painter, mesh: u32, across: u32, along: u32) {
     let reach: Vec<f32> = Vec.filled(many * 8, 0.0f32)
     for i in 0..many { reach[i * 8 + 1] = 0.5 }
     p.fill(mesh, b.view_of(), order, [], [reach], false)
-    p.balls[mesh.to_u64()] = (kit.Vec3 {}, 0.8)
+    p.balls[mesh.to_u64()] = FLAT_BALL
     p.were[mesh.to_u64()] = []
     p.bends_were[mesh.to_u64()] = []
 }
@@ -673,6 +683,7 @@ fn Painter.expects(mut p: Painter, first: kit.Picture) {
     if first.things.find_index({ t => t.frost > 0.0 && !t.unseen }) is .Some(_) || first.held.find_index({ h => h.thing.frost > 0.0 && !h.thing.unseen }) is .Some(_) { p.prepare_frost() }
     if first.polish.is_some() { p.prepare_polish() }
     if first.sprites.find_index({ s => s.look == .Fire }) is .Some(_) { p.prepare_fire() }
+    if !first.signs.is_empty() && !p.sign_room.has_room { p.make_sign_room() }
 }
 /// What lights things with a clear layer: the shader of all things, with it. A shader of its own, for its second mirror makes the one for
 /// all things slower even where nothing has such a layer.
@@ -1239,7 +1250,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     // for each lamp with `casts` how near its shadows begin, 0 for others
     let casts: Vec<f32> = []
     let aims: Vec<Beam> = []
-    let lamps = lamps_of(picture, p.shines, others.lights(), e.lamps, mut flames, mut casts, mut aims)
+    let all_lights = lights_in(picture, p.shines, others.lights())
+    let lamps = lamps_from(all_lights, picture, e.lamps, mut flames, mut casts, mut aims)
+    p.lit = Lit { all: all_lights.len(), used: lamps.len() / 8, room: e.lamps, casting: all_lights.count { l => l.casts > 0.0 }, cast: [c for c in casts if c > 0.0].len() }
     let through = film && (picture.film.open > 0.0 || picture.film.shutter > 0.0) && e.film
     let lit = false
     for i in 0..flames.len() { if flames[i] > 0.0 && casts[i] <= 0.0 { lit = true } }
@@ -1405,6 +1418,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
 
     let (smoke, sparks, fires) = p.sprites(picture)
     if fires > 0 { p.prepare_fire() }
+    let sign_quads = p.build_signs(picture)
     others.send(mut p)
 
     // where the sun doesn't come
@@ -1426,7 +1440,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let below: Option<Look> = if floor is .Some(f) { .Some(eye.below(f.level - c.at.y)) } else { .None }
     let looks = mirrors.clone()
     if below is .Some(l) { looks.push((6, l)) }
-    let read = p.maps_read(throws, picture, e, aspect, eye, looks, others.stand())
+    let standing = others.stand()
+    for k in inks(picture, eye) { standing.push(k) }
+    let read = p.maps_read(throws, picture, e, aspect, eye, looks, standing)
     for t in throws {
         // nothing looks into it: see `maps_read`
         if t.map >= read { continue }
@@ -1562,15 +1578,17 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(3, OPEN_GROUPS + turn)
         p.out.draw(3, 1, 0, 0)
     }
+    if waters && (sign_quads > 0 || !panes.is_empty()) {
+        p.out.end_pass()
+        p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
+    }
+    if sign_quads > 0 { p.paint_signs(sign_quads, turn) }
     if !panes.is_empty() {
         // glass after all that is solid and after the water, for one sees them through it. Without water the pass of the light goes on
-        if waters {
-            p.out.end_pass()
-            p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
-        }
         p.out.use_pipeline(PIPELINES + GLASS)
         p.out.use_group(0, FRAME_GROUP)
         p.out.use_group(1, p.light.group())
+        if sign_quads > 0 { p.out.use_group(2, NO_PICTURES) }
         p.out.vertices(1, THINGS, 0)
         p.out.use_group(3, OPEN_GROUPS + turn)
         let icy = false
@@ -2340,11 +2358,15 @@ priv fn lights_the_view(c: kit.Camera, l: Light) -> bool {
     l.reach >= to.length() * 0.1 && ahead >= -l.reach && to.minus(c.ahead.times(ahead)).length() - ahead * wide <= l.reach * std.f32.sqrt(1.0 + wide * wide)
 }
 /// `more`: the lights of others.
-fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut flames: Vec<f32>, mut casts: Vec<f32>, mut aims: Vec<Beam>) -> Vec<f32> {
+fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut flames: Vec<f32>, mut casts: Vec<f32>, mut aims: Vec<Beam>) -> Vec<f32> { lamps_from(lights_in(p, shines, more), p, most, mut flames, mut casts, mut aims) }
+fn lights_in(p: kit.Picture, shines: [Vec<Shine>], more: [Light]) -> Vec<Light> {
     let all: Vec<Light> = []
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, flame: l.flame.clamp(0.0, 1.0), casts: if l.casts { if l.clear > CUBE_NEAR { l.clear.min((l.reach * 0.5).max(CUBE_NEAR)) } else { CUBE_NEAR } } else { 0.0 }, beam: beam_of(l) }) } }
     for t in p.things { if !t.unseen { glowing(t, shines, mut all) } }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, flame: l.flame, casts: l.casts }) }
+    all
+}
+fn lamps_from(all: [Light], p: kit.Picture, most: u64, mut flames: Vec<f32>, mut casts: Vec<f32>, mut aims: Vec<Beam>) -> Vec<f32> {
     let weighed: Vec<(f32, u64)> = []
     for i in 0..all.len() {
         let l = all[i]

@@ -1734,6 +1734,17 @@ test "orc_sounds writes preload only when asked, and reports an unknown preload"
     let pre = sounds_json(kit.about("t").sound_file("radio", "radio.mp3").preload("radio").preload("missing"))
     assert pre.contains("\"file\":\"radio.mp3\",\"preload\":true") && pre.contains("{\"name\":\"missing\",\"wrong\":\"preload\"}")
 }
+test "the painter tells how many lights found room, and which of them throw shadows" {
+    let p = ready([])
+    let q = a_picture()
+    q.lamps.clear()
+    for i in 0..9u64 { q.lamps.push(kit.Lamp { at: kit.vec3(i.to_f32() * 0.1, 1.0, 0.0), color: kit.rgb(0xFFFFFF), reach: 5.0, casts: i < 2 }) }
+    // one that is dark is no light
+    q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 1.0, 0.0), color: kit.rgb(0xFFFFFF), bright: 0.0 })
+    let _ = painted(mut p, q, 640, 360)
+    let l = p.lit
+    assert (l.all, l.used, l.casting, l.cast) == (9, l.room, 2, 2) && l.room == 4
+}
 
 fn light(all: [Command]) -> Vec<u32> { [w[0] for w in of(all, OP_USE) if one_of(w[0], [PIPELINES + THING, OWN_LIGHT])] }
 test "a game's own surface has a shader of its own, and what hasn't got one is drawn as before" {
@@ -1814,6 +1825,21 @@ test "grounds, liquids and a model that bends lie beside each other, and nothing
     assert p.wrong.is_empty() && p.pose_bytes > before && written == 8192 + 4 * 1048576
     // the heights stay when the liquids and grounds behind go
     assert laid_down(painted(mut p, on_ground([a]), 64, 64), p).is_empty()
+}
+test "a liquid that takes over the mesh of a ground has its own bounds, not the ground's" {
+    let q = a_picture()
+    q.liquid(kit.liquid(1.0, 1.0, 16, 16), kit.Thing { shape: .Plane, at: kit.Vec3 {} })
+    let (p, only) = (ready([]), ready([]))
+    let hill = kit.ground(8.0, 8.0, 16, 16)
+    for row in 0..16u32 { for column in 0..16u32 { hill.set(column, row, 10.0) } }
+    let _ = painted(mut p, on_ground([hill]), 64, 64)
+    let mesh = p.pools[p.lies[0].pool].mesh.to_u64()
+    assert p.balls[mesh].0.y == 10.0
+    let _ = painted(mut p, q, 64, 64)
+    let _ = painted(mut only, q, 64, 64)
+    let own = only.pools[only.skins[0]].mesh.to_u64()
+    assert p.pools[p.skins[0]].mesh.to_u64() == mesh && p.balls[mesh] == only.balls[own]
+    for k in 0..p.patches[mesh].len() { assert p.patches[mesh][k].low == only.patches[own][k].low && p.patches[mesh][k].high == only.patches[own][k].high }
 }
 test "a ground that can't be drawn is told, and the picture goes on" {
     let p = ready([])

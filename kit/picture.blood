@@ -250,6 +250,28 @@ pub struct Held {
 /// A lamp that goes with a figure's joint. Its place is by the figure's axes, upright, as for what hangs.
 pub struct Borne { pub by: Actor, pub joint: str, pub lamp: Lamp }
 
+/// Writing in the world: a gauge that shines, a name over a door, words on a wall.
+/// At rest (`Turn {}`) it stands upright facing `+z` (towards a camera looking ahead along `-z`), with right along `+x` and up along `+y`.
+pub struct Sign {
+    /// Its middle in the world, metres.
+    pub at: Vec3
+    pub turn: Turn = Turn {}
+    /// Whole width and height of the surface, metres.
+    pub wide: f32 = 0.6
+    pub high: f32 = 0.2
+    /// Height of one line of letters, metres. 0 fits the text inside `wide` and `high`.
+    pub size: f32 = 0.0
+    pub color: Color = Color { r: 230, g: 245, b: 255 }
+    /// A panel behind the letters. Without `lit` it shines like them, so a pale one stands out in a dark hall.
+    pub back: Option<Color> = .None
+    /// Light of its own: 1 is as bright as white in the sun, from 3 on it spills over.
+    pub glow: f32 = 1.2
+    /// Ink, paint or carving in place of a screen: letters and panel take the light of the place, and `glow` counts for nothing.
+    pub lit: bool = false
+    /// Printable ASCII (32..126), newlines (`\n`) and `°`; any other letter shows as `?`.
+    pub text: str = ""
+}
+
 pub struct Picture {
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.
@@ -298,6 +320,8 @@ pub struct Picture {
     pub borne: Vec<Borne>
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
+    /// Depth-tested 3D text panels in the world.
+    pub signs: Vec<Sign> = []
     pub words: Words
     /// With a room the picture is painted for indoors: see `Room`.
     pub room: Option<Room> = .None
@@ -356,6 +380,8 @@ pub fn Picture.hangs(mut p: Picture, by: Actor, joint: str, thing: Thing) { p.he
 /// The light of a lantern in a hand, which only the picture knows the place of: `p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0),
 /// color: kit.rgb(0xFFB040), reach: 6.0, bright: 1.0 })`. Its `at` is by the axes of `p.hangs`: 0.2 m further out from the body than the lantern, or the outer side of the arm stays dark.
 pub fn Picture.lamp_on(mut p: Picture, by: Actor, joint: str, lamp: Lamp) { p.borne.push(Borne { by: by.clone(), joint: joint.clone(), lamp }) }
+/// Writing in the world: `p.sign(kit.Sign { at, wide: 0.6, high: 0.2, text: "101.3 kPa" })`.
+pub fn Picture.sign(mut p: Picture, s: Sign) { p.signs.push(s.clone()) }
 /// What the last thing is made of: `p.solid(wall, kit.rgb(0x9A8F80)) ; p.of(.Stone)`. Metal is shiny too.
 pub fn Picture.of(mut p: Picture, stuff: Stuff) {
     if p.things.is_empty() { return }

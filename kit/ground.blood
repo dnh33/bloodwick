@@ -82,7 +82,8 @@ priv fn Ground.felt_at(g: Ground, column: u32, row: u32, x: f32, z: f32, r: f32)
     let k = (1.0 - ((cx - x) * (cx - x) + (cz - z) * (cz - z)) / (r * r)).max(0.0)
     k * k
 }
-/// Presses it down to this height, as a foot or a wheel does: flat at the bottom, with a wall around it over the outer third. What is lower stays.
+/// Presses it down to this height, as a foot or a wheel does: flat at the bottom, with a steep wall around it
+/// inside the outer third. What is lower stays, so to press again in the same place changes nothing, however often.
 pub fn Ground.press(mut g: Ground, x: f32, z: f32, radius: f32, to: f32) {
     if !(x.is_finite() && z.is_finite() && radius.is_finite() && to.is_finite()) { return }
     let (gx, gz) = g.gaps()
@@ -90,8 +91,9 @@ pub fn Ground.press(mut g: Ground, x: f32, z: f32, radius: f32, to: f32) {
     let (a, b, c, d) = g.under(x, z, r)
     for row in c..d { for column in a..b {
         let k = (g.felt_at(column, row, x, z, r) * 4.0).min(1.0)
-        let high = g.at(column, row)
-        if k > 0.0 && high > to { g.set(column, row, high + (to - high) * k) }
+        // how low it is here goes by the place alone: a part of what is left would sink further with every step
+        let low = to + (1.0 - k) * r
+        if k > 0.0 && g.at(column, row) > low { g.set(column, row, low) }
     } }
 }
 /// Goes back towards another one of the same size, such as the ground as it was at the start: each height by at most `by` metres. Only so many
