@@ -114,8 +114,9 @@ const EYE = 19u;
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
   // surface.w: what it is made of, 0 to 31, and 32 more when no shadow falls on it; above that its clear layer,
-  // how much and how rough, 0 to 15 (thing_bytes in plain.blood)
-  out.kind = vec4u(u32(surface.z) & 3u, max(max(u32(surface.w) & 31u, u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), u32(surface.z) >> 2u, u32(surface.w) >> 5u);
+  // how much and how rough, 0 to 15 (thing_bytes in plain.blood). surface.z: its kind, its number from 0 to 1023, and which of the game's own
+  // surfaces it has, one more than its number; that goes on top of what stands above the stuff
+  out.kind = vec4u(u32(surface.z) & 3u, max(max(u32(surface.w) & 31u, u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), (u32(surface.z) >> 2u) & 1023u, (u32(surface.w) >> 5u) | ((u32(surface.z) >> 12u) << 10u));
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -425,10 +426,12 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     let light = frame.lamps[i * 2u + 1u];
     let more = frame.lamp_more[i];
     let to_lamp = way / max(far, 0.001);
+    let beam = in_cone(i, -to_lamp);
+    if (beam <= 0.0) { continue; }
     let along = dot(even.xyz, to_lamp);
     if (film && along < -0.35 && !goes_in) { continue; }
     let near = select(0.15, more.y * more.y + select(0.0004, 0.028, more.y > 0.0), film);
-    let come = light.rgb * left * left / (far * far + light.w * light.w + near);
+    let come = light.rgb * beam * left * left / (far * far + light.w * light.w + near);
     var open = 1.0;
     var deep = 1.0;
     if (more.x >= 0.0 && !m.unshaded) {
@@ -589,7 +592,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
 
   // how much the normal turns from one pixel to the next
   let n_across = dpdx(n); let n_down = dpdy(n);
-  let uneven = dot(n_across, n_across) + dot(n_down, n_down);
+  var uneven = dot(n_across, n_across) + dot(n_down, n_down);
 
   var s: Surface;
   s.albedo = p.color * paint.rgb;
@@ -636,6 +639,10 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     s.roughness = min(sqrt(0.006 + 45.0 * length(p.place - frame.eye.xyz) * 2.0 * length(frame.up.xyz) * frame.size.w), 1.0);
   }
   let coat = vec2f(f32((p.kind.w >> 1u) & 15u) / 15.0, max(f32((p.kind.w >> 5u) & 15u) / 15.0, 0.05));
+  // the way out of the triangle itself, or the bent edges would shade themselves
+  let shade = max(sun_shadow(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w & 1u));
+  var shine_of_its_own = p.glow * shine.rgb;
+  // OWN
   var whole = vec3f(1.0);
   if (FINER && frame.finer.y > 0.5 && p.kind.y != EYE) {
     // relief finer than a pixel is roughness and no sparkle (Tokuyoshi and Kaplanyan)
@@ -644,9 +651,6 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     whole = made_whole(s, view);
   }
   let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole);
-  let shine_of_its_own = p.glow * shine.rgb;
-  // the way out of the triangle itself, or the bent edges would shade themselves
-  let shade = max(sun_shadow(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w & 1u));
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
