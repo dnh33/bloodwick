@@ -185,13 +185,13 @@ test('replay render checkpoints catch late render failures and reuse one browser
   } finally { two.end(); }
 
   // One that stops with a trap takes no other with it, and two plays of one name in two folders keep a picture each.
-  const trap = game(({ swap, write }) => {
-    swap('game/game.blood', 'g.put(17, [6, 1, 0, 0])', 'assert !(g.steps == 30) ; g.put(17, [6, 1, 0, 0])');
+  const trap = game(({ write }) => {
     for (const at of ['a', 'b']) write(`plays/${at}/same.play`, 'wait 10\nsee\nexpect state = playing\n');
     write('plays/a/bad.play', 'wait 30\nsee\nexpect state = playing\n');
   });
   try {
     for (const one of ['a/same', 'b/same', 'a/bad']) assert.equal((await trap.orc('play', `plays/${one}.play`)).code, 0);
+    fs.writeFileSync(trap.file('game/game.blood'), trap.read('game/game.blood').toString().replace('g.put(17, [6, 1, 0, 0])', 'assert !(g.steps == 30) ; g.put(17, [6, 1, 0, 0])'));
     const { json } = await trap.orc('check', '--save-shots', '--json');
     const where = json.problems.map((p) => p.where ?? '');
     assert.ok(where.some((w) => /bad\.play/.test(w)) && !where.some((w) => /same\.play/.test(w)), JSON.stringify(json.problems));
