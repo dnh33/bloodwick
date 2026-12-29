@@ -187,6 +187,8 @@ test('a film that begins late plays along from where whatever is still heard beg
   assert.equal(from((n) => (n === 1300 ? ['play speech 1 1'] : [])), 1300, 'words that are still being said');
   assert.equal(from((n) => (n === 1000 || n % 30 === 0 ? [n === 1000 ? 'play speech 1 1' : 'play step 1 1'] : [])), 1920, 'words and steps that are over');
   assert.equal(leads(log(() => []), { list, made, begin: 100 }), 0, 'never before the game');
+  made.set('speech', { buffer: { duration: 20 } });
+  assert.equal(from((n) => (n === 1300 ? ['play speech 1 1'] : [])), 1300, 'words from a file, which the browser has unpacked');
 });
 /** What a browser hears in a film: [seconds, the loudest]. */
 async function heard(film) {

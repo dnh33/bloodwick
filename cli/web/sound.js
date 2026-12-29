@@ -365,10 +365,10 @@ export class SoundLog {
 /** Seconds before the film begins that are played along and cut away, so that loops, echoes and long sounds are in full swing in its first picture. */
 const LEAD = 8;
 /** The step from which a mix has to play along, so that at `begin` everything sounds that a player would still hear: the loops held then from where they
- *  began, and whatever was struck and is longer than the time since. `made`: a sound's name to its samples. */
+ *  began, and whatever was struck and is longer than the time since. `made`: a sound's name to its samples or, if it is a file, its buffer. */
 export function leads(log, { list, made, begin, rate = 60 }) {
   const least = Math.max(0, begin - LEAD * rate), about = new Map(list.map((s) => [s.name, s]));
-  const lasts = (a) => { const m = made.get(a.name), vary = about.get(a.name)?.vary ?? 0.03; return m ? (about.get(a.name)?.long || m.samples.length / (m.channels ?? 1) / RATE) / (Math.max(0.1, a.pitch) * (1 - vary)) : 0; };
+  const lasts = (a) => { const m = made.get(a.name), vary = about.get(a.name)?.vary ?? 0.03; return m ? (about.get(a.name)?.long || (m.buffer ? m.buffer.duration : m.samples.length / (m.channels ?? 1) / RATE)) / (Math.max(0.1, a.pitch) * (1 - vary)) : 0; };
   let from = least, held = new Map();
   for (const { step, text } of log.steps) {
     if (step > begin) break;
