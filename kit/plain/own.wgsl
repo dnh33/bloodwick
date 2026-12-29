@@ -23,6 +23,8 @@ struct Own {
   // Seconds of the game, and the eight numbers of `Picture.tells`.
   time: f32,
   tells: array<vec4f, 2>,
+  // On ground that keeps what happens to it: the number that the game's `mark` left here, between corners in between. Elsewhere 0.
+  mark: f32,
   // --- What it may change. It begins as the thing's stuff, pictures and colour made it.
   color: vec3f,
   // 0 a mirror, 1 chalk; 1 for bare metal
