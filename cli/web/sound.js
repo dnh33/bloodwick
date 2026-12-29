@@ -364,10 +364,27 @@ export class SoundLog {
 }
 /** Seconds before the film begins that are played along and cut away, so that loops, echoes and long sounds are in full swing in its first picture. */
 const LEAD = 8;
+/** The step from which a mix has to play along, so that at `begin` everything sounds that a player would still hear: the loops held then from where they
+ *  began, and whatever was struck and is longer than the time since. `made`: a sound's name to its samples. */
+export function leads(log, { list, made, begin, rate = 60 }) {
+  const least = Math.max(0, begin - LEAD * rate), about = new Map(list.map((s) => [s.name, s]));
+  const lasts = (a) => { const m = made.get(a.name), vary = about.get(a.name)?.vary ?? 0.03; return m ? (about.get(a.name)?.long || m.samples.length / (m.channels ?? 1) / RATE) / (Math.max(0.1, a.pitch) * (1 - vary)) : 0; };
+  let from = least, held = new Map();
+  for (const { step, text } of log.steps) {
+    if (step > begin) break;
+    const now = new Map();
+    for (const a of readHeard(text)) {
+      if (a.hold) now.set(a.key, held.get(a.key) ?? step);
+      else if (step + lasts(a) * rate > begin) from = Math.min(from, step);
+    }
+    held = now;
+  }
+  return Math.min(from, ...held.values());
+}
 /** The sound of a film, as an AudioBuffer: from step `begin` on, `seconds` long. The same `Sounds` as in a played game does it, on a clock that waits for each
  *  step, so rooms, walls and everything a game can ask for sound as they do there. `made`: a sound's name to its samples or its buffer. */
 export async function mixed(log, { list, made, begin, seconds, rate = 60 }) {
-  const lead = Math.min(LEAD, begin / rate), frames = Math.max(1, Math.round(seconds * RATE)), skip = Math.round(lead * RATE), first = begin - Math.round(lead * rate);
+  const first = leads(log, { list, made, begin, rate }), lead = (begin - first) / rate, frames = Math.max(1, Math.round(seconds * RATE)), skip = Math.round(lead * RATE);
   const ctx = new OfflineAudioContext(2, skip + frames, RATE), s = new Sounds(list, () => null, { Context: function Mix() { return ctx; }, page: null, user: null, keep: false });
   Object.assign(s, { steady: true, used: true, places: true });
   for (const one of list) if (made.get(one.name)) s.ready.set(one.name, { ...made.get(one.name), ...one }); else s.failed.add(one.name);

@@ -208,11 +208,12 @@ async function look(stage, { game, play, eyes, width, height, count, film, sound
         const parts = await reel.end();
         if (halted) return null;
         coded.push(...parts);
+        save();      // the pictures are safe, whatever becomes of the sound
         let audio = null;
         if (sound) {
           const mix = await stage.do('mix', begin, coded.length * 2 / STEPS);
           if (halted) return null;
-          if (!mix) return finish();
+          if (!mix) { lines.push(`${short(game, file)} is there, all ${coded.length} pictures of it, but without sound`); return finish({ file: short(game, file), pictures: coded.length }); }
           audio = { packets: mix.packets.map((p) => ({ at: p.at, data: Buffer.from(p.data, 'base64') })), codecPrivate: mix.head && Buffer.from(mix.head, 'base64') };
           lines.push(mix.began ? `sound: ${mix.began} begun` : 'sound: nothing is heard in it');
           for (const name of mix.silent) hints.push({ where: `the sound ${name}`, what: 'it could not be made, so the film goes on without it', fix: 'Run: orc sound' });

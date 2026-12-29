@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { cutOf, isWavOrMp3, judged, measure, measureAll, partOf, wav } from '../lib/sound.mjs';
 import { nameless } from '../lib/credits.mjs';
 import { readSounds } from '../web/game.js';
-import { RATE, Sounds, softened } from '../web/sound.js';
+import { leads, RATE, Sounds, softened } from '../web/sound.js';
 import { reader } from '../lib/project.mjs';
 import { launch } from '../lib/browser.mjs';
 import { game, says } from './kit.mjs';
@@ -177,6 +177,17 @@ test('a preloaded sound file is read once before begins, and unknown preload nam
   assert.deepEqual(seen, ['radio', 'rain'], 'preloaded file is not fetched or decoded a second time');
 });
 
+test('a film that begins late plays along from where whatever is still heard began', () => {
+  const list = ['music', 'speech', 'step'].map((name) => ({ name })), made = new Map([['music', 60], ['speech', 20], ['step', 0.4]].map(([name, s]) => [name, { samples: { length: s * RATE * 2 }, channels: 2 }]));
+  const log = (at) => ({ steps: Array.from({ length: 3000 }, (_, step) => ({ step, text: at(step).join('\n') })) }), from = (at) => leads(log(at), { list, made, begin: 2400 });
+  assert.equal(from(() => []), 2400 - 8 * 60, 'eight seconds for the echoes');
+  assert.equal(from((n) => (n >= 30 ? ['hold music 1 1'] : [])), 30, 'music that has been held since then');
+  assert.equal(from((n) => (n >= 30 && n < 900 ? ['hold music 1 1'] : [])), 1920, 'music that ended before');
+  assert.equal(from((n) => (n >= 30 && n !== 1000 ? ['hold music 1 1'] : [])), 1001, 'music that was let go and held again');
+  assert.equal(from((n) => (n === 1300 ? ['play speech 1 1'] : [])), 1300, 'words that are still being said');
+  assert.equal(from((n) => (n === 1000 || n % 30 === 0 ? [n === 1000 ? 'play speech 1 1' : 'play step 1 1'] : [])), 1920, 'words and steps that are over');
+  assert.equal(leads(log(() => []), { list, made, begin: 100 }), 0, 'never before the game');
+});
 /** What a browser hears in a film: [seconds, the loudest]. */
 async function heard(film) {
   const browser = await launch(), page = await browser.newPage();

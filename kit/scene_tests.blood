@@ -50,3 +50,24 @@ test "none is over from the beginning" {
     assert !s.on() && s.age == 0 && close(s.seen(three_shots(), eyes_there(), 0.3), eyes_there()) && !s.passed(0.0) && s.dark(0.0) == 0.0
     assert close(scene(2.0).seen([], eyes_there(), 0.0), eyes_there())
 }
+test "a cue at the first moment comes, and one at 4.2 comes with the cut at 4.2" {
+    let shots = [Shot { at: 0.0, eye: vec3(0.0, 1.0, 0.0), to: vec3(0.0, 1.0, -1.0) }, Shot { at: 4.2, eye: vec3(0.3, 1.0, 0.0), to: vec3(0.0, 1.0, -1.0) }]
+    let (s, first, both) = (scene(8.4), 0u32, 0u32)
+    assert s.of == 504
+    while s.on() {
+        let was = s.cut(shots, 0.0)
+        s.step(false)
+        if s.passed(0.0) { first += 1 ; assert s.age == 1 }
+        if s.passed(4.2) { both += 1 ; assert s.age == 252 && s.cut(shots, 0.0) != was }
+    }
+    assert first == 1 && both == 1
+}
+test "every cut has a number of its own, however near the next camera is, and so has the end of a skip" {
+    let s = scene(7.0)
+    let numbers: Vec<u32> = [s.cut(three_shots(), 0.0)]
+    while s.on() { s.step(false) ; let n = s.cut(three_shots(), 0.0) ; if numbers[numbers.len() - 1] != n { numbers.push(n) } }
+    assert numbers == [1u32, 2, 3, 0]
+    let s = scene(7.0)
+    while s.shows() { assert s.cut(three_shots(), 0.0) != 0 ; s.step(s.age == 30) }
+    assert s.on() && s.cut(three_shots(), 0.0) == 0
+}
