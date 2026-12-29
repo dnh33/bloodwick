@@ -73,8 +73,10 @@ fn taken(place: vec3f, n: vec3f, at: vec2f) -> vec3f {
   }
   let by_sun = max(dot(n, sun.to_sun.xyz), 0.0);
   if (by_sun > 0.0) { sum += sun.sun_light.rgb * (by_sun / PI * sun_shadow(place, n, at)); }
-  if (frame.room_low.w > 0.5) { return sum + room_shade(place, n); }
-  return sum + ambient_from(n);
+  // the shadow of somebody unseen lies on all of the wall's light, and so on the ink
+  let stays = unseen_shadow(place, n, turn, 6);
+  if (frame.room_low.w > 0.5) { return (sum + room_shade(place, n)) * stays; }
+  return (sum + ambient_from(n)) * stays;
 }
 
 @fragment fn fs(p: Glyph) -> @location(0) vec4f {
