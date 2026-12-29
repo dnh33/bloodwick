@@ -54,7 +54,8 @@ fn with_coverings(wgsl: str) -> str {
     more = vec4f(1.0);
     if (textureDimensions(surface_picture).x > 1u) {
       // 0.6, what a thing has if nobody says anything, is the picture as it was made
-      more = vec4f(on.more.r, clamp(on.more.g + p.surface.x - 0.6, 0.045, 1.0) / max(p.surface.x, 0.001), 1.0, 1.0);
+      more = vec4f(on.more.r, 1.0, 1.0, 1.0);
+      rough = clamp(on.more.g + p.surface.x - 0.6, 0.045, 1.0);
       metal = on.more.b;
     }
     n = normalize(n * on.out_ + p.side_x * on.lean.x + p.side_y * on.lean.y + p.side_z * on.lean.z);
