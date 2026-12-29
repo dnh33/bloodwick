@@ -101,6 +101,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A model with a normal picture could show bright and black blotches where a lamp only grazed it: there its own shape decides now, not the picture.
 - The effects of rooms, flames, smoky air and a film's lens, and the shapes of models that bend, took about 200 MB of the graphics card's memory on `high` in a window of 1920 x 1080, also in a game that uses none of them. Now each takes its place when a picture first uses it.
 - A sound that was still being made when the tab was hidden or the game paused could be heard long after its moment. Now it is let go.
+- `orc publish` stops at a packed file that it can't open, or not to the end, instead of passing over it when it looks for private things.
 - `orc publish --one-file` tells of the engine's surfaces that it leaves out only where the game may want one.
 - `CREDITS.md` of both starters says that "nothing by others" is about the game's own files, and Sun Court's says which ten models have pictures in them.
 - Without JavaScript a game's page says what is missing. Before, it stayed black.

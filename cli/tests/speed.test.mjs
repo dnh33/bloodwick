@@ -62,6 +62,8 @@ test('a software page reports fallback, resets without a play, and is refused by
     assert.equal(card.fallback, true);
     assert.notEqual(await stage.do('again', { seed: '1', level: 1 }), null);
     assert.notEqual(await stage.do('draw'), null);
+    const r = await stage.do('pace', 0.5, 60);
+    assert.ok(r?.pictures > 0 && r.steps > 0 && r.own.length === r.pictures && r.seconds >= 0.5, JSON.stringify([r, await stage.problems()]));
     await assert.rejects(() => measure(stage, { play: null, asked: [60], least: null, seed: 1n, level: 'medium', size: '320x200' }), /no real graphics card/);
   } finally { await stage.close(); }
 });
