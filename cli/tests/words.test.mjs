@@ -1,6 +1,7 @@
 // The readers of written things: plays, numbers, words, and the film file. Needs no tools.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fromBlood } from '../lib/project.mjs';
 import { webm } from '../lib/webm.mjs';
 import { Game, readAbout, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
@@ -98,4 +99,20 @@ test('a film: the parts of the file are as long as they say', () => {
   assert.deepEqual(top.map((t) => t[0]), ['1a45dfa3', '18538067']);
   assert.doesNotThrow(() => webm([{ at: 0, key: true, data: Buffer.from('a') }, { at: 90000, key: false, data: Buffer.from('b') }], { width: 64, height: 48, long: 90033 }), 'a long time without a key picture');
   assert.deepEqual(read(top[1][1], top[1][1] + top[1][2]).map((t) => t[0]), ['1549a966', '1654ae6b', '1f43b675', '1f43b675']);
+});
+
+test('fromBlood attaches a split-chain hint for resolve-depth errors', () => {
+  const out = JSON.stringify({
+    ok: false,
+    diagnostics: [
+      '[resolve] rejected syntax_error: nesting exceeds maximum resolve depth at game/game.blood:12:9\n  12 | kit.about("Big")',
+    ],
+  });
+  const [p] = fromBlood(process.cwd(), { code: 1, out, err: '' });
+  assert.equal(p.where, 'game/game.blood:12');
+  assert.match(p.what, /nesting exceeds maximum resolve depth/);
+  assert.match(p.fix, /let a = kit\.about/);
+  assert.match(p.fix, /a = a\.model/);
+  assert.match(p.fix, /\.Model\(n\)/);
+  assert.doesNotMatch(p.fix, /Fix the form at the caret/);
 });

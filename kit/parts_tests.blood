@@ -102,6 +102,13 @@ test "what a game asks for beside them comes last, and only when it asks" {
     assert about("A").font("a/b.ttf").json() == r#"{"name":"A","mouse":"none","actions":[],"font":"a/b.ttf"}"#
     assert about("A").own_font().is_none() && about("A").font("b.ttf").own_font() == .Some("b.ttf")
 }
+test "split chains and add_models keep the same positional model indices" {
+    let split = about("A").model("a.glb").model("b.glb")
+    split = split.model("c.glb").model("d.glb")
+    let bulk = about("A").add_models(["a.glb", "b.glb"]).add_models(["c.glb", "d.glb"])
+    assert split.models() == ["a.glb", "b.glb", "c.glb", "d.glb"]
+    assert bulk.models() == split.models()
+}
 /// Has letters of its own, and nothing else.
 struct Lettered {}
 impl Game for Lettered {
