@@ -212,9 +212,9 @@ priv const LIQUID_BYTES: u64 = 4194304
 priv const MOST_POOLS: u64 = 8
 /// The mesh of a liquid with so many corners along each side. Where these are now and where they were in the picture before stand as two
 /// poses in the buffer of the poses: so shadows, mirrors and what smooths a movement take it as any thing that bends.
-/// A ground on the card: where its heights begin there, the mesh it is drawn with, its heights as the card has them, how low and high they go, and how
-/// often they changed. `made`: which buffer they lie in.
-struct Lies { place: u64, pool: u64, across: u32, along: u32, last: Vec<f32>, low: f32, high: f32, turns: u32, made: u32 }
+/// A ground on the card: where its heights begin there, the mesh it is drawn with, its heights and marks as the card has them, how low and high they go, and how
+/// often the heights changed. `made`: which buffer they lie in.
+struct Lies { place: u64, pool: u64, across: u32, along: u32, last: Vec<f32>, marks: Vec<f32>, low: f32, high: f32, turns: u32, made: u32 }
 
 struct Pool { across: u32, along: u32, mesh: u32, taken: bool, last: Vec<f32>, moves: bool }
 
@@ -452,7 +452,7 @@ fn with_own(wgsl: str, skin: str, level: u32) -> str {
   if (mine > 0u) {
     let far = length(frame.eye.xyz - p.place);
     let o = surface(Own(mine - 1u, p.kind.z, LEVEL, p.place + sun.eye.xyz, p.within, view, far, length(abs(across) + abs(down)), normalize(p.normal), sun.to_sun.xyz, sun.sun_light.rgb * shade,
-      frame.more.w, frame.tells, s.albedo, s.roughness, max(s.metallic, 0.0), s.normal, 0.0, s.occlusion, shine_of_its_own, s.soft));
+      frame.more.w, frame.tells, p.mark, s.albedo, s.roughness, max(s.metallic, 0.0), s.normal, 0.0, s.occlusion, shine_of_its_own, s.soft));
     s.albedo = clamp(o.color, vec3f(0.0), vec3f(16.0));
     s.roughness = clamp(o.rough, 0.045, 1.0);
     // glass stays glass: that says how much it covers
@@ -471,7 +471,8 @@ fn with_own(wgsl: str, skin: str, level: u32) -> str {
   let own_turn_x = dpdx(s.normal);
   let own_turn_y = dpdy(s.normal);
   if (mine > 0u) { uneven = dot(own_turn_x, own_turn_x) + dot(own_turn_y, own_turn_y); relief = 1.0; }"#
-    "${wgsl.replace("// OWN", "$call$OWN_LOOKED")}\n$OWN_WGSL\nconst LEVEL = ${level}u;\n$skin\n"
+    let pointed = wgsl.replace("// MORE OF A POINT", "@location(14) mark: f32,").replace("// MORE OF A CORNER", "out.mark = mark_of(vertex, how);")
+    "${pointed.replace("// OWN", "$call$OWN_LOOKED")}\n$OWN_WGSL\nconst LEVEL = ${level}u;\n$skin\n"
 }
 /// Before `prepare`. The text comes from the game's own program and from nowhere else (kit.Game's `surface`).
 fn Painter.own_surface(mut p: Painter, skin: str) {
@@ -519,7 +520,7 @@ priv fn Painter.lay(mut p: Painter, grounds: [kit.Skin]) {
     for i in 0..p.pools.len() { p.pools[i].taken = false }
     let sound: Vec<bool> = []
     for g in grounds {
-        let whole = g.across > 1 && g.along > 1 && g.across <= 512 && g.along <= 512 && g.heights.len() == g.across.to_u64() * g.along.to_u64() && g.wide > 0.0 && g.deep > 0.0
+        let whole = g.across > 1 && g.along > 1 && g.across <= 512 && g.along <= 512 && g.heights.len() == g.across.to_u64() * g.along.to_u64() && (g.marks.is_empty() || g.marks.len() == g.heights.len()) && g.wide > 0.0 && g.deep > 0.0
         if whole { p.ground_bytes += ground_room(g) } else { p.says("A ground of the picture has a size that is none, or too few heights. `kit.ground` makes a whole one.") }
         sound.push(whole)
     }
@@ -534,7 +535,7 @@ priv fn Painter.lay(mut p: Painter, grounds: [kit.Skin]) {
     for i in 0..grounds.len() {
         let g = grounds[i]
         if !sound[i] || !fits {
-            let none = Lies { place: 0, pool: p.pool_for((0, 0)), across: 0, along: 0, last: [], low: 0.0, high: 0.0, turns: 0, made: 0 }
+            let none = Lies { place: 0, pool: p.pool_for((0, 0)), across: 0, along: 0, last: [], marks: [], low: 0.0, high: 0.0, turns: 0, made: 0 }
             if i < p.lies.len() { p.lies[i] = none } else { p.lies.push(none) }
             continue
         }
@@ -542,19 +543,23 @@ priv fn Painter.lay(mut p: Painter, grounds: [kit.Skin]) {
         let place = p.pose_bytes - POSE_END - used
         let pool = p.pool_for((g.across, g.along))
         let mesh = p.pools[pool].mesh.to_u64()
-        p.poses[mesh] = ((place / 16).to_u32(), g.across + 1024 * g.along, GROUND)
-        let same = i < p.lies.len() && p.lies[i].place == place && p.lies[i].across == g.across && p.lies[i].along == g.along && p.lies[i].made == p.pose_made
+        let marked = !g.marks.is_empty()
+        p.poses[mesh] = ((place / 16).to_u32(), g.across + 1024 * g.along + if marked { 1048576 } else { 0 }, GROUND)
+        let same = i < p.lies.len() && p.lies[i].marks.is_empty() != marked && p.lies[i].place == place && p.lies[i].across == g.across && p.lies[i].along == g.along && p.lies[i].made == p.pose_made
         let turns: u32 = if i < p.lies.len() { p.lies[i].turns } else { 0 }
         let n = g.across.to_u64()
         // neighbouring rows go in one piece
         let from: Option<u64> = .None
-        let changed = false
-        for row in 0..g.along.to_u64() + 1 {
-            let other = row < g.along.to_u64() && (!same || p.lies[i].last[row * n..(row + 1) * n] != g.heights[row * n..(row + 1) * n])
-            if other { changed = true ; if from.is_none() { from = .Some(row) } }
+        let (changed, moved) = (false, false)
+        // the marks lie behind the heights as so many rows more
+        let high_rows = g.along.to_u64()
+        let rows = if marked { high_rows * 2 } else { high_rows }
+        for row in 0..rows + 1 {
+            let other = row < rows && (!same || if row < high_rows { p.lies[i].last[row * n..(row + 1) * n] != g.heights[row * n..(row + 1) * n] } else { p.lies[i].marks[(row - high_rows) * n..(row - high_rows + 1) * n] != g.marks[(row - high_rows) * n..(row - high_rows + 1) * n] })
+            if other { changed = true ; if row < high_rows { moved = true } ; if from.is_none() { from = .Some(row) } }
             else if from is .Some(first) {
                 let b = std.bytes.Bytes.with_capacity((row - first) * n * 4)
-                for h in g.heights[first * n..row * n] { b.push_u32_le((if h.is_finite() { h } else { 0.0f32 }).to_bits()) }
+                for j in first * n..row * n { let h = if j < g.heights.len() { g.heights[j] } else { g.marks[j - g.heights.len()] } ; b.push_u32_le((if h.is_finite() { h } else { 0.0f32 }).to_bits()) }
                 p.out.write_buffer(POSES, (place + first * n * 4).to_u32(), b.view_of())
                 from = .None
             }
@@ -563,7 +568,7 @@ priv fn Painter.lay(mut p: Painter, grounds: [kit.Skin]) {
             let (low, high) = (1.0e30f32, -1.0e30f32)
             for h in g.heights { if h.is_finite() { low = low.min(h) ; high = high.max(h) } else { p.says("A ground of the picture has a height that is infinite or none at all (NaN).") } }
             if low > high { low = 0.0 ; high = 0.0 }
-            let now = Lies { place, pool, across: g.across, along: g.along, last: g.heights.clone(), low, high, turns: turns + 1, made: p.pose_made }
+            let now = Lies { place, pool, across: g.across, along: g.along, last: g.heights.clone(), marks: g.marks.clone(), low, high, turns: if moved { turns + 1 } else { turns }, made: p.pose_made }
             if i < p.lies.len() { p.lies[i] = now } else { p.lies.push(now) }
         }
         p.lies[i].pool = pool
@@ -575,7 +580,7 @@ priv fn Painter.lay(mut p: Painter, grounds: [kit.Skin]) {
     }
 }
 /// How many bytes its heights take, in whole numbers of four.
-priv fn ground_room(g: kit.Skin) -> u64 { (g.heights.len() * 4 + 15) / 16 * 16 }
+priv fn ground_room(g: kit.Skin) -> u64 { ((g.heights.len() + g.marks.len()) * 4 + 15) / 16 * 16 }
 /// What bend.wgsl takes for ground, where others have the number of their poses.
 priv const GROUND: u32 = 15
 /// Brings the liquids of this picture to the card. Each takes a mesh of as many corners that no other in the picture has: the first

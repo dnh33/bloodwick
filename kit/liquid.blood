@@ -157,7 +157,8 @@ pub fn Liquid.height(l: Liquid, x: f32, z: f32) -> f32 {
 
 /// A liquid as a picture has it.
 @derive(Eq, Show)
-pub struct Skin { pub wide: f32, pub deep: f32, pub across: u32, pub along: u32, pub heights: Vec<f32> }
+/// `marks`: a ground's second number for each corner, or none.
+pub struct Skin { pub wide: f32, pub deep: f32, pub across: u32, pub along: u32, pub heights: Vec<f32>, pub marks: Vec<f32> = [] }
 /// As it is so far from the step before (0) to this one (1): what `p.liquid` puts into the picture.
 pub fn Liquid.seen(l: Liquid, between: f32) -> Skin {
     let k = between.clamp(0.0, 1.0)
