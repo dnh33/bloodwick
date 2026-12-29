@@ -79,6 +79,7 @@ fn Painter.surface_came(mut p: Painter, k: u64, m: model.Model, asker: u64) {
         let ticket = p.tickets.len()
         p.tickets.push([])
         p.asked.push(asker)
+        p.made.push(0)
         p.laid.tickets.push((ticket, k, part))
         let use_as: texture.Use = if part == 0 { .Color } else if part == 1 { .Normal } else { .Data }
         p.jobs.push(texture.job(ticket.to_u32(), m.images[i].bytes, use_as, LAID_SIDE))

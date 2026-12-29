@@ -555,6 +555,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   let long = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x > h.z), vec3f(0.0, 1.0, 0.0), h.y >= max(h.x, h.z));
   // what a picture brings itself doesn't wait for the thing's own number of metal
   var metal = p.surface.y;
+  var rough = p.surface.x;
   // COVER
   // an eye: the clear cornea stands out over the iris, which lies deep behind it and hollow like a bowl
   var behind = n;
@@ -607,7 +608,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // a step from one pixel to the next can't be steeper than this, or edges of things would sparkle
   let most = pixel * 0.7;
   // smooth paint and glass have no grain to see
-  let much = select(1.0, smoothstep(0.1, 0.5, p.surface.x * more.g), kind == 0u);
+  let much = select(1.0, smoothstep(0.1, 0.5, rough * more.g), kind == 0u);
   let by_x = clamp(dpdx(made.high), -most, most) * much;
   let by_y = clamp(dpdy(made.high), -most, most) * much;
   // every blade of grass would throw its own dark edge in the low light of a lantern
@@ -621,7 +622,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
 
   var s: Surface;
   s.albedo = p.color * paint.rgb;
-  s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
+  s.roughness = clamp(rough * more.g, 0.045, 1.0);
   s.metallic = metal * more.b;
   s.normal = n;
   // only snow lets light wander in it (one_light, and direct_light of package sun)
@@ -685,7 +686,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     let painted = lit(s, into, even, view, p.place, shade);
     s.albedo = vec3f(0.0);
     // a pane as rough as can be is no glass but ink or shadow in the air: it mirrors nothing, however near the lamp
-    let glassy = 1.0 - smoothstep(0.90, 0.98, p.surface.x * more.g);
+    let glassy = 1.0 - smoothstep(0.90, 0.98, rough * more.g);
     let mirror = lit(s, into, even, view, p.place, shade);
     let bare = mirror * glassy;
     let flat_on = (0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0)) * glassy;
