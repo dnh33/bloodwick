@@ -27,6 +27,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- Hidden walls: a `kit.Thing` with `unseen: true, stops_sun: true` isn't seen, but the sun doesn't come through it, so that a room without its front walls and ceiling is lit through its windows only.
 - A game's own surface pictures, such as photographed wood, tiles or cloth, on boxes, cylinders, own shapes and models without pictures, at their true size: `.covering(kit.Covering { .. })` in `about`, and `covering: .Some(0)` on a `kit.Thing`. They stay as large while the thing grows. Without it nothing changes.
 - A lamp can shine in a cone, as a torch or a headlamp does: `aim`, `cone` and `soft` on `kit.Lamp`. With shadows, in smoky air and in a figure's hand, too (`kit/README.md`, "A torch or a headlamp"). Without `aim` a lamp is as before.
 - A surface of the game's own, in WGSL: `fn surface() -> str` beside `meshes`, and `own: .Some(0)` on the things that have it. It knows the place in the world, the way to the eye and the sun, the size of a pixel and eight numbers from the game (`p.tells`), and changes colour, roughness, metal, relief, glow and soft light (`kit/README.md`, "A surface of your own"; `docs/examples/own-surface.blood`). Games without it have the same shaders as before.

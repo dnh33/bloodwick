@@ -297,6 +297,29 @@ test "what nobody sees stands only before its own flame" {
     let own = [d.clone() for d in of(with_it, OP_DRAW_INDEXED) if d[0] == 36 && d[4] <= 2 && d[1] + d[4] > 2]
     assert own == [[36, 1, 0, 0, 2]]
 }
+/// The draws of boxes that go past the two that are seen.
+priv fn past(o: Vec<Vec<u32>>) -> Vec<Vec<u32>> { [d.clone() for d in o if d[0] == 36 && d[4] <= 3 && d[1] + d[4] > 2] }
+test "what nobody sees and stops the sun is drawn for the sun alone" {
+    let plain = painted(mut ready([]), a_picture(), 640, 360)
+    let q = a_picture()
+    let wall = kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, -3.0), unseen: true, stops_sun: true }
+    q.add(wall)
+    let walled = painted(mut ready([]), q, 640, 360)
+    assert of(walled, OP_PASS).len() == of(plain, OP_PASS).len()
+    // the draws of the eye are the same, and behind the two boxes the wall is drawn once for each map of the sun
+    assert past(of(plain, OP_DRAW_INDEXED)).is_empty()
+    let hers = past(of(walled, OP_DRAW_INDEXED))
+    assert hers.len() > 0 && hers.all({ d => d == [36, 1, 0, 0, 2] })
+    assert of(walled, OP_DRAW_INDEXED).len() == of(plain, OP_DRAW_INDEXED).len() + hers.len()
+    // a flame of `shades` doesn't find it, and beside somebody unseen each keeps to its own light
+    let shade = kit.Shade { from: kit.vec3(0.0, 0.0, 0.0), at: kit.vec3(0.0, 0.0, -3.0), radius: 1.0 }
+    q.shades.push(shade)
+    assert shades_of(q, q.camera).is_empty()
+    q.add(kit.Thing { stops_sun: false, ..wall })
+    let both = past(of(painted(mut ready([]), q, 640, 360), OP_DRAW_INDEXED))
+    assert both.len() == hers.len() + 1
+    assert both.filter({ d => d == [36, 1, 0, 0, 2] }).len() == 1 && both.filter({ d => d == [36, 1, 0, 0, 3] }).len() == hers.len()
+}
 test "what nobody sees gives no light, even if it glows" {
     let q = a_picture()
     let before = nearest_lamps(q, [], 8)

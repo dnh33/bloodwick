@@ -104,6 +104,9 @@ pub struct Thing {
     pub casts: bool = true
     /// Nobody sees it, and no lamp's shadow knows it. It only stands before the flames of `Picture.shades`.
     pub unseen: bool = false
+    /// With `unseen`: the sun, or the moon, doesn't come through it all the same. For the walls and the ceiling that a cut-open room leaves out:
+    /// light falls in only through their windows. Lamps still pass it, and `Picture.shades` don't show it.
+    pub stops_sun: bool = false
     /// Whether the shadows of others fall on it. Not for clouds, mist or smoke made as shapes: sharp shadows make snow of them.
     pub shaded: bool = true
     /// How much of each of the model's poses (its shape keys, the first eight) is added: 0 none, 1 all.

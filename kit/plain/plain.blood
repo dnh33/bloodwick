@@ -1216,14 +1216,14 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         // what other pictures lie on is a draw of its own. What has pictures itself, glass and ribbons keep theirs
         let bare = p.sets_of[m].is_none() && !p.glassy[m] && !p.thin[m]
         for cover in coverings_on(picture.things, sorted[m], if bare { p.coverings.len() } else { 0 }) {
-            let (count, casting, unseen) = (0u32, 0u32, 0u32)
+            let (count, casting, unseen, hidden) = (0u32, 0u32, 0u32, 0u32)
             let (coated, owned) = (false, cover > 0)
             // those that throw a shadow first, so that they are one draw as well
-            // and what nobody sees last, so that no other draw reaches it
-            for kind in 0..3u32 {
+            // and what nobody sees last, so that no other draw reaches it: first what stands before the flames of `shades`, then what the sun meets
+            for kind in 0..4u32 {
                 for i in sorted[m] {
                     let t = picture.things[i]
-                    if kind != if t.unseen { 2 } else if t.casts { 0 } else { 1 } { continue }
+                    if kind != if t.unseen { if t.stops_sun { 3 } else { 2 } } else if t.casts { 0 } else { 1 } { continue }
                     if (if bare { covering_of(t, p.coverings.len()) } else { 0 }) != cover { continue }
                     // a liquid is the first of its two poses, and was the second
                     let pool: Option<u64> = if t.shape is .Liquid(k) { .Some(p.skins[k.to_u64()]) } else { .None }
@@ -1260,18 +1260,18 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                         if !t.unseen { for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) } }
                         now.push(rows)
                         bends.push(b)
-                        if t.unseen { unseen += 1 } else { count += 1 ; if t.coat > 0.0 && p.level > 0 { coated = true } ; if t.own is .Some(n) { owned = true ; if n >= MOST_OWN || p.skin.is_empty() { p.says(if p.skin.is_empty() { "Thing number $i of the picture has a surface of the game's own (`own`), but the game has no `fn surface`." } else { "Thing number $i of the picture has the surface $n of the game's own: the last one is 14." }) } } }
+                        if kind == 3 { hidden += 1 } else if t.unseen { unseen += 1 } else { count += 1 ; if t.coat > 0.0 && p.level > 0 { coated = true } ; if t.own is .Some(n) { owned = true ; if n >= MOST_OWN || p.skin.is_empty() { p.says(if p.skin.is_empty() { "Thing number $i of the picture has a surface of the game's own (`own`), but the game has no `fn surface`." } else { "Thing number $i of the picture has the surface $n of the game's own: the last one is 14." }) } } }
                     } else {
                         p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
                     }
                 }
                 if kind == 0 { casting = count }
             }
-            if count + unseen > 0 {
-                let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, coated, owned: owned && (cover > 0 || !p.skin.is_empty()), set: if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
+            if count + unseen + hidden > 0 {
+                let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, hidden, coated, owned: owned && (cover > 0 || !p.skin.is_empty()), set: if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
                 if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if coated && !p.thin[m] { p.prepare_coat() } }
             }
-            first += count + unseen
+            first += count + unseen + hidden
         }
         p.were[m] = now
         p.bends_were[m] = bends
@@ -1344,7 +1344,10 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(0, FRAME_GROUP)
         p.out.use_pipeline(PIPELINES + SHADE)
         if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
-        for d in draws { if d.casting > 0 { p.mesh_draw(d.mesh, d.casting, d.first) } }
+        for d in draws {
+            if d.casting > 0 { p.mesh_draw(d.mesh, d.casting, d.first) }
+            if d.hidden > 0 { p.mesh_draw(d.mesh, d.hidden, d.first + d.count + d.unseen) }
+        }
         others.shade(mut p)
         p.out.end_pass()
     }
@@ -1674,7 +1677,7 @@ priv struct Thrown { look: Look, deep: f32, flame: f32, near: f32, spares: f32 }
 priv fn shades_of(p: kit.Picture, c: kit.Camera) -> Vec<Thrown> {
     let out: Vec<Thrown> = []
     // without anything that throws it there is nothing to draw or to look for
-    if p.things.find_index({ t => t.unseen }) is .None { return out }
+    if p.things.find_index({ t => t.unseen && !t.stops_sun }) is .None { return out }
     for s in p.shades {
         if out.len() >= MOST_SHADES { break }
         if !throwable(s) { continue }
@@ -1871,7 +1874,7 @@ priv fn marked(h: u64, floats: [f32]) -> u64 { let out = h ; for v in floats { o
 @derive(Copy)
 /// `coated`: one of them at least has a clear layer; `owned`: a surface of the game's own.
 /// `set`: its pictures, from its model or the game's own surface picture.
-priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32, coated: bool, owned: bool, set: Option<u64> }
+priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32, hidden: u32, coated: bool, owned: bool, set: Option<u64> }
 /// The first so many of a shape, but only those that somebody sees. With their pictures if `surface`.
 priv fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], look: Look, surface: bool) {
     if p.patches[d.mesh.to_u64()].len() > 1 { p.draw_patches(d, count, balls, look, surface) ; return }
