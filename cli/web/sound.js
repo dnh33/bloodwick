@@ -2,12 +2,17 @@
 // beside the page. Without a sound device, or in a browser that refuses, the game goes on in silence and nobody is told:
 // nothing here may throw or write to the console.
 export const RATE = 48000;
-/** At once, at most. The faintest one goes first. */
+/** At once, at most. The faintest one goes first, and what is spoken last. */
 export const MOST = 24;
 /** Seconds a change of loudness takes. A jump would be a click. */
 const SOFT = 0.02, FADE = 0.09;
 /** Seconds from one room's echo to the next one's. */
 const ROOMS = 0.35;
+/** Seconds until music and what is around are down when somebody begins to speak, and until they are back: a breath between two sentences
+ *  shouldn't lift them. */
+const SINKS = 0.12, RISES = 0.6;
+/** How loud a voice has to be here for the others to give way. */
+const SPOKEN = 0.05;
 /** Seconds a sound may come too late. */
 const LATE = 0.25;
 
@@ -33,19 +38,21 @@ export async function decoded(bytes, once) {
   return whole;
 }
 
-/** The lines of orc_heard: [{ hold, name, loud, pitch, at, reach, behind }], and for a loop its `key`; `room` beside them, { name, wet, open }, or null. */
+/** The lines of orc_heard: [{ hold, name, loud, pitch, at, reach, behind }], and for a loop its `key`; `room` beside them, { name, wet, open }, or null, and `mix`,
+ *  how loud whole channels are: a Map. */
 export function readHeard(text) {
-  const out = [], count = new Map();
+  const out = [], count = new Map(), mix = new Map();
   let room = null;
   for (const line of text.split('\n')) {
     const w = line.split(' ');
     if (w[0] === 'room' && w.length === 4) { room = { name: w[1], wet: Number(w[2]), open: Number(w[3]) }; continue; }
+    if (w[0] === 'mix' && w.length === 3) { mix.set(w[1], Number(w[2])); continue; }
     if ((w[0] !== 'play' && w[0] !== 'hold') || (w.length !== 4 && w.length !== 8 && w.length !== 9)) continue;
     const [loud, pitch, x, y, z, reach, behind = 0] = w.slice(2).map(Number), one = { hold: w[0] === 'hold', name: w[1], loud, pitch, at: x === undefined ? null : [x, y, z], reach, behind };
     if (one.hold) { const n = count.get(one.name) ?? 0; count.set(one.name, n + 1); one.key = `${one.name} ${n}`; }
     out.push(one);
   }
-  return Object.assign(out, { room });
+  return Object.assign(out, { room, mix });
 }
 /** How a sound at a place comes to the camera's ears. Within a tenth of `reach` it is as loud as it was asked for, there a
  *  tenth, and at twice as far gone: { loud, side: -1 left to 1 right, open: Hz that still get through, room }. `behind` is how much stands between, 0 to 1:
@@ -72,7 +79,7 @@ export class Sounds {
    *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. Sounds with `preload: true` may be loaded earlier via `preload()`. */
   constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, keep = true, used = () => {}, store, clock = () => performance.now() / 1000 } = {}) {
     const stats = { requested: 0, started: 0, droppedLate: 0, unavailable: 0, byName: Object.create(null), recentDrops: [] }, known = new Set(list.map((s) => s.name));
-    Object.assign(this, { list, make, known, stats, clock, opening: new Map(), told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false, rooms: new Map(), room: null });
+    Object.assign(this, { list, make, known, stats, clock, opening: new Map(), told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false, rooms: new Map(), room: null, buses: new Map(), wishes: new Map(), mixes: new Map(), of: new Map(list.map((s) => [s.name, s])) });
     // A game that uses M itself can't be unmuted, so it doesn't ask what another game on this address was told.
     this.store = !keep ? null : store ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
     try { this.off = this.store?.getItem('orc sound') === 'off'; } catch { this.off = false; }
@@ -228,8 +235,37 @@ export class Sounds {
     this.safe(() => this.out?.gain.setTargetAtTime(off ? 0 : 0.9 * (this.volume ?? 1), this.ctx.currentTime, SOFT));
     return off;
   }
-  /** How loud everything is, 0 to 1, for a page with a setting for it. */
-  loud(volume) { this.volume = volume; if (!this.off) this.safe(() => this.out?.gain.setTargetAtTime(0.9 * volume, this.ctx.currentTime, SOFT)); }
+  /** What all sounds of a channel go through, made when the first one needs it. */
+  bus(channel) {
+    const had = this.buses.get(channel);
+    if (had) return had;
+    const { ctx } = this, loud = this.wants(channel), gate = (to) => { const g = ctx.createGain(); g.gain.value = loud; g.connect(to); return g; };
+    const b = { loud, out: gate(this.out), world: this.world && gate(this.world), sent: this.sent && gate(this.sent) };
+    this.buses.set(channel, b);
+    return b;
+  }
+  /** Whether somebody speaks now, loud enough to be heard from here. A voice is over when its samples are. */
+  get spoken() { return [...this.voices, ...this.held.values()].some((v) => v.speech && v.level > SPOKEN && !(v.until <= this.ctx.currentTime)); }
+  /** How loud a channel should be: what the game says, what the player has set, and less under speech. */
+  wants(channel) {
+    const of = (x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 1), sinks = this.speaks ? of(this.list.find((s) => s.channel === channel && s.under !== undefined)?.under) : 1;
+    return of(this.mixes.get(channel)) * of(this.wishes.get(channel)) * sinks;
+  }
+  /** After every step, and when the player sets something: brings the channels there, softly. */
+  balance() {
+    this.speaks = this.spoken;
+    for (const [channel, b] of this.buses) {
+      const loud = this.wants(channel), now = this.ctx.currentTime;
+      if (loud === b.loud) continue;
+      for (const g of [b.out, b.world, b.sent]) g?.gain.setTargetAtTime(loud, now, (loud < b.loud ? SINKS : RISES) / 3);
+      b.loud = loud;
+    }
+  }
+  /** How loud everything is, 0 to 1, for a page with a setting for it; or only one channel: `loud(0.5, 'music')`. */
+  loud(volume, channel) {
+    if (channel) { this.wishes.set(channel, volume); this.safe(() => this.ctx && this.balance()); return; }
+    this.volume = volume; if (!this.off) this.safe(() => this.out?.gain.setTargetAtTime(0.9 * volume, this.ctx.currentTime, SOFT));
+  }
   buffer(name) {
     const had = this.buffers.get(name), made = this.ready.get(name);
     if (had || !made) return had;
@@ -249,7 +285,7 @@ export class Sounds {
     if (!buffer) return null;
     const { ctx } = this, source = ctx.createBufferSource(), gain = ctx.createGain(), dull = ctx.createBiquadFilter(), side = ctx.createStereoPanner?.();
     // one's own body, and the interface, are heard past the room
-    const near = !this.world || this.list.find((s) => s.name === name)?.near, to = near ? this.out : this.world, room = near ? null : ctx.createGain();
+    const its = this.of.get(name), near = !this.world || its?.near, bus = this.bus(its?.channel ?? 'effects'), to = near ? bus.out : bus.world, room = near ? null : ctx.createGain();
     Object.assign(source, { buffer, loop });
     // Only a part of a file goes round: around it lies more of the same, so it fits wherever unpacking has moved it. If the file ends before the part
     // does, all of it goes round.
@@ -260,8 +296,8 @@ export class Sounds {
     gain.gain.value = 0;
     source.connect(dull); dull.connect(gain);
     if (side) { gain.connect(side); side.connect(to); } else gain.connect(to);
-    if (room) { room.gain.value = 0; dull.connect(room); room.connect(this.sent); }
-    const v = { source, gain, dull, side, room, one };
+    if (room) { room.gain.value = 0; dull.connect(room); room.connect(bus.sent); }
+    const v = { source, gain, dull, side, room, one, speech: its?.channel === 'speech', until: loop ? Infinity : ctx.currentTime + (part?.long ?? buffer.duration ?? Infinity) / Math.max(0.1, Math.min(4, one.pitch)) };
     this.set(v, one, true);
     source.onended = () => { this.voices.delete(v); this.safe(() => (side ?? gain).disconnect()); this.safe(() => room?.disconnect()); };
     if (part && !loop) source.start(0, part.from, part.long); else source.start(0, part ? part.from : 0);
@@ -329,6 +365,8 @@ export class Sounds {
       if (this.safe(() => this.strike(a, step * 64 + n++, step)) === undefined) this.drop(a.name, 'failed', step);
     }
     if (running) for (const [key, v] of this.held) if (!still.has(key)) { this.held.delete(key); this.end(v); }
+    this.mixes = asked.mix;
+    if (running) this.safe(() => this.balance());
   }
   go(a) {
     const had = this.held.get(a.key);
@@ -350,7 +388,7 @@ export class Sounds {
     }
     this.count(a.name, 'started');
     this.voices.add(v);
-    if (this.voices.size > MOST) { const least = [...this.voices].reduce((x, y) => (y.level < x.level ? y : x)); this.voices.delete(least); this.end(least, 0.01); }
+    if (this.voices.size > MOST) { const least = [...this.voices].reduce((x, y) => ((y.speech === x.speech ? y.level < x.level : x.speech) ? y : x)); this.voices.delete(least); this.end(least, 0.01); }
     return true;
   }
   /** The game is over for good. */

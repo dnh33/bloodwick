@@ -168,6 +168,7 @@ export async function heardOf(game, module, only = [], each = () => {}) {
     ? { what: '`about` retunes a sound of the game\'s own, and that does nothing', fix: of(name)?.file ? 'It is a file: change the file, or its loudness and pitch in `kit.How`.' : 'Write the numbers into its `.sound(..)`.' }
     : wrong === 'like' ? { what: 'its `like` is one of the game\'s own sounds, and it is made from a click instead', fix: 'Take one of the kit\'s own as `like`: .Pass, .Hit, .Engine, ...' }
     : wrong === 'close' ? { what: '`.close` names it, and the game has no sound of that name', fix: 'Write the name as it stands in `.sound`, `.sound_file` or `.cut`. A room\'s echo can\'t be close.' }
+    : wrong === 'channel' ? { what: '`.channel` names it, and the game has no sound of that name', fix: 'Write the name as it stands in `.sound`, `.sound_file` or `.cut`, or one of the kit\'s (hit, pass, ...). A room\'s echo has no channel.' }
     : wrong === 'hall' ? { what: 'one of the numbers of its kit.Hall is infinite or no number, or a size isn\'t above 0, and there is no echo', fix: 'Give `wide`, `high` and `deep` in metres, and what the walls keep from 0 to 1.' }
     : wrong === 'preload' ? { what: '`about` asks to preload it, and there is no such sound', fix: 'Name one of the kit\'s sounds (hit, pass, ...) or one added with `.sound(..)`, `.sound_file(..)`, `.loop_file(..)`, `.loop_part(..)` or `.cut(..)`.' }
     : { what: '`about` retunes it with a `like` that ' + (of(name)?.loops ? 'sounds once, and this one is a loop' : 'is a loop, and this one sounds once') + ': it stays as the kit made it', fix: 'Take a `like` of the same kind, or add a sound of your own with `.sound(..)`.' }) }));
@@ -247,7 +248,7 @@ export async function sound(argv) {
           // a file is there to listen to already
           for (const [kind, make] of [['png', picture], ...(s.file ? [] : [['wav', wav]])]) { const f = path.join(out, `${s.name}.${kind}`); fs.writeFileSync(f, make(x)); files[kind] = short(game, f); }
         }
-        sounds.push({ name: s.name, loops: s.loops, ...(s.file && { file: `assets/${s.file}` }), ...m, ...files });
+        sounds.push({ name: s.name, loops: s.loops, ...(s.file && { file: `assets/${s.file}` }), ...(s.channel && { channel: s.channel }), ...m, ...files });
         lines.push(`  ${s.name.padEnd(10)} ${m.seconds.toFixed(2).padStart(5)}s  ${m.peak.toFixed(2)}  ${m.loud.toFixed(1).padStart(5)} dB  ${[m.low, m.middle, m.high].map((v) => String(v).padStart(3)).join(' ')}  ${String(m.carried).padStart(4)} %  ${m.tones.map((t) => `${t} Hz`).join(', ')}${s.loops ? '  (loop)' : ''}${s.file ? `  (assets/${s.file})` : ''}${files.png ? `\n             ${[files.png, files.wav].filter(Boolean).join(', ')}` : ''}`);
       });
       if (!plain.length) hints.push(...uncredited(game, SOUNDS));

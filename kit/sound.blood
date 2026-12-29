@@ -3,6 +3,7 @@
 ///     s.play(.Pass, kit.How {})                                             // once
 ///     s.play(.Hit, kit.How { loud: 0.8, at: .Some(rock) })                 // at a place in the world
 ///     s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + g.speed / 60.0 })  // for as long as every step says it
+///     s.mix(.Music, 0.4)                                                    // a whole channel quieter, for as long as every step says it
 ///
 /// The names stand in tone.blood; `about` changes them or adds others. A step that doesn't hold a loop lets it fade out, so
 /// none is left over when a game begins again. Nothing comes back from the speakers: sound never changes a play. A loop
@@ -71,6 +72,17 @@ pub fn Sound.room(mut s: Sound, what: Like, around: Around) {
     if whose & 2 != 0 && s.housed & 2 == 0 { s.second.push(line) }
     s.housed = s.housed | whose
 }
+/// How loud a whole channel is, 0 to 1, in every step in which it isn't as loud as it was made: `s.mix(.Music, 0.4)`. It goes there softly, and
+/// back when no step says it any more. The last of a step counts. In a game for two it is for whoever's doing it is (`theirs`), or for both.
+pub fn Sound.mix(mut s: Sound, channel: Channel, loud: f32) {
+    let name = channel.name()
+    if !whole(loud) { s.both("wrong $name mix\n") ; return }
+    let line = "mix $name"
+    add_number(mut line, loud.clamp(0.0, 1.0), 3)
+    line.push("\n")
+    if s.whose != 2 { s.lines.push(line) }
+    if s.whose != 1 { s.second.push(line) }
+}
 priv fn Sound.room_line(s: Sound, what: Like, around: Around) -> str {
     if what is .Own(k) {
         if k.to_u64() < s.own.len() && s.own[k.to_u64()].2 {
@@ -134,6 +146,24 @@ test "what is asked for comes out as the page reads it" {
     s.play(.Own(0), How {})
     s.hold(.Own(1), How {})
     assert s.lines() == "play pass 1 1\nplay hit 0.8 0.9 12 0 -30.5 80\nhold engine 1 1.25\nplay gate 1 1\nhold drone 1 1\n"
+}
+test "a channel is made quieter by a line of its own, for whose doing it is" {
+    let s = Sound.new(about("t"))
+    s.mix(.Music, 0.25)
+    s.mix(.Ambient, 7.0)
+    assert s.lines() == "mix music 0.25\nmix ambient 1\n" && s.lines_for(1) == s.lines()
+    s.mix(.Speech, std.f32.NAN)
+    assert s.lines().ends_with("wrong speech mix\n")
+    s.clear()
+    s.theirs(2, Vec3 {})
+    s.mix(.Music, 0.0)
+    assert s.lines() == "" && s.lines_for(1) == "mix music 0\n"
+}
+test "every sound has a channel, and one that names none is told" {
+    let a = about("t").sound("theme", Tone { like: .Engine }).channel("theme", .Music).channel("hit", .Ambient).channel("hit", .Speech).channel("moo", .Music)
+    assert a.channel_of("theme") == .Music && a.channel_of("hit") == .Speech && a.channel_of("pass") == .Effects
+    assert a.odd_sounds() == [("moo", "channel")]
+    assert a.left_under_speech() == 0.35 && a.under_speech(3.0).left_under_speech() == 1.0
 }
 test "what makes no sense is told and does no harm" {
     let s = Sound.new(about("t"))
