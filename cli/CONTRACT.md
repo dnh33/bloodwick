@@ -132,7 +132,7 @@ If the game has `assets/page/page.js`, the usual page leaves the words and signs
 | `show({ numbers, texts, now, width, height })` | Needed. After every picture: the game's numbers, its text and boxes read into objects, milliseconds |
 | `held()` | Needed. The names of the actions that the page holds for the next step, `[]` for none |
 | `look` | Needed. `{ x, y }`: how fast the mouse turns, 1 as usual, below 0 the other way round |
-| `live({ sound, resume, locked })` | Needed. Once, before the first step: the sounds (`sound.loud(0 to 1)`), `resume()` holds the mouse again, `locked()` says whether it is held |
+| `live({ sound, resume, locked })` | Needed. Once, before the first step: the sounds (`sound.loud(0 to 1)`, also in a game without any), `resume()` holds the mouse again, `locked()` says whether it is held |
 | `paused`, `still`, `dark` | While true: the game stands still; the sounds do; nothing is drawn, because the page covers it all |
 | `wants()` | While `paused`: true asks for one step, when the page has set something |
 | `touch`, `turned()` | `touch: true` when the page has controls of its own for fingers; `turned()` gives `[across, up]`, how far they turned since the last step, in radians |
@@ -140,7 +140,7 @@ If the game has `assets/page/page.js`, the usual page leaves the words and signs
 
 Styles, letters and pictures for it lie beside it in `assets/page/`. `texts` come from the player's game, so set them with `textContent`. `orc see` and `orc play` use the page too. `orc publish --one-file` can't take it along yet and says so.
 
-On a phone the page begins on the low level, and a file that also lies in `assets/light/` under the same name comes from there: a lighter model or picture.
+On a phone the page begins on the low level, and a file that also lies in `assets/light/` under the same name comes from there: a lighter model, picture, sound or font.
 
 ## A game's folder
 

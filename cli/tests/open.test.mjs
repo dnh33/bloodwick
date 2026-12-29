@@ -230,8 +230,8 @@ test('letters of the game\'s own are there with its first words, and without the
 });
 
 test('a page of the game\'s own shows the words, holds actions, pauses, and can\'t go into one file', async () => {
-  const mine = 'export default async ({ phone }) => (window.mine = { look: { x: 1, y: 1 }, holds: [], phone, live(has) { this.has = Object.keys(has); }, held() { return this.holds; }, show(now) { this.now = now; } });\n';
-  const g = game(({ write }) => write('assets/page/page.js', mine)), browser = await launch(), o = await start(g);
+  const mine = 'export default async ({ phone }) => (window.mine = { look: { x: 1, y: 1 }, holds: [], phone, live(has) { this.has = Object.keys(has); has.sound.loud(0.5); }, held() { return this.holds; }, show(now) { this.now = now; } });\n';
+  const g = game(({ write }) => { write('assets/page/page.js', mine); write('assets/light/colours.txt', 'light'); }), browser = await launch(), o = await start(g);
   try {
     const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
     await page.goto(o.url);
@@ -248,6 +248,15 @@ test('a page of the game\'s own shows the words, holds actions, pauses, and can\
     assert.equal(await steps(), then, 'nothing goes on while it says so');
     await page.evaluate(() => { window.mine.paused = false; });
     assert.ok(await until(async () => await steps() > then));
+    // the lighter copy of a file is for phones alone
+    for (const [touch, want] of [['0', 'assets/colours.txt'], ['1', 'assets/light/colours.txt']]) {
+      const other = await browser.newPage({ viewport: { width: 640, height: 360 } }), asked = [];
+      other.on('request', (r) => { if (r.url().endsWith('colours.txt')) asked.push(new URL(r.url()).pathname.slice(1)); });
+      await other.goto(`${o.url}${o.url.includes('?') ? '&' : '?'}touch=${touch}`);
+      assert.ok(await until(() => other.evaluate(() => window.mine?.now)));
+      assert.deepEqual([asked, await other.evaluate(() => window.mine.phone)], [[want], touch === '1']);
+      await other.close();
+    }
     const one = await g.orc('publish', '--one-file', '--json');
     assert.ok(one.code !== 0 && JSON.stringify(one.json).includes('assets/page/page.js'), JSON.stringify(one.json));
   } finally { await browser.close(); await o.end(); g.end(); }
