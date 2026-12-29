@@ -2561,6 +2561,8 @@ struct Point {
 
 // True in the copy of this shader that lights the thin ribbons. There `sky_seen` holds how much they cover, not the sky.
 const THIN = false;
+// And another for what has a clear layer, so that nothing else pays for its second mirror (prepare_coat in plain.blood).
+const COATED = false;
 
 // Numbers of `kit.Stuff` that light goes into.
 const SKIN = 16u;
@@ -2946,7 +2948,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     if (touch > 0.0 && more.x >= 0.0 && open > 0.0 && along > 0.0) {
       open = min(open, mix(1.0, touching(place, even.xyz, to_lamp, far, fract(turn * 0.15915494 + f32(i) * 0.618034)), touch * more.z));
     }
-    if (m.coat.x > 0.0) { clear += mirrored(m.even, view, to_lamp, m.coat.y, vec3f(0.04), (light.w + more.y) / max(far, 0.02)) * come * open; }
+    if (COATED && m.coat.x > 0.0) { clear += mirrored(m.even, view, to_lamp, m.coat.y, vec3f(0.04), (light.w + more.y) / max(far, 0.02)) * come * open; }
     if (open <= 0.0 && deep > 0.06) { continue; }
     if (by_itself) {
       sum += one_light(s, m, view, to_lamp, come, open, deep, more.z, (light.w + more.y) / max(far, 0.02), smoothstep(0.0, even.w, along));
@@ -2967,7 +2969,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   if (touch > 0.0 && sun_there && shade > 0.0 && dot(even.xyz, sun.to_sun.xyz) > 0.0) {
     shade = min(shade, mix(1.0, touching(place, even.xyz, sun.to_sun.xyz, 1000.0, turn * 0.15915494), touch));
   }
-  if (m.coat.x > 0.0 && sun_there) { clear += mirrored(m.even, view, sun.to_sun.xyz, m.coat.y, vec3f(0.04), 0.009) * sun.sun_light.rgb * shade; }
+  if (COATED && m.coat.x > 0.0 && sun_there) { clear += mirrored(m.even, view, sun.to_sun.xyz, m.coat.y, vec3f(0.04), 0.009) * sun.sun_light.rgb * shade; }
   if (!by_itself) {
     sum += direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade);
     if (frame.finer.y > 0.5) { sum += direct_light(bare, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) * (m.whole - 1.0); }
@@ -2978,7 +2980,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   if (!m.unshaded) { stays = unseen_shadow(place, even.xyz, turn, looks); }
   let indoors = frame.room_low.w > 0.5;
   if (indoors) { sum += from_room(s, m, view, place); } else { sum += from_everywhere(s, m, view, place); }
-  if (m.coat.x > 0.0) {
+  if (COATED && m.coat.x > 0.0) {
     // the layer is a surface of its own without paint, as even as the thing is without its relief
     var layer = s;
     layer.albedo = vec3f(0.0);

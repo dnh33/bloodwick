@@ -1281,6 +1281,24 @@ test "a picture without a polished floor has none of it, nor one whose floor nob
     }
     assert p.wrong.is_empty()
 }
+fn coats(all: [Command]) -> u64 { [w[0] for w in of(all, 13) if w[0] == PIPELINES + COAT_LIGHT].len() }
+test "the clear layer has a shader of its own, which only what has such a layer uses" {
+    assert thing_text().contains("const COATED = false;") && coated_text().contains("const COATED = true;")
+    let p = ready([])
+    let bare = painted(mut p, a_picture(), 640, 360)
+    assert coats(bare) == 0 && [w[0] for w in of(bare, OP_SHADER) if w[0] == SHADERS + COAT_LIGHT].is_empty()
+    let q = a_picture()
+    q.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.0, 1.0, 0.0), coat: 1.0 })
+    let first = painted(mut p, q, 640, 360)
+    assert coats(first) == 1
+    // everything is still drawn once in the light, and the cylinder after the rest
+    let (n, m) = (of(bare, OP_DRAW_INDEXED).len(), of(first, OP_DRAW_INDEXED).len())
+    assert m > n && of(first, OP_DRAW_INDEXED)[m - 1][1] == 1
+    // made once only, and not used any more when the layer is gone
+    for c in painted(mut p, q, 640, 360) { assert c.code == OP_WRITE_BUFFER || c.code >= OP_PASS }
+    assert coats(painted(mut p, a_picture(), 640, 360)) == 0
+    assert p.wrong.is_empty()
+}
 test "only the shader for a polished floor throws points away" {
     assert !thing_text().contains("discard;")
     for text in [above_the_floor(thing_text()), above_the_floor(figure_text())] {

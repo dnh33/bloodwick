@@ -78,6 +78,8 @@ priv const THIN_LIGHT: u32 = 16
 priv const FIRE: u32 = 17
 /// The glow's way back up for a film (grow.wgsl).
 priv const GROW_LESS: u32 = 18
+/// Things with a clear layer, made when the first of them comes (`coat`).
+priv const COAT_LIGHT: u32 = 19
 
 // --- What the indoor painter adds. Numbers 120 to 420 are its own.
 priv const POSES: u32 = 121
@@ -212,6 +214,7 @@ struct Painter {
     thin: Vec<bool>
     /// Whether what draws those is made yet, and how the corners and places of things are laid out for it.
     thin_ready: bool = false
+    coat_ready: bool = false
     fire_ready: bool = false
     /// Whether the picture before had some in it.
     hairy: bool = false
@@ -517,6 +520,16 @@ priv fn Painter.prepare_thin(mut p: Painter) {
     // only what stands in the depth is lit, and nothing is thrown away in the shader, so a card needn't work out what lies behind
     p.out.pipeline(PIPELINES + THIN_LIGHT, render.Pipeline { shader: SHADERS + THIN_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0, blend: 1 })
 }
+/// What lights things with a clear layer: the shader of all things, with it. A shader of its own, for its second mirror makes the one for
+/// all things slower even where nothing has such a layer.
+priv fn Painter.prepare_coat(mut p: Painter) {
+    if p.coat_ready { return }
+    p.coat_ready = true
+    p.out.shader(SHADERS + COAT_LIGHT, coated_text())
+    let before = p.seen.is_some()
+    p.out.pipeline(PIPELINES + COAT_LIGHT, render.Pipeline { shader: SHADERS + COAT_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
+}
+fn coated_text() -> str { thing_text().replace("const COATED = false;", "const COATED = true;") }
 /// What draws flames. A game without any never compiles it.
 priv fn Painter.prepare_fire(mut p: Painter) {
     if p.fire_ready { return }
@@ -1067,6 +1080,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let (olds, bends_at_all): (Vec<[f32; 8]>, bool) = ([], false)
     for m in 0..sorted.len() {
         let (count, casting, unseen) = (0u32, 0u32, 0u32)
+        let coated = false
         let now: Vec<[f32; 12]> = []
         let bends: Vec<[f32; 8]> = []
         // those that throw a shadow first, so that they are one draw as well
@@ -1109,7 +1123,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                     if !t.unseen { for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) } }
                     now.push(rows)
                     bends.push(b)
-                    if t.unseen { unseen += 1 } else { count += 1 }
+                    if t.unseen { unseen += 1 } else { count += 1 ; if t.coat > 0.0 { coated = true } }
                 } else {
                     p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
                 }
@@ -1119,8 +1133,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.were[m] = now
         p.bends_were[m] = bends
         if count + unseen > 0 {
-            let d = Draw { mesh: m.to_u32(), count, casting, first, unseen }
-            if p.glassy[m] { panes.push(d) } else { draws.push(d) }
+            let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, coated }
+            if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if coated { p.prepare_coat() } }
         }
         first += count + unseen
     }
@@ -1296,7 +1310,11 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(3, if darkens { SEEN_GROUPS + turn } else if below.is_some() { BARE_GROUPS + turn } else { OPEN_GROUPS + turn })
         p.out.vertices(1, THINGS, 0)
     }
-    for d in draws { if !p.thin[d.mesh.to_u64()] { p.draw_seen(d, d.count, balls, eye, true) } }
+    for d in draws { if !p.thin[d.mesh.to_u64()] && !d.coated { p.draw_seen(d, d.count, balls, eye, true) } }
+    if draws.find_index({ d => d.coated }) is .Some(_) {
+        p.out.use_pipeline(PIPELINES + COAT_LIGHT)
+        for d in draws { if !p.thin[d.mesh.to_u64()] && d.coated { p.draw_seen(d, d.count, balls, eye, true) } }
+    }
     others.light(mut p)
     // only where nothing else is
     p.out.use_pipeline(PIPELINES + SKY)
@@ -1647,7 +1665,8 @@ priv fn Painter.shadows_of(mut p: Painter, lamps: [f32], flames: [f32], c: kit.C
     (more, cubes, sides)
 }
 @derive(Copy)
-priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32 }
+/// `coated`: one of them at least has a clear layer.
+priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32, coated: bool }
 /// The first so many of a shape, but only those that somebody sees. With their pictures if `surface`.
 priv fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], look: Look, surface: bool) {
     if p.patches[d.mesh.to_u64()].len() > 1 { p.draw_patches(d, count, balls, look, surface) ; return }
