@@ -1,17 +1,24 @@
-# The label "review again" on a pull request asks for one more look: this starts the review of its newest commit again, without the tests, and
-# takes the label off. It is a workflow of its own because a label must never put a new, empty "All tests" over a red one.
+# The label "review again" on a pull request, or these words in an answer under a finding, ask for one more look: this starts the review of
+# its newest commit again, without the tests, and takes the label off. It is a workflow of its own because neither may ever put a new, empty
+# "All tests" over a red one.
 name: Look again
 
 on:
   pull_request:
     types: [labeled]
+  pull_request_review_comment:
+    types: [created]
 
 permissions: {}
 
 jobs:
   ask:
     name: Ask for another look
-    if: github.event.label.name == 'review again' && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.label.name == 'review again' ||
+       (contains(github.event.comment.body, 'review again') && github.event.comment.user.type == 'User' &&
+        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -25,7 +32,7 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
         run: |
           at="repos/$GITHUB_REPOSITORY"
-          gh api -X DELETE "$at/issues/$NUMBER/labels/review%20again" --silent
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then gh api -X DELETE "$at/issues/$NUMBER/labels/review%20again" --silent; fi
           run=$(gh api "$at/actions/workflows/checks.yml/runs?event=pull_request&head_sha=$HEAD&per_page=1" --jq '.workflow_runs[0].id // empty')
           if [ -z "$run" ]; then echo '::error::There is no run of the checks for this commit. Push something, or open the pull request again.'; exit 1; fi
           read -r job state result < <(gh api "$at/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name == "Review, reading") | "\(.id) \(.status) \(.conclusion)"') || true
