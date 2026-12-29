@@ -13,7 +13,7 @@ priv const SIGNED_SHADER: u32 = 656
 priv const SIGNED_PIPELINE: u32 = 657
 
 priv const SIGN_BYTES: u32 = 80
-/// More than this many quads in one picture are left out, the last ones first.
+/// More than this many quads in one picture are too many: the painter says so, and the game stops.
 priv const MOST_SIGN_QUADS: u32 = 16000
 /// Monospaced cell aspect (width / height) and line spacing.
 priv const SIGN_ADVANCE: f32 = 0.62
@@ -143,8 +143,8 @@ priv fn sign_quads_checked(mut b: std.bytes.Bytes, s: kit.Sign, eye: kit.Vec3, l
     (count, false)
 }
 
-/// Uploads the picture's signs to the card, creating the atlas and pipeline on first use. Returns how many quads to draw.
-fn Painter.build_signs(mut p: Painter, picture: kit.Picture) -> u32 {
+/// Uploads the signs that are in view to the card, creating the atlas and pipeline on first use. Returns how many quads to draw.
+fn Painter.build_signs(mut p: Painter, picture: kit.Picture, eye: Look) -> u32 {
     if picture.signs.is_empty() { return 0 }
     let b = std.bytes.Bytes.new()
     let quads: u32 = 0
@@ -158,6 +158,7 @@ fn Painter.build_signs(mut p: Painter, picture: kit.Picture) -> u32 {
             p.says("Sign number $i of the picture has a place, turn, size or glow that is infinite or none at all (NaN). Something was divided by 0.")
             continue
         }
+        if !eye.sees_sign(s, round_of(s), c.at) { continue }
         let (written, overflowed) = sign_quads_checked(mut b, s, picture.camera.at, MOST_SIGN_QUADS - quads)
         quads += written
         if overflowed {
@@ -176,18 +177,24 @@ fn Painter.build_signs(mut p: Painter, picture: kit.Picture) -> u32 {
     quads
 }
 
+/// How far a sign goes round its middle at most.
+fn round_of(s: kit.Sign) -> f32 {
+    let lines = sign_lines(s.text)
+    let most: u64 = 0
+    for l in lines { most = std.num.max(most, l.len()) }
+    // letters of a size of their own may run past the panel
+    let (wide, high) = (s.wide.max(most.to_f32() * s.size * SIGN_ADVANCE), s.high.max(lines.len().to_f32() * s.size * SIGN_LEAD))
+    std.f32.sqrt(wide * wide + high * high) * 0.5
+}
+fn Look.sees_sign(l: Look, s: kit.Sign, round: f32, eye: kit.Vec3) -> bool { l.sees_box(Box3 { at: s.at.minus(eye), half: kit.vec3(round, round, round) }) }
+
 /// Where writing is that the sun may light, for the choice of its shadow maps: the middle and how far it goes round it.
 fn inks(picture: kit.Picture, eye: Look) -> Vec<(kit.Vec3, f32)> {
     let out: Vec<(kit.Vec3, f32)> = []
     for s in picture.signs {
         if !(s.lit && s.at.is_finite() && s.wide.is_finite() && s.high.is_finite() && s.size.is_finite()) { continue }
-        let lines = sign_lines(s.text)
-        let most: u64 = 0
-        for l in lines { most = std.num.max(most, l.len()) }
-        // letters of a size of their own may run past the panel
-        let (wide, high) = (s.wide.max(most.to_f32() * s.size * SIGN_ADVANCE), s.high.max(lines.len().to_f32() * s.size * SIGN_LEAD))
-        let round = std.f32.sqrt(wide * wide + high * high) * 0.5
-        if eye.sees_box(Box3 { at: s.at.minus(picture.camera.at), half: kit.vec3(round, round, round) }) { out.push((s.at, round)) }
+        let round = round_of(s)
+        if eye.sees_sign(s, round, picture.camera.at) { out.push((s.at, round)) }
     }
     out
 }

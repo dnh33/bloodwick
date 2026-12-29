@@ -317,11 +317,16 @@ priv fn Voices.step(mut v: Voices, more: f32, pace: f32, first: f32) {
 
 // --- for whoever paints it ---
 
+@derive(Eq)
 pub struct SeenClip { pub clip: str, pub at: f64, pub share: f32, pub once: bool }
+@derive(Eq)
 pub struct SeenLimb { pub joint: str, pub clips: Vec<SeenClip>, pub shows: f32 }
+@derive(Eq)
 pub struct SeenLook { pub joint: str, pub to: Vec3, pub much: f32 }
+@derive(Eq)
 pub struct SeenShape { pub shape: str, pub much: f32 }
 /// What an actor does at one moment between two steps.
+@derive(Eq)
 pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub shapes: Vec<SeenShape>, pub fade: f32 }
 /// All the names it was asked for so far: `figure.Body.lacks_names` and `lacks_shape` tell of the first that the file doesn't have.
 pub fn Actor.clip_names(a: Actor) -> [str] from { a } { a.clips.view_of() }

@@ -1283,7 +1283,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let aims: Vec<Beam> = []
     let all_lights = lights_in(picture, p.shines, others.lights())
     let lamps = lamps_from(all_lights, picture, e.lamps, mut flames, mut casts, mut aims)
-    p.lit = Lit { all: all_lights.len(), used: lamps.len() / 8, room: e.lamps, casting: all_lights.count { l => l.casts > 0.0 }, cast: [c for c in casts if c > 0.0].len() }
+    p.lit = Lit { all: all_lights.len(), used: lamps.len() / 8, room: e.lamps, casting: all_lights.count { l => l.casts > 0.0 }, cast: std.num.min([c for c in casts if c > 0.0].len(), SMALL_SLOTS[p.level.to_u64()]) }
     let through = film && (picture.film.open > 0.0 || picture.film.shutter > 0.0) && e.film
     let lit = false
     for i in 0..flames.len() { if flames[i] > 0.0 && casts[i] <= 0.0 { lit = true } }
@@ -1458,7 +1458,6 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
 
     let (smoke, sparks, fires) = p.sprites(picture)
     if fires > 0 { p.prepare_fire() }
-    let sign_quads = p.build_signs(picture)
     others.send(mut p)
 
     // where the sun doesn't come
@@ -1468,6 +1467,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
     let edge = (c.lens * 0.5).tan()
     let eye = Look { at: kit.Vec3 {}, ahead: c.ahead, up: c.up, right: c.right(), wide: edge * aspect * 1.02, high: edge * 1.02, reach: 1.0e6 }
+    let sign_quads = p.build_signs(picture, eye)
     // the sides of the room's mirror that this picture draws: all of them at first, then side by side
     let mirrors: Vec<(u32, Look)> = []
     if picture.room is .Some(room) {

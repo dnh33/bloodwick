@@ -25,6 +25,7 @@ export const kindOf = ({ h, colour }) => {
 /** Shows them in `place`. Nothing changes on the page while the words stay the same. */
 export class Words {
   constructor(place) { this.place = place; this.shown = ''; }
+  clear() { this.place.replaceChildren(); this.shown = ''; }
   show(text, width, height) {
     const key = `${width} ${height} ${text}`;
     if (key === this.shown) return;
