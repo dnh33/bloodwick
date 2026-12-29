@@ -36,11 +36,17 @@ fn Painter.covering_came(mut p: Painter, file: str, bytes: [u8], asker: u64) {
 }
 /// Which lies on it, one more than its number; 0 for none, or for one that there isn't.
 fn covering_of(t: kit.Thing, many: u64) -> u32 { if t.covering is .Some(n) { if n.to_u64() < many { return n + 1 } } ; 0 }
-/// Those that lie on these things, each once and in the order of their numbers.
-fn coverings_on(things: [kit.Thing], these: [u64], many: u64) -> Vec<u32> {
-    if many == 0 { return [0] }
-    let out: Vec<u32> = []
-    for k in 0..many.to_u32() + 1 { if these.find_index({ i => covering_of(things[i], many) == k }) is .Some(_) { out.push(k) } }
+/// These things in the order in which they are drawn, gone through once: four rows for each covering, from none (0) on. First those that throw
+/// a shadow, so that they are one draw as well, then the others, and last what nobody sees, so that no other draw reaches it: what stands
+/// before the flames of `shades`, then what the sun meets.
+fn in_rows(things: [kit.Thing], these: [u64], many: u64) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    for _ in 0..4 * (many + 1) { out.push([]) }
+    for i in these {
+        let t = things[i]
+        let kind: u64 = if t.unseen { if t.stops_sun { 3 } else { 2 } } else if t.casts { 0 } else { 1 }
+        out[4 * covering_of(t, many).to_u64() + kind].push(i)
+    }
     out
 }
 /// The same shader for things that such pictures lie on. All others run through it as they are, but it has more to do, so it is only used where

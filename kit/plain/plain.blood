@@ -1355,16 +1355,16 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         let bends: Vec<[f32; 8]> = []
         // what other pictures lie on is a draw of its own. What has pictures itself, glass and ribbons keep theirs
         let bare = p.sets_of[m].is_none() && !p.glassy[m] && !p.thin[m]
-        for cover in coverings_on(picture.things, sorted[m], if bare { p.coverings.len() } else { 0 }) {
+        let many = if bare { p.coverings.len() } else { 0 }
+        let rows_of = in_rows(picture.things, sorted[m], many)
+        for cover in 0..many.to_u32() + 1 {
+            let from = 4 * cover.to_u64()
+            if many > 0 && rows_of[from].is_empty() && rows_of[from + 1].is_empty() && rows_of[from + 2].is_empty() && rows_of[from + 3].is_empty() { continue }
             let (count, casting, unseen, hidden) = (0u32, 0u32, 0u32, 0u32)
             let (coated, owned, frosted) = (false, cover > 0, false)
-            // those that throw a shadow first, so that they are one draw as well
-            // and what nobody sees last, so that no other draw reaches it: first what stands before the flames of `shades`, then what the sun meets
             for kind in 0..4u32 {
-                for i in sorted[m] {
+                for i in rows_of[from + kind.to_u64()] {
                     let t = picture.things[i]
-                    if kind != if t.unseen { if t.stops_sun { 3 } else { 2 } } else if t.casts { 0 } else { 1 } { continue }
-                    if (if bare { covering_of(t, p.coverings.len()) } else { 0 }) != cover { continue }
                     // a liquid is the first of its two poses, and was the second
                     let pool: Option<u64> = if t.shape is .Liquid(k) { .Some(p.skins[k.to_u64()]) } else { .None }
                     if pool.is_some() { t.bends = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
