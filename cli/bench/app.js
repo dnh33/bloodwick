@@ -298,7 +298,7 @@ const ideas = () => { const box = el('div', { className: 'ideas' }); for (const 
   if (!old?.log?.length || nothing) line('claude', old?.script ? `Here is your ${old.name.toLowerCase()} again. Go on, or say what we make next.` : own.hello);
   if (!old?.script) ideas();
   try {
-    const first = old?.script ?? await start(); busy('Loading Python'); s.busy = {}; let r; try { await pyReady; busy('Building the model'); r = await make(first); } finally { s.busy = null; }
+    const first = old?.script || await start(); busy('Loading Python'); s.busy = {}; let r; try { await pyReady; busy('Building the model'); r = await make(first); } finally { s.busy = null; }
     if (r.wrong && old?.script) { r = await make(await start()); old = null; } if (r.wrong) throw Error(r.wrong.text); if (s.queue.length || s.fresh) { /* somebody was quicker */ }
     if (old?.script) { s.id = old.id; s.name = old.name; s.talk = old.talk ?? []; s.trace = old.trace ?? []; s.forGame = !!old.forGame; s.bank = !!old.bank; s.card = old.card ?? null; s.wish = old.wish ?? null; s.script = first; s.fresh = !!old.fresh; if (!s.busy) s.queue.unshift(...(old.queue ?? [])); } else s.script = r.code ?? await start();
     put(r.model); s.touched = false; keep('', ''); s.touched = !!s.id; busy(null); const doc = db && s.id && await db.doc(`models/${s.id}`).get().catch(() => null); if (doc?.exists && doc.data().script === s.script) await refilm({ id: s.id, ...doc.data() });
