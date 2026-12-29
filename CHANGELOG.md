@@ -20,12 +20,14 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Look` has a new value, `Fire`. Only a `match` on a `Look` that names them all needs an arm for it.
 - `kit.Shape` has a new value, `Liquid`. Only a `match` on a `Shape` that names them all needs an arm for it.
 - `kit.Picture` has a new field, `shades`. Only a game that writes `kit.Picture { .. }` out itself has to add `shades: []`.
+- `kit.Picture` has a new field, `tells`, and `kit.Thing` has `own`. Only a game that writes `kit.Picture { .. }` out itself has to add `tells: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]`.
 - The page now uses the P key: it shows and hides how fast the game runs. A game that asks for `KeyP` gets both, so give its action another key.
 - A page gave every visitor the seed 1. Now each visit gets a seed of its own, so `start` is told another `seed` each time. `?seed=`, `orc see`, `orc play` and written plays are as before. A game that wants the same start for everyone uses a fixed number there instead of `seed`, in `fn start`.
 - A page without `?level=` drew on `medium`. Now it draws on `high`, with more lamps and finer surfaces and more work for the graphics card, and `start` is told level 2, not 1. `?level=medium` gives what it was; the size of the light still follows the speed.
 
 ### New
 
+- A surface of the game's own, in WGSL: `fn surface() -> str` beside `meshes`, and `own: .Some(0)` on the things that have it. It knows the place in the world, the way to the eye and the sun, the size of a pixel and eight numbers from the game (`p.tells`), and changes colour, roughness, metal, relief, glow and soft light (`kit/README.md`, "A surface of your own"; `docs/examples/own-surface.blood`). Games without it have the same shaders as before.
 - Many lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Up to two on low, eight on medium and twelve on high, as far as the picture's places for lamps go. Without it a lamp lights as before, and costs what it did.
 - A figure on a polished floor no longer stops the game ("it stands inside a pass").
 - Light in the air (`p.air`) can show further off than 9 m: `reach: 32.0` for the shafts of a long nave. Nothing changes without it.
