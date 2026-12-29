@@ -15,6 +15,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A page without `?level=` made surfaces and lamps cheaper or richer to keep its speed, and worked the light out at up to 1.5 times the screen's size. Now they stay as the level has them and only the size of the light follows the speed: it begins at 0.77 of the screen's size and never goes above it. With `?level=` and in the tools the light has the screen's size (was up to 1.5 times). Nothing to change in `game/`.
 - `kit.Picture` has a new field, `bones`. Only a game that writes `kit.Picture { .. }` out itself, not with `kit.Picture.new()`, has to add `bones: []`.
 - A word that begins with `skin`, `wax` or `hair` in the name of a model's material, with pictures or without, now means that: light goes into it, or runs along its strands, where it was drawn like anything else. To keep the old look, rename the material. `kit.Stuff` has four new values, `Skin`, `Wax`, `Hair` and `Eye` (by the word `eyeball`; drawn like plain paint so far): a `match` on a `Stuff` needs arms for them.
+- `kit.Picture` has a new field, `shades`. Only a game that writes `kit.Picture { .. }` out itself has to add `shades: []`.
 - The page now uses the P key: it shows and hides how fast the game runs. A game that asks for `KeyP` gets both, so give its action another key.
 - A page gave every visitor the seed 1. Now each visit gets a seed of its own, so `start` is told another `seed` each time. `?seed=`, `orc see`, `orc play` and written plays are as before. A game that wants the same start for everyone uses a fixed number there instead of `seed`, in `fn start`.
 - A page without `?level=` drew on `medium`. Now it draws on `high`, with more lamps and finer surfaces and more work for the graphics card, and `start` is told level 2, not 1. `?level=medium` gives what it was; the size of the light still follows the speed.
@@ -58,6 +59,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `behind` in `kit.How` says how much stands between a sound and the ears, and `.close("breath")` lets one be heard past the room.
 - A sound with a place is a little duller when it lies behind one's back.
 - `.cut("step1", "steps.wav", 0.5, 0.35)` plays one of many short sounds in one file, which is fetched and unpacked once.
+- The shadow of somebody who isn't seen: a `kit.Thing` with `unseen: true` is never drawn and throws no other shadow, and `p.shades.push(kit.Shade { from, at, radius, deep })` throws its shadow on what lies behind it. For the player's own body in a first-person game, or a shadow that goes its own way. It costs one shadow picture on every level, two at most count, and a picture without any is as before.
 
 ### Mended
 

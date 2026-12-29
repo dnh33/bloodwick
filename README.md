@@ -94,6 +94,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 |---|---|
 | `p.flame` | Lamps that throw shadows, three at once on high and four at most |
 | `p.closeup` | Fine shadows on one place, such as a face or a hand |
+| `unseen`, `p.shades` | The shadow of somebody who isn't seen, such as the player's own body, on every level |
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
 
