@@ -13,10 +13,11 @@ import path from 'node:path';
 
 const root = path.join(import.meta.dirname, '..'), node = process.execPath, orc = path.join(root, 'cli/orc.mjs');
 const MACHINES = 3;                            // how many share orc's short tests
-const LONG = ['make', 'model'];                // these take a computer each
+// These take a computer each, or two: then the first runs the tests whose names match, and the second all the others.
+const LONG = { make: null, model: 'bones|clip|from anywhere' };
 const OLD = 'deb49f5';                         // version 0.1.0: a hash is in every clone, a tag isn't
 const all = fs.readdirSync(path.join(root, 'cli/tests')).filter((f) => f.endsWith('.test.mjs')).map((f) => f.slice(0, -9)).sort();
-const own = (name) => ({ name: `orc: ${name}`, run: [node, '--test', `cli/tests/${name}.test.mjs`] });
+const own = (name, ...how) => ({ name: `orc: ${name}`, run: [node, '--test', ...how, `cli/tests/${name}.test.mjs`] });
 const tool = (name, ...run) => ({ name, run: [node, ...run] });
 
 /** A small game made new, checked and drawn. Its steps need each other, so they are one test. */
@@ -44,8 +45,11 @@ const parts = {
   space: { side: 1, tests: [starter('space')] },
   arena: { side: 1, tests: [starter('arena')] },
 };
-for (const name of LONG) parts[name] = { side: 1, tests: [own(name)] };
-const short = all.filter((n) => !LONG.includes(n));
+for (const [name, half] of Object.entries(LONG)) {
+  if (!half) parts[name] = { side: 1, tests: [own(name)] };
+  else ['name', 'skip'].forEach((which, i) => { parts[`${name}-${i + 1}`] = { side: 1, tests: [own(name, `--test-${which}-pattern=${half}`)] }; });
+}
+const short = all.filter((n) => !Object.hasOwn(LONG, n));
 for (let i = 0; i < MACHINES; i++) parts[`orc-${i + 1}`] = { side: 2, tests: short.filter((_, n) => n % MACHINES === i).map(own) };
 
 const args = process.argv.slice(2), at = args.indexOf('--out');
