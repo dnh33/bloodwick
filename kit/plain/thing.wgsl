@@ -17,6 +17,8 @@
 @group(3) @binding(5) var lamp_sampler: sampler_comparison;
 @group(3) @binding(6) var light_before: texture_2d<f32>;
 @group(3) @binding(7) var depth_seen: texture_depth_2d;
+// what a polished floor mirrors, blurred more in each smaller size; its alpha says how high above the floor that is (fs)
+@group(3) @binding(11) var polished: texture_2d<f32>;
 
 // A file says at most 1 for a light; this is what it means.
 const MADE_TO_SHINE = 4.0;
@@ -113,15 +115,51 @@ fn worn(p: Point, n: vec3f) -> vec3f {
   return normalize(mix(n, turned / size, clamp(1.6 - length(p.place) * 0.02, 0.0, 1.0)));
 }
 
+// Where in the picture one looks that way, from the eye that the floor mirrors.
+fn seen_that_way(r: vec3f) -> vec2f {
+  let way = vec3f(r.x, -r.y, r.z);
+  let ahead = max(dot(way, frame.ahead.xyz), 0.05);
+  return vec2f(dot(way, frame.right.xyz) / dot(frame.right.xyz, frame.right.xyz), -dot(way, frame.up.xyz) / dot(frame.up.xyz, frame.up.xyz)) * 0.5 / ahead;
+}
+// What a polished floor mirrors here, and how much that counts. It is a picture of its own: what stands above the floor, drawn from
+// below it, so that the point of the picture where the floor is shows what is mirrored there.
+fn from_floor(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec4f {
+  if (frame.room_high.w < 1.5 || m.even.y < 0.98 || abs(place.y - frame.horizon.w) > 0.02) { return vec4f(0.0); }
+  let much = frame.eye.w * (1.0 - smoothstep(0.45, 0.70, s.roughness));
+  if (much <= 0.0) { return vec4f(0.0); }
+  let at = m.at * frame.size.zw;
+  // what stands far above the floor is bent away more by its relief, and blurred more. At a flat angle a rough floor draws it out upwards
+  let bent_ = clamp(seen_that_way(reflect(-view, s.normal)) - seen_that_way(reflect(-view, m.even)), vec2f(-0.25), vec2f(0.25));
+  let wide = s.roughness * s.roughness * vec2f(max(dot(m.even, view), 0.2) / length(frame.right.xyz), 1.0 / length(frame.up.xyz));
+  let high = textureSampleLevel(polished, soft_, at, 0.0).a;
+  let turn = grain_at(m.at + 29.0) * 6.2831853;
+  let dots = vec2f(textureDimensions(polished));
+  var sum = vec3f(0.0);
+  for (var i = 0; i < 6; i++) {
+    let k = (f32(i) + 0.5) / 6.0;
+    let a = turn + f32(i) * 2.3999632;
+    let off = vec2f(cos(a), sin(a)) * sqrt(k) * 1.2 * wide;
+    // twice: how far it goes by how high that is which stands there, so that nothing sharp beside something blurred tears an edge into it
+    let there = textureSampleLevel(polished, soft_, at + (bent_ + off) * high, 0.0).a;
+    let far = max(min(there, 1.0), high * 0.5);
+    let size = wide * far * dots;
+    let level = max(log2(max(sqrt(size.x * size.y) * 0.8, 0.001)), 0.0);
+    sum += min(textureSampleLevel(polished, soft_, at + (bent_ + off) * far, level).rgb, vec3f(30.0));
+  }
+  return vec4f(sum / 6.0, much);
+}
+
 // Light from everywhere. Package sun gives it for the plain sky; here it takes the sky's own colour more, so that shade is
 // cool beside warm sunlight, and what is smooth mirrors all that is really there (around.wgsl).
-fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
+fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   let bright = dot(frame.sky.rgb, vec3f(0.3, 0.5, 0.2));
   let cool = min(mix(vec3f(1.0), frame.sky.rgb / max(bright, 0.004), 0.62), vec3f(1.9));
   let r = reflect(-view, s.normal);
   var q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
   if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
-  let there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb;
+  var there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb;
+  let stands = from_floor(s, m, view, place);
+  there = mix(there, stands.rgb, stands.a);
   let known = select(sun.ambient_down.rgb, sky_color(r), r.y > 0.0);
   let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
   let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
@@ -231,14 +269,16 @@ fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   let under = dot(r, m.even);
   if (under < 0.02) { r = normalize(r + m.even * (0.02 - under)); }
   var there = room_light(place, r, s.roughness);
-  if (!own && frame.work.w > 0.5 && s.roughness < 0.62) {
+  let stands = from_floor(s, m, view, place);
+  if (stands.a > 0.0) { there = mix(there, stands.rgb, stands.a); }
+  else if (!own && frame.work.w > 0.5 && s.roughness < 0.62) {
     let a = grain_at(m.at + 17.0) * 6.2831853;
     let k = grain_at(m.at.yx + 41.0);
     let t = normalize(cross(r, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(r.y) > 0.9)));
     let spread = s.roughness * s.roughness * sqrt(k / (1.02 - k)) * 0.6;
     let way = normalize(r + (t * cos(a) + cross(r, t) * sin(a)) * min(spread, 0.8));
     let hit = traced(place + m.even * 0.004, way, 4.0, i32(frame.work.w), grain_at(m.at + 5.0));
-    there = mix(there, hit.rgb, hit.a * smoothstep(0.62, 0.42, s.roughness));
+    there = mix(there, hit.rgb, hit.a * (1.0 - smoothstep(0.42, 0.62, s.roughness)));
   }
   let open = saturate(pow(nv + s.occlusion, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.occlusion);
   return s.albedo * (1.0 - s.metallic) * given * many + there * share * open;
@@ -307,7 +347,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   var stays = 1.0;
   if (!m.unshaded) { stays = unseen_shadow(place, even.xyz, turn, looks); }
   if (frame.room_low.w > 0.5) { return (sum + from_room(s, m, view, place)) * stays; }
-  return (sum + from_everywhere(s, view)) * stays;
+  return (sum + from_everywhere(s, m, view, place)) * stays;
 }
 
 @fragment fn fs(p: Point) -> @location(0) vec4f {
@@ -425,5 +465,8 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
     c += s.albedo * vec3f(1.5, 1.25, 0.35) * sun.sun_light.rgb * (shade * s.occlusion * through / PI);
   }
   // brighter than this the card has no number for
-  return vec4f(min(in_haze(c + shine_of_its_own, p.place), vec3f(20000.0)), 1.0);
+  // what a polished floor mirrors also says how much of the way to it lies above the floor: so much it is blurred
+  let up = p.place.y - frame.horizon.w;
+  let above = select(1.0, saturate(up / max(up - frame.horizon.w, 0.001)), frame.room_high.w == 1.0);
+  return vec4f(min(in_haze(c + shine_of_its_own, p.place), vec3f(20000.0)), above);
 }

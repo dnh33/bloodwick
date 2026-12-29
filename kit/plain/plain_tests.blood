@@ -1138,3 +1138,137 @@ test "a closeup keeps the flame that looks at it while two waver" {
         assert first > 0.5 && (i, way) == (i, first)
     }
 }
+fn same(a: f32, b: f32) -> bool { (a - b).abs() < 0.0001 }
+fn frame_float(all: [Command], id: u32, i: u64) -> f32 { std.f32.from_bits(of_id(all, id)[3 + i]) }
+fn on_a_floor(rich: bool) -> kit.Picture {
+    let p = if rich { a_rich_picture() } else { a_picture() }
+    p.camera = kit.camera(kit.vec3(0.0, 2.0, 8.0), kit.vec3(0.0, 1.0, 0.0), 60.0)
+    p.polish = .Some(kit.Polish { level: -1.0, much: 0.5 })
+    p.burst(1, "sparks", kit.vec3(0.0, 1.0, 0.0), 0.1, kit.Burst {})
+    p
+}
+test "a polished floor draws what is above it once more, half as large, before the light reads it" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let all = painted(mut p, on_a_floor(false), 640, 360)
+    let made = [w.clone() for w in of(all, 4) if w[0] == POLISHED]
+    assert made.len() == 1 && made[0][1] == 320 && made[0][2] == 180
+    // things and sky, the sparks, then each smaller size; and all of it before the light
+    let passes = of(all, OP_PASS)
+    let into = [w[2] for w in passes]
+    assert [x for x in into if x == POLISHED].len() == 2 + (POLISHED_SIZES - 1).to_u64()
+    let (last, light) = (0u64, 0u64)
+    for i in 0..into.len() { if into[i] == POLISHED { last = i } ; if into[i] == LIGHT && light == 0 { light = i } }
+    assert last < light
+    // its frame looks from as far below the floor as the camera is above it: up is down, and a place on the floor is where it was
+    for k in [0u64, 1, 3] {
+        assert same(frame_float(all, POLISH_FRAME, 4 + k), -frame_float(all, FRAME, 4 + k))
+        assert same(frame_float(all, POLISH_FRAME, 12 + k) - 3.0 * frame_float(all, POLISH_FRAME, 4 + k), frame_float(all, FRAME, 12 + k) - 3.0 * frame_float(all, FRAME, 4 + k))
+    }
+    assert p.wrong.is_empty()
+}
+test "sparks and smoke below a polished floor are not in its mirror" {
+    assert SPRITE_WGSL.contains("if (frame.room_high.w == 1.0) { free *= clamp((p.place.y - frame.horizon.w)")
+}
+test "liquids that can't be drawn or are gone leave nothing behind" {
+    let p = ready([])
+    let nowhere = kit.liquid(1.0, 1.0, 8, 6)
+    nowhere.wide = std.f32.NAN
+    for _ in 0..3 { let _ = painted(mut p, with_a_pool(nowhere), 64, 64) }
+    let (pools, meshes) = (p.pools.len(), p.counts.len())
+    for _ in 0..5 { let _ = painted(mut p, with_a_pool(nowhere), 64, 64) }
+    assert p.pools.len() == pools && p.counts.len() == meshes
+    // one after the other, far more than there is room for at once
+    let q = ready([])
+    for i in 0..40u32 {
+        let all = painted(mut q, with_a_pool(kit.liquid(1.0, 1.0, 128 - i % 20, 128 - i / 20)), 64, 64)
+        assert (i, poured_anywhere(all)) == (i, (128 - i % 20).to_u64() * (128 - i / 20).to_u64() * 16)
+    }
+    assert q.wrong.is_empty() && q.pools.len() == MOST_POOLS
+    // and at once only as many as there is room for: the fifth is said and not drawn
+    let full = a_picture()
+    for _ in 0..5 { full.liquid(kit.liquid(1.0, 1.0, 128, 128), kit.Thing { shape: .Plane, at: kit.vec3(0.0, 1.0, 0.0) }) }
+    let count = q.counts.len()
+    let _ = painted(mut q, full, 64, 64)
+    assert !q.wrong.is_empty() && q.pools[q.skins[3]].across == 128 && q.pools[q.skins[4]].across == 0
+    let _ = painted(mut q, full, 64, 64)
+    assert q.counts.len() <= count + 1
+}
+/// How many words of poses this picture writes for liquids.
+fn poured_anywhere(all: [Command]) -> u64 {
+    let sum: u64 = 0
+    for w in of(all, OP_WRITE_BUFFER) { if w[0] == POSES && w[1].to_u64() < LIQUID_BYTES { sum += w.len() - 3 } }
+    sum
+}
+test "a polished floor doesn't show what nobody sees" {
+    let q = on_a_floor(false)
+    q.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, -3.0), unseen: true })
+    q.shades.push(kit.Shade { from: kit.vec3(0.0, 0.0, 0.0), at: kit.vec3(0.0, 0.0, -3.0), radius: 1.0 })
+    let all = painted(mut ready([]), q, 640, 360)
+    assert [w.clone() for w in of(all, OP_PASS) if w[2] == POLISHED].len() > 0
+    // the box stands third in its row: only its own flame draws it
+    assert [d.clone() for d in of(all, OP_DRAW_INDEXED) if d[0] == 36 && d[4] <= 2 && d[1] + d[4] > 2] == [[36, 1, 0, 0, 2]]
+}
+test "a picture without a polished floor has none of it, nor one whose floor nobody can see" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let (none, above, up, broken) = (on_a_floor(false), on_a_floor(false), on_a_floor(false), on_a_floor(false))
+    none.polish = .None
+    above.polish = .Some(kit.Polish { level: 5.0 })
+    up.camera = kit.camera(kit.vec3(0.0, 2.0, 8.0), kit.vec3(0.0, 9.0, 0.0), 40.0)
+    broken.polish = .Some(kit.Polish { level: std.f32.NAN })
+    for q in [none, above, up, broken] {
+        let all = painted(mut p, q, 640, 360)
+        assert [w.clone() for w in of(all, OP_PASS) if w[2] == POLISHED].is_empty() && [w.clone() for w in of(all, 4) if w[0] == POLISHED].is_empty()
+    }
+    assert p.wrong.is_empty()
+}
+test "only the shader for a polished floor throws points away" {
+    assert !thing_text().contains("discard;")
+    assert above_the_floor(thing_text()).contains("- 0.002) { discard; }")
+}
+fn with_a_pool(l: kit.Liquid) -> kit.Picture {
+    let p = a_picture()
+    p.liquid(l, kit.Thing { shape: .Plane, at: kit.vec3(0.0, 1.0, 0.0), rough: 0.05 })
+    p
+}
+/// What this picture writes into the buffer of the poses at the first liquid's place.
+fn poured(all: [Command]) -> Vec<Vec<u32>> { [w.clone() for w in of(all, OP_WRITE_BUFFER) if w[0] == POSES && w[1].to_u64() < LIQUID_BYTES] }
+test "a liquid is a mesh of its own, and the card hears how it is and how it was" {
+    let p = ready([])
+    let l = kit.liquid(2.0, 1.0, 8, 6)
+    let first = painted(mut p, with_a_pool(l), 640, 360)
+    assert of(first, OP_DRAW_INDEXED).len() > of(painted(mut p, a_picture(), 640, 360), OP_DRAW_INDEXED).len()
+    // two poses of 48 corners, 32 bytes each
+    assert poured(first)[0].len() == 3 + 48 * 16
+    l.push(0.3, 0.1, 0.4, 1.0)
+    l.step()
+    let _ = painted(mut p, with_a_pool(l), 640, 360)
+    let was = l.clone()
+    l.step()
+    let words = poured(painted(mut p, with_a_pool(l), 640, 360))[0].clone()
+    let i: u64 = 2 * 8 + 5
+    let height: fn(Vec<u32>, u64) -> f32 = { w, k => std.f32.from_bits(w[3 + k * 8 + 1]) }
+    let (x, z) = (5.0f32 / 7.0 * 2.0 - 1.0, 2.0f32 / 5.0 - 0.5)
+    assert same(height(words, i), l.height(x, z)) && same(height(words, 48 + i), was.height(x, z)) && l.height(x, z) != was.height(x, z)
+    assert p.wrong.is_empty()
+}
+test "liquids of one size get a mesh each and keep it, and a model that bends finds room beside them" {
+    let p = ready([])
+    let two: fn() -> kit.Picture = { =>
+        let q = with_a_pool(kit.liquid(2.0, 1.0, 8, 6))
+        q.liquid(kit.liquid(1.0, 1.0, 8, 6), kit.Thing { shape: .Plane, at: kit.vec3(3.0, 1.0, 0.0) })
+        q
+    }
+    let _ = painted(mut p, two(), 640, 360)
+    assert p.pools.len() == 2 && p.skins == [0, 1] && p.pose_bytes == POSE_END + LIQUID_BYTES
+    for c in painted(mut p, two(), 640, 360) { assert c.code == OP_WRITE_BUFFER || c.code >= OP_PASS }
+    assert p.pools.len() == 2
+    // a broken one is said and not drawn, and those after it are still their own
+    let nowhere = kit.liquid(1.0, 1.0, 8, 6)
+    nowhere.wide = std.f32.NAN
+    let q = with_a_pool(nowhere)
+    q.liquid(kit.liquid(1.0, 1.0, 8, 6), kit.Thing { shape: .Plane, at: kit.vec3(3.0, 1.0, 0.0) })
+    let _ = painted(mut p, q, 640, 360)
+    assert p.skins[1] < p.pools.len() && !p.wrong.is_empty()
+}

@@ -19,7 +19,7 @@ struct Dot {
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) tail: vec4f, @location(2) light: vec4f, @location(3) look: vec4f) -> Dot {
   let corner = vec2f(select(-1.0, 1.0, i == 1u || i == 2u || i == 4u), select(-1.0, 1.0, i == 2u || i == 4u || i == 5u));
   // never thinner than a pixel: what would be thinner is that much fainter instead, so that far lines don't break into dots
-  let pixel = max(dot(at.xyz, frame.ahead.xyz), 0.01) * length(frame.up.xyz) * 2.0 * frame.size.w;
+  let pixel = max(dot(at.xyz - frame.eye.xyz, frame.ahead.xyz), 0.01) * length(frame.up.xyz) * 2.0 * frame.size.w;
   let half_size = max(at.w * 0.5, pixel * 0.9);
   let share = clamp(at.w * 0.5 / half_size, 0.0, 1.0);
   let right = normalize(frame.right.xyz);
@@ -28,7 +28,8 @@ struct Dot {
   let middle = (at.xyz + tail.xyz) * 0.5;
   // a stroke lies along its way in the world, turned about it to face the camera; so one that comes towards the camera
   // points where it goes in the picture, too
-  let look_at = middle / max(length(middle), 0.0001);
+  let to_it = middle - frame.eye.xyz;
+  let look_at = to_it / max(length(to_it), 0.0001);
   let side = cross(run, look_at);
   let far = length(side);
   let is_long = far > half_size * 0.05;
@@ -57,8 +58,10 @@ fn puffs(p: vec2f, which: u32) -> f32 {
   let off = length(vec2f(p.spot.x, along));
   // it goes softly into what stands behind it
   let there = frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(p.at.xy), 0), 0.0000001);
-  let here = dot(p.place, frame.ahead.xyz);
-  let free = clamp((there - here) / max(p.look.w * 0.5, 0.02), 0.0, 1.0) * clamp((here - frame.matrix[3].z) * 2.0, 0.0, 1.0);
+  let here = dot(p.place - frame.eye.xyz, frame.ahead.xyz);
+  var free = clamp((there - here) / max(p.look.w * 0.5, 0.02), 0.0, 1.0) * clamp((here - frame.matrix[3].z) * 2.0, 0.0, 1.0);
+  // what a polished floor mirrors is only what is above it, and a cloud goes softly into the floor from there as well
+  if (frame.room_high.w == 1.0) { free *= clamp((p.place.y - frame.horizon.w) / max(p.look.w * 0.5, 0.02), 0.0, 1.0); }
   if (free <= 0.0 || off >= 1.0) { discard; }
   if (p.look.x == 1.0) {
     let which = u32(p.look.z * 1024.0);
@@ -72,6 +75,6 @@ fn puffs(p: vec2f, which: u32) -> f32 {
     return vec4f(in_haze(p.light * day, p.place), cover * 0.85);
   }
   // a hot middle and a soft hem
-  let core = pow(1.0 - off, select(2.0, 1.4, p.look.x == 0.0));
+  let core = pow(max(1.0 - off, 0.0), select(2.0, 1.4, p.look.x == 0.0));
   return vec4f(p.light * core * p.look.y * free * (1.0 - haze_at(p.place)), 0.0);
 }

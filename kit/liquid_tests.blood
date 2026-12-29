@@ -1,0 +1,65 @@
+namespace kit
+
+fn energy(l: Liquid) -> f32 { let s: f32 = 0.0 ; for i in 0..l.heights.len() { s += l.heights[i] * l.heights[i] } ; s }
+test "a push makes a ring that runs outwards as fast as it should, the same on both sides" {
+    let l = liquid(4.0, 4.0, 81, 81)
+    l.push(0.0, 0.0, 0.1, 1.0)
+    for _ in 0..60u32 { l.step() }
+    // after a second the front of the waves is 1.4 m away: beyond it there is hardly anything yet
+    let (inside, outside) = (0.0f32, 0.0f32)
+    for i in 0..40u32 {
+        let x = i.to_f32() * 0.05
+        // all of it rises a little for what the push took down
+        let h = (l.height(x, 0.0) - l.height(2.0, 2.0)).abs()
+        if x < 1.45 { inside = inside.max(h) } else if x > 1.75 { outside = outside.max(h) }
+        assert near(l.height(x, 0.0), l.height(-x, 0.0)) && near(l.height(x, 0.0), l.height(0.0, x))
+    }
+    assert inside > 0.0005 && outside < inside * 0.1
+}
+test "it comes to rest, flat, and then says so" {
+    let l = liquid(1.0, 0.5, 24, 12)
+    assert l.is_still()
+    l.push(0.2, 0.1, 0.1, 0.5)
+    assert !l.is_still()
+    let steps: u32 = 0
+    while !l.is_still() && steps < 3000 { l.step() ; steps += 1 }
+    assert steps > 60 && steps < 3000
+    assert energy(l) == 0.0
+}
+test "no numbers make it burst" {
+    for (quick, thick, smooth, across) in [(1.4f32, 1.0f32, 0.002f32, 64u32), (20.0, 0.0, 0.0, 128), (0.0, 0.0, 5.0, 128), (20.0, 0.0, 5.0, 128), (1.0e30, 0.0, 1.0e30, 16), (std.f32.NAN, std.f32.NAN, std.f32.NAN, 16)] {
+        let l = Liquid { quick, thick, smooth, ..liquid(1.0, 1.0, across, 16) }
+        for n in 0..600u32 {
+            if n % 7 == 0 && n < 100 { l.push(0.3 - n.to_f32() * 0.01, 0.1, 0.05, 20.0) }
+            l.step()
+        }
+        for h in l.heights { assert h.is_finite() && h.abs() <= 0.2500001 }
+    }
+    let l = liquid(std.f32.NAN, -1.0, 0, 5000)
+    assert l.across == 4 && l.along == 128
+    l.push(std.f32.NAN, 0.0, 0.1, 1.0)
+    l.press(0.0, 0.0, std.f32.INFINITY, 1.0)
+    assert l.is_still()
+}
+test "what is in it holds it down, softly, and as much rises around it" {
+    let l = liquid(1.0, 1.0, 48, 48)
+    let last: f32 = 0.0
+    for _ in 0..90u32 {
+        l.press(0.0, 0.0, 0.15, 0.05)
+        l.step()
+        assert (l.height(0.0, 0.0) - last).abs() < 0.03
+        last = l.height(0.0, 0.0)
+    }
+    assert last < -0.035 && last > -0.06
+    let sum: f32 = 0.0
+    for h in l.heights { sum += h }
+    assert (sum / l.heights.len().to_f32()).abs() < 0.0001
+}
+test "between two steps it is between the two, and the same play gives the same" {
+    let (a, b) = (liquid(1.0, 1.0, 16, 16), liquid(1.0, 1.0, 16, 16))
+    for l in [0u32, 1] { let _ = l ; a.push(0.1, 0.1, 0.2, 1.0) ; b.push(0.1, 0.1, 0.2, 1.0) ; for _ in 0..9u32 { a.step() ; b.step() } }
+    assert a == b
+    let (s, t, m) = (a.seen(0.0), a.seen(1.0), a.seen(0.5))
+    assert t.heights == a.heights && s.heights == a.before
+    for i in 0..m.heights.len() { assert near(m.heights[i], (s.heights[i] + t.heights[i]) * 0.5) }
+}

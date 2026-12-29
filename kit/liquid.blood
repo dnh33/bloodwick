@@ -1,0 +1,167 @@
+/// The skin of a liquid: a pool, a full basin, a wall that gives way under a hand. It ripples where something touches it, the waves run
+/// to its edges and come back, and it comes to rest.
+///
+///     pool: kit.liquid(3.0, 2.0, 64, 44)                       // in `start`: 3 by 2 metres, so many corners
+///     g.pool.press(x, z, 0.12, 0.05)                           // in `step`, while a hand is in it
+///     g.pool.step()                                            // in every step
+///     p.liquid(g.pool, kit.Thing { shape: .Plane, at: kit.vec3(0.0, 0.4, 0.0), color: kit.rgb(0x0A1014), rough: 0.05 })      // in `draw`
+///
+/// It lies flat and `turn` stands it up. It is worked out here and not on the graphics card, so it is the same in every play and on every
+/// computer, the rules may ask how high it is, and no card's way with numbers can spoil it. Only + - * / and square roots.
+namespace kit
+
+@derive(Eq, Show)
+pub struct Liquid {
+    /// Metres along x and along z.
+    pub wide: f32
+    pub deep: f32
+    /// Corners along each, 4 to 128.
+    pub across: u32
+    pub along: u32
+    /// How fast its waves run, metres in a second: 1 to 2 for water in a basin, 0.5 for oil.
+    pub quick: f32 = 1.4
+    /// How soon they die: what is left of a wave after a second is e to the power of -this. 0.8 for water, 4 for oil.
+    pub thick: f32 = 1.0
+    /// How strongly small waves are smoothed out, square metres in a second. More for honey.
+    pub smooth: f32 = 0.002
+    /// It never goes further up or down than this, metres.
+    pub most: f32 = 0.25
+    /// Row after row, metres above its rest, as they are and as they were a step before.
+    priv heights: Vec<f32>
+    priv before: Vec<f32>
+    priv speeds: Vec<f32>
+    /// Whether nothing moves. Then a step costs nothing.
+    priv still: bool = true
+}
+
+/// One at rest.
+pub fn liquid(wide: f32, deep: f32, across: u32, along: u32) -> Liquid {
+    let (n, m) = (std.num.clamp(across, 4, 128), std.num.clamp(along, 4, 128))
+    let many = n.to_u64() * m.to_u64()
+    Liquid { wide: if wide > 0.01 && wide.is_finite() { wide } else { 0.01 }, deep: if deep > 0.01 && deep.is_finite() { deep } else { 0.01 }, across: n, along: m,
+        heights: Vec.filled(many, 0.0f32), before: Vec.filled(many, 0.0f32), speeds: Vec.filled(many, 0.0f32) }
+}
+/// How much of a touch at the middle reaches this far: 1 there, 0 from the radius on, and no edge in between.
+priv fn felt(far2: f32, radius: f32) -> f32 { let k = (1.0 - far2 / (radius * radius)).max(0.0) ; k * k }
+/// Metres between two corners, along x and along z.
+priv fn Liquid.gaps(l: Liquid) -> (f32, f32) { (l.wide / (l.across - 1).to_f32(), l.deep / (l.along - 1).to_f32()) }
+
+/// A knock at a place, metres from the middle: `hard` metres in a second, downwards. A drop is 0.5 on 0.05 m, a stone 2 on 0.15 m.
+/// What is smaller than two gaps between corners is made that large.
+pub fn Liquid.push(mut l: Liquid, x: f32, z: f32, radius: f32, hard: f32) {
+    if !(x.is_finite() && z.is_finite() && radius.is_finite() && hard.is_finite()) || hard == 0.0 { return }
+    let (gx, gz) = l.gaps()
+    let r = radius.max(gx.max(gz) * 2.0)
+    let i: u64 = 0
+    for k in 0..l.along {
+        let dz = k.to_f32() * gz - l.deep * 0.5 - z
+        for n in 0..l.across {
+            let dx = n.to_f32() * gx - l.wide * 0.5 - x
+            let much = felt(dx * dx + dz * dz, r)
+            if much > 0.0 { l.speeds[i] = (l.speeds[i] - hard * much).clamp(-20.0, 20.0) ; l.still = false }
+            i += 1
+        }
+    }
+}
+/// Something that is in it now, `down` metres deep, such as a hand or a foot: call it in each step for as long as it is there. The
+/// liquid can't be higher than that, and rises around it.
+pub fn Liquid.press(mut l: Liquid, x: f32, z: f32, radius: f32, down: f32) {
+    if !(x.is_finite() && z.is_finite() && radius.is_finite() && down.is_finite()) || down <= 0.0 { return }
+    let (gx, gz) = l.gaps()
+    let r = radius.max(gx.max(gz) * 2.0)
+    let i: u64 = 0
+    for k in 0..l.along {
+        let dz = k.to_f32() * gz - l.deep * 0.5 - z
+        for n in 0..l.across {
+            let dx = n.to_f32() * gx - l.wide * 0.5 - x
+            let floor = -down.min(l.most) * felt(dx * dx + dz * dz, r)
+            // softly, or the first touch would be a blow
+            if floor < 0.0 && l.heights[i] > floor { l.speeds[i] = l.speeds[i].min(((floor - l.heights[i]) * 45.0).max(-1.2)) ; l.still = false }
+            i += 1
+        }
+    }
+}
+/// Plays on by `kit.STEP`. Call it in every step, after what touches it.
+pub fn Liquid.step(mut l: Liquid) {
+    if l.still { return }
+    let (gx, gz) = l.gaps()
+    let (ax, az) = (1.0 / (gx * gx), 1.0 / (gz * gz))
+    let quick = if l.quick.is_finite() { l.quick.clamp(0.0, 20.0) } else { 0.0 }
+    let smooth = if l.smooth.is_finite() { l.smooth.max(0.0) } else { 0.0 }
+    let thick = if l.thick.is_finite() { l.thick.max(0.0) } else { 0.0 }
+    let most = if l.most.is_finite() { l.most.clamp(0.0, 10.0) } else { 0.0 }
+    // Its fastest ripple stays calm while (quick * t)^2 * k + 2 * smooth * t * k < 4, with k the largest number that a corner's neighbours give.
+    // So a step is cut into as many as that takes, four at most, and what is still too quick for the gaps is slowed down.
+    let k = 4.0 * (ax + az)
+    let parts: u32 = 1
+    while parts < 4 && stirs(quick, smooth, k, STEP / parts.to_f32()) > 3.0 { parts += 1 }
+    let t = STEP / parts.to_f32()
+    let much = stirs(quick, smooth, k, t)
+    let (pull, soften) = if much > 3.0 { (quick * quick * 3.0 / much, smooth * 3.0 / much) } else { (quick * quick, smooth) }
+    let left = 1.0 / (1.0 + thick * t)
+    let (n, m) = (l.across.to_u64(), l.along.to_u64())
+    l.before = l.heights.clone()
+    let speeds = l.speeds.clone()
+    let (high, fast) = (0.0f32, 0.0f32)
+    for _ in 0..parts {
+        for z in 0..m {
+            // at an edge the neighbour outside is as high as the corner itself, so waves come back
+            let (row, up, down) = (z * n, (if z > 0 { z - 1 } else { 0 }) * n, (if z + 1 < m { z + 1 } else { z }) * n)
+            for x in 0..n {
+                let (a, b) = (if x > 0 { x - 1 } else { 0 }, if x + 1 < n { x + 1 } else { x })
+                let (h, v) = (l.heights[row + x], l.speeds[row + x])
+                let bend = (l.heights[row + a] + l.heights[row + b] - 2.0 * h) * ax + (l.heights[up + x] + l.heights[down + x] - 2.0 * h) * az
+                let rub = (l.speeds[row + a] + l.speeds[row + b] - 2.0 * v) * ax + (l.speeds[up + x] + l.speeds[down + x] - 2.0 * v) * az
+                speeds[row + x] = (v + (bend * pull + rub * soften) * t) * left
+            }
+        }
+        high = 0.0
+        fast = 0.0
+        // as much goes up as goes down, and what a touch took away comes back
+        let sum: f32 = 0.0
+        for i in 0..n * m { sum += l.heights[i] + speeds[i] * t }
+        let mean = sum / (n * m).to_f32()
+        for i in 0..n * m {
+            let h = l.heights[i] + speeds[i] * t - mean
+            if h.abs() > most { h = h.clamp(-most, most) ; speeds[i] = 0.0 }
+            l.heights[i] = h
+            l.speeds[i] = speeds[i]
+            high = high.max(h.abs())
+            fast = fast.max(speeds[i].abs())
+        }
+    }
+    // a hundredth of a millimetre is nothing that anybody sees
+    if high < 0.00001 && fast < 0.0001 {
+        let many = n * m
+        l.heights = Vec.filled(many, 0.0f32)
+        l.before = Vec.filled(many, 0.0f32)
+        l.speeds = Vec.filled(many, 0.0f32)
+        l.still = true
+    }
+}
+priv fn stirs(quick: f32, smooth: f32, k: f32, t: f32) -> f32 { (quick * quick * t + 2.0 * smooth) * t * k }
+
+/// Whether nothing moves.
+pub fn Liquid.is_still(l: Liquid) -> bool { l.still }
+/// How high it is at a place, metres from the middle; outside it is as at the edge.
+pub fn Liquid.height(l: Liquid, x: f32, z: f32) -> f32 {
+    if !(x.is_finite() && z.is_finite()) { return 0.0 }
+    let (gx, gz) = l.gaps()
+    let (fx, fz) = (((x + l.wide * 0.5) / gx).clamp(0.0, (l.across - 1).to_f32()), ((z + l.deep * 0.5) / gz).clamp(0.0, (l.along - 1).to_f32()))
+    let (n, a, c) = (l.across.to_u64(), std.num.min(fx.to_u32(), l.across - 2).to_u64(), std.num.min(fz.to_u32(), l.along - 2).to_u64())
+    let (kx, kz) = (fx - a.to_f32(), fz - c.to_f32())
+    let one: f32 = l.heights[c * n + a] * (1.0 - kx) + l.heights[c * n + a + 1] * kx
+    let two: f32 = l.heights[(c + 1) * n + a] * (1.0 - kx) + l.heights[(c + 1) * n + a + 1] * kx
+    one * (1.0 - kz) + two * kz
+}
+
+/// A liquid as a picture has it.
+@derive(Eq, Show)
+pub struct Skin { pub wide: f32, pub deep: f32, pub across: u32, pub along: u32, pub heights: Vec<f32> }
+/// As it is so far from the step before (0) to this one (1): what `p.liquid` puts into the picture.
+pub fn Liquid.seen(l: Liquid, between: f32) -> Skin {
+    let k = between.clamp(0.0, 1.0)
+    let heights = l.heights.clone()
+    if !l.still { for i in 0..heights.len() { heights[i] = l.before[i] + (heights[i] - l.before[i]) * k } }
+    Skin { wide: l.wide, deep: l.deep, across: l.across, along: l.along, heights }
+}

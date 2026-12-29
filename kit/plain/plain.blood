@@ -111,6 +111,10 @@ priv const BOUNCED: u32 = 223
 priv const KEPT: u32 = 224
 priv const DUSTS: u32 = 226
 priv const LENSED: u32 = 227
+/// What a polished floor mirrors, in several sizes, and its depth.
+priv const POLISHED: u32 = 228
+priv const POLISHED_DEPTH: u32 = 229
+priv const POLISHED_SIZES: u32 = 6
 /// Two of each, for the picture before is now in the one and now in the other.
 priv const SEEN_GROUPS: u32 = 240
 priv const OPEN_GROUPS: u32 = 242
@@ -125,6 +129,11 @@ priv const CALM_LAST: u32 = 258
 priv const DUSTY_GROUP: u32 = 259
 priv const LENSED_GROUP: u32 = 260
 priv const DEVELOP_LAST: u32 = 261
+priv const POLISHED_DEPTH_GROUP: u32 = 262
+/// As OPEN_GROUPS, and with what the polished floor mirrors. That itself is drawn with OPEN_GROUPS: nothing is read while it is drawn on.
+priv const BARE_GROUPS: u32 = 264
+priv const POLISHED_VIEWS: u32 = 280
+priv const POLISHED_GROUPS: u32 = 290
 priv const BOUNCE_LAYOUT: u32 = 270
 priv const CALM_LAYOUT: u32 = 271
 priv const DUST_LAYOUT: u32 = 272
@@ -147,6 +156,11 @@ priv const PRINT: u32 = 10
 priv const IN_MIRROR: u32 = 11
 /// The glow's first step for a film: all of the light, not only what is brighter than white.
 priv const VEIL: u32 = 12
+/// The things as a polished floor mirrors them.
+priv const IN_POLISH: u32 = 13
+/// The frame and group for that stand behind those of the six sides of a room's mirror.
+priv const POLISH_FRAME: u32 = SIDE_FRAMES + 6
+priv const POLISH_FRAME_GROUP: u32 = SIDE_FRAME_GROUPS + 6
 
 priv const FRAME_BYTES: u64 = 1888
 /// Lamps in the frame.
@@ -158,6 +172,14 @@ priv const SPRITE_BYTES: u32 = 64
 priv const MOST_SPRITES: u64 = 20000
 /// box, ball, cylinder, plane.
 priv const BUILT_IN: u32 = 4
+
+/// Room for liquids in the buffer of the poses, for a game that has no model that bends: 65536 corners.
+priv const LIQUID_BYTES: u64 = 4194304
+/// So many meshes of liquids stay on the card for sizes that come back; more only if one picture has more.
+priv const MOST_POOLS: u64 = 8
+/// The mesh of a liquid with so many corners along each side. Where these are now and where they were in the picture before stand as two
+/// poses in the buffer of the poses: so shadows, mirrors and what smooths a movement take it as any thing that bends.
+struct Pool { across: u32, along: u32, mesh: u32, taken: bool, last: Vec<f32>, moves: bool }
 
 struct Painter {
     out: render.Commands
@@ -218,6 +240,9 @@ struct Painter {
     begins: Vec<u64>
     poses: Vec<(u32, u32, u32)>
     pose_next: u64 = 0
+    pools: Vec<Pool> = []
+    /// For each liquid of this picture its place in `pools`.
+    skins: Vec<u64> = []
     /// How large their buffer is: at first only the joints have room in it.
     pose_bytes: u64 = 0
     /// What the card has been given room for so far.
@@ -276,7 +301,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.layout(FINISH_LAYOUT, [.Texture, .Texture, .Sampler])
     p.out.sampler(SMOOTH, true, false, .None, 1)
     p.out.buffer(FRAME, FRAME_BYTES, render.UNIFORM)
-    for i in 0..6u32 { p.out.buffer(SIDE_FRAMES + i, FRAME_BYTES, render.UNIFORM) }
+    for i in 0..7u32 { p.out.buffer(SIDE_FRAMES + i, FRAME_BYTES, render.UNIFORM) }
     p.room_for_poses(POSE_END)
     p.out.layout(SURFACE_LAYOUT, [.Texture, .Texture, .Texture, .Texture, .Sampler])
     p.out.sampler(REPEAT, true, true, .None, if level == 0 { 2 } else { 8 })
@@ -284,7 +309,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.texture(id, 1, 1, 1, 1, .Rgba8, render.SAMPLED)
         p.out.write_texture(id, 0, 0, 1, 1, 4, color)
     }
-    p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture, .Texture, .DepthArray, .CompareSampler, .Texture, .DepthTexture, .TextureArray, .TextureArray, .Sampler])
+    p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture, .Texture, .DepthArray, .CompareSampler, .Texture, .DepthTexture, .TextureArray, .TextureArray, .Sampler, .Texture])
     p.laid_textures(1, 2, 1)
     p.cube_pictures(p.uses)
     p.out.sampler(NEARER, true, false, .Some(.GreaterEqual), 1)
@@ -306,7 +331,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL$BEND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL)] {
+    for (n, wgsl) in [(THING, thing_text()), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL)] {
         p.out.shader(SHADERS + n, wgsl)
     }
     for (n, wgsl) in [(LAMPSHADE, "$FRAME_WGSL$BEND_WGSL$LAMPSHADE_WGSL"), (FOLDED, FOLDED_WGSL), (BOUNCE, "$FRAME_WGSL${lens.NORMAL_WGSL}$ROOM_WGSL$BOUNCE_WGSL"),
@@ -314,8 +339,8 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         (DUST, "$FRAME_WGSL${sun.WGSL}$CUBE_WGSL$ROOM_WGSL$DUST_WGSL"), (DUSTY, "$FRAME_WGSL$DUSTY_WGSL"), (SETTLE, "$FRAME_WGSL$SETTLE_WGSL"), (FILM, "$FRAME_WGSL$FILM_WGSL"), (DEVELOP, "$FRAME_WGSL$TONE_WGSL$DEVELOP_WGSL"), (PRINT, "$FRAME_WGSL$PRINT_WGSL"), (VEIL, BRIGHT_WGSL.replace("const ALL = false;", "const ALL = true;"))] {
         p.out.shader(MORE + n, wgsl)
     }
-    let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
-    let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4), (10, 80, .F32x4), (11, 96, .F32x4), (12, 112, .F32x4), (13, 128, .F32x4), (14, 144, .F32x4), (15, 160, .F32x4)] }
+    let slots = thing_slots()
+    let (corner, thing) = (slots[0].clone(), slots[1].clone())
     // where a pass before it has made the depth, only what is really seen is lit
     let before = p.seen.is_some()
     p.out.pipeline(PIPELINES + THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
@@ -350,12 +375,108 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     }
     p.own = own.len().to_u32()
 }
+fn thing_text() -> str { "$FRAME_WGSL$BEND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL" }
+priv const LIT: str = "@fragment fn fs(p: Point) -> @location(0) vec4f {"
+/// The same shader for what a polished floor mirrors: nothing below it. The floor itself looks away from there. It is a shader of its own because a card is
+/// slower with one that throws points away.
+fn above_the_floor(wgsl: str) -> str { wgsl.replace(LIT, "$LIT\n  if (p.place.y < frame.horizon.w - 0.002) { discard; }") }
+/// The numbers of a corner and those of a thing.
+priv fn thing_slots() -> Vec<render.VertexSlot> {
+    let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
+    let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4), (10, 80, .F32x4), (11, 96, .F32x4), (12, 112, .F32x4), (13, 128, .F32x4), (14, 144, .F32x4), (15, 160, .F32x4)] }
+    [corner, thing]
+}
 /// The buffer of the poses and joints in this size, and the groups that hold it. What was in it is gone.
 priv fn Painter.room_for_poses(mut p: Painter, bytes: u64) {
     p.pose_bytes = bytes
     p.out.buffer(POSES, bytes, render.STORAGE)
     p.out.group(FRAME_GROUP, FRAME_LAYOUT, [(.Uniform, FRAME), (.Storage, POSES)])
-    for i in 0..6u32 { p.out.group(SIDE_FRAME_GROUPS + i, FRAME_LAYOUT, [(.Uniform, SIDE_FRAMES + i), (.Storage, POSES)]) }
+    for i in 0..7u32 { p.out.group(SIDE_FRAME_GROUPS + i, FRAME_LAYOUT, [(.Uniform, SIDE_FRAMES + i), (.Storage, POSES)]) }
+}
+priv fn Painter.free_poses(mut p: Painter) {
+    for i in 0..7u32 { p.out.free(SIDE_FRAME_GROUPS + i) }
+    p.out.free(FRAME_GROUP)
+    p.out.free(POSES)
+}
+/// Brings the liquids of this picture to the card. Each takes a mesh of as many corners that no other in the picture has: the first
+/// liquid the first of them, so that it keeps its own from picture to picture. Their poses lie at the end of the buffer, laid out anew
+/// for each picture, so a liquid that is gone needs no room.
+priv fn Painter.pour(mut p: Painter, skins: [kit.Skin], fresh: bool) {
+    p.skins.clear()
+    for i in 0..p.pools.len() { p.pools[i].taken = false }
+    let used: u64 = 0
+    for s in skins {
+        let many = s.across.to_u64() * s.along.to_u64()
+        let whole = s.across > 1 && s.along > 1 && s.heights.len() == many && s.wide > 0.0 && s.deep > 0.0
+        for h in s.heights { if !h.is_finite() { whole = false } }
+        if !whole { p.says("A liquid of the picture has a size or height that is infinite or none at all (NaN), or too few heights.") }
+        else if !p.has_room(used + many * 64) { p.says("The poses of all models and the liquids of one picture together are too large.") ; whole = false }
+        let at = p.pool_for(if whole { (s.across, s.along) } else { (0, 0) })
+        p.skins.push(at)
+        if !whole { continue }
+        used += many * 64
+        let place = p.pose_bytes - POSE_END - used
+        p.poses[p.pools[at].mesh.to_u64()] = ((place / 16).to_u32(), many.to_u32(), 2)
+        let known = !fresh && p.pools[at].last.len() == s.heights.len()
+        p.pools[at].moves = known && p.pools[at].last != s.heights
+        let b = std.bytes.Bytes.with_capacity(many * 64)
+        put_skin(mut b, s, s.heights)
+        put_skin(mut b, s, if known { p.pools[at].last.view_of() } else { s.heights.view_of() })
+        p.out.write_buffer(POSES, place.to_u32(), b.view_of())
+        p.pools[at].last = s.heights.clone()
+    }
+}
+/// Whether the liquids of a picture have so many bytes behind the poses of the models. The buffer grows for the first of them.
+priv fn Painter.has_room(mut p: Painter, bytes: u64) -> bool {
+    let room = std.num.max(p.pose_bytes, POSE_END + LIQUID_BYTES)
+    if p.pose_next + bytes > room - POSE_END { return false }
+    if room != p.pose_bytes { p.free_poses() ; p.room_for_poses(room) }
+    true
+}
+/// The place in `pools` of a mesh with so many corners along each side. With 0 by 0, for a liquid that can't be drawn, it is one with
+/// nothing in it, which all of them share.
+priv fn Painter.pool_for(mut p: Painter, size: (u32, u32)) -> u64 {
+    let (across, along) = size
+    let free: Option<u64> = .None
+    for i in 0..p.pools.len() {
+        if !p.pools[i].taken && p.pools[i].across == across && p.pools[i].along == along { p.pools[i].taken = across > 0 ; return i }
+        if !p.pools[i].taken && p.pools[i].across > 0 { free = .Some(i) }
+    }
+    // from here on the mesh of a size that this picture hasn't used so far makes room for the new one
+    if p.pools.len() >= MOST_POOLS && across > 0 { if free is .Some(i) {
+        let mesh = p.pools[i].mesh
+        p.out.free(MESHES + mesh * 2)
+        p.out.free(MESHES + mesh * 2 + 1)
+        p.dig(mesh, across, along)
+        p.pools[i] = Pool { across, along, mesh, taken: true, last: [], moves: false }
+        return i
+    } }
+    let mesh = p.new_mesh()
+    if across > 0 { p.dig(mesh, across, along) }
+    p.pools.push(Pool { across, along, mesh, taken: across > 0, last: [], moves: false })
+    p.pools.len() - 1
+}
+/// Makes this mesh a flat one of so many corners, one metre wide and deep.
+priv fn Painter.dig(mut p: Painter, mesh: u32, across: u32, along: u32) {
+    let many = across.to_u64() * along.to_u64()
+    let b = std.bytes.Bytes.with_capacity(many * CORNER_BYTES.to_u64())
+    for z in 0..along { for x in 0..across {
+        for v in [x.to_f32() / (across - 1).to_f32() - 0.5, 0.0f32, z.to_f32() / (along - 1).to_f32() - 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
+    } }
+    let order: Vec<u32> = []
+    for z in 0..along - 1 { for x in 0..across - 1 {
+        let a = z * across + x
+        // the two halves of each square turn from one to the next, or waves would lean to one side
+        let next = if (x + z) % 2 == 0 { [a, a + across, a + across + 1, a, a + across + 1, a + 1] } else { [a, a + across, a + 1, a + 1, a + across, a + across + 1] }
+        for i in next { order.push(i) }
+    } }
+    // it may be anywhere within a metre up and down: what is told here only says when it is surely out of the picture
+    let reach: Vec<f32> = Vec.filled(many * 8, 0.0f32)
+    for i in 0..many { reach[i * 8 + 1] = 0.5 }
+    p.fill(mesh, b.view_of(), order, [], [reach], false)
+    p.balls[mesh.to_u64()] = (kit.Vec3 {}, 0.8)
+    p.were[mesh.to_u64()] = []
+    p.bends_were[mesh.to_u64()] = []
 }
 /// A shape without a surface of its own.
 priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
@@ -379,25 +500,34 @@ priv fn Painter.surface_group(mut p: Painter, id: u32, pictures: [u32; 4]) {
 /// Gives it to the card, its triangles in the order in which the card has least to do, and says which one it is. Glass keeps the
 /// order it has.
 priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32], skin: [f32], poses: [Vec<f32>], glass: bool) -> u32 {
+    let n = p.new_mesh()
+    if !corners.is_empty() && !indices.is_empty() { p.fill(n, corners, indices, skin, poses, glass) }
+    n
+}
+/// The number of a mesh that has nothing in it yet.
+priv fn Painter.new_mesh(mut p: Painter) -> u32 {
     let n = p.counts.len().to_u32()
-    let id = MESHES + n * 2
-    p.counts.push(indices.len().to_u32())
+    p.counts.push(0)
     p.sets_of.push(.None)
     p.glassy.push(false)
     p.balls.push((kit.Vec3 {}, 1.0e6))
     p.poses.push((0, 0, 0))
     p.were.push([])
     p.bends_were.push([])
-    if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; p.patches.push([]) ; return n }
+    p.patches.push([])
+    n
+}
+priv fn Painter.fill(mut p: Painter, n: u32, corners: [u8], indices: [u32], skin: [f32], poses: [Vec<f32>], glass: bool) {
+    let id = MESHES + n * 2
+    p.counts[n.to_u64()] = indices.len().to_u32()
     let (order, patches) = if glass { as_it_is(corners, indices, skin, poses) } else { arranged(corners, indices, skin, poses) }
-    p.patches.push(move patches)
+    p.patches[n.to_u64()] = move patches
     let b = std.bytes.Bytes.with_capacity(order.len() * 4)
     for i in order { b.push_u32_le(i) }
     p.out.buffer(id, corners.len(), render.VERTEX)
     p.out.write_buffer(id, 0, corners)
     p.out.buffer(id + 1, b.len(), render.INDEX)
     p.out.write_buffer(id + 1, 0, b.view_of())
-    n
 }
 
 /// How much is spent on a picture. The game says it with `Picture.effort`, or else the level does.
@@ -481,9 +611,11 @@ struct Uses {
     air: bool = false
     /// The film's lens and shutter.
     lens: bool = false
+    /// The floor that mirrors what stands on it.
+    polish: bool = false
 }
 priv fn Uses.and(a: Uses, b: Uses) -> Uses {
-    Uses { flames: a.flames || b.flames, closes: a.closes || b.closes, shades: a.shades || b.shades, room: a.room || b.room, bounce: a.bounce || b.bounce, air: a.air || b.air, lens: a.lens || b.lens }
+    Uses { flames: a.flames || b.flames, closes: a.closes || b.closes, shades: a.shades || b.shades, room: a.room || b.room, bounce: a.bounce || b.bounce, air: a.air || b.air, lens: a.lens || b.lens, polish: a.polish || b.polish }
 }
 /// The shadow pictures of the lamps. Until there is a flame a dot stands in for them, for the groups need one.
 priv fn Painter.cube_pictures(mut p: Painter, u: Uses) {
@@ -497,6 +629,10 @@ priv fn shade_layer(u: Uses) -> u32 { if u.flames { 6 * MOST_CUBES.to_u32() + if
 /// Gives back the groups that go by the size of the picture. They go before what is in them.
 priv fn Painter.let_groups_go(mut p: Painter) {
     for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS, SETTLE_GROUPS, KEPT_GROUPS, DEVELOP_GROUPS] { p.out.free(id + n) } }
+    if p.uses.polish {
+        for id in [BARE_GROUPS, BARE_GROUPS + 1, POLISHED_DEPTH_GROUP] { p.out.free(id) }
+        for n in 0..POLISHED_SIZES { p.out.free(POLISHED_GROUPS + n) }
+    }
     for id in [DEPTH_GROUP, COLORS_GROUP] { p.out.free(id) }
     if p.uses.bounce { for id in [BOUNCE_GROUPS, BOUNCE_GROUPS + 1, CALM_GROUPS, CALM_GROUPS + 1, CALM_LAST] { p.out.free(id) } }
     if p.uses.air { for id in [DUST_GROUPS, DUST_GROUPS + 1, DUSTY_GROUP] { p.out.free(id) } }
@@ -508,13 +644,25 @@ priv fn Painter.let_uses_go(mut p: Painter) {
     p.out.free(BOUNCED)
     if p.uses.bounce { for id in [RAW, RAW + 1, CALMER] { p.out.free(id) } }
     if p.uses.air { p.out.free(DUSTS) }
+    if p.uses.polish {
+        for n in 0..POLISHED_SIZES { p.out.free(POLISHED_VIEWS + n) }
+        for id in [POLISHED, POLISHED_DEPTH] { p.out.free(id) }
+    }
 }
 priv fn Painter.make_uses(mut p: Painter) {
     let use = render.SAMPLED | render.TARGET
     let (w, h) = (std.num.max(p.inner.0 / 2, 1), std.num.max(p.inner.1 / 2, 1))
     if p.uses.bounce { for id in [RAW, RAW + 1, CALMER, BOUNCED] { p.out.texture(id, w, h, 1, 1, .Rgba16Float, use) } } else { p.out.texture(BOUNCED, 1, 1, 1, 1, .Rgba16Float, use) }
     if p.uses.air { p.out.texture(DUSTS, w, h, 1, 1, .Rgba16Float, use) }
+    if p.uses.polish {
+        let (w, h) = p.polished_size()
+        p.out.texture(POLISHED, w, h, 1, POLISHED_SIZES, .Rgba16Float, use)
+        p.out.texture(POLISHED_DEPTH, w, h, 1, 1, .Depth32, use)
+        for n in 0..POLISHED_SIZES { p.out.view(POLISHED_VIEWS + n, POLISHED, n, 0) }
+    }
 }
+/// Half the light's, and large enough for all the smaller ones.
+fn Painter.polished_size(p: Painter) -> (u32, u32) { (std.num.max(p.inner.0 / 2, 1 << POLISHED_SIZES), std.num.max(p.inner.1 / 2, 1 << POLISHED_SIZES)) }
 priv fn Painter.let_lens_go(mut p: Painter) { if p.uses.lens { p.out.free(LENSED) } }
 priv fn Painter.make_lens(mut p: Painter) { if p.uses.lens { p.out.texture(LENSED, p.wide, p.high, 1, 1, .Rgba16Float, render.SAMPLED | render.TARGET) } }
 /// From now on there is room for these as well. What was kept of the picture before stays.
@@ -527,6 +675,12 @@ priv fn Painter.take_on(mut p: Painter, u: Uses) {
         p.out.texture(SIDES, size, size, 6, 1, .Rgba16Float, render.SAMPLED | render.TARGET)
         p.out.texture(SIDES_DEPTH, size, size, 1, 1, .Depth32, render.TARGET)
         p.out.group(SIDES_GROUP, SIDES_LAYOUT, [(.TextureArray, SIDES), (.Sampler, SMOOTH)])
+    }
+    if u.polish && !p.uses.polish {
+        // it comes with the first picture that has such a floor, which as a rule is the first of all
+        p.out.shader(MORE + IN_POLISH, above_the_floor(thing_text()))
+        // a mirror turns the triangles round
+        p.out.pipeline(MORE + 100 + IN_POLISH, render.Pipeline { shader: MORE + IN_POLISH, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: thing_slots(), targets: [.Rgba16Float], depth: .Some(.Greater), clockwise: true })
     }
     p.uses = u
     if sized { p.make_uses() ; p.make_lens() ; p.make_groups() }
@@ -609,6 +763,10 @@ priv fn Painter.make_groups(mut p: Painter) {
         p.out.group(LENSED_GROUP, ONE_LAYOUT, [(.Texture, LENSED), (.Sampler, SMOOTH)])
         p.out.group(DEVELOP_LAST, FINISH_LAYOUT, [(.Texture, LENSED), (.Texture, GLOW_VIEWS), (.Sampler, SMOOTH)])
     }
+    if p.uses.polish {
+        for n in 0..POLISHED_SIZES { p.out.group(POLISHED_GROUPS + n, ONE_LAYOUT, [(.Texture, POLISHED_VIEWS + n), (.Sampler, SMOOTH)]) }
+        p.out.group(POLISHED_DEPTH_GROUP, DEPTH_LAYOUT, [(.DepthTexture, POLISHED_DEPTH)])
+    }
     p.out.group(DEPTH_GROUP, DEPTH_LAYOUT, [(.DepthTexture, DEPTH)])
     p.out.group(COLORS_GROUP, ONE_LAYOUT, [(.Texture, COLORS), (.Sampler, SMOOTH)])
 }
@@ -616,19 +774,22 @@ priv fn Painter.make_groups(mut p: Painter) {
 /// What each point sees of the sky, what a mirror sees, the pictures of the stuffs, and what the room gives back.
 fn Painter.seen_groups(mut p: Painter) {
     let sky: u32 = if p.seen is .Some(o) { o.picture() } else { WHITE }
-    for n in 0..2u32 { for (id, shade) in [(SEEN_GROUPS, sky), (OPEN_GROUPS, WHITE)] {
+    let floor = if p.uses.polish { POLISHED } else { WHITE }
+    for n in 0..2u32 { for (id, shade, floor) in [(SEEN_GROUPS, sky, floor), (OPEN_GROUPS, WHITE, WHITE), (BARE_GROUPS, WHITE, floor)] {
+        if id == BARE_GROUPS && !p.uses.polish { continue }
         // the picture before is in the other one
         p.out.group(id + n, SEEN_LAYOUT, [(.Texture, shade), (.Sampler, SMOOTH), (.Texture, AROUND), (.Texture, BOUNCED), (.DepthArray, CUBES), (.CompareSampler, NEARER), (.Texture, KEPT + 1 - n), (.DepthTexture, DEPTH),
-            (.TextureArray, p.laid.colors), (.TextureArray, p.laid.reliefs), (.Sampler, REPEAT)])
+            (.TextureArray, p.laid.colors), (.TextureArray, p.laid.reliefs), (.Sampler, REPEAT), (.Texture, floor)])
     } }
 }
-fn Painter.free_seen_groups(mut p: Painter) { for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS] { p.out.free(id + n) } } }
+fn Painter.free_seen_groups(mut p: Painter) { for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS] { p.out.free(id + n) } ; if p.uses.polish { p.out.free(BARE_GROUPS + n) } } }
 
 /// Which meshes a shape is. Nothing: there is no such shape, or its file hasn't come yet.
 priv fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
     match s {
         .Box => [0], .Ball => [1], .Cylinder => [2], .Plane => [3]
         .Own(n) => if n < p.own { [BUILT_IN + n] } else { [] }
+        .Liquid(n) => if n.to_u64() < p.skins.len() { [p.pools[p.skins[n.to_u64()]].mesh] } else { [] }
         .Model(n) => if n.to_u64() < p.models.len() { p.models[n.to_u64()].clone() } else { [] }
     }
 }
@@ -653,10 +814,8 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
             for pose in piece.poses { for v in pose { bytes.push_u32_le(v.to_bits()) } }
             for v in piece.skin { bytes.push_u32_le(v.to_bits()) }
             if p.pose_bytes < POSE_BYTES {
-                // the joints come anew with each picture, so nothing in the small one is missed
-                for i in 0..6u32 { p.out.free(SIDE_FRAME_GROUPS + i) }
-                p.out.free(FRAME_GROUP)
-                p.out.free(POSES)
+                // the joints and the liquids come anew with each picture, so nothing in the small one is missed
+                p.free_poses()
                 p.room_for_poses(POSE_BYTES)
             }
             if p.pose_next + bytes.len() > POSE_BYTES - POSE_END { p.says("The poses of all models together are too large: ${POSE_BYTES / 1048576} MiB is the most.") } else {
@@ -751,6 +910,8 @@ trait Others {
     fn shade(o: Self, mut p: Painter)
     fn form(o: Self, mut p: Painter)
     fn light(o: Self, mut p: Painter)
+    /// Upside down, as a polished floor mirrors them, with the frame POLISH_FRAME.
+    fn mirror(mut o: Self, mut p: Painter)
 }
 struct Nobody {}
 impl Others for Nobody {
@@ -760,6 +921,7 @@ impl Others for Nobody {
     fn shade(o: Self, mut p: Painter) {}
     fn form(o: Self, mut p: Painter) {}
     fn light(o: Self, mut p: Painter) {}
+    fn mirror(mut o: Self, mut p: Painter) {}
 }
 
 /// Commands for one picture. It adds to what wasn't cleared yet.
@@ -793,9 +955,10 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let lamps = lamps_of(picture, p.shines, others.lights(), e.lamps, mut flames)
     let through = film && (picture.film.open > 0.0 || picture.film.shutter > 0.0) && e.film
     let lit = flames.view_of().find_index({ f => f > 0.0 }).is_some()
+    let floor = polish_of(picture, aspect)
     let shades = shades_of(picture, c)
     let uses = p.uses.and(Uses { flames: lit, shades: !shades.is_empty(), closes: lit && picture.closeup.is_some() && e.closes > 0, room: picture.room.is_some(), bounce: picture.room.is_some() && e.rays > 0,
-        air: picture.air.thick > 0.0 && e.air > 0, lens: through })
+        air: picture.air.thick > 0.0 && e.air > 0, lens: through, polish: floor.is_some() })
     if uses != p.uses { p.take_on(uses) }
     let whole = width != p.wide || height != p.high
     if whole || inner != p.inner {
@@ -813,9 +976,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.close_were = [k.cube for k in closes]
     let v = View { lamps: lamps.clone(), more, cubes, closes: told(closes), shades: shades_told(shades, shade_layer(p.uses)), moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
         before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows_for(film),
-        cube: cube_size(level).to_f32(), side: side_size(level).to_f32() }
+        cube: cube_size(level).to_f32(), side: side_size(level).to_f32(), floor }
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
-    if !frame_bytes(mut frame, picture, e, v, .None) {
+    if !frame_bytes(mut frame, picture, e, v, .Camera) {
         p.says("The camera, the light or a setting of the picture is infinite or none at all (NaN). Something was divided by 0 in `draw` or in what it reads.")
         return
     }
@@ -825,6 +988,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
+    p.pour(picture.liquids, fresh)
     // things of one shape stand together, so each shape is one draw
     let sorted: Vec<Vec<u64>> = []
     for _ in p.counts { sorted.push([]) }
@@ -849,6 +1013,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             for i in sorted[m] {
                 let t = picture.things[i]
                 if kind != if t.unseen { 2 } else if t.casts { 0 } else { 1 } { continue }
+                // a liquid is the first of its two poses, and was the second
+                let pool: Option<u64> = if t.shape is .Liquid(k) { .Some(p.skins[k.to_u64()]) } else { .None }
+                if pool.is_some() { t.bends = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
                 if thing_bytes(mut bytes, t, c.at) is .Some(rows) {
                     // where it was: the one at the same place in the row, if that can be it
                     let was = rows
@@ -864,6 +1031,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                         let (x, y, z) = (o[3] - was[3], o[7] - was[7], o[11] - was[11])
                         if x * x + y * y + z * z < 0.16 { was = o ; if k < p.bends_were[m].len() { old = p.bends_were[m][k] } }
                     }
+                    if pool is .Some(k) { if p.pools[k].moves { old = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] } }
                     let (at, corners, poses) = p.poses[m]
                     let joint: u32 = if t.bones is .Some(n) { if n.to_u64() < std.num.min(picture.bones.len(), MOST_BONES) { n + 1 } else { 0 } } else { 0 }
                     let slot: u32 = 0
@@ -946,7 +1114,11 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             mirrors.push((side, Look { at: room.middle.minus(c.at), ahead: SIDE_AHEAD[side.to_u64()], up: SIDE_UP[side.to_u64()], right: SIDE_AHEAD[side.to_u64()].cross(SIDE_UP[side.to_u64()]), wide: 1.0, high: 1.0, reach: 1.0e6 }))
         }
     }
-    let read = p.maps_read(throws, picture, e, aspect, eye, mirrors, others.stand())
+    // the camera as the floor mirrors it
+    let below: Option<Look> = if floor is .Some(f) { .Some(eye.below(f.level - c.at.y)) } else { .None }
+    let looks = mirrors.clone()
+    if below is .Some(l) { looks.push((6, l)) }
+    let read = p.maps_read(throws, picture, e, aspect, eye, looks, others.stand())
     for t in throws {
         // nothing looks into it: see `maps_read`
         if t.map >= read { continue }
@@ -1021,7 +1193,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         // the room as a mirror in its middle sees it
         for (side, look) in mirrors {
             let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
-            let _ = frame_bytes(mut b, picture, e, v, .Some(look)) && put(mut b, laid)
+            let _ = frame_bytes(mut b, picture, e, v, .Side(look)) && put(mut b, laid)
             p.out.write_buffer(SIDE_FRAMES + side, 0, b.view_of())
             p.out.pass(2, [render.ColorTarget { texture: SIDES, layer: side, clear: black }], .Some(render.DepthTarget { texture: SIDES_DEPTH, clear: .Some(0.0) }))
             p.out.use_group(0, SIDE_FRAME_GROUPS + side)
@@ -1045,6 +1217,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
+    if below is .Some(look) { p.floor_mirrors(mut others, picture, e, v, look, laid, draws, balls, smoke, sparks) }
+
     if picture.room.is_some() && e.rays > 0 {
         p.layer(BOUNCE, RAW + turn, [FRAME_GROUP, BOUNCE_GROUPS + turn], black)
         p.layer(CALM, CALMER, [FRAME_GROUP, CALM_GROUPS + turn], black)
@@ -1056,7 +1230,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.use_group(1, p.light.group())
     if !draws.is_empty() {
         p.out.use_pipeline(PIPELINES + THING)
-        p.out.use_group(3, if darkens { SEEN_GROUPS + turn } else { OPEN_GROUPS + turn })
+        p.out.use_group(3, if darkens { SEEN_GROUPS + turn } else if below.is_some() { BARE_GROUPS + turn } else { OPEN_GROUPS + turn })
         p.out.vertices(1, THINGS, 0)
     }
     for d in draws { p.draw_seen(d, d.count, balls, eye, true) }
@@ -1133,6 +1307,50 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.layer(DEVELOP, COLORS, [FRAME_GROUP, if through { DEVELOP_LAST } else { DEVELOP_GROUPS + turn }], black)
     p.layer(PRINT, 0, [FRAME_GROUP, COLORS_GROUP], black)
 }
+/// The floor that mirrors, unless nobody could see it: the camera is below it, or looks up over all of it.
+priv fn polish_of(p: kit.Picture, aspect: f32) -> Option<kit.Polish> {
+    let .Some(f) = p.polish else { return .None }
+    let c = p.camera
+    // one of the picture's corners has to look down
+    let edge = (c.lens * 0.5).tan()
+    let lowest = c.ahead.y - c.right().y.abs() * edge * aspect - c.up.y.abs() * edge
+    if !(f.level.is_finite() && f.much.is_finite()) || f.much <= 0.0 || f.level >= c.at.y - 0.01 || lowest >= 0.0 { return .None }
+    .Some(kit.Polish { level: f.level, much: f.much.min(1.0) })
+}
+/// What the polished floor mirrors: all that is above it, drawn once more with the camera upside down below it, and then blurred in steps.
+/// The sparks go in as well. Not glass, and not the sea.
+priv fn Painter.floor_mirrors<O: Others>(mut p: Painter, mut others: O, picture: kit.Picture, e: Ease, v: View, look: Look, laid: [f32], draws: [Draw], balls: [Ball], smoke: u32, sparks: u32) {
+    let (w, h) = p.polished_size()
+    let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    let _ = frame_bytes(mut b, picture, e, v, .Floor(w, h)) && put(mut b, laid)
+    p.out.write_buffer(POLISH_FRAME, 0, b.view_of())
+    // in a closed room there is no sky, and where nothing is, its alpha of 0 says so
+    p.out.pass(2, [render.ColorTarget { texture: POLISHED, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .Some(render.DepthTarget { texture: POLISHED_DEPTH, clear: .Some(0.0) }))
+    p.out.use_group(0, POLISH_FRAME_GROUP)
+    p.out.use_group(1, p.light.group())
+    p.out.use_group(3, OPEN_GROUPS + p.turn)
+    p.out.use_pipeline(MORE + 100 + IN_POLISH)
+    if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
+    for d in draws { p.draw_seen(d, d.count, balls, look, true) }
+    others.mirror(mut p)
+    if picture.room.is_none() {
+        p.out.use_pipeline(PIPELINES + SKY)
+        p.out.use_group(0, POLISH_FRAME_GROUP)
+        p.out.draw(3, 1, 0, 0)
+    }
+    p.out.end_pass()
+    if smoke + sparks > 0 {
+        p.out.pass(1, [render.ColorTarget { texture: POLISHED }], .None)
+        p.out.use_group(0, POLISH_FRAME_GROUP)
+        p.out.use_group(1, p.light.group())
+        p.out.use_group(2, POLISHED_DEPTH_GROUP)
+        p.out.vertices(0, SPRITES, 0)
+        if smoke > 0 { p.out.use_pipeline(PIPELINES + SMOKE) ; p.out.draw(6, smoke, 0, 0) }
+        if sparks > 0 { p.out.use_pipeline(PIPELINES + SPARK) ; p.out.draw(6, sparks, 0, smoke) }
+        p.out.end_pass()
+    }
+    for n in 1..POLISHED_SIZES { p.over(SHRINK, POLISHED, n, POLISHED_GROUPS + n - 1, .Some([0.0, 0.0, 0.0, 1.0])) }
+}
 priv fn tidy(v: f32) -> f32 { if v.is_finite() { v } else { 0.0 } }
 
 /// What the shaders are told beside the picture itself.
@@ -1155,7 +1373,10 @@ struct View {
     glows: u32
     cube: f32
     side: f32
+    floor: Option<kit.Polish>
 }
+/// Who sees it: the camera, one side of the mirror in the room, or the camera as a polished floor mirrors it, in a picture of this size.
+enum Eye { Camera, Side(Look), Floor(u32, u32) }
 /// Somebody who looks: from where, seen from the eye, and as wide and high as he sees one metre ahead.
 @derive(Copy)
 struct Look { at: kit.Vec3, ahead: kit.Vec3, up: kit.Vec3, right: kit.Vec3, wide: f32, high: f32, reach: f32 }
@@ -1165,6 +1386,11 @@ priv const SIDE_UP: [kit.Vec3; 6] = [kit.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, kit.Ve
 fn Look.matrix(l: Look, near: f32) -> [f32; 16] {
     let (r, u, a, o) = (l.right, l.up, l.ahead, l.at)
     [r.x, u.x, 0.0, a.x, r.y, u.y, 0.0, a.y, r.z, u.z, 0.0, a.z, -r.dot(o), -u.dot(o), near, -a.dot(o)]
+}
+/// The same upside down below a floor at this height above the eye.
+fn Look.below(l: Look, level: f32) -> Look {
+    let over: fn(kit.Vec3) -> kit.Vec3 = { v => kit.vec3(v.x, -v.y, v.z) }
+    Look { at: kit.vec3(l.at.x, 2.0 * level - l.at.y, l.at.z), ahead: over(l.ahead), up: over(l.up), right: over(l.right), wide: l.wide, high: l.high, reach: l.reach }
 }
 fn Look.sees(l: Look, b: Ball) -> bool {
     let v = b.at.minus(l.at)
@@ -1493,6 +1719,17 @@ priv fn Painter.over(mut p: Painter, pipeline: u32, to: u32, mip: u32, from: u32
 }
 fn Painter.says(mut p: Painter, why: str) { if p.wrong.is_empty() { p.wrong = why.clone() } }
 
+/// For each corner of a liquid how far it is from its rest, and how its normal leans: in the mesh's own measure, which is one metre wide.
+priv fn put_skin(mut b: std.bytes.Bytes, s: kit.Skin, heights: [f32]) {
+    let (n, m) = (s.across.to_u64(), s.along.to_u64())
+    for z in 0..m { for x in 0..n {
+        let (a, c) = (if x > 0 { x - 1 } else { 0 }, if x + 1 < n { x + 1 } else { x })
+        let (u, d) = (if z > 0 { z - 1 } else { 0 }, if z + 1 < m { z + 1 } else { z })
+        let lean_x = (heights[z * n + a] - heights[z * n + c]) * (n - 1).to_f32() / (c - a).to_f32()
+        let lean_z = (heights[u * n + x] - heights[d * n + x]) * (m - 1).to_f32() / (d - u).to_f32()
+        for v in [0.0f32, heights[z * n + x], 0.0, 0.0, lean_x, 0.0, lean_z, 0.0] { b.push_u32_le(v.to_bits()) }
+    } }
+}
 /// Numbers for the card. False: one of them is none, and nothing was written.
 priv fn put(mut b: std.bytes.Bytes, floats: [f32]) -> bool {
     for v in floats { if !v.is_finite() { return false } }
@@ -1549,15 +1786,16 @@ fn sprite_bytes(mut b: std.bytes.Bytes, s: kit.Sprite, eye: kit.Vec3) -> bool {
         match s.look { .Spark => 0.0, .Smoke => 1.0, .Dust => 2.0 }, s.fade.clamp(0.0, 1.0), s.kind.clamp(0.0, 1.0), s.size])
 }
 /// The struct `Frame` of the shaders.
-/// `side`: not for the camera but for one side of the mirror in the room.
-fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, side: Option<Look>) -> bool {
+fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Eye) -> bool {
     let c = p.camera
-    let (detail, glows, aspect, wide, high) = (e.detail, v.glows, v.aspect, v.wide, v.high)
+    let (detail, glows, aspect) = (e.detail, v.glows, v.aspect)
+    let side: Option<Look> = if who is .Side(l) { .Some(l) } else { .None }
+    let (wide, high) = if who is .Floor(w, h) { (w.to_f32(), h.to_f32()) } else { (v.wide, v.high) }
     // what follows would hide some of these
     if !(p.vivid.is_finite() && p.mist.is_finite() && p.mist_level.is_finite() && p.mist_high.is_finite()) { return false }
     if !(c.at.is_finite() && c.lens.is_finite() && p.sun.is_finite() && p.haze.is_finite() && p.bloom.is_finite() && p.stars.is_finite() && p.time.is_finite()) { return false }
     let edge = (c.lens * 0.5).tan()
-    let (r, u) = (c.right().times(edge * aspect), c.up.times(edge))
+    let (r, u, ahead) = (c.right().times(edge * aspect), c.up.times(edge), c.ahead)
     let (sun, tint, sky, horizon, nebula) = (p.sun.unit_or(kit.UP), p.sun_color.light(), p.sky.light(), p.horizon.light(), p.nebula_color.light())
     let stars = p.stars.clamp(0.0, 1.0)
     let sea = p.sea ?? kit.Sea {}
@@ -1569,7 +1807,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, side: O
     let glow = 0.30 * p.bloom.clamp(0.0, 4.0) / glows.to_f32().max(1.0)
     let steady = c.matrix(aspect)
     // each picture is shifted by another part of a pixel
-    let (sx, sy) = if side.is_some() { (0.0f32, 0.0f32) } else { ((halton(v.number % 16 + 1, 2) - 0.5) * 2.0 / wide, (halton(v.number % 16 + 1, 3) - 0.5) * 2.0 / high) }
+    let (sx, sy) = if side.is_some() { (0.0f32, 0.0f32) } else { ((halton(v.number % 16 + 1, 2) - 0.5) * 2.0 / v.wide, (halton(v.number % 16 + 1, 3) - 0.5) * 2.0 / v.high) }
     let shaken = steady
     for i in 0..4u64 {
         shaken[i * 4] += sx * steady[i * 4 + 3]
@@ -1577,12 +1815,26 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, side: O
     }
     let (eye, mirror) = if side is .Some(s) { (s.at, 1.0f32) } else { (kit.Vec3 {}, 0.0f32) }
     if side is .Some(s) { shaken = s.matrix(0.02) }
+    // how high the polished floor lies above the eye, how much it mirrors, and whether that is being drawn (1) or there to be read (2)
+    let (level, much, floor) = if v.floor is .Some(f) { (f.level - c.at.y, f.much, if who is .Camera { 2.0f32 } else if who is .Floor(_, _) { 1.0f32 } else { 0.0f32 }) } else { (0.0f32, 0.0f32, 0.0f32) }
+    if who is .Floor(_, _) {
+        // every place as the floor mirrors it, seen by the camera, is the place itself seen from below
+        for i in 0..4u64 {
+            shaken[12 + i] += 2.0 * level * shaken[4 + i]
+            shaken[4 + i] = -shaken[4 + i]
+        }
+        r.y = -r.y
+        u.y = -u.y
+        ahead.y = -ahead.y
+        eye = kit.vec3(0.0, 2.0 * level, 0.0)
+        mirror = 1.0
+    }
     let (low, top, mid, inside) = if p.room is .Some(o) { (o.low.minus(c.at), o.high.minus(c.at), o.middle.minus(c.at), 1.0f32) } else { (kit.Vec3 {}, kit.Vec3 {}, kit.Vec3 {}, 0.0f32) }
     let (air, film) = (p.air, p.film)
     if !(low.is_finite() && top.is_finite() && mid.is_finite() && film.cool.is_finite() && film.warm.is_finite()) { return false }
     put(mut b, shaken) && put(mut b, [
-        r.x, r.y, r.z, detail, u.x, u.y, u.z, if film.on { 1.0 } else { 0.0 }, c.ahead.x, c.ahead.y, c.ahead.z, p.mist.clamp(0.0, 10.0) * 0.1,
-        sun.x, sun.y, sun.z, p.mist_level - c.at.y, tint.x, tint.y, tint.z, 1.0 / p.mist_high.clamp(0.05, 1000.0), sky.x, sky.y, sky.z, p.vivid.clamp(0.0, 1.0), horizon.x, horizon.y, horizon.z, 0.0,
+        r.x, r.y, r.z, detail, u.x, u.y, u.z, if film.on { 1.0 } else { 0.0 }, ahead.x, ahead.y, ahead.z, p.mist.clamp(0.0, 10.0) * 0.1,
+        sun.x, sun.y, sun.z, p.mist_level - c.at.y, tint.x, tint.y, tint.z, 1.0 / p.mist_high.clamp(0.05, 1000.0), sky.x, sky.y, sky.z, p.vivid.clamp(0.0, 1.0), horizon.x, horizon.y, horizon.z, level,
         stars, haze, p.shade.clamp(0.0, 1.0), p.time,
         p.exposure.clamp(0.0, 100.0), glow, p.clouds.clamp(0.0, 1.0) * (1.0 - stars), p.nebula.clamp(0.0, 1.0),
         nebula.x, nebula.y, nebula.z, (v.lamps.len() / 8).to_f32(),
@@ -1591,7 +1843,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, side: O
     ]) && put(mut b, v.lamps) && put(mut b, Vec.filled(LAMPS * 8 - v.lamps.len(), 0.0f32)) && put(mut b, v.more) && put(mut b, Vec.filled(LAMPS * 4 - v.more.len(), 0.0f32))
         && put(mut b, v.cubes) && put(mut b, v.before) && put(mut b, steady) && put(mut b, [
         v.moved.x, v.moved.y, v.moved.z, v.number.to_f32(), sx, sy, v.cube, air.shafts.clamp(0.0, 100.0),
-        low.x, low.y, low.z, inside, top.x, top.y, top.z, 0.0, mid.x, mid.y, mid.z, mirror, eye.x, eye.y, eye.z, 0.0,
+        low.x, low.y, low.z, inside, top.x, top.y, top.z, floor, mid.x, mid.y, mid.z, mirror, eye.x, eye.y, eye.z, much,
         air.thick.clamp(0.0, 5.0), air.ahead.clamp(0.0, 0.95), air.uneven.clamp(0.0, 1.0), e.air.to_f32(),
         film.focus.clamp(0.0, 1000.0), film.open.clamp(0.0, 4.0), film.shutter.clamp(0.0, 1.0), if film.on { film.grain.clamp(0.0, 1.0) } else { 0.0 },
         film.corners.clamp(0.0, 10.0), film.fringe.clamp(0.0, 1.0), film.colour.clamp(0.0, 3.0), film.hard.clamp(0.3, 3.0),

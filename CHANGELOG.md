@@ -15,6 +15,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A page without `?level=` made surfaces and lamps cheaper or richer to keep its speed, and worked the light out at up to 1.5 times the screen's size. Now they stay as the level has them and only the size of the light follows the speed: it begins at 0.77 of the screen's size and never goes above it. With `?level=` and in the tools the light has the screen's size (was up to 1.5 times). Nothing to change in `game/`.
 - `kit.Picture` has a new field, `bones`. Only a game that writes `kit.Picture { .. }` out itself, not with `kit.Picture.new()`, has to add `bones: []`.
 - A word that begins with `skin`, `wax` or `hair` in the name of a model's material, with pictures or without, now means that: light goes into it, or runs along its strands, where it was drawn like anything else. To keep the old look, rename the material. `kit.Stuff` has four new values, `Skin`, `Wax`, `Hair` and `Eye` (by the word `eyeball`; drawn like plain paint so far): a `match` on a `Stuff` needs arms for them.
+- `kit.Shape` has a new value, `Liquid`. Only a `match` on a `Shape` that names them all needs an arm for it.
 - `kit.Picture` has a new field, `shades`. Only a game that writes `kit.Picture { .. }` out itself has to add `shades: []`.
 - The page now uses the P key: it shows and hides how fast the game runs. A game that asks for `KeyP` gets both, so give its action another key.
 - A page gave every visitor the seed 1. Now each visit gets a seed of its own, so `start` is told another `seed` each time. `?seed=`, `orc see`, `orc play` and written plays are as before. A game that wants the same start for everyone uses a fixed number there instead of `seed`, in `fn start`.
@@ -22,6 +23,9 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `p.polish` lets a flat floor mirror what stands on it, softer the rougher the floor is (`kit/README.md`, "A polished floor").
+- `kit.liquid` is a surface that ripples and gives way, drawn with `p.liquid` (`kit/README.md`, "A liquid that gives way"). `docs/examples/still-room.blood` shows both.
+- `orc check` reads the shaders for maths that an iPhone or a Mac may work out differently, which no test in Chromium shows, and says LOOK: `smoothstep` with its edges the wrong way round, and `pow`, `sqrt` or `log` of a number that can fall below 0. It judges only what it can work out from the text. The kit's own shaders are clean.
 - `ORC_STEP_PATIENCE` lets one step of a play take more than 15 seconds, for a game with large models on a computer without a graphics card, and `ORC_SIDE` says how many plays `orc check` runs side by side (`cli/README.md`, "A slow computer").
 - `p.cut` says that this is another place. `ORC_MOVING=1` lets the game play on between the drawings of one picture, which shows what smears.
 - `p.effort` (0 to 3) says how much work goes into a picture, whatever the level, and `p.sharp` (0.5 to 1) how large the light is worked out.

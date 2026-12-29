@@ -22,10 +22,10 @@ struct Spot {
   light += sun.sun_light.rgb / PI * (3.5 * smoothstep(0.93, 0.975, to_sun) + 0.5 * smoothstep(0.55, 0.95, to_sun));
   if (frame.more.x <= 0.0) {
     // on the ground there is ground below, with an edge where it meets the sky
-    light = mix(light, sun.ambient_down.rgb * 0.8, smoothstep(0.015, -0.03, way.y));
+    light = mix(light, sun.ambient_down.rgb * 0.8, 1.0 - smoothstep(-0.03, 0.015, way.y));
   } else {
     // in space there would be nothing to mirror but black: a band of light as from a far sun's haze, and dark below it
-    let band = smoothstep(0.10, 0.16, way.y) * smoothstep(0.44, 0.34, way.y);
+    let band = smoothstep(0.10, 0.16, way.y) * (1.0 - smoothstep(0.34, 0.44, way.y));
     light = light * mix(0.35, 1.2, smoothstep(-0.1, 0.1, way.y)) + (sun.sun_light.rgb / PI * 0.28 + frame.nebula.rgb * 0.25) * band;
   }
   return vec4f(light, 1.0);

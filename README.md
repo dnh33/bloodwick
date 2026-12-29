@@ -97,6 +97,8 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `unseen`, `p.shades` | The shadow of somebody who isn't seen, such as the player's own body, on every level |
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
+| `p.polish` | A polished floor mirrors what stands on it, softer the rougher it is |
+| `kit.liquid` | A basin or a dark wall that ripples, and gives way under a hand |
 
 **Sound**
 
@@ -128,6 +130,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `orc publish` | Packs models and sounds for a smaller download, and the page restores them to the byte |
 | Models | A picture that several models share is loaded once, and many large pictures no longer end a game while it loads |
 | Drawing | Large meshes are drawn in patches, and what the camera can't see is left out |
+| `orc check` | Also reads the shaders for maths that an iPhone may work out differently |
 | P and F9 | How fast a game runs, and what each part of a picture costs on your computer |
 
 ## Where it is going
@@ -164,6 +167,7 @@ Games have models, figures that move by the clips in their file, light and shado
 
 ## What doesn't, yet
 - **Speed is hardly measured.** Our tests draw in software and say nothing about it. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
+- **The polished floor, the liquid and the check for iPhones are new.** They haven't run on a real graphics card or an iPhone yet.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer, and we take over its changes for both.
 - **At most four flames throw shadows at once**, and figures throw none in their light.
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**

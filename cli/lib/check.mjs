@@ -21,7 +21,8 @@ import { VERSION, changesSince, engine as thisEngine, named as versionOf, newer,
 export const help = `orc check [--quick | --tests] [--json]
   Looks at everything a program can judge, and says for each mistake what it is, where it is and what to do:
   types, the rules of a game's folder, files, shaders, sounds, the game's own unit tests, and every play that passed once.
-  In a game with figures also a LOOK for a clip or joint that none of them has, where its name stands plainly in a call.
+  A LOOK for shader maths that an iPhone or a Mac may work out differently: a smoothstep with its edges the wrong way round, pow or
+  sqrt of what can fall below 0. In a game with figures also a LOOK for a clip or joint that none of them has, where its name stands plainly in a call.
   --quick   only types, rules and those names, in a second or two. The rest is then named as not checked.
   --tests   only types, rules, those names and the game's own unit tests: for tuning numbers. The rest is named, too.`;
 
@@ -122,9 +123,9 @@ async function pictures(game, bytes) {
       const e = emptiness(seen, await stage.colours(await stage.bare()));
       if (e) empty.push({ where: n ? 'the picture after 1s' : 'the first picture', ...e });
     }
-    const problems = await stage.problems();
+    const problems = await stage.problems(), shaky = problems.length || !stage.stands ? [] : await stage.shaky();
     // A broken shader leaves an empty picture too: then the shader is what to mend.
-    return { problems: problems.length ? problems : empty, drawn };
+    return { problems: problems.length ? problems : empty, drawn, shaky };
   } finally { await stage.close(); }
 }
 
@@ -199,7 +200,7 @@ export async function judge(game, quick, onlyTests = false) {
     clang && tests.length ? unitTests(game) : null,
   ]);
   if (seen.stop) notes.push(`shaders and files: ${seen.stop.message}. ${seen.stop.fix}`);
-  else { problems.push(...seen.problems); add('picture', seen.problems, `shaders, files and the graphics card, at the start and after 1s${seen.drawn ? ` (${seen.drawn.triangles} triangles)` : ''}`); }
+  else { hints.push(...seen.shaky); problems.push(...seen.problems); add('picture', seen.problems, `shaders, files and the graphics card, at the start and after 1s${seen.drawn ? ` (${seen.drawn.triangles} triangles)` : ''}`); }
   if (unit) tested(unit); else notes.push(tests.length ? 'the game\'s unit tests: this computer has no clang 16 or newer' : 'unit tests: the game has none');
   // The same mistake shows in every play: say it once.
   const told = new Set(problems.map((x) => `${x.where} ${x.what}`));

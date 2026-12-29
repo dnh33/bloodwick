@@ -117,3 +117,10 @@ test('files, unit tests and an empty picture', async () => {
   if (tested) assert.ok(says(unit.json, /^game\/game_tests\.blood:\d+$/, /"the square wins on the right" failed: assert failed.*1 != 2/), JSON.stringify(unit.json.problems)); else assert.ok(unit.json.unchecked.some((u) => /no clang/.test(u)));
   assert.ok(says(empty.json, /^the first picture$/, /the game drew nothing/), JSON.stringify(empty.json.problems));
 });
+
+test('shader maths that an iPhone may work out differently is a LOOK with its line, and no failure', async () => {
+  const { code, json } = await broken(({ swap }) => swap('game/game.blood', 'return vec4f(0.9, 0.3, 0.1, 1.0);', 'return vec4f(0.9, 0.3, 0.1, 1.0 - 0.0 * smoothstep(0.5, 0.2, 0.0));'));
+  assert.equal(code, 0, JSON.stringify(json.problems));
+  const hint = json.hints?.find((h) => /^smoothstep from 0\.5 down to 0\.2/.test(h.what));
+  assert.ok(hint && /^game\/game\.blood:\d+$/.test(hint.where) && /1\.0 - smoothstep\(0\.2, 0\.5, x\)/.test(hint.fix), JSON.stringify(json.hints));
+});

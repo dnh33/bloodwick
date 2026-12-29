@@ -61,6 +61,8 @@ export class Host {
     if (o.own) o.texture.destroy();
     this.objects.delete(id);
   }
+  /** The texts of all shaders there are, for the tools. */
+  shaders() { return [...this.objects.values()].filter((o) => o.kind === 'shader').map((o) => o.code); }
   /** Frees all that a game made. The next one gives the same numbers again. */
   clear() {
     for (const id of this.objects.keys()) this.free(id);
