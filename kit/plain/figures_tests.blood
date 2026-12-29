@@ -111,6 +111,20 @@ test "a figure throws its shadow in the light of a flame, if asked, on the sides
         assert (casts, drawn, [k for k in passes if k < 99].len()) == (casts, if casts && asked { 1 } else { 0 }, if casts && asked { 1 } else { 0 })
     }
 }
+test "the sun's look at one place sees a figure that stands there, and none that stands elsewhere" {
+    for (x, casts, wanted) in [(0.0f32, true, 1u64), (0.0, false, 0), (30.0, true, 0)] {
+        let s = a_stage(1)
+        let q = kit.Picture.new()
+        q.box(kit.vec3(0.0, -0.5, 0.0), kit.vec3(9.0, 1.0, 9.0), kit.rgb(0xFFFFFF))
+        let a = post(1.8, kit.vec3(x, 0.0, 0.0))
+        a.casts = casts
+        q.actor(a)
+        q.sun_closeup = .Some(kit.Closeup { at: kit.Vec3 {}, radius: 0.6 })
+        let _ = s.shows(q.clone())
+        let drawn = s.shows(q).filter({ c => c.code == 13 && c.words[0] == FIGURE_LAMP_PIPELINE }).len()
+        assert (x, casts, drawn) == (x, casts, wanted)
+    }
+}
 test "a lamp draws only the figures that its side sees" {
     let s = a_stage(1)
     let drawn: Vec<(u32, u32)> = []
@@ -141,7 +155,7 @@ test "one that lies down or reaches far is a ball round all of it, and none is m
         a.stay("Lie", 0.5)
         q.actor(a)
         q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 0.9, 0.0), color: kit.rgb(0xFFC080), reach: 8.0, casts })
-        let _ = s.shows(q)
+        let _ = s.shows(q.clone())
         assert s.cast.balls().len() == if casts { 1u64 } else { 0 }
     }
     let (at, r) = s.cast.balls()[0]
