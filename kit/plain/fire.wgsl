@@ -114,7 +114,7 @@ fn burns(at: vec3f, long: f32, high: f32, wild: f32, seed: f32, time: f32, speed
   // what stands before it hides it
   let there = frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(p.at.xy), 0), 1e-7) / max(dot(way, frame.ahead.xyz), 1e-4) / wide;
   let far = min(min(min(max(t1.x, t2.x), max(t1.y, t2.y)), max(t1.z, t2.z)), there);
-  if (far <= near) { discard; }
+  if (far <= near) { return vec4f(0.0); }
   let steps = i32(mix(8.0, 16.0, wild) + mix(5.0, 9.0, wild) * frame.right.w);
   let step_ = (far - near) / f32(steps);
   // each dot and each picture begins elsewhere, and together they are smooth
