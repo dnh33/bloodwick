@@ -1161,7 +1161,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     let cubes = p.fine.told(MOST_CUBES, c.at)
     for f in p.small.told(MOST_SMALL, c.at) { cubes.push(f) }
-    let closes = closes_of(picture, lamps, more, cubes, p.close_were, c, e)
+    let closes = closes_of(picture, lamps, aims, more, cubes, p.close_were, c, e)
     p.close_were = [k.cube for k in closes]
     let v = View { lamps: lamps.clone(), more, aims, cubes, closes: told(closes), shades: shades_told(shades, shade_layer(p.uses)), moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
         before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows_for(film),
@@ -1606,7 +1606,7 @@ priv struct Close { cube: f32, look: Look }
 /// The flames that light the closeup most, and how each looks at it: from where its cube is, because the shader measures from
 /// there. A flame that has hardly moved keeps the cube it had, and from its new place things would throw shadows on themselves.
 /// `were`: the cubes that lit it in the picture before, which stay as long as `KEEPS` says.
-priv fn closes_of(p: kit.Picture, lamps: [f32], more: [f32], cubes: [f32], were: [f32], c: kit.Camera, e: Ease) -> Vec<Close> {
+priv fn closes_of(p: kit.Picture, lamps: [f32], aims: [Beam], more: [f32], cubes: [f32], were: [f32], c: kit.Camera, e: Ease) -> Vec<Close> {
     let out: Vec<Close> = []
     let .Some(o) = p.closeup else { return out }
     if !(o.at.is_finite() && o.radius.is_finite() && o.radius > 0.0) { return out }
@@ -1619,7 +1619,7 @@ priv fn closes_of(p: kit.Picture, lamps: [f32], more: [f32], cubes: [f32], were:
             if more[i * 4] < 0.0 || more[i * 4] >= MOST_CUBES.to_f32() { continue }
             let far = at.minus(cube_at(cubes, more[i * 4])).length()
             if far < o.radius * 1.25 || far > lamps[i * 8 + 3] { continue }
-            let much = (lamps[i * 8 + 4] + lamps[i * 8 + 5] + lamps[i * 8 + 6]) / (far * far)
+            let much = (lamps[i * 8 + 4] + lamps[i * 8 + 5] + lamps[i * 8 + 6]) / (far * far) * aims[i].on(at.minus(cube_at(cubes, more[i * 4])).times(1.0 / far), o.radius / far)
             for k in were { if k == more[i * 4] { much *= KEEPS } }
             if much > most && much < last { best = i ; most = much }
         }
@@ -2181,7 +2181,15 @@ fn beam_of(l: kit.Lamp) -> Beam {
     if !(l.aim.is_finite() && l.cone.is_finite() && l.soft.is_finite()) || l.aim.length() < 0.000001 { return Beam {} }
     let half = kit.degrees(l.cone.clamp(1.0, 350.0) * 0.5)
     let edge = std.f32.cos(half)
-    Beam { aim: l.aim.unit_or(kit.UP), edge, quick: 1.0 / (std.f32.cos(half * (1.0 - l.soft.clamp(0.0, 1.0))) - edge).max(0.0001) }
+    Beam { aim: l.aim.unit_or(kit.UP), edge, quick: 1.0 / (std.f32.cos(half * (1.0 - l.soft.clamp(0.0, 1.0))) - edge).max((1.0 - edge).min(0.0001)) }
+}
+/// How much of it falls on a ball that way: 1 the whole light, 0 none. `wide`: the sine of how large the ball looks from the lamp.
+fn Beam.on(b: Beam, way: kit.Vec3, wide: f32) -> f32 {
+    if b.quick <= 0.0 { return 1.0 }
+    // the part of the ball that is nearest to the middle of the light
+    let off = (std.f32.acos(b.aim.dot(way).clamp(-1.0, 1.0)) - std.f32.asin(wide.clamp(0.0, 1.0))).max(0.0)
+    let k = ((std.f32.cos(off) - b.edge) * b.quick).clamp(0.0, 1.0)
+    k * k * (3.0 - 2.0 * k)
 }
 /// Whether some of it falls on this side of a cube around the lamp. A side's corners are 55 degrees from its middle, and a little more counts for looks beside it.
 fn Beam.comes_to(b: Beam, side: kit.Vec3) -> bool {

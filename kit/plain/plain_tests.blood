@@ -1308,6 +1308,25 @@ test "a cone fades from its edge inwards, and one with a wrong number shines all
     assert hard.quick > 1000.0 && hard.quick.is_finite()
     l.cone = 0.0f32 / 0.0
     assert beam_of(l).quick == 0.0
+    // the narrowest has its whole light in the middle, too
+    for soft in [0.0f32, 0.5, 1.0] {
+        let thin = beam_of(kit.Lamp { cone: 0.0, soft, ..l })
+        assert (1.0 - thin.edge) * thin.quick >= 0.999 && thin.on(kit.vec3(0.0, 0.0, -1.0), 0.0) > 0.99
+    }
+}
+test "a torch that is turned away from a face doesn't take the closeup from the candle that lights it" {
+    for (away, first) in [(true, 1.0f32), (false, -1.0)] {
+        let p = ready([])
+        let q = a_rich_picture()
+        q.lamps.clear()
+        q.effort = 1
+        // the torch stands at -x, the candle at +x
+        q.lamps.push(kit.Lamp { at: kit.vec3(-2.0, 0.0, 0.0), color: kit.rgb(0xFFC080), reach: 8.0, bright: 6.0, flame: 0.01, aim: if away { kit.vec3(-1.0, 0.0, 0.0) } else { kit.RIGHT }, cone: 40.0 })
+        q.flame(kit.vec3(2.0, 0.0, 0.0), kit.rgb(0xFFC080), 8.0, 1.0, 0.01)
+        q.closeup = .Some(kit.Closeup { at: kit.Vec3 {}, radius: 0.2 })
+        // which way the one that is chosen looks: from the candle that is to -x
+        assert (away, closes_in(painted(mut p, q, 64, 64))[0].round()) == (away, -first)
+    }
 }
 test "after a cut a closeup is lit as if nothing had been shown before" {
     let p = ready([])
