@@ -608,6 +608,17 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   s.occlusion *= made.open;
   // dirt gathers where little sky comes in
   if (kind == OLD_STONE) { s.albedo *= mix(vec3f(0.42, 0.37, 0.28), vec3f(1.0), smoothstep(0.30, 0.92, seen)); }
+  // Water on a polished floor stands where it is lowest, in soft spots a few steps wide. Around them the stone is damp: darker, and smoother
+  // than dry (after a wet floor by OrcDev).
+  if (!THIN && frame.finer.z > 0.0 && p.surface.y >= 0.0 && abs(p.place.y - frame.horizon.w) < 0.02 && normalize(p.normal).y > 0.98) {
+    let ground = (p.place + sun.eye.xyz) * vec3f(1.0, 0.0, 1.0);
+    let deep = 0.62 * cloudy(ground * 0.8 + 31.0) + 0.38 * cloudy(ground * 2.3 + 7.0) + 0.30 * (1.0 - s.occlusion);
+    let water = smoothstep(1.0 - frame.finer.z, 1.12 - frame.finer.z, deep);
+    let damp = saturate(frame.finer.z * 1.6 + 0.4 * water) * smoothstep(0.0, 0.05, frame.finer.z);
+    s.albedo *= mix(1.0, 0.55, damp);
+    s.roughness = mix(mix(s.roughness, min(s.roughness, 0.34), damp), 0.045, water);
+    s.normal = normalize(mix(s.normal, vec3f(0.0, 1.0, 0.0), water * 0.97));
+  }
 
   let view = normalize(frame.eye.xyz - p.place);
   // strands run along the picture's height

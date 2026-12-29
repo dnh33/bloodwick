@@ -27,6 +27,9 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - Many lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Up to two on low, eight on medium and twelve on high, as far as the picture's places for lamps go. Without it a lamp lights as before, and costs what it did.
+- A figure on a polished floor no longer stops the game ("it stands inside a pass").
+- Puddles and damp stone: `wet: 0.4` on a `kit.Polish` lays water on the floor that mirrors, also on rough stone that mirrors nothing by itself. Without it a polished floor looks as before.
+- Many lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Two on low, eight on medium, twelve on high, beside the up to four flames. Without it a lamp lights as before, and costs what it did.
 - Figures (`p.actor`) throw shadows in the light of lamps with `casts`, and with `p.figures_by_flame = true` in that of flames, too; before, only in the sun's. `casts: false` on the actor leaves them out.
 - A side of a lamp's shadows is drawn again only when something on it has moved. A flame in a room where nothing moves no longer costs that work.
 - `orc make NAME` makes a model out of a short script, `models/NAME.py`: boxes, turned, forged and cut parts or shapes out of formulas, each worn and dirtied, with fine cracks, pits, grain and weave that cost no triangles, with pictures painted by strokes for an icon, a sign or a page, and with joints and clips for a figure. It writes `assets/NAME.glb` and judges it as `orc model` does. It needs no Blender, Python or compiler; the first time fetches 20 MB. A script runs shut in, without files, network or programs. The guide is `engine/docs/models.md`.
