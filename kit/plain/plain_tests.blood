@@ -1259,7 +1259,12 @@ test "a picture without a polished floor has none of it, nor one whose floor nob
 }
 test "only the shader for a polished floor throws points away" {
     assert !thing_text().contains("discard;")
-    assert above_the_floor(thing_text()).contains("- 0.002) { discard; }")
+    for text in [above_the_floor(thing_text()), above_the_floor(figure_text())] {
+        // done with them before the lamps, and thrown away after everything else: Safari can make NaN of a loop behind a discard
+        assert text.contains("- 0.002) { return vec4f(0.0); }\n  var s: Surface;")
+        assert text.ends_with("let light = seen_above(p); if (p.place.y < frame.horizon.w - 0.002) { discard; } return light; }\n")
+        assert text.split("discard;").len() == 2
+    }
 }
 fn with_a_pool(l: kit.Liquid) -> kit.Picture {
     let p = a_picture()

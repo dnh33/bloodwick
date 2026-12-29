@@ -110,7 +110,7 @@ function late(code, lines) {
   for (const m of code.matchAll(/\bfn\s+(\w+)\s*\(/g)) {
     let at = code.indexOf('{', m.index), deep = 0, end = at;
     for (; end < code.length; end += 1) { if (code[end] === '{') deep += 1; else if (code[end] === '}' && (deep -= 1) === 0) break; }
-    const all = [...code.slice(at, end).matchAll(/\bdiscard\b|\b(?:for|while)\s*\(|\bloop\s*\{|\b(\w+)\s*\(/g)].map((w) => ({ at: at + w.index, kind: w[0] === 'discard' ? 'discard' : w[1] ? 'call' : 'loop', name: w[1] }));
+    const all = [...code.slice(at, end).matchAll(/\bdiscard\b|\bfor\s*\(|\bwhile\b|\bloop\s*\{|\b(\w+)\s*\(/g)].map((w) => ({ at: at + w.index, kind: w[0] === 'discard' ? 'discard' : w[1] ? 'call' : 'loop', name: w[1] }));
     does.set(m[1], { all, entry: /@fragment\b[^{};]*$/.test(code.slice(0, m.index)) });
   }
   // Walks in the order of the text. A discard in a loop comes before the loop's next round, and is found when that round is a loop of its own.

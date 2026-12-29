@@ -37,6 +37,7 @@ test('what is right, or can\'t be told from the text, is left alone', () => {
 test('a loop that comes after a discard, by itself or through what is called', () => {
   const late = (text) => shaky(text).map((s) => `${s.line} ${s.what.slice(0, 22)}`), loop = 'fn sum(x: f32) -> f32 { var s = 0.0; for (var i = 0; i < 4; i++) { s += x; } return s; }\n', main = (body, name = 'fs') => `@fragment fn ${name}(p: P) -> @location(0) vec4f { ${body} }`;
   assert.deepEqual(late(main('if (p.x < 0.0) { discard; }\nfor (var i = 0; i < 4; i++) { }\nreturn p.c;')), ['2 a loop after `discard`']);
+  assert.deepEqual(late(main('var i = 0; if (p.x < 0.0) { discard; }\nwhile i < 4 { i++; }\nreturn p.c;')), ['2 a loop after `discard`']);
   assert.deepEqual(late(loop + main('if (p.x < 0.0) { discard; }\nreturn vec4f(sum(p.x));')), ['3 a loop after `discard`']);
   assert.deepEqual(late(`${loop}fn cut(x: f32) { if (x < 0.0) { discard; } }\n${main('cut(p.x);\nlet a = sum(p.x); return vec4f(a);')}`), ['4 a loop after `discard`']);
   for (const fine of [
