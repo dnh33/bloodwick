@@ -84,6 +84,9 @@ pub struct Thing {
     pub coat_rough: f32 = 0.07
     /// What it is made of. A model says that by the names of its materials.
     pub stuff: Stuff = Stuff.Plain
+    /// Perfectly even: without the fine unevenness, spots and wear that the kit gives to everything that is `Plain`. For a product, moulded
+    /// plastic, lacquer, a wall in a clean studio. In a model it is for the materials whose names say no stuff; the others stay as they are.
+    pub smooth: bool = false
     /// For `Limestone` that has stood outside for long: rain streaks, lichen, dirt in its corners, moss on what looks up.
     pub old: bool = false
     /// For `Leaves` that are leaves one by one (leaves.blood) and not a pattern on a body: the sun shines through them.

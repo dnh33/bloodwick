@@ -567,7 +567,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     made.rough = on.rough - 0.6 + 0.4 * (1.0 - on.open);
     made.metal = select(1.0, on.metal, kind == METAL || kind == RUST);
     lean = on.lean;
-  } else if (!painted_on) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x != 0u), near, fine, frame.right.w > 0.0); }
+  } else if (!painted_on && !(kind == 0u && (p.kind.w & 512u) != 0u)) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x != 0u), near, fine, frame.right.w > 0.0); }
   // a step from one pixel to the next can't be steeper than this, or edges of things would sparkle
   let most = pixel * 0.7;
   // smooth paint and glass have no grain to see
