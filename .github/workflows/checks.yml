@@ -10,7 +10,8 @@
 #   such a run no secret either. Never make this `pull_request_target`: that one does hand the secret to strangers.
 # - THE KEY AND CODE THAT RUNS NEVER MEET. `read` and `judge` have the key, run nothing of the pull request, and Claude gets no tool there that
 #   runs commands or reaches the web. `test` and `try` run code and have no key. `write` may write comments and has neither.
-# - One look costs at most READ_DOLLARS and JUDGE_DOLLARS together.
+# - One look costs at most READ_DOLLARS and JUDGE_DOLLARS together, and all looks at one pull request together about ALL_DOLLARS: after that
+#   it looks only when the label asks for it.
 name: Checks
 
 on:
@@ -31,6 +32,7 @@ env:
   MODEL: claude-opus-5-6
   READ_DOLLARS: '0.80'
   JUDGE_DOLLARS: '0.20'
+  ALL_DOLLARS: '3.00'
   HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
@@ -98,6 +100,8 @@ jobs:
       found: ${{ steps.review.outputs.found }}
       suspects: ${{ steps.review.outputs.suspects }}
       again: ${{ steps.change.outputs.again }}
+      spent: ${{ steps.change.outputs.spent }}
+      dollars: ${{ steps.review.outputs.dollars }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -132,7 +136,9 @@ jobs:
             .review/tests/*.json > .review/tests.txt
 
           # What this review said last time, and what was answered since. Only by itself and by people of this repo.
-          gh api "$at/pulls/$NUMBER/reviews?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- looked at ")))] | last // empty' > "$RUNNER_TEMP/last.json"
+          gh api "$at/pulls/$NUMBER/reviews?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- looked at ")))]' > "$RUNNER_TEMP/looks.json"
+          jq 'last // empty' "$RUNNER_TEMP/looks.json" > "$RUNNER_TEMP/last.json"
+          echo "spent=$(jq '[.[].body | capture("<!-- looked at [0-9a-f]+ for (?<d>[0-9.]+) dollars").d | tonumber] | add // 0' "$RUNNER_TEMP/looks.json")" >> "$GITHUB_OUTPUT"
           last=$(jq -r '.body | capture("<!-- looked at (?<c>[0-9a-f]{40})").c' "$RUNNER_TEMP/last.json" 2>/dev/null || true)
           again=
           if [ -n "$last" ] && git merge-base --is-ancestor "$last" "$HEAD" 2>/dev/null; then
@@ -159,11 +165,17 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           AGAIN: ${{ steps.change.outputs.again }}
+          SPENT: ${{ steps.change.outputs.spent }}
+          ASKED: ${{ github.event.action == 'labeled' }}
           DISABLE_TELEMETRY: '1'
           DISABLE_ERROR_REPORTING: '1'
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo '::error::The secret ANTHROPIC_API_KEY is missing. Add it under Settings, Secrets and variables, Actions.'
+            exit 1
+          fi
+          if [ "$ASKED" != true ] && jq -en --argjson s "$SPENT" --argjson a "$ALL_DOLLARS" '$s >= $a' > /dev/null; then
+            echo "::error title=Not looked at::The looks at this pull request have cost $SPENT dollars, and $ALL_DOLLARS is the most. The label \"review again\" asks for one more."
             exit 1
           fi
           cat > "$RUNNER_TEMP/ask.txt" <<'ASK'
@@ -231,6 +243,7 @@ jobs:
             echo '::error::The review held something like a key and was thrown away.'
             exit 1
           fi
+          echo "dollars=$(jq .total_cost_usd "$RUNNER_TEMP/answer.json")" >> "$GITHUB_OUTPUT"
           echo "found=$(cat "$RUNNER_TEMP/found.json")" >> "$GITHUB_OUTPUT"
           echo "suspects=$(jq '.findings | length' "$RUNNER_TEMP/found.json")" >> "$GITHUB_OUTPUT"
 
@@ -290,6 +303,7 @@ jobs:
       contents: read
     outputs:
       verdict: ${{ steps.judge.outputs.verdict }}
+      dollars: ${{ steps.judge.outputs.dollars }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -328,6 +342,7 @@ jobs:
             --model "$MODEL" --effort medium --max-budget-usd "$JUDGE_DOLLARS" --output-format json --json-schema "$form" \
             < "$RUNNER_TEMP/ask.txt" > "$RUNNER_TEMP/answer.json" 2> "$RUNNER_TEMP/errors.txt" || true
           jq -r '"\(.subtype), \(.num_turns) turns, \(.total_cost_usd) dollars"' "$RUNNER_TEMP/answer.json" || true
+          echo "dollars=$(jq '.total_cost_usd // 0' "$RUNNER_TEMP/answer.json" || echo 0)" >> "$GITHUB_OUTPUT"
           if ! jq -e '.is_error == false and (.structured_output | type == "object")' "$RUNNER_TEMP/answer.json" > /dev/null; then
             echo '::warning::Claude did not come to a decision, so the findings go out as they were read.'
             jq -r '.result // empty' "$RUNNER_TEMP/answer.json" | head -c 2000 || true
@@ -358,6 +373,9 @@ jobs:
           AGAIN: ${{ needs.read.outputs.again }}
           VERDICT: ${{ needs.judge.outputs.verdict }}
           TESTS: ${{ needs.tests.result }}
+          SPENT: ${{ needs.read.outputs.spent }}
+          READ: ${{ needs.read.outputs.dollars }}
+          JUDGED: ${{ needs.judge.outputs.dollars }}
           NUMBER: ${{ github.event.pull_request.number }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -390,6 +408,7 @@ jobs:
             }
             if (files.length < 100) break;
           }
+          const cost = Number(e.READ || 0) + Number(e.JUDGED || 0), all = cost + Number(e.SPENT || 0);
           const there = real.filter((f) => lines.get(f.file)?.has(f.line)), elsewhere = real.filter((f) => !there.includes(f));
           const list = (title, all) => (all.length ? `\n\n**${title}**\n${all.map((t) => `- ${quiet(t)}`).join('\n')}` : '');
           const head = must.length ? `🔴 **${must.length} to mend before this is merged**${real.length > must.length ? `, and ${real.length - must.length} smaller` : ''}.` : real.length ? `🟡 **Nothing that stops this**, ${real.length} smaller.` : '🟢 **Nothing found.**';
@@ -397,7 +416,7 @@ jobs:
             + (dropped ? ` ${dropped} suspicion${dropped > 1 ? 's' : ''} did not hold up and ${dropped > 1 ? 'were' : 'was'} dropped.` : '')
             + list('Mended since the last look', found.mended) + list('Taken back', found.withdrawn)
             + elsewhere.map((f) => `\n\n---\n\`${f.file}:${f.line}\`\n\n${text(f)}`).join('')
-            + `\n\n<sub>Of ${e.HEAD.slice(0, 7)}. Every push gets another look. Is a finding wrong? Answer under it and put on the label "review again".</sub>\n<!-- looked at ${e.HEAD} -->`;
+            + `\n\n<sub>Of ${e.HEAD.slice(0, 7)}. This look cost $${cost.toFixed(2)}, all of them here $${all.toFixed(2)}. Every push gets another look. Is a finding wrong? Answer under it and put on the label "review again".</sub>\n<!-- looked at ${e.HEAD} for ${cost.toFixed(4)} dollars -->`;
           gh(JSON.stringify({ commit_id: e.HEAD, event: 'COMMENT', body, comments: there.map((f) => ({ path: f.file, line: f.line, side: 'RIGHT', body: text(f) })) }), `${at}/reviews`, '--input', '-', '--silent');
           console.log(body);
           if (must.length) { for (const f of must) console.log(`::error title=Must be mended::${f.title.replaceAll('\n', ' ')} (${f.file}:${f.line})`); process.exitCode = 1; }
