@@ -123,6 +123,32 @@ test('hidden things of an agent or a Mac are not in the way and stay; what a new
   assert.equal(fs.readFileSync(path.join(at, 'shouts/.GITATTRIBUTES'), 'utf8'), 'mine');
 });
 
+test('what npx skills add leaves behind is not in the way, while any other file still is', () => {
+  const in_ = (name, files) => { const to = path.join(at, name); for (const f of files) { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.writeFileSync(path.join(to, f), 'mine'); } return to; };
+  // Typical local install: skills-lock.json + hidden agent skill folders (.agents, .claude, .cursor, .codex, .gemini, .opencode), including `orc new .`.
+  const dot = in_('with-skills-dot', ['skills-lock.json', '.agents/skills/orc-blood/SKILL.md', '.claude/skills/orc-blood/SKILL.md', '.cursor/skills/orc-blood/SKILL.md']);
+  const here = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', '.', '--from', 'tiny', '--json'], { cwd: dot, encoding: 'utf8', env: { ...process.env, ORC_REPO: repo } });
+  assert.equal(here.status, 0, here.stdout);
+  for (const f of ['skills-lock.json', '.agents/skills/orc-blood/SKILL.md', '.claude/skills/orc-blood/SKILL.md']) assert.equal(fs.readFileSync(path.join(dot, f), 'utf8'), 'mine');
+  assert.ok(fs.existsSync(path.join(dot, 'game/package.blood')));
+  // Agents whose project skill folder is non-hidden (agent/skills, data/skills) alongside skills-lock.json.
+  const nonDot = in_('with-skills-nondot', ['skills-lock.json', 'agent/skills/orc-blood/SKILL.md', 'data/skills/orc-blood/SKILL.md']);
+  assert.equal(orc('with-skills-nondot', '--from', 'tiny').code, 0);
+  assert.equal(fs.readFileSync(path.join(nonDot, 'agent/skills/orc-blood/SKILL.md'), 'utf8'), 'mine');
+  assert.equal(fs.readFileSync(path.join(nonDot, 'data/skills/orc-blood/SKILL.md'), 'utf8'), 'mine');
+  // Any other file beside skills-lock.json, or a non-skill file inside agent/ or data/, or agent/ without skills-lock.json, or a directory named skills-lock.json is still refused.
+  in_('skills-plus-other', ['skills-lock.json', '.claude/skills/orc-blood/SKILL.md', 'notes.txt']);
+  in_('skills-plus-ignore', ['skills-lock.json', '.gitignore']);
+  in_('agent-extra', ['skills-lock.json', 'agent/skills/orc-blood/SKILL.md', 'agent/mine.txt']);
+  in_('agent-no-lock', ['agent/skills/orc-blood/SKILL.md']);
+  fs.mkdirSync(path.join(at, 'lock-dir/skills-lock.json'), { recursive: true });
+  for (const [name, what] of [['skills-plus-other', /it holds notes\.txt$/], ['skills-plus-ignore', /it holds \.gitignore$/], ['agent-extra', /it holds agent$/], ['agent-no-lock', /it holds agent$/], ['lock-dir', /it holds skills-lock\.json$/]]) {
+    const r = orc(name, '--from', 'tiny');
+    assert.equal(r.code, 2, name);
+    assert.match(r.json.problems[0].what, what, name);
+  }
+});
+
 test('a folder may be called in any language', () => {
   for (const name of ['jeu d\'été', 'Игра', 'ゲーム', 'e\u0301te\u0301', 'Oma & Opa (2)']) { const r = orc(name, '--from', 'tiny'); assert.equal(r.code, 0, `${name}: ${JSON.stringify(r.json)}`); assert.match(fs.readFileSync(path.join(at, name, 'AGENTS.md'), 'utf8'), new RegExp(`^# ${name.replace(/[()]/g, '\\$&')}: for agents`)); }
   for (const name of ['a\nb', '-x', 'x.', 'a"b', 'a$b']) assert.equal(orc(name, '--from', 'tiny').code, 2, name);

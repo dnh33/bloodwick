@@ -14,7 +14,7 @@ fn free_of(c: Camera, level: [Solid]) -> bool {
 test "the camera is in no wall and behind none, however near it is" {
     for near in [0.05f32, 0.1, 0.3, 0.41, 0.6, 2.0] {
         for thick in [0.01f32, 0.1, 1.0] {
-            let level = [ground(), block(vec3(0.0, 1.2, near + thick * 0.5), vec3(10.0, 4.0, thick))]
+            let level = [wide_floor(), block(vec3(0.0, 1.2, near + thick * 0.5), vec3(10.0, 4.0, thick))]
             let f = follow(Vec3 {}, level)
             // already in the first picture, and later
             assert free_of(f.seen(0.0), level) && f.seen(0.0).at.z < near
@@ -24,7 +24,7 @@ test "the camera is in no wall and behind none, however near it is" {
 }
 test "under a low ceiling the camera stays below it" {
     for high in [0.85f32, 1.0, 1.2, 1.5] {
-        let level = [ground(), block(vec3(0.0, high + 0.5, 0.0), vec3(30.0, 1.0, 30.0))]
+        let level = [wide_floor(), block(vec3(0.0, high + 0.5, 0.0), vec3(30.0, 1.0, 30.0))]
         let f = follow(Vec3 {}, level)
         assert free_of(f.seen(1.0), level) && f.seen(1.0).at.y < high
         for i in 0..60u64 { f.step(vec3(0.0, 0.0, -0.1 * i.to_f32()), 0.0, 0.0, level) ; assert free_of(f.seen(1.0), level) && f.seen(1.0).at.y < high }
@@ -32,7 +32,7 @@ test "under a low ceiling the camera stays below it" {
 }
 test "a wall beside the camera isn't cut open" {
     for x in [0.41f32, 0.45, 0.52] {
-        let level = [ground(), block(vec3(x + 0.5, 2.0, 0.0), vec3(1.0, 6.0, 40.0))]
+        let level = [wide_floor(), block(vec3(x + 0.5, 2.0, 0.0), vec3(1.0, 6.0, 40.0))]
         let f = follow(Vec3 {}, level)
         // it swings to that side and back
         for i in 0..200u64 { f.step(Vec3 {}, -0.02 * (i.to_f32() * 0.1).sin(), 0.0, level) ; assert free_of(f.seen(1.0), level) && f.seen(1.0).at.x < x }

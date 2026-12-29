@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fromBlood } from '../lib/project.mjs';
-import { webm } from '../lib/webm.mjs';
+import { opusHead, webm } from '../lib/webm.mjs';
 import { Game, readAbout, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
 import { readWords } from '../web/words.js';
@@ -132,6 +132,17 @@ test('words: boxes and texts, and nothing else', () => {
   assert.throws(() => readWords('text c 0 0 8 white hello'), /can't be read/);
 });
 
+test('a film with sound: a second track, and its parts lie among the pictures in the order of time', () => {
+  const pictures = [{ at: 0, key: true, data: Buffer.from('P0') }, { at: 33, key: false, data: Buffer.from('P1') }], about = { width: 64, height: 48, long: 66 };
+  const b = webm(pictures, { ...about, audio: { packets: [{ at: 0, data: Buffer.from('S0') }, { at: 20, data: Buffer.from('S1') }, { at: 40, data: Buffer.from('S2') }] } });
+  assert.ok(b.includes('A_OPUS') && b.includes('OpusHead'));
+  const order = ['P0', 'S0', 'S1', 'P1', 'S2'].map((x) => b.indexOf(x));
+  assert.deepEqual(order, order.toSorted((x, y) => x - y));
+  assert.ok(!order.includes(-1));
+  const own = opusHead(2, 48000, 777);
+  assert.ok(webm(pictures, { ...about, audio: { packets: [], codecPrivate: own } }).includes(own), 'the head that the coder gives is kept');
+  assert.ok(!webm(pictures, about).includes('A_OPUS'), 'a film without sound has one track');
+});
 test('a film: the parts of the file are as long as they say', () => {
   const b = webm([{ at: 0, key: true, data: Buffer.from('abc') }, { at: 33, key: false, data: Buffer.from('d') }, { at: 4000, key: true, data: Buffer.from('e') }], { width: 64, height: 48, long: 4033 });
   const read = (at, end) => { const out = []; while (at < end) { let n = 1; while (!(b[at] & (0x80 >> (n - 1)))) n += 1; const id = b.toString('hex', at, at + n), size = Number(b.readBigUInt64BE(at + n) & 0xffffffffffffffn); out.push([id, at + n + 8, size]); at += n + 8 + size; } assert.equal(at, end); return out; };

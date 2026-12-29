@@ -17,6 +17,7 @@ orc see [play] [--strip 12] [--at 7.6s]  # shot, strip, or --film, from that tim
 orc see --from 0,20,30 --to 0,0,0        # free camera shot (never changes game numbers)
 orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6   # several moments and cameras: ONE run, one browser start; review a scene like this
 orc see win --film --for 5s --level low  # a film; says how long it takes, and what is there stays playable when it is ended early
+orc see win --film --sound               # with everything the game asks to be heard, mixed at the end
 orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, watch numbers and how often a sound began
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
 orc make NAME [--draft] [--json]         # a model: models/NAME.py -> assets/NAME.glb, then judges it as orc model does. engine/docs/models.md
