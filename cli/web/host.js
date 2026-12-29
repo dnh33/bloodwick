@@ -28,6 +28,7 @@ export class Host {
     this.looking = [];             // answers of the shader compiler that are still to come
     device.addEventListener('uncapturederror', ({ error }) => onProblem({ kind: 'card', text: error.message }));
     this.clock = null;      // while passes are timed: see `time`
+    this.aside = null;      // while pipelines are made side by side: the promises of those that are still to come
   }
   /** From now on the card says how long each pass took, and `told(passes)` hears it for a picture a little later: for each
    *  pass { targets: [ids of textures], depth: id or 0, layer, mip, width, height, draws, triangles, ms }, `ms` being null
@@ -148,7 +149,7 @@ export class Host {
             this.put(id, { kind: 'group', group: device.createBindGroup({ layout: this.get(w[a + 1], 'layout').layout, entries }) });
             break;
           }
-          case 11: this.put(id, { kind: 'pipeline', pipeline: this.pipeline(w.subarray(a + 1, p)) }); break;
+          case 11: this.put(id, this.making(this.pipeline(w.subarray(a + 1, p)))); break;
           case 12: {
             let q = a + 2;
             if (n < 3 + id * 8 || (w[q + id * 8] && n < 7 + id * 8)) bad('it is cut off');
@@ -174,7 +175,7 @@ export class Host {
             drawn.passes += 1;
             break;
           }
-          case 13: pass.setPipeline(this.get(id, 'pipeline').pipeline); break;
+          case 13: { const o = this.get(id, 'pipeline'); pass.setPipeline(o.pipeline ??= device.createRenderPipeline(o.asked)); break; }
           case 14: pass.setBindGroup(id, this.get(w[a + 1], 'group').group); break;
           case 15: pass.setVertexBuffer(id, this.get(w[a + 1], 'buffer').buffer, w[a + 2]); break;
           case 16: pass.setIndexBuffer(this.get(id, 'buffer').buffer, 'uint32', w[a + 1]); break;
@@ -235,14 +236,25 @@ export class Host {
     });
     if (p !== w.length) bad('it is cut off');
     const { module } = this.get(shader, 'shader');
-    return this.device.createRenderPipeline({
+    return {
       layout: this.device.createPipelineLayout({ bindGroupLayouts }),
       vertex: { module, entryPoint: 'vs', buffers },
       primitive: { topology: 'triangle-list', frontFace: clockwise ? 'cw' : 'ccw', cullMode: cull ? 'back' : 'none' },
       ...(depthOn && { depthStencil: { format: 'depth32float', depthWriteEnabled: !!depthWrite, depthCompare: COMPARE[compare] ?? bad(`there is no comparison ${compare}`), depthBias: bias | 0, depthBiasSlopeScale: Math.sign(bias | 0) * 2 } }),
       ...(fragment && { fragment: { module, entryPoint: 'fs', targets: colors } }),
-    });
+    };
   }
+  /** Asked for in the usual way, pipelines are made one after another, and a large one takes a card's driver seconds the first time.
+   *  Behind the loading page (`sideBySide`) they are made all at once instead. One that is drawn with before it is there is made as usual. */
+  making(asked) {
+    const o = { kind: 'pipeline', asked, pipeline: this.aside ? null : this.device.createRenderPipeline(asked) };
+    // One that fails is asked for once more in the usual way, so that its fault is told like all others.
+    if (this.aside) this.aside.push(this.device.createRenderPipelineAsync(asked).then((made) => { o.pipeline ??= made; }, () => { o.pipeline ??= this.device.createRenderPipeline(asked); }));
+    return o;
+  }
+  sideBySide(on) { this.aside = on ? this.aside ?? [] : null; }
+  /** When all pipelines that were asked for side by side are there. */
+  async ready() { while (this.aside?.length) await Promise.all(this.aside.splice(0)); }
   /** When the card is done with everything and the shader compiler has said all it has to say. */
   async done() {
     try {
