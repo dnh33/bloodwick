@@ -70,6 +70,15 @@ For a configurator, a shop or a page with sliders: name in `about` what may be s
 
 A whole small one with its web page: [Made to Measure](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.blood). How a page sends them, and what is let in, stands in `cli/CONTRACT.md` of the engine, "Values".
 
+## Keys, gamepads, and players who change them
+
+`.action("jump", ["Space"])` is all a game needs. A gamepad works by itself: W A S D are the left stick, Space is A, E is X, the left mouse button is the right trigger, and the right stick looks around. A game that wants it another way names the buttons beside the keys, and then for every action that is to have one: `.action("jump", ["Space", "PadB"])`. The names stand in `cli/CONTRACT.md`, "Actions".
+
+- F1 shows the player the list, and each key can be changed there. So **never write a key into a text**: `p.words.text(.., "Press {key jump}")` says what it is now, of the keyboard or of the pad, whichever was used last. It works in all words on the screen, not in signs in the world.
+- Give actions names that a player understands: `use_lamp` is shown as "Use lamp".
+- A stick is a key here: held or not. Slow walking by pushing it halfway isn't there yet.
+- An action without any key is for the game's own page. It gets no button and isn't shown.
+
 ## What is there again on the next visit
 
 ```

@@ -52,7 +52,7 @@ fn title(mut w: kit.Words, g: Play) {
     say(mut w, .Left, 39.0, y, 4.4, kit.rgb(DIM), b, "or arrows: steer")
     key(mut w, 10.0, y + 8.0, 27.0, "SPACE", b)
     say(mut w, .Left, 39.0, y + 8.0, 4.4, kit.rgb(DIM), b, "hold: boost")
-    say(mut w, .Left, 10.0, y + 20.5, 6.4, kit.rgb(AMBER), c * breath(t), "Press SPACE to fly")
+    say(mut w, .Left, 10.0, y + 20.5, 6.4, kit.rgb(AMBER), c * breath(t), "Press {key go} to fly")
     say(mut w, .BottomLeft, 10.0, 4.0, 4.0, kit.rgb(DIM), c * 0.8, "M: sound on or off")
     if g.best > 0 { say(mut w, .Left, 10.0, y + 28.0, 4.4, kit.rgb(DIM), c, "Best ${clock(g.best)}") }
 }
@@ -94,7 +94,7 @@ fn flight_words(mut w: kit.Words, g: Play) {
         return
     }
     // what somebody hasn't found out yet, one thing at a time
-    let hint = if !f.steered { "W A S D or arrows to steer" } else if f.lit == 0 && f.boost > 0.55 && f.shields > 1 { "Hold SPACE to boost" } else { "" }
+    let hint = if !f.steered { "W A S D or arrows to steer" } else if f.lit == 0 && f.boost > 0.55 && f.shields > 1 { "Hold {key go} to boost" } else { "" }
     if !hint.is_empty() { say(mut w, .Top, 0.0, 29.5, 5.2, kit.rgb(WHITE), breath(f.ticks * 2), hint) }
     if f.note == .Nothing { return }
     let age = f.ticks - f.noted
@@ -146,7 +146,7 @@ fn result(mut w: kit.Words, g: Play) {
     row(mut w, 5.0, "Gates", "${f.score} / $GATES", c)
     row(mut w, 11.0, "Through the middle", "${f.clean}", c)
     row(mut w, 17.0, "Longest chain", "${f.longest}", c)
-    say(mut w, .Left, 14.0, 27.0, 6.0, kit.rgb(AMBER), d * breath(t), if won { "SPACE to fly again" } else { "SPACE to try again" })
+    say(mut w, .Left, 14.0, 27.0, 6.0, kit.rgb(AMBER), d * breath(t), if won { "{key go} to fly again" } else { "{key go} to try again" })
 }
 fn row(mut w: kit.Words, y: f32, name: str, value: str, k: f32) {
     say(mut w, .Left, 14.0, y, 4.6, kit.rgb(DIM), k, name)

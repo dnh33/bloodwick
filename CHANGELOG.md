@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Breaks
 
+- The page now uses F1: it shows the player the keys, and lets them be changed. A game that asks for `F1` never gets it, so give its action another key. A page of the game's own (`assets/page/page.js`) keeps F1 for itself and gets `keys` in `live` instead.
 - Each picture had its edges smoothed by itself. Now it settles over the pictures before it and is then sharpened, so the same game looks a little different. Nothing to change in `game/`. Only if the picture jumps to another place while the camera and the clock don't, give `p.cut` another number there, or the old picture shows through for a moment.
 - Every picture that `orc` takes was one drawing of its moment. Now it is 12 drawings (4 for the sheets of `orc model`), so that it has come together as it does for a player, and pictures take much longer without a graphics card. Nothing to change in `game/`; `ORC_WARM` sets another number.
 - A page without `?level=` made surfaces and lamps cheaper or richer to keep its speed, and worked the light out at up to 1.5 times the screen's size. Now they stay as the level has them and only the size of the light follows the speed: it begins at 0.77 of the screen's size and never goes above it. With `?level=` and in the tools the light has the screen's size (was up to 1.5 times). Nothing to change in `game/`.
@@ -28,6 +29,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- A gamepad works in every game, without a line in it: the left stick and the D-pad as W A S D, the right stick looks around, the buttons by what the game's keys usually are. `"PadA"` and so on among an action's keys say it by hand. F1 lets the player change each key and button, and `{key jump}` in a text on the screen becomes the one that jumps now. (kit/README.md, "Keys, gamepads, and players who change them")
 - Games remember: `fn save(g: Self, mut to: kit.Saved)` writes down what is to be there on the next visit, and `fn load(mut g: Self, from: kit.Saved)` takes it over, each value within what it may be. The page keeps it in the player's browser. `orc play` tries it at the end of every play. Slipstream keeps its best time. A game from before needs `orc_save` and `orc_load` in `game/web.blood`: take them from a game that `orc new` just made. (kit/README.md, "What is there again on the next visit")
 - Ground that keeps what happens to it: `kit.ground`, `press`, `raise`, `change`, `fill`, and `p.ground` draws it. Up to 512 by 512 heights stay on the graphics card, and only rows that changed are sent again (`kit/README.md`, "Ground that keeps what happens to it"; `docs/examples/tracks.blood`).
 - A lamp can shine in a cone, as a torch or a headlamp does: `aim`, `cone` and `soft` on `kit.Lamp`. With shadows, in smoky air and in a figure's hand, too (`kit/README.md`, "A torch or a headlamp"). Without `aim` a lamp is as before.

@@ -43,6 +43,9 @@ Blood drops the `@export`s of a fetched package, so they stand in a small entry 
 
 - Up to 24 actions. Bit `i` of `held` is on while action `i` is held. A tap shorter than a step is held for one step. What is newly pressed the game finds out itself, from the step before.
 - `keys` are the browser's `KeyboardEvent.code`, or `Mouse0`, `Mouse1`, `Mouse2` for the mouse's buttons. The page uses the keys, written plays use the names.
+- A gamepad's buttons are keys, too: `PadA`, `PadB`, `PadX`, `PadY`, `PadL1`, `PadR1`, `PadL2`, `PadR2`, `PadL3`, `PadR3`, `PadBack`, `PadStart`, `PadUp`, `PadDown`, `PadLeft`, `PadRight`, and the left stick as `PadStickUp`, `PadStickDown`, `PadStickLeft`, `PadStickRight`. **A game that names none gets them by what its keys usually are**: W A S D the left stick and the D-pad, Space `PadA`, E `PadX`, the left mouse button `PadR2`, Enter `PadStart`, and so on, no button twice. The right stick looks around like the mouse, or moves the point. Only pads that the browser knows as `standard` count.
+- **The player may change them.** F1 shows the list on the usual page, a page of the game's own gets `keys` (below). They are kept in the visitor's browser under `orc keys` and the game's `name`, by the names of the actions. Escape, F1, F5, F9, F11, F12 can't be taken, M and P only when the game has them.
+- `{key NAME}` in a text of `orc_words` becomes the key or button that this action has now: `Press {key jump}` says `Press Space`, or `Press A` once a gamepad was used.
 - `mouse`: `none`; `look`, then the page takes the mouse and `look_x`, `look_y` are the radians it turned in this step, right and up; `point`, then `point_x`, `point_y` are where it is, -1 to 1, right and up.
 - `"font": "NAME.ttf"`: the letters for the texts of `orc_words`, a .ttf below `assets/`, named as `orc_want` names files. The page has it before the first picture, or begins with its own letters when it doesn't come. Its own also stand in for signs that the file hasn't. Without the entry nothing changes.
 - `wheel` is in notches, up is positive.
@@ -154,12 +157,14 @@ If the game has `assets/page/page.js`, the usual page leaves the words and signs
 | `show({ numbers, texts, now, width, height })` | Needed. After every picture: the game's numbers, its text and boxes read into objects, milliseconds |
 | `held()` | Needed. The names of the actions that the page holds for the next step, `[]` for none |
 | `look` | Needed. `{ x, y }`: how fast the mouse turns, 1 as usual, below 0 the other way round |
-| `live({ sound, values, resume, locked })` | Needed. Once, before the first step: the sounds (`sound.loud(0 to 1)`, also in a game without any), `values` (see "Values"), `resume()` holds the mouse again, `locked()` says whether it is held |
+| `live({ sound, values, saves, keys, resume, locked })` | Needed. Once, before the first step: the sounds (`sound.loud(0 to 1)`, also in a game without any), `values` (see "Values"), `saves` (see "What is kept"), `keys` (see below), `resume()` holds the mouse again, `locked()` says whether it is held |
 | `paused`, `still`, `dark` | While true: the game stands still; the sounds do; nothing is drawn, because the page covers it all |
 | `wants()` | While `paused`: true asks for one step, when the page has set something |
 | `alone` | While true: keys and mouse do nothing in the game, only what the page holds counts. For a title whose menu the page draws |
 | `touch`, `turned()` | `touch: true` when the page has controls of its own for fingers; `turned()` gives `[across, up]`, how far they turned since the last step, in radians |
 | `comes(part)` | While the files come: 0 to 1 |
+
+**`keys`, for a screen of its own:** `list()` gives every action as `{ name, keys, first, called }`: its keys now, those of the game, and what to call them for the player. `await next()` gives the key or button that is pressed next, which does nothing else, or null for Escape. `change(name, code)` puts a key in place of the action's keys, or a button in place of its buttons; `set(name, codes)` gives it exactly these. Both give back why it can't be, or nothing. `shared(name, code)` names other actions that have it, `reset()` gives all back, `label(name)` is what to press now, and `pad` is true while a gamepad was used last. `held()` works by names, so nothing of it changes there.
 
 Styles, letters and pictures for it lie beside it in `assets/page/`. `texts` come from the player's game, so set them with `textContent`. `orc see` and `orc play` use the page too. `orc publish --one-file` can't take it along yet and says so.
 

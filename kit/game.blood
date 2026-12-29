@@ -186,6 +186,7 @@ fn About.own_sounds(a: About) -> Vec<(str, bool, bool)> { [(s.0.clone(), s.1.goe
 /// The first action is number 0, the next 1, and so on, up to 24. Give them the same numbers as constants:
 /// `const JUMP: u32 = 0`. A name begins with a small letter, has only small letters, digits, _ and -, and comes once;
 /// the page refuses others. `keys` are the browser's names (`KeyW`, `Space`, `ArrowUp`), or `Mouse0`, `Mouse1`, `Mouse2`.
+/// A gamepad's are `PadA` and so on; a game that names none gets them by itself (README.md, "Keys, gamepads").
 pub fn About.action(move a: About, name: str, keys: [str]) -> About {
     a.actions.push((name.clone(), [k.clone() for k in keys]))
     a
