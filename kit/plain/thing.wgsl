@@ -429,10 +429,12 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     let light = frame.lamps[i * 2u + 1u];
     let more = frame.lamp_more[i];
     let to_lamp = way / max(far, 0.001);
+    let beam = in_cone(i, -to_lamp);
+    if (beam <= 0.0) { continue; }
     let along = dot(even.xyz, to_lamp);
     if (film && along < -0.35 && !goes_in) { continue; }
     let near = select(0.15, more.y * more.y + select(0.0004, 0.028, more.y > 0.0), film);
-    let come = light.rgb * left * left / (far * far + light.w * light.w + near);
+    let come = light.rgb * beam * left * left / (far * far + light.w * light.w + near);
     var open = 1.0;
     var deep = 1.0;
     if (more.x >= 0.0 && !m.unshaded) {

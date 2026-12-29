@@ -684,11 +684,12 @@ fn sun_known(rel: vec3f) -> bool {
       let to = lamp.xyz - at;
       let d = length(to);
       let reach = clamp(1.0 - pow(d / lamp.w, 4.0), 0.0, 1.0);
-      if (reach <= 0.0) { continue; }
+      let beam = in_cone(j, -to / max(d, 0.001));
+      if (reach * beam <= 0.0) { continue; }
       let more = frame.lamp_more[j];
       var open = 1.0;
       if (more.x >= 0.0) { open = mix(1.0, lamp_open(u32(more.x), at), more.z); }
-      light += frame.lamps[j * 2u + 1u].rgb * (reach * reach / (d * d + 0.02) * open * onward(dot(way, to / max(d, 0.001))));
+      light += frame.lamps[j * 2u + 1u].rgb * (beam * reach * reach / (d * d + 0.02) * open * onward(dot(way, to / max(d, 0.001))));
     }
     if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0 && (t < 9.0 || sun_known(at))) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), s.at.xy, 1) * onward(dot(way, sun.to_sun.xyz)) * frame.shake.w); }
     let gone = exp(-thick * (next - before));
@@ -1336,8 +1337,11 @@ struct Frame {
   // two for each lamp: its place and reach, its light and how big it is
   lamps: array<vec4f, 32>,
   // --- the indoor painter
-  // for each lamp: which shadow cube it has (-1 none), how large its flame is, and how much of its shadows shows
+  // for each lamp: which shadow cube it has (-1 none), how large its flame is, how much of its shadows shows, and how quickly the edge of its cone
+  // fades (0: it has none and shines all around)
   lamp_more: array<vec4f, 16>,
+  // the way each one shines, and the cosine at the edge of its cone
+  lamp_aims: array<vec4f, 16>,
   // where the middle of each cube is, and how near it begins: four of flames, then twelve smaller ones of lamps with `casts`
   cubes: array<vec4f, 16>,
   // the camera of the picture before, for places relative to its own eye, and this one, both without the shake
@@ -1382,6 +1386,13 @@ struct Frame {
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
+// How much of a lamp's light goes this way, one long and away from it: 1 for one without a cone.
+fn in_cone(lamp: u32, away: vec3f) -> f32 {
+  let quick = frame.lamp_more[lamp].w;
+  if (quick <= 0.0) { return 1.0; }
+  let k = clamp((dot(away, frame.lamp_aims[lamp].xyz) - frame.lamp_aims[lamp].w) * quick, 0.0, 1.0);
+  return k * k * (3.0 - 2.0 * k);
+}
 "#
 
 pub const GROW_WGSL: str = r#"// Glow: twice the size again, softly, added to the next bigger one. With a film each wider one counts a little
@@ -3098,10 +3109,12 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     let light = frame.lamps[i * 2u + 1u];
     let more = frame.lamp_more[i];
     let to_lamp = way / max(far, 0.001);
+    let beam = in_cone(i, -to_lamp);
+    if (beam <= 0.0) { continue; }
     let along = dot(even.xyz, to_lamp);
     if (film && along < -0.35 && !goes_in) { continue; }
     let near = select(0.15, more.y * more.y + select(0.0004, 0.028, more.y > 0.0), film);
-    let come = light.rgb * left * left / (far * far + light.w * light.w + near);
+    let come = light.rgb * beam * left * left / (far * far + light.w * light.w + near);
     var open = 1.0;
     var deep = 1.0;
     if (more.x >= 0.0 && !m.unshaded) {

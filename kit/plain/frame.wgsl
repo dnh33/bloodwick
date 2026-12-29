@@ -26,8 +26,11 @@ struct Frame {
   // two for each lamp: its place and reach, its light and how big it is
   lamps: array<vec4f, 32>,
   // --- the indoor painter
-  // for each lamp: which shadow cube it has (-1 none), how large its flame is, and how much of its shadows shows
+  // for each lamp: which shadow cube it has (-1 none), how large its flame is, how much of its shadows shows, and how quickly the edge of its cone
+  // fades (0: it has none and shines all around)
   lamp_more: array<vec4f, 16>,
+  // the way each one shines, and the cosine at the edge of its cone
+  lamp_aims: array<vec4f, 16>,
   // where the middle of each cube is, and how near it begins: four of flames, then twelve smaller ones of lamps with `casts`
   cubes: array<vec4f, 16>,
   // the camera of the picture before, for places relative to its own eye, and this one, both without the shake
@@ -72,3 +75,10 @@ struct Frame {
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
+// How much of a lamp's light goes this way, one long and away from it: 1 for one without a cone.
+fn in_cone(lamp: u32, away: vec3f) -> f32 {
+  let quick = frame.lamp_more[lamp].w;
+  if (quick <= 0.0) { return 1.0; }
+  let k = clamp((dot(away, frame.lamp_aims[lamp].xyz) - frame.lamp_aims[lamp].w) * quick, 0.0, 1.0);
+  return k * k * (3.0 - 2.0 * k);
+}
