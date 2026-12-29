@@ -119,7 +119,7 @@ function sounds({ game, module }) {
   const made = new Map(), order = [], files = game.sounds.filter((s) => s.file).map((s) => s.file), bytes = new Map(), unread = [...files];
   // Files come once the game stands, so that it doesn't wait for them, and are there when the first sound is asked for. The waiting page hears nothing
   // of them.
-  const fetched = (f) => bytes.get(f) ?? bytes.set(f, get(address(f)).then((a) => (a.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
+  const fetched = (f) => bytes.get(f) ?? bytes.set(f, get(address(lighter(f))).then((a) => (a.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
   // Many cuts of one file are one buffer: it is unpacked once.
   const whole = new Map(), read = (s) => { if (!s.long) return unpacked(s); if (whole.has(s.file)) unread.splice(unread.indexOf(s.file), 1); else whole.set(s.file, unpacked({ file: s.file, loops: true })); return whole.get(s.file); };
   const unpacked = async ({ file: f, loops }) => {
@@ -220,7 +220,7 @@ function live({ game, host, module, letters, words }, cover) {
   let asked = 0, answered = 0;
   coming.wanted = [];
   // Letters are waited for like the other files, or the first words would be set in ours.
-  if (game.about.font) { asked += 1; coming.wanted.push(`assets/${game.about.font}`); letters.then(() => { answered += 1; }); }
+  if (game.about.font) { asked += 1; coming.wanted.push(`assets/${lighter(game.about.font)}`); letters.then(() => { answered += 1; }); }
   /** Sees to files and jobs. True when there was something new. */
   const background = () => {
     const before = asked;
@@ -282,7 +282,7 @@ function live({ game, host, module, letters, words }, cover) {
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     return [width, height];
   };
-  own?.live({ sound, resume: () => canvas.requestPointerLock(), locked: () => document.pointerLockElement === canvas });
+  own?.live({ sound: sound ?? { loud() {} }, resume: () => canvas.requestPointerLock(), locked: () => document.pointerLockElement === canvas });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
   addEventListener('keydown', (e) => { if (e.code === 'F9' && !e.repeat) { e.preventDefault(); bench.toggle(); } });
@@ -304,7 +304,7 @@ function live({ game, host, module, letters, words }, cover) {
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;
       last = now;
-      if (own?.paused) { owed = own.wants?.() ? 1 : 0; none(); look.fill(0); }      // one step, when it has set something
+      if (own?.paused) { owed = own.wants?.() ? 1 : 0; none(); look.fill(0); wheel = 0; }      // one step, when it has set something
       const from = performance.now();
       while (owed >= 1) {
         let held = own ? game.held(own.held()) : 0;

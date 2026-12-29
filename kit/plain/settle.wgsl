@@ -61,6 +61,8 @@ fn old_at(uv: vec2f) -> vec3f {
   var there = vec2i(mid);
   var best = 0.0;
   var hair = 0.0;
+  // without thin ribbons that picture is a single dot
+  let ribbons = textureDimensions(covered).x > 1u;
   let sharp = clamp(frame.screen.y / size.y, 1.0, 2.0);
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
@@ -75,7 +77,7 @@ fn old_at(uv: vec2f) -> vec3f {
       m2 += k * k;
       low = min(low, k);
       high = max(high, k);
-      hair += textureLoad(covered, q, 0).a;
+      if (ribbons) { hair += textureLoad(covered, q, 0).a; }
       let z = textureLoad(depth_seen, q, 0);
       if (z > nearest) { nearest = z; there = q; }
     }
