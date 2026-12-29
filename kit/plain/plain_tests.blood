@@ -1466,6 +1466,12 @@ test "where water stands is the stone's own, and water calms the relief under it
     assert !line.contains("occlusion") && !line.contains("seen") && line.contains("more.r * made.open")
     assert text.contains("0.5 * uneven * relief * relief")
 }
+test "light wanders in snow and in nothing else" {
+    let text = thing_text()
+    assert text.contains("s.soft = select(0.0, 1.0, kind == SNOW);") && text.contains("const SNOW = ${kit.Stuff.Snow.code()}u;")
+    // whoever lights a thing reads it: a field that nobody sets is 0 and says nothing
+    assert text.split("* s.soft;").len() == 3
+}
 test "what the first picture needs is made at the opening, and not again when it is drawn" {
     let first = a_picture()
     first.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.0, 1.0, 0.0), coat: 1.0 })

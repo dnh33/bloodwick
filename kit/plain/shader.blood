@@ -3166,6 +3166,8 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
   s.metallic = p.surface.y * more.b;
   s.normal = n;
+  // only snow lets light wander in it (one_light, and direct_light of package sun)
+  s.soft = select(0.0, 1.0, kind == SNOW);
   let there = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
   let seen = select(there, 1.0, THIN || frame.room_mid.w > 0.5);
   // how much of the pixel is covered by what this lies in front of, itself included
