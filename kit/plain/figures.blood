@@ -57,6 +57,10 @@ struct Cast {
     standing: Vec<(kit.Vec3, f32)>
     /// Whether a lamp throws the shadows of figures in this picture.
     by_lamp: bool
+    /// Who was posed last, which way its file looks and which role it has: many sparks at one hand need one pose.
+    posed: Option<(kit.Seen, kit.Vec3, u64)> = .None
+    /// So many poses were worked out for this picture.
+    poses: u32 = 0
 }
 
 /// Makes everything at the opening: a pipeline in the middle of play is a gap one sees.
@@ -182,6 +186,8 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.looks.clear()
     c.shining.clear()
     c.standing.clear()
+    c.posed = .None
+    c.poses = 0
     c.by_lamp = picture.figures_by_flame
     for l in picture.lamps { if l.casts { c.by_lamp = true } }
     for b in picture.borne { if b.lamp.casts { c.by_lamp = true } }
@@ -238,6 +244,7 @@ priv fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f
 /// The pose of an actor in this moment. Which role it has, unless its file isn't there.
 fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     let s = a.seen(between)
+    if c.posed is .Some((who, front, there)) { if who == s && front == a.front { return .Some(there) } }
     let .Some(r) = c.role(s.file) else { return .None }
     if c.roles[r].guest.is_empty() { return .None }
     let (low, tall) = (c.roles[r].guest[0].low, c.roles[r].guest[0].tall)
@@ -255,6 +262,8 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     c.roles[r].guest[0].figure.front = m3(a.front)
     c.roles[r].guest[0].figure.turn = figure.facing(model.Vec3 { x: way.x, y: 0.0, z: way.z }).times(figure.facing(m3(a.front)).inverse())
     c.roles[r].guest[0].pose(act)
+    c.posed = .Some((s, a.front, r))
+    c.poses += 1
     .Some(r)
 }
 priv fn cues_of(clips: [kit.SeenClip]) -> Vec<figure.Cue> { [figure.Cue { clip: q.clip.clone(), at: q.at, share: q.share, once: q.once } for q in clips] }

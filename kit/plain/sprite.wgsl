@@ -7,21 +7,25 @@
 struct Dot {
   @builtin(position) at: vec4f,
   @location(0) place: vec3f,
-  // -1 to 1 across and along
+  // metres across from its middle, and -1 to 1 along
   @location(1) spot: vec2f,
   @location(2) @interpolate(flat) light: vec3f,
   // its look (0 spark, 1 smoke, 2 dust), how much of it is there, which one, its size in metres
   @location(3) @interpolate(flat) look: vec4f,
-  // how long it is, in its own widths
-  @location(4) @interpolate(flat) long: f32,
+  // how long it is, in its own widths there
+  @location(4) long: f32,
+  // half its width there as it is drawn, and as it was asked for, in metres
+  @location(5) wide: vec2f,
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) tail: vec4f, @location(2) light: vec4f, @location(3) look: vec4f) -> Dot {
   let corner = vec2f(select(-1.0, 1.0, i == 1u || i == 2u || i == 4u), select(-1.0, 1.0, i == 2u || i == 4u || i == 5u));
   // never thinner than a pixel: what would be thinner is that much fainter instead, so that far lines don't break into dots
-  let pixel = max(dot(at.xyz - frame.eye.xyz, frame.ahead.xyz), 0.01) * length(frame.up.xyz) * 2.0 * frame.size.w;
-  let half_size = max(at.w * 0.5, pixel * 0.9);
-  let share = clamp(at.w * 0.5 / half_size, 0.0, 1.0);
+  // each end by itself, for a shot begins at the hand and ends far away
+  let pixel = length(frame.up.xyz) * 2.0 * frame.size.w;
+  let head = max(at.w * 0.5, max(dot(at.xyz - frame.eye.xyz, frame.ahead.xyz), 0.01) * pixel * 0.9);
+  let foot = max(at.w * 0.5, max(dot(tail.xyz - frame.eye.xyz, frame.ahead.xyz), 0.01) * pixel * 0.9);
+  let half_size = select(foot, head, corner.y > 0.0);
   let right = normalize(frame.right.xyz);
   let up = normalize(frame.up.xyz);
   let run = at.xyz - tail.xyz;
@@ -32,11 +36,11 @@ struct Dot {
   let look_at = to_it / max(length(to_it), 0.0001);
   let side = cross(run, look_at);
   let far = length(side);
-  let is_long = far > half_size * 0.05;
+  let is_long = far > max(head, foot) * 0.05;
   let across = select(right, side / max(far, 0.000001), is_long);
   let along = select(up, cross(look_at, across), is_long);
   let place = middle + across * corner.x * half_size + along * corner.y * half_size + select(vec3f(0.0), run * 0.5 * corner.y, is_long);
-  return Dot(frame.matrix * vec4f(place, 1.0), place, corner, light.rgb * share, look, 1.0 + far * 0.5 / max(half_size, 0.00001));
+  return Dot(frame.matrix * vec4f(place, 1.0), place, vec2f(corner.x * half_size, corner.y), light.rgb, look, 1.0 + far * 0.5 / max(half_size, 0.00001), vec2f(half_size, at.w * 0.5));
 }
 
 fn chance(cell: vec2i, which: u32) -> f32 {
@@ -53,9 +57,12 @@ fn puffs(p: vec2f, which: u32) -> f32 {
 }
 
 @fragment fn fs(p: Dot) -> @location(0) vec4f {
+  // worked out here and not between the corners, or a line with one end wider than the other would have a kink
+  let spot = vec2f(p.spot.x / max(p.wide.x, 0.0000001), p.spot.y);
+  let light = p.light * clamp(p.wide.y / max(p.wide.x, 0.0000001), 0.0, 1.0);
   // from its nearest end, so that a long one is a line with round ends
-  let along = max(abs(p.spot.y) * p.long - (p.long - 1.0), 0.0);
-  let off = length(vec2f(p.spot.x, along));
+  let along = max(abs(spot.y) * p.long - (p.long - 1.0), 0.0);
+  let off = length(vec2f(spot.x, along));
   // it goes softly into what stands behind it
   let there = frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(p.at.xy), 0), 0.0000001);
   let here = dot(p.place - frame.eye.xyz, frame.ahead.xyz);
@@ -66,15 +73,15 @@ fn puffs(p: vec2f, which: u32) -> f32 {
   if (p.look.x == 1.0) {
     let which = u32(p.look.z * 1024.0);
     let turn = p.look.z * 6.28 + frame.more.w * (p.look.z - 0.5) * 0.5;
-    let q = vec2f(p.spot.x * cos(turn) - p.spot.y * sin(turn), p.spot.x * sin(turn) + p.spot.y * cos(turn));
+    let q = vec2f(spot.x * cos(turn) - spot.y * sin(turn), spot.x * sin(turn) + spot.y * cos(turn));
     let thick = puffs(q * 2.0 + 7.0, which) * 0.6 + puffs(q * 4.7 + 3.0, which) * 0.4;
     let cover = smoothstep(0.15, 0.75, thick * 1.35 * (1.0 - off * off)) * p.look.y * free;
     // a ball of air: lit from where the sun is
-    let n = normalize(frame.right.xyz * p.spot.x + frame.up.xyz * p.spot.y - normalize(p.place) * 0.9);
+    let n = normalize(frame.right.xyz * spot.x + frame.up.xyz * spot.y - normalize(p.place) * 0.9);
     let day = sun.sun_light.rgb / PI * (dot(n, sun.to_sun.xyz) * 0.35 + 0.5) + ambient_from(n);
-    return vec4f(in_haze(p.light * day, p.place), cover * 0.85);
+    return vec4f(in_haze(light * day, p.place), cover * 0.85);
   }
   // a hot middle and a soft hem
   let core = pow(max(1.0 - off, 0.0), select(2.0, 1.4, p.look.x == 0.0));
-  return vec4f(p.light * core * p.look.y * free * (1.0 - haze_at(p.place)), 0.0);
+  return vec4f(light * core * p.look.y * free * (1.0 - haze_at(p.place)), 0.0);
 }

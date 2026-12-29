@@ -16,8 +16,11 @@ const lights = (l) => (l?.all ? `, ${l.used} of ${l.all} lights${l.all > l.used 
 
 export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
-orc see [PLAY] --film [--at TIME] [--for TIME]       a film without sound, 30 pictures a second (.webm). It says how long it
-                                                     takes, and when it is ended early, what is there stays as a film
+orc see [PLAY] --film [--sound] [--at TIME] [--for TIME]
+                                                     a film, 30 pictures a second (.webm). It says how long it takes, and when
+                                                     it is ended early, what is there stays as a film
+  --sound        with --film: with everything the game asks to be heard there, its rooms too, as a player hears it. It is mixed at
+                 the end, so a film that is ended early has none. What only the game's own page plays is not in it
   One picture after the play has ended, or at the time --at. Without a play nobody touches the keys, and it is taken after 1s.
   SEVERAL IN ONE RUN, much quicker than one by one: --at 3s --at 16s, and --from .. --to .. as often as you like. Each camera
   takes each moment, and --from eyes is the player's own view among them:
@@ -60,10 +63,11 @@ export function cameras({ from = [], to = [], lens = [] }) {
 }
 
 export async function see(argv) {
-  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, for: true, seed: true, level: true, 'no-words': false });
+  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, for: true, seed: true, level: true, 'no-words': false });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
+  if (named.sound && !named.film) throw stopped('--sound goes only with --film', 'Write: orc see --film --sound');
   const many = named.strip !== undefined || named.film, time = (k, word) => (word === undefined ? null : /^0+(\.0+)?s?$/.test(word) ? 0 : readSteps(word) ?? (() => { throw stopped(`--${k} ${word} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })());
   const count = named.strip === undefined ? 0 : Number(named.strip);
   if (named.strip !== undefined && !(Number.isInteger(count) && count >= 2 && count <= 60)) throw stopped('--strip needs a number from 2 to 60', 'For example: --strip 12');
@@ -87,11 +91,11 @@ export async function see(argv) {
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
     const stage = await Stage.open(game, bytes, { width, height, seed, level, ownEnd: named.film });
-    try { return await look(stage, { game, play, eyes, width, height, count, film: named.film, plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
+    try { return await look(stage, { game, play, eyes, width, height, count, film: named.film, sound: named.sound, plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
   });
 }
 
-async function look(stage, { game, play, eyes, width, height, count, film, plain, moments, long, out, ended }) {
+async function look(stage, { game, play, eyes, width, height, count, film, sound, plain, moments, long, out, ended }) {
   const taken = [], lines = [], empties = [], hints = [], [eye] = eyes, at = moments[0] ?? null;
   let last = null, step = 0, over = false, judged = [];
   const finish = async (more = {}) => {
@@ -114,6 +118,7 @@ async function look(stage, { game, play, eyes, width, height, count, film, plain
   };
   if (!stage.stands) return finish();
   if (play && !await stage.do('start', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();
+  if (sound && !await stage.do('listen')) return finish();
   if (eyes.length === 1 && eye && !await stage.do('look', ...eye)) return finish();
   const folder = path.join(game, '.orc/see'), file = out ? path.resolve(out) : path.join(folder, film ? 'film.webm' : count ? 'strip.png' : 'picture.png');
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -164,7 +169,7 @@ async function look(stage, { game, play, eyes, width, height, count, film, plain
     const reel = film ? await stage.film({ width, height, rate: STEPS / 2 }) : null, coded = [], all = Math.floor((most - begin) / 2) + 1;
     // The film so far lies there whole at any time: a kill that nobody can hear leaves it, too.
     let kept = 0, saved = 0, halted = false;
-    const save = () => { fs.writeFileSync(`${file}.new`, webm(coded, { width, height, long: coded.length * 2000 / STEPS })); move(`${file}.new`, file); [kept, saved] = [coded.length, performance.now()]; };
+    const save = (audio) => { fs.writeFileSync(`${file}.new`, webm(coded, { width, height, long: coded.length * 2000 / STEPS, audio })); move(`${file}.new`, file); [kept, saved] = [coded.length, performance.now()]; };
     const cut = film && new Promise((done) => { ended(() => { if (coded.length) save(); halted = true; done('cut'); }); });
     let whole = most, expected = null;
     if (count && play) {
@@ -206,7 +211,17 @@ async function look(stage, { game, play, eyes, width, height, count, film, plain
         const parts = await reel.end();
         if (halted) return null;
         coded.push(...parts);
-        save();
+        save();      // the pictures are safe, whatever becomes of the sound
+        let audio = null;
+        if (sound) {
+          const mix = await stage.do('mix', begin, coded.length * 2 / STEPS);
+          if (halted) return null;
+          if (!mix) { lines.push(`${short(game, file)} is there, all ${coded.length} pictures of it, but without sound`); return finish({ file: short(game, file), pictures: coded.length }); }
+          audio = { packets: mix.packets.map((p) => ({ at: p.at, data: Buffer.from(p.data, 'base64') })), codecPrivate: mix.head && Buffer.from(mix.head, 'base64') };
+          lines.push(mix.began ? `sound: ${mix.began} begun` : 'sound: nothing is heard in it');
+          for (const name of mix.silent) hints.push({ where: `the sound ${name}`, what: 'it could not be made, so the film goes on without it', fix: 'Run: orc sound' });
+        }
+        save(audio);
         ended(null);      // it is whole now, so there is nothing left to save
       }
       return null;
@@ -217,7 +232,7 @@ async function look(stage, { game, play, eyes, width, height, count, film, plain
     if (early === 'cut') {
       stage.hangs = true;      // it may be in the middle of a picture: nobody waits for that
       const name = short(game, file);
-      lines.push(kept ? `CUT OFF after ${kept} of ${play ? 'at most ' : ''}${all} pictures: ${name} is a film of the first ${(kept * 2 / STEPS).toFixed(2)}s and can be played` : 'CUT OFF before the first picture was ready: there is no film');
+      lines.push(kept ? `CUT OFF after ${kept} of ${play ? 'at most ' : ''}${all} pictures: ${name} is a film of the first ${(kept * 2 / STEPS).toFixed(2)}s and can be played${sound ? ', without sound: that is mixed at the end' : ''}` : 'CUT OFF before the first picture was ready: there is no film');
       return { verdict: 'void', cut: true, ...(kept && { file: name, width, height }), pictures: kept, problems: [], lines };
     }
     if (early) return early;
