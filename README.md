@@ -97,6 +97,14 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
 
+**Sound**
+
+| | |
+|---|---|
+| `.echo` | A room answers: its echo is worked out from its size and walls, and changes as you walk into the next one |
+| `behind`, `open` | A sound behind a wall gets dull, and under water everything does |
+| `.cut` | Many short sounds in one file, such as the steps of one real walk |
+
 **Teaching the player**
 
 | | |

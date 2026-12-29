@@ -16,7 +16,7 @@ export const help = `orc sound [NAME...] [--json]
   low (below 250 Hz), middle and high (above 2000 Hz), how much a laptop's small speakers carry well (150 to 1500 Hz),
   and its strongest tones. It finds what is clipped, silent, ticks at
   an end, or beeps, and loops whose end doesn't fit their beginning.
-  Files of the game's own (.sound_file, .loop_file, .loop_part in its about) are read by the browser and measured like the others, and
+  Files of the game's own (.sound_file, .cut, .loop_file, .loop_part in its about) are read by the browser and measured like the others, and
   CREDITS.md has to say whose each is before orc publish takes the game: - assets/rain.wav: WHO MADE IT, LICENCE
   With names it also writes, for each, .orc/sound/NAME.png (above the wave, below the tones over time, 20 Hz at the bottom
   and 20,000 Hz at the top, brighter is louder) and .orc/sound/NAME.wav to listen to.
@@ -154,6 +154,12 @@ export function partOf(channels, { from, long }) {
   return { channels: channels.map((x) => x.subarray(at, at + n)), hints };
 }
 
+/** One of many in a file, played once: { channels } or { wrong }. */
+export function cutOf(channels, { from, long }) {
+  const at = Math.round(from * RATE), n = Math.round(long * RATE), has = channels[0].length;
+  return at + n > has + 48 ? { wrong: { what: `it is cut from ${round(from, 3)} s on, ${round(long, 3)} s long, and the file ends at ${round(has / RATE, 3)} s`, fix: 'Look at the two numbers in .cut. While they don\'t fit, the page plays the whole file.' } } : { channels: channels.map((x) => x.subarray(at, at + n)) };
+}
+
 /** All of a game's sounds, made or read, and measured: { list, problems, hints, unchecked }, and `each(sound, samples, measured)` on the way. */
 export async function heardOf(game, module, only = [], each = () => {}) {
   let instance = new Instance(module);
@@ -176,12 +182,14 @@ export async function heardOf(game, module, only = [], each = () => {}) {
     if (s.file) {
       if (one?.wrong && !wrong.has(s.file)) { wrong.add(s.file); problems.push({ where: `assets/${s.file}`, ...one.wrong }); }
       if (!one?.channels) continue;
-      const part = s.long ? partOf(one.channels, s) : one;
+      const part = !s.long ? one : s.loops ? partOf(one.channels, s) : cutOf(one.channels, s);
       if (part.wrong) { problems.push({ where: s.name, ...part.wrong }); continue; }
       for (const h of part.hints ?? []) hints.push({ where: s.name, ...h });
       ({ x, m } = measureAll(part.channels, s.loops));
     // After a trap nothing works in that instance any more, and the other sounds are still to be judged.
     } else try { x = makeSound(instance, list.indexOf(s)); } catch (e) { if (!isGameError(e)) throw e; problems.push({ where: s.name, what: e.message, fix: e.fix }); instance = new Instance(module); continue; }
+    // how a room answers is no sound by itself: nothing in it is judged as one
+    if (s.echo) { ({ x, m } = measureAll([0, 1].map((c) => x.filter((_, i) => i % 2 === c)))); each(s, x, m); continue; }
     m ??= measure(x, s.loops);
     const j = judged(s.name, m, s.loops, s.file, Boolean(s.long));
     problems.push(...j.problems);

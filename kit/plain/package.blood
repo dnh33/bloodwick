@@ -4,5 +4,5 @@
 Package {
     name: "plain"
     caps: []
-    deps: [Dep { name: "kit" }, Dep { name: "render" }, Dep { name: "model" }, Dep { name: "texture" }, Dep { name: "sun" }, Dep { name: "lens" }, Dep { name: "figure" }]
+    deps: [Dep { name: "kit" }, Dep { name: "render" }, Dep { name: "model" }, Dep { name: "texture" }, Dep { name: "sun" }, Dep { name: "lens" }, Dep { name: "figure" }, Dep { name: "echo" }]
 }

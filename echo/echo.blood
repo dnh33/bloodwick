@@ -1,0 +1,149 @@
+/// The answer of a closed room to one short clap, for two ears: first the walls, each at the moment and from the side it comes from, then
+/// the dying rest, which is noise that thins out as fast as the walls swallow it. Noise can't ring like a tin the way a net of delays does.
+///
+///     let ir = echo.Room { size: echo.three(6.0, 3.0, 9.0), swallow: echo.three(0.10, 0.08, 0.15) }.answer()      // left and right by turns, 48,000 a second
+///
+/// It is weighed so that the clap itself, a metre from the ears, would be 1. So a sound that is 1 at a metre and goes through it at full
+/// strength has exactly as much echo as the room gives it.
+namespace echo
+
+pub const RATE: f32 = 48000.0
+priv const SPEED: f32 = 343.0
+/// Between the ears: seconds from one to the other.
+priv const HEAD: f32 = 0.00063
+
+/// Metres across, up and deep; or something for the low, the middle and the high tones.
+@derive(Copy, Eq, Show)
+pub struct Three { pub a: f32, pub b: f32, pub c: f32 }
+pub fn three(a: f32, b: f32, c: f32) -> Three { Three { a, b, c } }
+
+@derive(Copy, Eq, Show)
+pub struct Room {
+    /// Wide, high and deep, in metres.
+    pub size: Three
+    /// The part of a sound the walls keep at each touch: of the low (below 400 Hz), of the middle, of the high (above 3,000 Hz). Bare
+    /// concrete and tiles 0.02, a furnished room 0.2 to 0.3, curtains 0.5.
+    pub swallow: Three = Three { a: 0.12, b: 0.10, c: 0.16 }
+    /// Where the ears are, as parts of the size, and where the sound is, seen from there in metres. As it stands: one's own feet.
+    pub ears: Three = Three { a: 0.46, b: 0.5, c: 0.42 }
+    pub from: Three = Three { a: 0.12, b: -1.55, c: -0.25 }
+    /// How much of the single walls is heard before the rest. Less is smoother.
+    pub walls: f32 = 0.7
+    /// The longest it may be, in seconds.
+    pub most: f32 = 3.0
+    pub seed: u32 = 1
+}
+
+/// Seconds until a millionth of its strength is left (60 dB), low, middle and high, after Eyring; the air takes its share of the high.
+pub fn Room.lasts(r: Room) -> Three {
+    let (w, h, d) = (r.size.a, r.size.b, r.size.c)
+    let (volume, walls) = (w * h * d, 2.0 * (w * h + h * d + w * d))
+    three(eyring(volume, walls, r.swallow.a, 0.0), eyring(volume, walls, r.swallow.b, 0.0008), eyring(volume, walls, r.swallow.c, 0.004))
+}
+priv fn eyring(volume: f32, walls: f32, a: f32, air: f32) -> f32 { 0.161 * volume / (-walls * (1.0 - a.clamp(0.01, 0.95)).ln() + 4.0 * air * volume) }
+priv fn inside(x: f32, long: f32) -> f32 { x.clamp(0.02, (long - 0.02).max(0.02)) }
+/// What is left of a dying noise from one sample to the next.
+priv fn dies(seconds: f32) -> f32 { (-6.9078 / (seconds * RATE)).exp() }
+/// How strong the rest begins. The whole of a dying noise is its beginning over (1 - k k); that is made to be 16 pi / A of the clap at a metre.
+priv fn begins(walls: f32, a: f32, k: f32) -> f32 {
+    let whole = 16.0 * std.f32.PI * (1.0 - a.clamp(0.0, 1.0)) / (walls * a.clamp(0.01, 1.0))
+    (whole * (1.0 - k * k)).sqrt()
+}
+
+/// Where one of the mirror pictures of `x` lies in a row of rooms `long` each.
+priv fn mirrored(x: f32, n: i32, long: f32) -> f32 { if n % 2 == 0 { n.to_f32() * long + x } else { (n + 1).to_f32() * long - x } }
+
+/// Three streams kept apart until the end: what each wall takes differs with the height of the tone.
+priv struct Bands { low: Vec<f32>, middle: Vec<f32>, high: Vec<f32> }
+priv fn Bands.new(n: u64) -> Bands { Bands { low: Vec.filled(n, 0.0f32), middle: Vec.filled(n, 0.0f32), high: Vec.filled(n, 0.0f32) } }
+/// A clap at a moment between two samples.
+priv fn put(mut to: Vec<f32>, at: f32, loud: f32) {
+    let i = at.floor()
+    let k = i.to_u64()
+    if k + 1 >= to.len() { return }
+    to[k] += loud * (1.0 - (at - i))
+    to[k + 1] += loud * (at - i)
+}
+/// Twice a gentle filter: what lies below `hz`.
+priv fn below(x: Vec<f32>, hz: f32) -> Vec<f32> {
+    let k = 1.0 - (-std.f32.TAU * hz / RATE).exp()
+    let (a, b) = (0.0f32, 0.0f32)
+    let out: Vec<f32> = Vec.with_capacity(x.len())
+    for v in x { a += (v - a) * k ; b += (a - b) * k ; out.push(b) }
+    out
+}
+priv fn Bands.together(b: Bands) -> Vec<f32> {
+    let low = below(b.low, 400.0)
+    let (under, top) = (below(b.middle, 400.0), below(b.middle, 3000.0))
+    let high = below(b.high, 3000.0)
+    [low[i] + top[i] - under[i] + b.high[i] - high[i] for i in 0..low.len()]
+}
+
+/// How many samples an ear gets.
+pub fn Room.samples(r: Room) -> u64 {
+    let l = r.lasts()
+    // 60 dB below its beginning nobody hears it in a room that is never silent
+    (l.a.max(l.b).max(l.c).min(r.most).max(0.05) * RATE).to_u64()
+}
+
+/// Left and right by turns.
+pub fn Room.answer(r: Room) -> Vec<f32> {
+    let n = r.samples()
+    let ears = [Bands.new(n), Bands.new(n)]
+    let (w, h, d) = (r.size.a, r.size.b, r.size.c)
+    let (ex, ey, ez) = (r.ears.a * w, r.ears.b * h, r.ears.c * d)
+    let (sx, sy, sz) = (inside(ex + r.from.a, w), inside(ey + r.from.b, h), inside(ez + r.from.c, d))
+    let (keep_low, keep_middle, keep_high) = ((1.0 - r.swallow.a.clamp(0.0, 1.0)).sqrt(), (1.0 - r.swallow.b.clamp(0.0, 1.0)).sqrt(), (1.0 - r.swallow.c.clamp(0.0, 1.0)).sqrt())
+    // the single walls, up to three touches
+    for i in -3..4i32 {
+        for j in -3..4i32 {
+            for k in -3..4i32 {
+                let touches = i.abs() + j.abs() + k.abs()
+                if touches == 0 || touches > 3 { continue }
+                let (x, y, z) = (mirrored(sx, i, w) - ex, mirrored(sy, j, h) - ey, mirrored(sz, k, d) - ez)
+                let far = (x * x + y * y + z * z).sqrt().max(0.3)
+                let side = x / far
+                let t = touches.to_f32()
+                // each touch also spreads a little of it into the rest
+                let loud = r.walls * 0.8f32.pow(t) / far
+                for e in 0..2u64 {
+                    let to = if e == 0 { -side } else { side }
+                    let at = (far / SPEED - to * HEAD * 0.5 + HEAD * 0.5) * RATE
+                    put(mut ears[e].low, at, loud * keep_low.pow(t))
+                    put(mut ears[e].middle, at, loud * keep_middle.pow(t) * (0.8 + 0.2 * to))
+                    put(mut ears[e].high, at, loud * keep_high.pow(t) * (0.6 + 0.4 * to))
+                }
+            }
+        }
+    }
+    // the rest: as strong as a closed room keeps it (4 / A), coming up while the walls grow too many to tell apart
+    let walls = 2.0 * (w * h + h * d + w * d)
+    let mixed = (w * h * d).sqrt() * 0.001 * RATE
+    let first = (2.0 * ey.min(h - ey).min(ex.min(w - ex)) / SPEED * RATE).max(48.0)
+    let lasts = r.lasts()
+    let (kl, km, kh) = (dies(lasts.a), dies(lasts.b), dies(lasts.c))
+    let (l, m, g) = (begins(walls, r.swallow.a, kl), begins(walls, r.swallow.b, km), begins(walls, r.swallow.c, kh))
+    let dice = std.rand.seeded(r.seed.to_u64())
+    for i in 0..n {
+        let up = ((i.to_f32() - first) / mixed).clamp(0.0, 1.0)
+        // low tones are nearly the same at both ears, high ones have nothing to do with each other
+        let same = noise(mut dice)
+        for e in 0..2u64 {
+            ears[e].low[i] += (same * 0.8 + noise(mut dice) * 0.6) * l * up
+            ears[e].middle[i] += noise(mut dice) * m * up
+            ears[e].high[i] += noise(mut dice) * g * up
+        }
+        l *= kl ; m *= km ; g *= kh
+    }
+    let (a, b) = (ears[0].together(), ears[1].together())
+    let out: Vec<f32> = Vec.with_capacity(n * 2)
+    let tail = std.num.max(n / 8, 1)
+    for i in 0..n {
+        let end = ((n - i).to_f32() / tail.to_f32()).min(1.0)
+        out.push(a[i] * end)
+        out.push(b[i] * end)
+    }
+    out
+}
+/// Evenly spread, and as strong as 1 on the whole.
+priv fn noise(mut dice: std.rand.Rng) -> f32 { dice.range_f32(-1.7320508, 1.7320508) }

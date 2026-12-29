@@ -19,25 +19,56 @@ pub struct How {
     pub at: Option<Vec3> = .None
     /// How far such a place is heard, in metres: a tenth as loud there, and gone at twice as far.
     pub reach: f32 = 25.0
+    /// How much stands between it and the ears, 0 nothing to 1 a wall: it gets quieter, and dull first. Only for a sound with a place.
+    pub behind: f32 = 0.0
+}
+/// The room around the ears.
+@derive(Copy, Eq, Show)
+pub struct Around {
+    /// How much of the room's answer is heard: 1 as such a room has it. Games mostly want less.
+    pub wet: f32 = 0.5
+    /// The highest tone that still gets to the ears, in Hz. Under water it is about 500.
+    pub open: f32 = 20000.0
 }
 
 pub struct Sound {
     priv lines: str
     priv asked: u32
     /// The game's own: their names, and whether they go on.
-    priv own: Vec<(str, bool)>
+    priv own: Vec<(str, bool, bool)>
+    /// Whether this step has said where one is.
+    priv housed: bool
 }
 
 /// More in one step is a mistake in a loop, and nobody could tell them apart.
 priv const MOST_ASKED: u32 = 64
 
-pub fn Sound.new(about: About) -> Sound { Sound { lines: "", asked: 0, own: about.own_sounds() } }
+pub fn Sound.new(about: About) -> Sound { Sound { lines: "", asked: 0, own: about.own_sounds(), housed: false } }
 /// Before each step.
-fn Sound.clear(mut s: Sound) { s.lines = "" ; s.asked = 0 }
+fn Sound.clear(mut s: Sound) { s.lines = "" ; s.asked = 0 ; s.housed = false }
 /// Once, from its beginning to its end.
 pub fn Sound.play(mut s: Sound, what: Like, how: How) { s.ask("play", what, how) }
 /// A loop, in every step in which it is to be heard. Loudness and pitch may change with each.
 pub fn Sound.hold(mut s: Sound, what: Like, how: How) { s.ask("hold", what, how) }
+
+/// The room one is in, one of the game's own `.echo(..)`, in every step in which one is there; the first of a step counts. Without it
+/// there is none.
+pub fn Sound.room(mut s: Sound, what: Like, around: Around) {
+    if s.housed { return }
+    s.housed = true
+    if what is .Own(k) {
+        if k.to_u64() < s.own.len() && s.own[k.to_u64()].2 {
+            let name = s.own[k.to_u64()].0.clone()
+            if !(whole(around.wet) && whole(around.open)) { s.lines.push("wrong $name number\n") ; return }
+            s.lines.push("room $name")
+            s.add(around.wet.clamp(0.0, 4.0), 3)
+            s.add(around.open.clamp(60.0, 20000.0), 0)
+            s.lines.push("\n")
+            return
+        }
+    }
+    s.lines.push("wrong ${what.name()} room\n")
+}
 
 priv fn Sound.ask(mut s: Sound, order: str, what: Like, how: How) {
     let (name, goes_on, none) = (what.name(), what.goes_on(), false)
@@ -52,14 +83,15 @@ priv fn Sound.ask(mut s: Sound, order: str, what: Like, how: How) {
     }
     s.asked += 1
     if none { s.lines.push("wrong $name none\n") ; return }
+    if what is .Own(k) { if s.own[k.to_u64()].2 { s.lines.push("wrong $name echo\n") ; return } }
     let at = how.at ?? Vec3 {}
     // lines for the tools, which name the step; the page passes them over
     if goes_on != (order == "hold") { s.lines.push("wrong $name $order\n") ; return }
-    if !(whole(how.loud) && whole(how.pitch) && whole(how.reach) && whole3(at)) { s.lines.push("wrong $name number\n") ; return }
+    if !(whole(how.loud) && whole(how.pitch) && whole(how.reach) && whole(how.behind) && whole3(at)) { s.lines.push("wrong $name number\n") ; return }
     s.lines.push("$order $name")
     s.add(how.loud.clamp(0.0, 1.0), 4)
     s.add(how.pitch.clamp(0.1, 4.0), 4)
-    if how.at is .Some(_) { for x in [at.x, at.y, at.z, how.reach.max(1.0)] { s.add(x, 3) } }
+    if how.at is .Some(_) { for x in [at.x, at.y, at.z, how.reach.max(1.0)] { s.add(x, 3) } ; if how.behind > 0.0 { s.add(how.behind.min(1.0), 3) } }
     s.lines.push("\n")
 }
 priv fn Sound.add(mut s: Sound, x: f32, places: u8) { s.lines.push(" ") ; std.text.push_f64_trimmed(mut s.lines, x.to_f64(), places) }
@@ -100,6 +132,23 @@ test "a retune that can't be is told" {
     let a = about("t").sound("gate", Tone { like: .Pass }).retune(.Hit, Tone { like: .Wind }).retune(.Own(0), Tone { like: .Win }).retune(.Pass, Tone { like: .Near }).sound("echo", Tone { like: .Own(0) })
     let wrong = a.odd_sounds()
     assert wrong.len() == 3 && wrong[2].0 == "echo" && wrong[2].1 == "like" && wrong[0].0 == "hit" && wrong[0].1 == "loop" && wrong[1].0 == "gate" && wrong[1].1 == "own"
+}
+test "one of many in a file is played once" {
+    let s = Sound.new(about("t").cut("step1", "steps.wav", 0.5, 0.35))
+    s.play(.Own(0), How {})
+    s.hold(.Own(0), How {})
+    assert s.lines() == "play step1 1 1\nwrong step1 hold\n"
+}
+test "a room is told once a step, and is no sound" {
+    let s = Sound.new(about("t").echo("hall", Hall { wide: 9.0, high: 4.0, deep: 14.0 }).sound("gate", Tone { like: .Pass }))
+    s.room(.Own(0), Around { open: 500.0 })
+    s.room(.Own(0), Around {})
+    s.play(.Own(1), How { at: .Some(vec3(1.0, 2.0, 3.0)), behind: 0.5 })
+    s.play(.Own(0), How {})
+    assert s.lines() == "room hall 0.5 500\nplay gate 1 1 1 2 3 25 0.5\nwrong hall echo\n"
+    s.clear()
+    s.room(.Own(1), Around {})
+    assert s.lines() == "wrong own room\n"
 }
 test "files count with the game's other sounds, and a loop has to be held" {
     let a = about("t").sound_file("gate", "gate.wav").sound("echo", Tone { like: .Pass }).loop_file("rain", "sky/rain.wav")

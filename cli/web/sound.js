@@ -6,6 +6,8 @@ export const RATE = 48000;
 export const MOST = 24;
 /** Seconds a change of loudness takes. A jump would be a click. */
 const SOFT = 0.02, FADE = 0.09;
+/** Seconds from one room's echo to the next one's. */
+const ROOMS = 0.35;
 /** Seconds a sound may come too late. */
 const LATE = 0.25;
 
@@ -25,28 +27,36 @@ export async function decoded(bytes, once) {
   return whole;
 }
 
-/** The lines of orc_heard: [{ hold, name, loud, pitch, at, reach }], and for a loop its `key`. */
+/** The lines of orc_heard: [{ hold, name, loud, pitch, at, reach, behind }], and for a loop its `key`; `room` beside them, { name, wet, open }, or null. */
 export function readHeard(text) {
   const out = [], count = new Map();
+  let room = null;
   for (const line of text.split('\n')) {
     const w = line.split(' ');
-    if ((w[0] !== 'play' && w[0] !== 'hold') || (w.length !== 4 && w.length !== 8)) continue;
-    const [loud, pitch, x, y, z, reach] = w.slice(2).map(Number), one = { hold: w[0] === 'hold', name: w[1], loud, pitch, at: x === undefined ? null : [x, y, z], reach };
+    if (w[0] === 'room' && w.length === 4) { room = { name: w[1], wet: Number(w[2]), open: Number(w[3]) }; continue; }
+    if ((w[0] !== 'play' && w[0] !== 'hold') || (w.length !== 4 && w.length !== 8 && w.length !== 9)) continue;
+    const [loud, pitch, x, y, z, reach, behind = 0] = w.slice(2).map(Number), one = { hold: w[0] === 'hold', name: w[1], loud, pitch, at: x === undefined ? null : [x, y, z], reach, behind };
     if (one.hold) { const n = count.get(one.name) ?? 0; count.set(one.name, n + 1); one.key = `${one.name} ${n}`; }
     out.push(one);
   }
-  return out;
+  return Object.assign(out, { room });
 }
 /** How a sound at a place comes to the camera's ears. Within a tenth of `reach` it is as loud as it was asked for, there a
- *  tenth, and at twice as far gone: { loud, side: -1 left to 1 right, open: Hz that still get through }. */
-export function placed({ eye, ahead, up }, at, reach = 25) {
+ *  tenth, and at twice as far gone: { loud, side: -1 left to 1 right, open: Hz that still get through, room }. `behind` is how much stands between, 0 to 1:
+ *  a wall takes the high tones first. What lies at one's back is a little duller, for the ears look ahead. `room` is how loud the room hears it, which is the
+ *  same wherever one stands in it: so what is far off is mostly echo. */
+export function placed({ eye, ahead, up }, at, reach = 25, behind = 0) {
   reach = Math.max(1, reach || 1);
   const way = at.map((x, i) => x - eye[i]), far = Math.hypot(...way);
   const right = [ahead[1] * up[2] - ahead[2] * up[1], ahead[2] * up[0] - ahead[0] * up[2], ahead[0] * up[1] - ahead[1] * up[0]];
   const side = far > 0.01 ? right.reduce((s, x, i) => s + x * way[i], 0) / far : 0;
   // What is close is on both sides, and nothing is ever in one ear alone.
-  const near = reach / 10;
-  return { loud: near / Math.max(near, far) * Math.max(0, Math.min(1, 2 - far / reach)), side: Math.max(-1, Math.min(1, side)) * 0.8 * Math.min(1, far / 3), open: Math.max(900, 20000 / (1 + far / reach * 3)) };
+  const near = reach / 10, there = Math.max(0, Math.min(1, 2 - far / reach)), wall = 1 - 0.6 * behind;
+  const back = far > 0.01 ? Math.max(0, -ahead.reduce((s, x, i) => s + x * way[i], 0) / far) * Math.min(1, far) : 0;
+  return {
+    loud: near / Math.max(near, far) * there * wall, side: Math.max(-1, Math.min(1, side)) * 0.8 * Math.min(1, far / 3), room: Math.min(near, 3) * there * wall,
+    open: Math.max(behind ? 250 : 900, 20000 / (1 + far / reach * 3) * (1 - 0.6 * back) * (1 - behind) ** 2),
+  };
 }
 /** A little higher or lower each time, or a row of steps rattles like a machine. The same for the same step. */
 export const varied = (step, vary = 0.03) => { const x = Math.sin(step * 12.9898) * 43758.5453; return 1 + ((x - Math.floor(x)) * 2 - 1) * vary; };
@@ -55,7 +65,7 @@ export class Sounds {
   /** `list`: what orc_sounds names. `make(i)`: a promise of its samples, { samples, channels }, or of a whole { buffer }, or null. It is asked for all of
    *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. */
   constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, keep = true, used = () => {}, store } = {}) {
-    Object.assign(this, { list, make, told: used, used: false, late: new Map(), Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false });
+    Object.assign(this, { list, make, told: used, used: false, late: new Map(), Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false, rooms: new Map(), room: null });
     // A game that uses M itself can't be unmuted, so it doesn't ask what another game on this address was told.
     this.store = !keep ? null : store ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
     try { this.off = this.store?.getItem('orc sound') === 'off'; } catch { this.off = false; }
@@ -87,9 +97,45 @@ export class Sounds {
         out.connect(end);
         end.connect(ctx.destination);
         Object.assign(this, { ctx, out });
+        if (this.list.some((s) => s.echo)) this.house();
       }
       if (this.ctx && this.ctx.state !== 'running' && !this.page?.hidden) this.ctx.resume()?.catch?.(() => {});
     });
+  }
+  /** Only a game with rooms has these: `world` is what the ears get, and can be dulled as a whole; `sent` is what the room gets. */
+  house() {
+    const { ctx } = this, world = ctx.createBiquadFilter(), sent = ctx.createGain();
+    world.type = 'lowpass'; world.Q.value = 0.5; world.frequency.value = 20000;
+    world.connect(this.out);
+    Object.assign(this, { world, sent });
+  }
+  /** The room one stands in, how much of its echo is heard, and how high the tones are that get through to the ears at all. */
+  enter(room) {
+    if (!this.world) return;
+    const { ctx } = this, now = ctx.currentTime, had = this.room;
+    if (Number.isFinite(room?.open) || !room) this.world.frequency.setTargetAtTime(Math.max(60, Math.min(20000, room?.open ?? 20000)), now, 0.06);
+    const name = room?.name ?? null;
+    if (name && !this.rooms.has(name)) {
+      const buffer = this.list.some((s) => s.name === name && s.echo) && this.buffer(name);
+      if (!buffer) return;      // still being worked out; it is asked for again in the next step
+      const folds = ctx.createConvolver(), gain = ctx.createGain();
+      folds.normalize = false; folds.buffer = buffer; gain.gain.value = 0;
+      folds.connect(gain); gain.connect(this.world);
+      this.rooms.set(name, { folds, gain, on: false });
+    }
+    if (had !== name) {
+      const old = this.rooms.get(had);
+      // it rings out where it was, and is taken off when nothing is left: a room that nobody is in costs nothing
+      if (old) { old.gain.gain.setTargetAtTime(0, now, ROOMS / 3); old.leaves = now + ROOMS * 3; }
+      this.room = name;
+    }
+    const r = this.rooms.get(name);
+    if (r) {
+      if (!r.on) { this.sent.connect(r.folds); r.on = true; }
+      r.leaves = null;
+      r.gain.gain.setTargetAtTime(Math.max(0, Math.min(4, room.wet)), now, ROOMS / 3);
+    }
+    for (const x of this.rooms.values()) if (x.on && x.leaves && x.leaves < now) { this.sent.disconnect(x.folds); x.on = false; x.leaves = null; }
   }
   sleep(hidden) { this.safe(() => { if (this.ctx) (hidden ? this.ctx.suspend() : this.ctx.resume())?.catch?.(() => {}); }); }
   mute(off = !this.off) {
@@ -112,22 +158,25 @@ export class Sounds {
     const buffer = this.buffer(name);
     if (!buffer) return null;
     const { ctx } = this, source = ctx.createBufferSource(), gain = ctx.createGain(), dull = ctx.createBiquadFilter(), side = ctx.createStereoPanner?.();
+    // one's own body, and the interface, are heard past the room
+    const near = !this.world || this.list.find((s) => s.name === name)?.near, to = near ? this.out : this.world, room = near ? null : ctx.createGain();
     Object.assign(source, { buffer, loop });
     // Only a part of a file goes round: around it lies more of the same, so it fits wherever unpacking has moved it. If the file ends before the part
     // does, all of it goes round.
-    const part = loop && this.list.find((s) => s.name === name && s.from + s.long <= buffer.duration);
-    if (part) Object.assign(source, { loopStart: part.from, loopEnd: part.from + part.long });
+    const part = this.list.find((s) => s.name === name && s.from + s.long <= buffer.duration);
+    if (part && loop) Object.assign(source, { loopStart: part.from, loopEnd: part.from + part.long });
     dull.type = 'lowpass';
     gain.gain.value = 0;
     source.connect(dull); dull.connect(gain);
-    if (side) { gain.connect(side); side.connect(this.out); } else gain.connect(this.out);
-    const v = { source, gain, dull, side, one };
+    if (side) { gain.connect(side); side.connect(to); } else gain.connect(to);
+    if (room) { room.gain.value = 0; dull.connect(room); room.connect(this.sent); }
+    const v = { source, gain, dull, side, room, one };
     this.set(v, one, true);
-    source.onended = () => { this.voices.delete(v); this.safe(() => (side ?? gain).disconnect()); };
-    source.start(0, part ? part.from : 0);
+    source.onended = () => { this.voices.delete(v); this.safe(() => (side ?? gain).disconnect()); this.safe(() => room?.disconnect()); };
+    if (part && !loop) source.start(0, part.from, part.long); else source.start(0, part ? part.from : 0);
     return v;
   }
-  from(one) { return one.at && this.camera ? placed(this.camera, one.at, one.reach) : { loud: 1, side: 0, open: 20000 }; }
+  from(one) { return one.at && this.camera ? placed(this.camera, one.at, one.reach, one.behind) : { loud: 1, side: 0, open: 20000, room: 1 }; }
   /** Loudness, pitch and place, softly unless it only begins. */
   set(v, one, first = false) {
     const now = this.ctx.currentTime, p = this.from(one);
@@ -136,12 +185,13 @@ export class Sounds {
     v.level = Math.max(0, Math.min(1, one.loud)) * p.loud || 0;      // no number at all is silence
     // What is struck has to be there at once, and it begins in silence anyway. A loop comes in softly.
     if (first && !one.hold) v.gain.gain.value = v.level; else v.gain.gain.setTargetAtTime(v.level, now, first ? FADE : SOFT);
+    if (v.room) { const sent = Math.max(0, Math.min(1, one.loud)) * p.room || 0; if (first && !one.hold) v.room.gain.value = sent; else v.room.gain.setTargetAtTime(sent, now, first ? FADE : SOFT); }
     to(v.source.playbackRate, Math.max(0.1, Math.min(4, one.pitch)), 0.04);
     to(v.dull.frequency, p.open, 0.05);
     to(v.side?.pan, p.side, 0.05);
   }
   end(v, soft = FADE) {
-    this.safe(() => { const now = this.ctx.currentTime; v.gain.gain.setTargetAtTime(0, now, soft); v.source.stop(now + soft * 7); });
+    this.safe(() => { const now = this.ctx.currentTime; v.gain.gain.setTargetAtTime(0, now, soft); v.room?.gain.setTargetAtTime(0, now, soft); v.source.stop(now + soft * 7); });
   }
   /** After every picture: where one hears from. Asked only by a game that puts sounds at places. */
   look(camera) { if (this.places) this.safe(() => { this.camera = camera(); }); }
@@ -149,8 +199,9 @@ export class Sounds {
   hear(text, step, camera) {
     if (!this.used && !text) return;
     const asked = readHeard(text);
-    if (!this.used && asked.length) this.begins(new Set(asked.map((a) => a.name)));
+    if (!this.used && asked.length) this.begins(new Set([...asked.map((a) => a.name), asked.room?.name]));
     if (!this.ctx || this.ctx.state !== 'running') return;
+    this.safe(() => this.enter(asked.room));
     const still = new Set(), once = new Map();
     if (asked.some((a) => a.at)) { this.places = true; if (!this.camera) this.look(camera); }
     for (const a of asked) {

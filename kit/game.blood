@@ -46,12 +46,27 @@ pub enum Made {
     File(str, bool)
     /// A loop from a file of which only a part goes round: from this second on, and so many long.
     Part(str, f32, f32)
+    /// Once, and only this much of a file: from this second on, and so many long.
+    Cut(str, f32, f32)
+    /// Not a sound but how a room answers one.
+    Echo(Hall)
 }
-pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true } }
+/// A room that is heard: its size in metres, and the part of a sound that its walls keep at each touch, for the low, the middle and
+/// the high tones. Bare concrete and tiles keep 0.02, a furnished room 0.2 to 0.3, curtains 0.5.
+@derive(Copy, Eq, Show)
+pub struct Hall {
+    pub wide: f32
+    pub high: f32
+    pub deep: f32
+    pub low: f32 = 0.12
+    pub middle: f32 = 0.10
+    pub bright: f32 = 0.16
+}
+pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true, .Cut(_, _, _) => false, .Echo(_) => false } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)> }
+pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str> }
 
-pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [] } }
+pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], close: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
 /// Letters of the game's own for `p.words`: a .ttf file below `assets/`. The kit's stay behind them, for signs that the file
 /// hasn't. CREDITS.md has to say whose it is.
@@ -88,6 +103,15 @@ pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     for (name, made) in a.sounds { out.push((name.clone(), made.clone())) }
     out
 }
+/// One of many in a file, such as single steps out of a walk: `.cut("step1", "steps.wav", 0.5, 0.35)`. Take a .wav where the moment counts: unpacking
+/// may move an .mp3 by a twentieth of a second.
+pub fn About.cut(move a: About, name: str, file: str, from: f32, long: f32) -> About { a.sounds.push((name.clone(), Made.Cut(file.clone(), from, long))) ; a }
+/// A room to be heard in, counted among the game's own sounds: `.echo("hall", kit.Hall { wide: 9.0, high: 4.0, deep: 14.0 })`, and in
+/// every step in which one is there `s.room(.Own(0), kit.Around {})`. All sounds then answer from its walls.
+pub fn About.echo(move a: About, name: str, hall: Hall) -> About { a.sounds.push((name.clone(), Made.Echo(hall))) ; a }
+/// One's own body, such as breath and heart, or the interface: this sound of the game's own is heard past the room.
+pub fn About.close(move a: About, name: str) -> About { a.close.push(name.clone()) ; a }
+pub fn About.is_close(a: About, name: str) -> bool { a.close.contains(name) }
 /// What a `retune` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
 /// played once, nor the other way), `own` (the game's own are made as they should be, in `.sound`) or `like` (its `like` is an
 /// `.Own`, and only the kit's can be built on).
@@ -101,7 +125,7 @@ pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     for (name, made) in a.sounds { if made is .Tone(tone) { if tone.like is .Own(_) { out.push((name.clone(), "like")) } } }
     out
 }
-fn About.own_sounds(a: About) -> Vec<(str, bool)> { [(s.0.clone(), s.1.goes_on()) for s in a.sounds] }
+fn About.own_sounds(a: About) -> Vec<(str, bool, bool)> { [(s.0.clone(), s.1.goes_on(), s.1 is .Echo(_)) for s in a.sounds] }
 /// The first action is number 0, the next 1, and so on, up to 24. Give them the same numbers as constants:
 /// `const JUMP: u32 = 0`. A name begins with a small letter, has only small letters, digits, _ and -, and comes once;
 /// the page refuses others. `keys` are the browser's names (`KeyW`, `Space`, `ArrowUp`), or `Mouse0`, `Mouse1`, `Mouse2`.

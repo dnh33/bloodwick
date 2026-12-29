@@ -88,6 +88,8 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       play: { what: `it is a loop, and step ${step} plays it once`, fix: 'Use s.hold in every step in which it is to be heard.' },
       hold: { what: `it sounds once, and step ${step} holds it`, fix: 'Use s.play in the step in which it begins.' },
       none: { what: `it was asked for in step ${step}, and the game has none of that number`, fix: 'The first .sound(..) in `about` is .Own(0), the next .Own(1).' },
+      echo: { what: `${name} is how a room answers, and it is asked for as a sound`, fix: 'Say it with s.room(.Own(0), kit.Around {}).' },
+      room: { what: `s.room was given ${name}, and that is no room`, fix: 'Take the number of an .echo(..) in `about`, counted with the game\'s other own sounds.' },
       many: { what: `with it, step ${step} asks for more than 64 sounds, and the rest is left out`, fix: 'Look for a sound inside a loop, or one that has no condition.' },
       unknown: { what: `it was asked for in step ${step}, and orc_sounds doesn't name it`, fix: 'Give it the name that stands there, or add it.' },
       form: { what: `it wrote in step ${step}: ${JSON.stringify(name)}`, fix: 'A line is `play NAME LOUD PITCH` or `hold NAME LOUD PITCH`, with X Y Z REACH after it for a place. See "Sound" in CONTRACT.md.' },
