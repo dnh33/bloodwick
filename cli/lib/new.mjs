@@ -78,7 +78,7 @@ export function engineFor(from) {
   }
   for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'cli/CONTRACT.md']) files.set(f, Buffer.from(read(f)));
   // What an agent has to read must lie in the game: it may never see the engine's repository.
-  for (const f of ['blood.md', 'first-page.md', 'looks.md']) files.set(`docs/${f}`, Buffer.from(forGames(read('docs', f))));
+  for (const f of ['blood.md', 'first-page.md', 'looks.md', 'models.md']) files.set(`docs/${f}`, Buffer.from(forGames(read('docs', f))));
   // So must what makes models with baked surfaces: it needs only Node.
   for (const f of ['sculpt.mjs', 'jpeg.mjs', 'milestone.mjs']) files.set(`art/${f}`, Buffer.from(read('starters/art', f)));
   // What isn't the engine's own is fetched by its sum, at the first `orc check`.

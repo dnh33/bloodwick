@@ -61,7 +61,7 @@ Each takes `--json`, and `orc help COMMAND` says more. Exit code 0 is pass, 1 is
 3. **Look.** `orc see` draws the game; open the picture and judge it as a player would. What is unclear, empty, too dark or ugly? A green check says nothing about looks.
 4. **Play.** Write `plays/win.play` and `plays/lose.play` with what you expect, and run them with `orc play`. `orc check` runs all kept plays again.
 5. Go on until the idea is there: goal, danger, win, loss, starting again, sounds.
-6. **Then the looks,** by `engine/docs/looks.md`, and give them as much time as the rules: the three to five things one looks at most become sculpted models with baked surfaces (`engine/art/`, Node only, in seconds), then ground, light and signs. Mend until its list of what gives a beginner's work away finds nothing more.
+6. **Then the looks,** by `engine/docs/looks.md`, and give them as much time as the rules: the three to five things one looks at most become sculpted models with baked surfaces (`orc make`, out of short scripts: `engine/docs/models.md`), then ground, light and signs. Mend until its list of what gives a beginner's work away finds nothing more.
 7. Then the whole `orc check`.
 
 Two rules that are easily broken: no clock and no chance without the seed, for the same input must give the same game; and drawing never changes the game.

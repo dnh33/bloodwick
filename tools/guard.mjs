@@ -40,7 +40,7 @@ import zlib from 'node:zlib';
 const args = process.argv.slice(2), has = (n) => args.includes(n), after = (n) => args[args.indexOf(n) + 1];
 const stop = (why) => { console.error(`guard: ${why}`); process.exit(2); };
 const MB = 1024 * 1024, UNPACKED = 256 * MB;
-const TEXT = new Set(['.blood', '.wgsl', '.mjs', '.js', '.c', '.h', '.sh', '.md', '.json', '.html', '.css', '.txt', '.yml', '.yaml', '.lock', '.toml', '.play']);
+const TEXT = new Set(['.blood', '.wgsl', '.mjs', '.js', '.c', '.h', '.sh', '.py', '.md', '.json', '.html', '.css', '.txt', '.yml', '.yaml', '.lock', '.toml', '.play']);
 const BARE = new Set(['LICENSE-MIT', 'LICENSE-APACHE', '.gitignore', '.gitattributes', '.githooks/pre-commit', '.githooks/pre-merge-commit', '.githooks/commit-msg', '.githooks/pre-push']);
 const NOTICES = 'THIRD-PARTY-NOTICES.md', LIST = 'tools/files.json';
 // What may lie here beside our own work. Another one: OrcDev or a lawyer first, then a line here.

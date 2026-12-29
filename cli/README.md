@@ -16,6 +16,7 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 | `lib/version.mjs`, `lib/upgrade.mjs` | Which engine this is, and how a game gets to it |
 | `lib/cache.mjs` | Keeps what Blood keeps below a limit, also while others build |
 | `lib/open.mjs` | Serves a game for a person's own browser, and builds again when a file changes |
+| `maker/`, `lib/maker.mjs` | What `orc make` runs in a browser without a window: Python with a modelling kit, and the baking. What it stands on is fetched at the first `orc make`, 20 MB |
 | `viewer/` | The two small games that show a model or a figure for `orc model` |
 | `CONTRACT.md` | What a game exports so that this command and the page can run it |
 | `orc.mjs`, `lib/` | The commands |

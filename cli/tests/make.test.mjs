@@ -1,0 +1,94 @@
+// orc make, with the very examples of docs/models.md: what the guide shows has to work as it stands there.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { measure, readGlb } from '../lib/glb.mjs';
+import { isOurs } from '../lib/make.mjs';
+import { fileOf, makeModel } from '../lib/maker.mjs';
+import { game, says } from './kit.mjs';
+
+const GUIDE = fs.readFileSync(path.join(import.meta.dirname, '../../docs/models.md'), 'utf8'), shown = (kind) => new RegExp(`\`\`\`${kind}\n([^]*?)\`\`\``).exec(GUIDE)[1];
+const BOX = "from kit import *\nbox('block', (.1, .1, .1), (0, 0, .05), material('plain', '#888888'))\n";
+const g = game(({ write }) => {
+  write('models/lantern.py', shown('python'));
+  write('models/warden.py', shown('python figure'));
+  write('models/wrong.py', "from kit import *\nprint('before it')\ndef build():\n    box('block', (.1, .1, .1), (0, 0, 0), material('iron', '#333333', 'iron'))\n");
+  write('models/taken.py', BOX);
+  write('models/apart.py', `${BOX}box('far', (.1, .1, .1), (0, 0, 2), material('plain', '#888888'))\n`);
+  write('assets/taken.glb', 'somebody\'s own');
+});
+after(() => g.end());
+
+test('wrong names and numbers are told before anything is made', async () => {
+  for (const [args, what] of [[[], /needs the name/], [['Urn'], /no name for a model/], [['../urn'], /no name for a model/], [['urn'], /there is no models\/urn\.py/], [['lantern', '--size', '9'], /--size is a whole number/], [['lantern', '--triangles', 'many'], /--triangles is a whole number/], [['taken'], /orc make didn't make it/]]) {
+    const { code, json } = await g.orc('make', ...args, '--json');
+    assert.equal(code, 2, args.join(' '));
+    assert.match(JSON.stringify(json), what);
+  }
+  assert.equal(g.read('assets/taken.glb').toString(), 'somebody\'s own');
+});
+
+test('the guide\'s lantern becomes a model with four pictures', async () => {
+  const { code, json } = await g.orc('make', 'lantern', '--draft', '--json'), told = JSON.stringify(json);
+  assert.equal(code, 0, told);
+  const file = readGlb(g.read('assets/lantern.glb')), { facts } = measure(file);
+  assert.ok(isOurs(g.file('assets/lantern.glb')));
+  assert.ok(facts.triangles > 1500 && facts.triangles <= 7000, `${facts.triangles} triangles`);
+  assert.deepEqual(file.json.images.map((i) => i.mimeType), Array(4).fill('image/jpeg'));
+  assert.ok(file.json.materials.some((m) => m.name === 'glass' && m.alphaMode === 'BLEND'), 'its glass is seen through');
+  assert.deepEqual([json.floating, json.open], [[], []], told);
+  assert.ok(g.read('assets/lantern.glb').length < 500e3, `${g.read('assets/lantern.glb').length} bytes`);
+  assert.ok(fs.existsSync(g.file('.orc/see/model-lantern.png')));
+});
+
+test('the guide\'s joints and clips become a figure', async () => {
+  const { code, json } = await g.orc('make', 'warden', '--draft', '--json'), told = JSON.stringify(json);
+  assert.equal(code, 0, told);
+  assert.deepEqual([json.joints, json.clips], [11, ['Idle', 'Wave']], told);
+  const { json: file } = readGlb(g.read('assets/warden.glb'));
+  assert.equal(file.skins[0].joints.length, 11);
+  assert.deepEqual(file.animations.map((a) => a.name), ['Idle', 'Wave']);
+  assert.ok(file.meshes[0].primitives.every((p) => p.attributes.JOINTS_0 !== undefined && p.attributes.WEIGHTS_0 !== undefined));
+});
+
+test('a mistake in a script is told with its line, and no file is left', async () => {
+  const { code, json } = await g.orc('make', 'wrong', '--json');
+  assert.equal(code, 1);
+  assert.ok(says(json, /models\/wrong\.py:4/, /use plain, wood, metal/), JSON.stringify(json));
+  assert.deepEqual(json.said, ['before it']);
+  assert.ok(!fs.existsSync(g.file('assets/wrong.glb')));
+});
+
+test('a part that touches nothing is named', async () => {
+  const { json } = await g.orc('make', 'apart', '--draft', '--json');
+  assert.deepEqual(json.floating, ['far']);
+  assert.match(json.hints[0].what, /touching nothing: far/);
+});
+
+test('the same script gives the same file, to the byte', async () => {
+  const [a, b] = await Promise.all([1, 2].map(() => makeModel(BOX, { name: 'x', size: 256, draft: true })));
+  assert.ok(a.bytes.equals(b.bytes));
+});
+
+test('a script gets no file, no network and no JavaScript, and none runs for ever', async () => {
+  const hit = [], other = http.createServer((q, r) => { hit.push(q.url); r.writeHead(200, { 'access-control-allow-origin': '*' }).end('x'); });
+  await new Promise((ok) => other.listen(0, '127.0.0.1', ok));
+  const at = `http://127.0.0.1:${other.address().port}`, ways = [
+    "import js; js.Object.constructor('return self')()", "import js; js.fetch", "from pyodide.code import run_js; run_js('1')", "import kit; kit._js_bool.constructor('return 1')()",
+    `import urllib.request; urllib.request.urlopen('${at}/py')`, "open('/etc/passwd')", `open(${JSON.stringify(import.meta.filename)})`, "import subprocess; subprocess.run(['ls'])", `import js; js.Object.constructor("return import('${at}/module')")()`];
+  try {
+    const tries = ways.map((w) => `try:\n    ${w}\n    print('GOT')\nexcept BaseException as e: print('refused')`).join('\n');
+    const { said } = await makeModel(`${BOX}${tries}\nimport pyodide_js\npyodide_js.loadPackage('${at}/some.whl')\n`, { name: 'x', size: 256, draft: true });
+    assert.deepEqual(said.filter((l) => /^(GOT|refused)$/.test(l)), ways.map(() => 'refused'), said.join('\n'));
+    assert.deepEqual(hit, []);
+    await assert.rejects(makeModel('while True: pass', { name: 'x', size: 256, draft: true, patience: 3000 }), /not finished after/);
+  } finally { other.close(); }
+});
+
+test('its server gives only the maker\'s own files', () => {
+  assert.match(fileOf('/js/bake.js'), /cli.maker.bake\.js$/);
+  assert.match(fileOf('/'), /index\.html$/);
+  for (const f of ['/../lib/make.mjs', '/js/../../orc.mjs', '/js/%2e%2e/x.js', '/lib/../../x', '/constructor', '/js/', '/etc/passwd']) assert.equal(fileOf(f), null, f);
+});

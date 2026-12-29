@@ -43,6 +43,8 @@ try {
   both('an access key', { 'a.json': `"${key}"` }, 1, 'an access key');
   both('a private word', { 'a.blood': 'let secret_castle = 1' }, 1, 'line 1 of the list');
   both('a private word in capitals', { 'a.wgsl': '// ZorgBlatt' }, 1, 'line 2 of the list');
+  both('a script of a model', { 'a.py': 'x = 1' }, 0);
+  both('a private word in one', { 'a.py': 'zorgblatt = 1' }, 1, 'line 2 of the list');
   both('a private word as a file name', { 'zorgblatt.md': 'x' }, 1, 'line 2 of the list');
   both('a picture without a licence', { 'a.png': Buffer.from([1, 0, 2]) }, 1, 'tools/files.json');
   both('a picture with one', { 'a.png': Buffer.from([1, 0, 2]), 'tools/files.json': '{"a.png":{"from":"made here","licence":"MIT"}}' }, 0);

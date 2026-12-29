@@ -38,6 +38,7 @@ put('kit/README.md', '# Kit\n\nSee `kit/plain` and `packages/sun`.\n\n## Checks\
 put('docs/AGENTS.template.md', '# AGENTS.md\n\nRules');
 put('docs/blood.md', 'traps');
 put('docs/looks.md', 'looks');
+put('docs/models.md', 'models');
 const orc = (...args) => { const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', ...args, '--json'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_REPO: repo } }); return { code: r.status, json: JSON.parse(r.stdout) }; };
 
 test('a new game has the starter, the packages it needs and theirs, sums and AGENTS.md', () => {
@@ -45,11 +46,11 @@ test('a new game has the starter, the packages it needs and theirs, sums and AGE
   assert.equal(code, 0, JSON.stringify(json));
   assert.deepEqual(json.engine, ['kit', 'plain']);
   const all = fs.readdirSync(path.join(at, 'my-game'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => below(path.join(at, 'my-game'), path.join(e.parentPath, e.name))).sort();
-  assert.deepEqual(all, ['.gitattributes', '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'CREDITS.md', 'GEMINI.md', 'engine/LICENSE-APACHE', 'engine/LICENSE-MIT', 'engine/THIRD-PARTY-NOTICES.md', 'engine/art/jpeg.mjs', 'engine/art/milestone.mjs', 'engine/art/sculpt.mjs', 'engine/cli/CONTRACT.md', 'engine/docs/blood.md', 'engine/docs/first-page.md', 'engine/docs/looks.md', 'engine/kit/README.md', 'engine/kit/example/game/package.blood', 'engine/kit/package.blood', 'engine/kit/vec.blood', 'engine/plain/a.wgsl', 'engine/plain/package.blood', 'engine/sums.json', 'game/package.blood', 'plays/win.play', 'workspace.blood']);
+  assert.deepEqual(all, ['.gitattributes', '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'CREDITS.md', 'GEMINI.md', 'engine/LICENSE-APACHE', 'engine/LICENSE-MIT', 'engine/THIRD-PARTY-NOTICES.md', 'engine/art/jpeg.mjs', 'engine/art/milestone.mjs', 'engine/art/sculpt.mjs', 'engine/cli/CONTRACT.md', 'engine/docs/blood.md', 'engine/docs/first-page.md', 'engine/docs/looks.md', 'engine/docs/models.md', 'engine/kit/README.md', 'engine/kit/example/game/package.blood', 'engine/kit/package.blood', 'engine/kit/vec.blood', 'engine/plain/a.wgsl', 'engine/plain/package.blood', 'engine/sums.json', 'game/package.blood', 'plays/win.play', 'workspace.blood']);
   assert.match(read('workspace.blood'), /members: \["game", "engine\/kit", "engine\/plain"\]/);
   assert.match(read('AGENTS.md'), /^# my-game: for agents/);
   assert.deepEqual([read('CLAUDE.md'), read('GEMINI.md')], ['@AGENTS.md\n', '@./AGENTS.md\n']);
-  assert.equal(Object.keys(JSON.parse(read('engine/sums.json')).files).length, 16)
+  assert.equal(Object.keys(JSON.parse(read('engine/sums.json')).files).length, 17)
   assert.equal(read('engine/kit/README.md').trim(), '# Kit\n\nSee `engine/plain` and `engine/sun`.');
   // What to do next works as it stands there, also when orc isn't on the PATH, and reading comes first.
   const said = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', 'said', '--from', 'tiny'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_REPO: repo, PATH: path.dirname(process.execPath) } }).stdout;

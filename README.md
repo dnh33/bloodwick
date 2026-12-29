@@ -135,6 +135,17 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | Settling | Each picture builds on those before it, for calmer edges and light. `p.cut` begins anew |
 | `p.effort`, `p.sharp` | How much work goes into a picture, and how large its light is worked out |
 
+**Making models**
+
+| | |
+|---|---|
+| `orc make` | A model out of a short script: parts that are cut, turned, forged or carved, each worn, dirtied and rusted, in a file that is ready for a game. No Blender, no Python and no compiler to install |
+| Fine detail | Cracks, pits, chisel marks, hammered metal, weave and grain, baked into the pictures. They cost no triangles |
+| Figures | Joints and movements stand in the same script, for beings of stone, clay or metal |
+| Shut in | A script gets no files, no network and no other programs |
+
+[docs/models.md](docs/models.md) has a whole lantern and a figure to begin from.
+
 **Loading and speed**
 
 | | |
@@ -170,6 +181,7 @@ A fault that also happens there is best reported there. What concerns anything l
 | `play` | Plays written input, the same every time, and says whether what you expect came true |
 | `sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `open` | The game in your own browser, built again when a file changes |
+| `make` | Makes a model or a figure out of a short script, without Blender, and shows it from eight sides |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences. Asks whose each model, picture, sound and font is. You put it online yourself |
