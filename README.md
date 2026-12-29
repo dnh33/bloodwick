@@ -98,6 +98,8 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `p.fire` | A flame with depth, from a candle to a hall that burns. A polished floor shows it too |
 | `p.closeup` | Fine shadows on one place, such as a face or a hand |
 | `unseen`, `p.shades` | The shadow of somebody who isn't seen, such as the player's own body, on every level |
+| `stops_sun` | Walls and ceilings that nobody sees, so that a room one looks into from outside gets its sun through the windows only |
+| `.covering` | A game's own pictures of wood, tiles or cloth on boxes and its own shapes, at their true size |
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
 | `p.polish` | A polished floor mirrors what stands on it, softer the rougher it is. With `wet` there are puddles and damp stone on it |
