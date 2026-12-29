@@ -157,7 +157,7 @@ export function partOf(channels, { from, long }) {
 /** One of many in a file, played once: { channels } or { wrong }. */
 export function cutOf(channels, { from, long }) {
   const at = Math.round(from * RATE), n = Math.round(long * RATE), has = channels[0].length;
-  return at + n > has + 48 ? { wrong: { what: `it is cut from ${round(from, 3)} s on, ${round(long, 3)} s long, and the file ends at ${round(has / RATE, 3)} s`, fix: 'Look at the two numbers in .cut. While they don\'t fit, the page plays the whole file.' } } : { channels: channels.map((x) => x.subarray(at, at + n)) };
+  return at + n > has + 48 ? { wrong: { what: `it is cut from ${round(from, 3)} s on, ${round(long, 3)} s long, and the file ends at ${round(has / RATE, 3)} s`, fix: 'Look at the two numbers in .cut. The page plays it only as far as the file goes.' } } : { channels: channels.map((x) => x.subarray(at, at + n)) };
 }
 
 /** All of a game's sounds, made or read, and measured: { list, problems, hints, unchecked }, and `each(sound, samples, measured)` on the way. */
@@ -167,6 +167,8 @@ export async function heardOf(game, module, only = [], each = () => {}) {
   const problems = list.odd.filter((s) => !only.length || only.includes(s.name)).map(({ name, wrong }) => ({ where: name, ...(wrong === 'own'
     ? { what: '`about` retunes a sound of the game\'s own, and that does nothing', fix: of(name)?.file ? 'It is a file: change the file, or its loudness and pitch in `kit.How`.' : 'Write the numbers into its `.sound(..)`.' }
     : wrong === 'like' ? { what: 'its `like` is one of the game\'s own sounds, and it is made from a click instead', fix: 'Take one of the kit\'s own as `like`: .Pass, .Hit, .Engine, ...' }
+    : wrong === 'close' ? { what: '`.close` names it, and the game has no sound of that name', fix: 'Write the name as it stands in `.sound`, `.sound_file` or `.cut`. A room\'s echo can\'t be close.' }
+    : wrong === 'hall' ? { what: 'one of the numbers of its kit.Hall is infinite or no number, or a size isn\'t above 0, and there is no echo', fix: 'Give `wide`, `high` and `deep` in metres, and what the walls keep from 0 to 1.' }
     : { what: '`about` retunes it with a `like` that ' + (of(name)?.loops ? 'sounds once, and this one is a loop' : 'is a loop, and this one sounds once') + ': it stays as the kit made it', fix: 'Take a `like` of the same kind, or add a sound of your own with `.sound(..)`.' }) }));
   const from = reader(game), there = {}, key = (s) => `${s.loops ? 'loop' : 'once'} ${s.file}`;
   let files = {};
@@ -189,7 +191,13 @@ export async function heardOf(game, module, only = [], each = () => {}) {
     // After a trap nothing works in that instance any more, and the other sounds are still to be judged.
     } else try { x = makeSound(instance, list.indexOf(s)); } catch (e) { if (!isGameError(e)) throw e; problems.push({ where: s.name, what: e.message, fix: e.fix }); instance = new Instance(module); continue; }
     // how a room answers is no sound by itself: nothing in it is judged as one
-    if (s.echo) { ({ x, m } = measureAll([0, 1].map((c) => x.filter((_, i) => i % 2 === c)))); each(s, x, m); continue; }
+    if (s.echo) {
+      if (list.odd.some((o) => o.name === s.name && o.wrong === 'hall')) continue;
+      ({ x, m } = measureAll([0, 1].map((c) => x.filter((_, i) => i % 2 === c))));
+      if (m.odd || !m.peak) problems.push({ where: s.name, what: m.odd ? `${m.odd} samples of this echo are infinite or no number` : 'this echo is silent', fix: 'Look at the numbers of its kit.Hall.' });
+      each(s, x, m);
+      continue;
+    }
     m ??= measure(x, s.loops);
     const j = judged(s.name, m, s.loops, s.file, Boolean(s.long));
     problems.push(...j.problems);

@@ -129,6 +129,15 @@ test('the page lets exactly that part go round, and other loops whole', async ()
   assert.deepEqual(made.map((n) => [n.loop, n.loopStart, n.loopEnd, n.began]), [want, [true, undefined, undefined, [0, 0]]]);
   }
 });
+test('the last one in a file is cut out as well, though its numbers come rounded, and never all of the file', async () => {
+  const made = [], node = () => new Proxy({}, { get: (t, k) => t[k] ??= ['gain', 'frequency', 'pan', 'playbackRate', 'threshold', 'knee', 'ratio', 'attack', 'release'].includes(k) ? { setTargetAtTime() {} } : () => {} });
+  class Context { state = 'running'; currentTime = 1; createGain = node; createDynamicsCompressor = node; createBiquadFilter = node; createStereoPanner = node; createBufferSource() { const n = { playbackRate: { setTargetAtTime() {} }, connect: (x) => x, start(...a) { this.began = a; } }; made.push(n); return n; } }
+  const from = Math.fround(5.65), long = Math.fround(0.35), s = new Sounds([{ name: 'last', loops: false, file: 's.wav', from, long }, { name: 'gate', loops: false, file: 'g.wav' }], async () => ({ buffer: { length: 9, duration: 6 } }), { Context, store: null, page: null, user: null });
+  assert.ok(from + long > 6);
+  s.begins(new Set()); await new Promise((d) => setTimeout(d)); s.wake();
+  s.hear('play last 1 1\nplay gate 1 1\n', 1, () => null);
+  assert.deepEqual(made.map((n) => n.began), [[0, from, long], [0, 0]]);
+});
 test('only the part is measured; a file that ends too soon and one that goes on otherwise are told', () => {
   // 300 Hz, two seconds round, with a tenth more on both sides and a silence before it, as an .mp3 gets one
   const whole = (late) => Float32Array.from({ length: Math.round(RATE * 2.24) }, (_, i) => (i < late ? 0 : Math.sin(2 * Math.PI * 300 * (i - late) / RATE) * 0.5));

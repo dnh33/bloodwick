@@ -67,7 +67,8 @@ pub fn Sound.room(mut s: Sound, what: Like, around: Around) {
             return
         }
     }
-    s.lines.push("wrong ${what.name()} room\n")
+    let name = if what is .Own(k) { if k.to_u64() < s.own.len() { s.own[k.to_u64()].0.clone() } else { "own.$k" } } else { what.name() }
+    s.lines.push("wrong $name room\n")
 }
 
 priv fn Sound.ask(mut s: Sound, order: str, what: Like, how: How) {
@@ -148,7 +149,17 @@ test "a room is told once a step, and is no sound" {
     assert s.lines() == "room hall 0.5 500\nplay gate 1 1 1 2 3 25 0.5\nwrong hall echo\n"
     s.clear()
     s.room(.Own(1), Around {})
-    assert s.lines() == "wrong own room\n"
+    assert s.lines() == "wrong gate room\n"
+    s.clear()
+    s.room(.Own(7), Around {})
+    assert s.lines() == "wrong own.7 room\n"
+}
+test "a room that can't be, and what is to be close and isn't there, are told" {
+    let hall = Hall { wide: 9.0, high: 4.0, deep: 14.0 }
+    let a = about("t").echo("hall", hall).echo("flat", Hall { wide: 0.0, ..hall }).echo("none", Hall { low: std.f32.NAN, ..hall }).close("breth").close("hall").close("click")
+    let wrong = a.odd_sounds()
+    assert wrong.len() == 4
+    assert wrong[0] == ("breth", "close") && wrong[1] == ("hall", "close") && wrong[2] == ("flat", "hall") && wrong[3] == ("none", "hall")
 }
 test "files count with the game's other sounds, and a loop has to be held" {
     let a = about("t").sound_file("gate", "gate.wav").sound("echo", Tone { like: .Pass }).loop_file("rain", "sky/rain.wav")
