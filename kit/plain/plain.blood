@@ -94,6 +94,9 @@ priv const MOST_CUBES: u64 = 4
 priv const CUBE_NEAR: f32 = 0.012
 /// Lamps with a picture of their own of what the game wants to see closely; they lie behind the cubes.
 priv const MOST_CLOSES: u64 = 2
+/// Shadows of what nobody sees (`kit.Shade`); they lie behind those.
+priv const MOST_SHADES: u64 = 2
+priv const LAYERS: u32 = 28
 /// The mirror in the middle of the room: six pictures, and the frame for each.
 priv const SIDES: u32 = 133
 priv const SIDES_DEPTH: u32 = 134
@@ -159,7 +162,7 @@ priv const IN_POLISH: u32 = 13
 priv const POLISH_FRAME: u32 = SIDE_FRAMES + 6
 priv const POLISH_FRAME_GROUP: u32 = SIDE_FRAME_GROUPS + 6
 
-priv const FRAME_BYTES: u64 = 1760
+priv const FRAME_BYTES: u64 = 1888
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 176
@@ -257,13 +260,24 @@ struct Painter {
     eye: kit.Vec3 = kit.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
     matrix: [f32; 16] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     cubes: Vec<Cube>
+    /// The flames that had no shadows in the picture before, and the cubes that lit the closeup.
+    bare: Vec<kit.Vec3>
+    close_were: Vec<f32>
     /// Pictures so far, and which side of the mirror is next.
     count: u32 = 0
     side: u32 = 0
 }
-/// The shadows around one lamp: where it stands in the world, which side is drawn next, and in which picture it was last wanted.
+/// The shadows around one lamp: where it stands in the world, which side is drawn next, in which picture it was last wanted, and
+/// how much of the shadows shows.
 @derive(Copy)
-priv struct Cube { at: kit.Vec3, next: u32, last: u32, whole: bool }
+priv struct Cube { at: kit.Vec3, next: u32, last: u32, whole: bool, much: f32 }
+/// Flames waver. So one that has its shadows keeps them until another counts this much more, or two that count nearly the same
+/// would take them from each other over and over.
+priv const KEEPS: f32 = 1.5
+/// Seconds in which the shadows of one flame fade before another gets them, and in which those of the other come.
+priv const GIVES_OVER: f32 = 0.3
+/// Metres that a flame may go from one picture to the next and still be the same.
+priv const SAME_FLAME: f32 = 0.35
 /// A thing as a ball around it, seen from the eye: which mesh, and which of the things.
 @derive(Copy)
 struct Ball { at: kit.Vec3, r: f32, casts: bool }
@@ -271,7 +285,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = .Some(lens.Occlusion.new(LENS, mut out))
-    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], known: [], made: [], balls: [], patches: [], boxes: [], begins: [], poses: [], were: [], bends_were: [], bones_were: std.bytes.Bytes.with_capacity(0), cubes: [] }
+    Painter { out, level, light, seen, inner: (0, 0), ease: EFFORTS[2], counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [], known: [], made: [], balls: [], patches: [], boxes: [], begins: [], poses: [], were: [], bends_were: [], bones_were: std.bytes.Bytes.with_capacity(0), cubes: [], bare: [], close_were: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -298,7 +312,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.cube_pictures(p.uses)
     p.out.sampler(NEARER, true, false, .Some(.GreaterEqual), 1)
     p.out.layout(CUBE_LAYOUT, [.Uniform])
-    for i in 0..6 * MOST_CUBES.to_u32() + MOST_CLOSES.to_u32() {
+    for i in 0..LAYERS {
         p.out.buffer(CUBE_SIDES + i, 64, render.UNIFORM)
         p.out.group(CUBE_GROUPS + i, CUBE_LAYOUT, [(.Uniform, CUBE_SIDES + i)])
     }
@@ -557,6 +571,8 @@ struct Uses {
     /// Lamps that throw shadows, and those that look closely at one place.
     flames: bool = false
     closes: bool = false
+    /// Shadows of what nobody sees.
+    shades: bool = false
     /// The mirror in the middle of a room, and the light that its walls give back.
     room: bool = false
     bounce: bool = false
@@ -567,15 +583,17 @@ struct Uses {
     polish: bool = false
 }
 priv fn Uses.and(a: Uses, b: Uses) -> Uses {
-    Uses { flames: a.flames || b.flames, closes: a.closes || b.closes, room: a.room || b.room, bounce: a.bounce || b.bounce, air: a.air || b.air, lens: a.lens || b.lens, polish: a.polish || b.polish }
+    Uses { flames: a.flames || b.flames, closes: a.closes || b.closes, shades: a.shades || b.shades, room: a.room || b.room, bounce: a.bounce || b.bounce, air: a.air || b.air, lens: a.lens || b.lens, polish: a.polish || b.polish }
 }
 /// The shadow pictures of the lamps. Until there is a flame a dot stands in for them, for the groups need one.
 priv fn Painter.cube_pictures(mut p: Painter, u: Uses) {
-    let (size, layers) = if u.flames { (cube_size(p.level), 6 * MOST_CUBES.to_u32() + if u.closes { MOST_CLOSES.to_u32() } else { 0 }) } else { (1u32, 2u32) }
+    let (size, layers) = if u.flames || u.shades { (cube_size(p.level), std.num.max(shade_layer(u) + if u.shades { MOST_SHADES.to_u32() } else { 0 }, 2)) } else { (1u32, 2u32) }
     p.out.texture(CUBES, size, size, layers, 1, .Depth32, render.SAMPLED | render.TARGET)
     // nothing is in them yet
     p.cubes.clear()
 }
+/// Where the shadows of what nobody sees begin: behind those of the lamps, if there are any.
+priv fn shade_layer(u: Uses) -> u32 { if u.flames { 6 * MOST_CUBES.to_u32() + if u.closes { MOST_CLOSES.to_u32() } else { 0 } } else { 0 } }
 /// Gives back the groups that go by the size of the picture. They go before what is in them.
 priv fn Painter.let_groups_go(mut p: Painter) {
     for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS, SETTLE_GROUPS, KEPT_GROUPS, DEVELOP_GROUPS] { p.out.free(id + n) } }
@@ -619,7 +637,7 @@ priv fn Painter.make_lens(mut p: Painter) { if p.uses.lens { p.out.texture(LENSE
 priv fn Painter.take_on(mut p: Painter, u: Uses) {
     let sized = p.wide > 0
     if sized { p.let_groups_go() ; p.let_uses_go() ; p.let_lens_go() }
-    if u.flames != p.uses.flames || u.closes != p.uses.closes { p.out.free(CUBES) ; p.cube_pictures(u) }
+    if u.flames != p.uses.flames || u.closes != p.uses.closes || u.shades != p.uses.shades { p.out.free(CUBES) ; p.cube_pictures(u) }
     if u.room && !p.uses.room {
         let size = side_size(p.level)
         p.out.texture(SIDES, size, size, 6, 1, .Rgba16Float, render.SAMPLED | render.TARGET)
@@ -885,6 +903,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         let l = picture.lamps[i]
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.flame.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness or flame that is infinite or none at all (NaN). Something was divided by 0.") }
     }
+    for i in 0..picture.shades.len() {
+        if !throwable(picture.shades[i]) { p.says("Shade number $i of the picture has a place, radius, depth, flame or `spares` that is infinite or none at all (NaN), or a radius that isn't above 0. Something was divided by 0, or the radius was left at nothing.") }
+    }
     if picture.closeup is .Some(o) && !(o.at.is_finite() && o.radius.is_finite() && o.radius > 0.0) { p.says("The picture's `closeup` needs a place and a radius above 0. Something was divided by 0, or the radius was left at nothing.") }
     let plain = std.num.min(level, 2).to_u64()
     let film = picture.film.on
@@ -903,7 +924,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let through = film && (picture.film.open > 0.0 || picture.film.shutter > 0.0) && e.film
     let lit = flames.view_of().find_index({ f => f > 0.0 }).is_some()
     let floor = polish_of(picture, aspect)
-    let uses = p.uses.and(Uses { flames: lit, closes: lit && picture.closeup.is_some() && e.closes > 0, room: picture.room.is_some(), bounce: picture.room.is_some() && e.rays > 0,
+    let shades = shades_of(picture, c)
+    let uses = p.uses.and(Uses { flames: lit, shades: !shades.is_empty(), closes: lit && picture.closeup.is_some() && e.closes > 0, room: picture.room.is_some(), bounce: picture.room.is_some() && e.rays > 0,
         air: picture.air.thick > 0.0 && e.air > 0, lens: through, polish: floor.is_some() })
     if uses != p.uses { p.take_on(uses) }
     let whole = width != p.wide || height != p.high
@@ -917,9 +939,10 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.turn = 1 - p.turn
     let turn = p.turn
 
-    let (more, cubes, sides) = p.shadows_of(lamps, flames, c, e)
-    let closes = closes_of(picture, lamps, more, cubes, c, e)
-    let v = View { lamps: lamps.clone(), more, cubes, closes: told(closes), moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
+    let (more, cubes, sides) = p.shadows_of(lamps, flames, c, e, if fresh { 1.0 } else { ((picture.time - p.moment) / GIVES_OVER).clamp(0.0, 1.0) }, fresh)
+    let closes = closes_of(picture, lamps, more, cubes, p.close_were, c, e)
+    p.close_were = [k.cube for k in closes]
+    let v = View { lamps: lamps.clone(), more, cubes, closes: told(closes), shades: shades_told(shades, shade_layer(p.uses)), moved: if fresh { kit.Vec3 {} } else { c.at.minus(p.eye) }, number,
         before: if fresh { c.matrix(aspect) } else { p.matrix }, aspect, wide: inner.0.to_f32(), high: inner.1.to_f32(), screen: (width.to_f32(), height.to_f32()), glows: p.glows_for(film),
         cube: cube_size(level).to_f32(), side: side_size(level).to_f32(), floor }
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
@@ -949,14 +972,15 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let first: u32 = 0
     let (olds, bends_at_all): (Vec<[f32; 8]>, bool) = ([], false)
     for m in 0..sorted.len() {
-        let (count, casting) = (0u32, 0u32)
+        let (count, casting, unseen) = (0u32, 0u32, 0u32)
         let now: Vec<[f32; 12]> = []
         let bends: Vec<[f32; 8]> = []
         // those that throw a shadow first, so that they are one draw as well
-        for casts in [true, false] {
+        // and what nobody sees last, so that no other draw reaches it
+        for kind in 0..3u32 {
             for i in sorted[m] {
                 let t = picture.things[i]
-                if t.casts != casts { continue }
+                if kind != if t.unseen { 2 } else if t.casts { 0 } else { 1 } { continue }
                 // a liquid is the first of its two poses, and was the second
                 let pool: Option<u64> = if t.shape is .Liquid(k) { .Some(p.skins[k.to_u64()]) } else { .None }
                 if pool.is_some() { t.bends = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
@@ -986,25 +1010,25 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                     let _ = put(mut bytes, was)
                     let (mid, r) = p.balls[m]
                     let big = t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs())
-                    balls.push(Ball { at: t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size))), r: r * big + tidy(t.sways).abs() * 2.0 + 0.002, casts })
+                    balls.push(Ball { at: t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size))), r: r * big + tidy(t.sways).abs() * 2.0 + 0.002, casts: kind == 0 })
                     p.begins.push(p.boxes.len())
-                    for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) }
+                    if !t.unseen { for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) } }
                     now.push(rows)
                     bends.push(b)
-                    count += 1
+                    if t.unseen { unseen += 1 } else { count += 1 }
                 } else {
                     p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
                 }
             }
-            if casts { casting = count }
+            if kind == 0 { casting = count }
         }
         p.were[m] = now
         p.bends_were[m] = bends
-        if count > 0 {
-            let d = Draw { mesh: m.to_u32(), count, casting, first }
+        if count + unseen > 0 {
+            let d = Draw { mesh: m.to_u32(), count, casting, first, unseen }
             if p.glassy[m] { panes.push(d) } else { draws.push(d) }
         }
-        first += count
+        first += count + unseen
     }
     if first > p.room {
         if p.room > 0 { p.out.free(THINGS) }
@@ -1102,6 +1126,22 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_pipeline(MORE + 100 + LAMPSHADE)
         if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
         for d in draws { if d.casting > 0 { p.draw_seen(d, d.casting, balls, look, false) } }
+        p.out.end_pass()
+    }
+
+    // the shadow of what nobody sees
+    for i in 0..shades.len() {
+        let layer = shade_layer(p.uses) + i.to_u32()
+        let look = shades[i].look
+        let b = std.bytes.Bytes.with_capacity(64)
+        let _ = put(mut b, Look { right: look.right.times(1.0 / look.wide), up: look.up.times(1.0 / look.wide), ..look }.matrix(CUBE_NEAR))
+        p.out.write_buffer(CUBE_SIDES + layer, 0, b.view_of())
+        p.out.pass(0, [], .Some(render.DepthTarget { texture: CUBES, layer, clear: .Some(0.0) }))
+        p.out.use_group(0, FRAME_GROUP)
+        p.out.use_group(1, CUBE_GROUPS + layer)
+        p.out.use_pipeline(MORE + 100 + LAMPSHADE)
+        if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
+        for d in draws { if d.unseen > 0 { p.mesh_draw(d.mesh, d.unseen, d.first + d.count) } }
         p.out.end_pass()
     }
 
@@ -1289,6 +1329,8 @@ struct View {
     cubes: Vec<f32>
     /// Eight for each lamp that looks closely.
     closes: Vec<f32>
+    /// Sixteen for each shadow of what nobody sees.
+    shades: Vec<f32>
     moved: kit.Vec3
     number: u32
     before: [f32; 16]
@@ -1329,7 +1371,8 @@ priv struct Side { layer: u32, side: u32, at: kit.Vec3, reach: f32 }
 priv struct Close { cube: f32, look: Look }
 /// The flames that light the closeup most, and how each looks at it: from where its cube is, because the shader measures from
 /// there. A flame that has hardly moved keeps the cube it had, and from its new place things would throw shadows on themselves.
-priv fn closes_of(p: kit.Picture, lamps: [f32], more: [f32], cubes: [f32], c: kit.Camera, e: Ease) -> Vec<Close> {
+/// `were`: the cubes that lit it in the picture before, which stay as long as `KEEPS` says.
+priv fn closes_of(p: kit.Picture, lamps: [f32], more: [f32], cubes: [f32], were: [f32], c: kit.Camera, e: Ease) -> Vec<Close> {
     let out: Vec<Close> = []
     let .Some(o) = p.closeup else { return out }
     if !(o.at.is_finite() && o.radius.is_finite() && o.radius > 0.0) { return out }
@@ -1342,6 +1385,7 @@ priv fn closes_of(p: kit.Picture, lamps: [f32], more: [f32], cubes: [f32], c: ki
             let far = at.minus(cube_at(cubes, more[i * 4])).length()
             if far < o.radius * 1.25 || far > lamps[i * 8 + 3] { continue }
             let much = (lamps[i * 8 + 4] + lamps[i * 8 + 5] + lamps[i * 8 + 6]) / (far * far)
+            for k in were { if k == more[i * 4] { much *= KEEPS } }
             if much > most && much < last { best = i ; most = much }
         }
         if most <= 0.0 { break }
@@ -1362,44 +1406,133 @@ priv fn told(closes: [Close]) -> Vec<f32> {
     while out.len() < MOST_CLOSES * 8 { for f in [0.0f32, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0] { out.push(f) } }
     out
 }
-/// Which lamps throw shadows, and which sides of them are drawn for this picture.
-priv fn Painter.shadows_of(mut p: Painter, lamps: [f32], flames: [f32], c: kit.Camera, e: Ease) -> (Vec<f32>, Vec<f32>, Vec<Side>) {
+/// Whether it can be worked out at all.
+priv fn throwable(s: kit.Shade) -> bool { s.from.is_finite() && s.at.is_finite() && s.radius.is_finite() && s.deep.is_finite() && s.flame.is_finite() && s.spares.is_finite() && s.radius > 0.0 }
+/// The shadow of what nobody sees: how its flame looks at it, seen from the eye.
+priv struct Thrown { look: Look, deep: f32, flame: f32, near: f32, spares: f32 }
+priv fn shades_of(p: kit.Picture, c: kit.Camera) -> Vec<Thrown> {
+    let out: Vec<Thrown> = []
+    // without anything that throws it there is nothing to draw or to look for
+    if p.things.find_index({ t => t.unseen }) is .None { return out }
+    for s in p.shades {
+        if out.len() >= MOST_SHADES { break }
+        if !throwable(s) { continue }
+        let way = s.at.minus(s.from)
+        let far = way.length()
+        // a flame that comes close to it would have to look all round: before that the shadow goes
+        let deep = s.deep.clamp(0.0, 1.0) * ((far / s.radius - 1.06) / 0.20).clamp(0.0, 1.0)
+        if deep <= 0.0 { continue }
+        let ahead = way.times(1.0 / far)
+        let right = ahead.cross(if ahead.y.abs() > 0.9 { kit.RIGHT } else { kit.UP }).unit()
+        let wide = s.radius / (far * far - s.radius * s.radius).sqrt()
+        out.push(Thrown { look: Look { at: s.from.minus(c.at), ahead, up: right.cross(ahead), right, wide, high: wide, reach: far + s.radius }, deep, flame: s.flame.clamp(0.0, 1.0), near: far - s.radius, spares: s.spares.max(0.0) })
+    }
+    out
+}
+/// `layer`: where the first one's picture lies.
+priv fn shades_told(shades: [Thrown], layer: u32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for s in shades { let l = s.look ; for f in [l.at.x, l.at.y, l.at.z, s.deep, l.ahead.x, l.ahead.y, l.ahead.z, s.flame, l.right.x, l.right.y, l.right.z, l.wide, s.near, s.spares, (layer + (out.len() / 16).to_u32()).to_f32(), 0.0] { out.push(f) } }
+    while out.len() < MOST_SHADES * 16 { out.push(0.0) }
+    out
+}
+/// Which flame of the picture before each one is: the cube it had there (MOST_CUBES: none), and whether it was there without one.
+/// Those nearest to each other find each other first, or of two on one candlestick the stronger would take the other's cube.
+priv fn Painter.same_flames(p: Painter, places: [kit.Vec3], flames: [f32], before: u32, fresh: bool) -> (Vec<u64>, Vec<bool>) {
+    let has: Vec<u64> = Vec.filled(places.len(), MOST_CUBES)
+    let known: Vec<bool> = Vec.filled(places.len(), false)
+    if fresh { return (has, known) }
+    // how far apart, which flame, and which cube, or from MOST_CUBES on which of those without
+    let pairs: Vec<(f32, u64, u64)> = []
+    for i in 0..places.len() {
+        if flames[i] <= 0.0 { continue }
+        for k in 0..MOST_CUBES + p.bare.len() {
+            if k < MOST_CUBES && p.cubes[k].last != before { continue }
+            let d = (if k < MOST_CUBES { p.cubes[k].at } else { p.bare[k - MOST_CUBES] }).minus(places[i]).length()
+            if d < SAME_FLAME { pairs.push((d, i, k)) }
+        }
+    }
+    let gone: Vec<bool> = Vec.filled(MOST_CUBES + p.bare.len(), false)
+    loop {
+        let (near, flame, old) = (SAME_FLAME, 0u64, MOST_CUBES)
+        let found = false
+        for (d, i, k) in pairs { if d < near && !gone[k] && !known[i] && has[i] == MOST_CUBES { near = d ; flame = i ; old = k ; found = true } }
+        if !found { return (has, known) }
+        gone[old] = true
+        if old < MOST_CUBES { has[flame] = old } else { known[flame] = true }
+    }
+}
+/// Which lamps throw shadows, and which sides of them are drawn for this picture. `step`: how much shadows may come or go since the
+/// last one. `fresh`: nothing of that one counts.
+priv fn Painter.shadows_of(mut p: Painter, lamps: [f32], flames: [f32], c: kit.Camera, e: Ease, step: f32, fresh: bool) -> (Vec<f32>, Vec<f32>, Vec<Side>) {
     let more: Vec<f32> = []
     let sides: Vec<Side> = []
-    while p.cubes.len() < MOST_CUBES { p.cubes.push(Cube { at: kit.vec3(1.0e9, 0.0, 0.0), next: 0, last: 0, whole: false }) }
+    while p.cubes.len() < MOST_CUBES { p.cubes.push(Cube { at: kit.vec3(1.0e9, 0.0, 0.0), next: 0, last: 0, whole: false, much: 0.0 }) }
+    let before = p.count
     p.count += 1
-    let used: u64 = 0
     let taken: [bool; 4] = [false, false, false, false]
+    // where each flame is, which cube it had (MOST_CUBES: none), and how much it counts
+    let places: Vec<kit.Vec3> = []
+    for i in 0..flames.len() { places.push(kit.vec3(lamps[i * 8], lamps[i * 8 + 1], lamps[i * 8 + 2]).plus(c.at)) }
+    let (has, known) = p.same_flames(places, flames, before, fresh)
+    let much: Vec<f32> = []
     for i in 0..flames.len() {
-        let which: f32 = -1.0
-        if flames[i] > 0.0 && used < e.cubes {
-            let at = kit.vec3(lamps[i * 8], lamps[i * 8 + 1], lamps[i * 8 + 2]).plus(c.at)
-            // the one it had, or the one that nobody wanted for longest
-            let (best, near) = (0u64, 1.0e18f32)
-            for k in 0..MOST_CUBES {
-                if taken[k] { continue }
-                let d = p.cubes[k].at.minus(at).length()
-                let cost = if d < 0.35 { d } else { 1000.0 + p.cubes[k].last.to_f32() }
-                if cost < near { best = k ; near = cost }
-            }
-            taken[best] = true
-            let k = p.cubes[best]
-            let same = k.whole && k.at.minus(at).length() < 0.0015
-            // what is nearest to the eye, and what moves, is drawn whole
-            let all = !same || used < e.whole
-            if !same { k.at = at }
-            for n in 0..if all { 6u32 } else { 2 } {
-                let s = (k.next + n) % 6
-                sides.push(Side { layer: best.to_u32() * 6 + s, side: s, at: k.at.minus(c.at), reach: lamps[i * 8 + 3] })
-            }
-            k.next = (k.next + 2) % 6
-            k.last = p.count
-            k.whole = true
-            p.cubes[best] = k
-            which = best.to_f32()
-            used += 1
+        if has[i] < MOST_CUBES { taken[has[i]] = true }
+        let counts = if flames[i] > 0.0 { weight_of(places[i].minus(c.at), kit.vec3(lamps[i * 8 + 4], lamps[i * 8 + 5], lamps[i * 8 + 6]), lamps[i * 8 + 3], c.ahead) } else { 0.0 }
+        much.push(if has[i] < MOST_CUBES { counts * KEEPS } else { counts })
+    }
+    // those that count most are to have shadows
+    let wanted: Vec<bool> = Vec.filled(flames.len(), false)
+    for _ in 0..e.cubes {
+        let (best, most) = (0u64, 0.0f32)
+        for i in 0..much.len() { if !wanted[i] && much[i] > most { best = i ; most = much[i] } }
+        if most > 0.0 { wanted[best] = true }
+    }
+    // one that has to give them up loses them little by little, and only then the next one gets them
+    let held: u64 = 0
+    for k in has { if k < MOST_CUBES { held += 1 } }
+    for i in 0..has.len() {
+        let k = has[i]
+        if k == MOST_CUBES { continue }
+        p.cubes[k].much = (p.cubes[k].much + if wanted[i] { step } else { -step }).clamp(0.0, 1.0)
+        if !wanted[i] && (p.cubes[k].much <= 0.0 || held > e.cubes) { has[i] = MOST_CUBES ; taken[k] = false ; held -= 1 }
+    }
+    for i in 0..has.len() {
+        if !wanted[i] || has[i] < MOST_CUBES || held >= e.cubes { continue }
+        // the one that nobody wanted for longest
+        let best = MOST_CUBES
+        for k in 0..MOST_CUBES { if !taken[k] && (best == MOST_CUBES || p.cubes[k].last < p.cubes[best].last) { best = k } }
+        // one that was seen without shadows gets them little by little, too; one that is new has them at once
+        p.cubes[best] = Cube { at: places[i], whole: false, much: if known[i] { step } else { 1.0 }, ..p.cubes[best] }
+        // what this cube did for another flame says nothing about this one
+        p.close_were = [k for k in p.close_were if k != best.to_f32()]
+        has[i] = best
+        taken[best] = true
+        held += 1
+    }
+    p.bare.clear()
+    let used: u64 = 0
+    for i in 0..flames.len() {
+        if has[i] == MOST_CUBES {
+            if flames[i] > 0.0 { p.bare.push(places[i]) }
+            for f in [-1.0f32, flames[i], 0.0, 0.0] { more.push(f) }
+            continue
         }
-        for f in [which, flames[i], 0.0, 0.0] { more.push(f) }
+        let k = p.cubes[has[i]]
+        let same = k.whole && k.at.minus(places[i]).length() < 0.0015
+        // what is nearest to the eye, and what moves, is drawn whole
+        let all = !same || used < e.whole
+        if !same { k.at = places[i] }
+        for n in 0..if all { 6u32 } else { 2 } {
+            let s = (k.next + n) % 6
+            sides.push(Side { layer: has[i].to_u32() * 6 + s, side: s, at: k.at.minus(c.at), reach: lamps[i * 8 + 3] })
+        }
+        k.next = (k.next + 2) % 6
+        k.last = p.count
+        k.whole = true
+        p.cubes[has[i]] = k
+        for f in [has[i].to_f32(), flames[i], k.much, 0.0] { more.push(f) }
+        used += 1
     }
     let cubes: Vec<f32> = []
     for k in p.cubes {
@@ -1409,7 +1542,7 @@ priv fn Painter.shadows_of(mut p: Painter, lamps: [f32], flames: [f32], c: kit.C
     (more, cubes, sides)
 }
 @derive(Copy)
-priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32 }
+priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32 }
 /// The first so many of a shape, but only those that somebody sees. With their pictures if `surface`.
 priv fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], look: Look, surface: bool) {
     if p.patches[d.mesh.to_u64()].len() > 1 { p.draw_patches(d, count, balls, look, surface) ; return }
@@ -1595,7 +1728,7 @@ fn reach(p: kit.Picture) -> f32 { reach_of(p, []) }
 fn reach_of(p: kit.Picture, more: [(kit.Vec3, f32)]) -> f32 {
     let far: Vec<f32> = []
     for t in p.things {
-        if !t.casts { continue }
+        if !t.casts || t.unseen { continue }
         let way = t.at.minus(p.camera.at)
         let d = way.length()
         // what is in the picture, and not the big ground under everything
@@ -1684,7 +1817,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
         film.corners.clamp(0.0, 10.0), film.fringe.clamp(0.0, 1.0), film.colour.clamp(0.0, 3.0), film.hard.clamp(0.3, 3.0),
         film.cool.x, film.cool.y, film.cool.z, film.cool_much.clamp(0.0, 1.0), film.warm.x, film.warm.y, film.warm.z, film.warm_much.clamp(0.0, 1.0),
         e.looks.to_f32(), e.rays.to_f32(), e.steps.to_f32(), e.mirror.to_f32(), v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
-    ]) && put(mut b, v.closes)
+    ]) && put(mut b, v.closes) && put(mut b, v.shades)
 }
 priv fn halton(n: u32, base: u32) -> f32 {
     let (i, f, out) = (n, 1.0f32, 0.0f32)
@@ -1700,19 +1833,21 @@ struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32, flame: f32 
 /// The lamps that count most for what the camera sees, eight numbers each: place and reach, light and size. What glows is a
 /// lamp too, whether the game says so or not.
 fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> { let flames: Vec<f32> = [] ; lamps_of(p, shines, [], most, mut flames) }
+/// How much a lamp counts for what the camera sees. One behind it counts too, as far as its light comes round.
+priv fn weight_of(away: kit.Vec3, light: kit.Vec3, reach: f32, ahead: kit.Vec3) -> f32 {
+    let far = (away.length() - reach).max(0.0) + (-away.dot(ahead) - reach).max(0.0) * 10.0
+    light.length() * reach / (1.0 + far * far) / (4.0 + away.length())
+}
 /// `more`: the lights of others.
 fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut flames: Vec<f32>) -> Vec<f32> {
     let all: Vec<Light> = []
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, flame: l.flame.clamp(0.0, 1.0) }) } }
-    for t in p.things { glowing(t, shines, mut all) }
+    for t in p.things { if !t.unseen { glowing(t, shines, mut all) } }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, flame: l.flame }) }
     let weighed: Vec<(f32, u64)> = []
     for i in 0..all.len() {
         let l = all[i]
-        // one behind the camera counts too, as far as its light comes round
-        let away = l.at.minus(p.camera.at)
-        let far = (away.length() - l.reach).max(0.0) + (-away.dot(p.camera.ahead) - l.reach).max(0.0) * 10.0
-        weighed.push((l.light.length() * l.reach / (1.0 + far * far) / (4.0 + away.length()), i))
+        weighed.push((weight_of(l.at.minus(p.camera.at), l.light, l.reach, p.camera.ahead), i))
     }
     // the strongest first, and of equal ones the first
     weighed.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }

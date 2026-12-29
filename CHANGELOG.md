@@ -15,6 +15,8 @@ For those who change the engine: whoever changes something that a game notices w
 - A page without `?level=` made surfaces and lamps cheaper or richer to keep its speed, and worked the light out at up to 1.5 times the screen's size. Now they stay as the level has them and only the size of the light follows the speed: it begins at 0.77 of the screen's size and never goes above it. With `?level=` and in the tools the light has the screen's size (was up to 1.5 times). Nothing to change in `game/`.
 - `kit.Picture` has a new field, `bones`. Only a game that writes `kit.Picture { .. }` out itself, not with `kit.Picture.new()`, has to add `bones: []`.
 - A word that begins with `skin`, `wax` or `hair` in the name of a model's material, with pictures or without, now means that: light goes into it, or runs along its strands, where it was drawn like anything else. To keep the old look, rename the material. `kit.Stuff` has four new values, `Skin`, `Wax`, `Hair` and `Eye` (by the word `eyeball`; drawn like plain paint so far): a `match` on a `Stuff` needs arms for them.
+- `kit.Shape` has a new value, `Liquid`. Only a `match` on a `Shape` that names them all needs an arm for it.
+- `kit.Picture` has a new field, `shades`. Only a game that writes `kit.Picture { .. }` out itself has to add `shades: []`.
 - The page now uses the P key: it shows and hides how fast the game runs. A game that asks for `KeyP` gets both, so give its action another key.
 - A page gave every visitor the seed 1. Now each visit gets a seed of its own, so `start` is told another `seed` each time. `?seed=`, `orc see`, `orc play` and written plays are as before. A game that wants the same start for everyone uses a fixed number there instead of `seed`, in `fn start`.
 - A page without `?level=` drew on `medium`. Now it draws on `high`, with more lamps and finer surfaces and more work for the graphics card, and `start` is told level 2, not 1. `?level=medium` gives what it was; the size of the light still follows the speed.
@@ -57,6 +59,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `p.words.width(5.0, "text")` tells how wide a text comes out, so that a box can be made to fit it: `p.words.width(5.0, says) ?? 60.0`. Before, games could only guess, and words ran out of their boxes.
 - `shaded: false` on a `kit.Thing`: the shadows of others don't fall on it, neither the sun's nor those of a flame. For a sea of clouds below the game, which looked like snow with the sharp shadows of what floats above it. Without it everything is as before.
 - `kit.Lessons` is a quick tutorial: a row of lessons, each done once in the game itself. The game says how much of the one that is on is done; the kit says when it begins, when it is done or skipped, and when somebody is stuck, and `show` draws it. `kit.aside` says how far to the side something lies, for an arrow. How to use it stands at the top of `kit/lessons.blood`.
+- The shadow of somebody who isn't seen: a `kit.Thing` with `unseen: true` is never drawn and throws no other shadow, and `p.shades.push(kit.Shade { from, at, radius, deep })` throws its shadow on what lies behind it. For the player's own body in a first-person game, or a shadow that goes its own way. It costs one shadow picture on every level, two at most count, and a picture without any is as before.
 
 ### Mended
 
@@ -81,6 +84,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `docs/blood.md` and `kit/README.md` show how a small helper for an own shape is written: as a `fn` beside it, because a closure kept in a `let` cannot use the local values of the function around it.
 - `AGENTS.md` of a game says how a failed unit test shows its values, and what to tell a person about a game that looks with the mouse: click the picture first, and Escape gives the mouse back.
 - `docs/looks.md` says when words need a dark box behind them: over anything bright or busy. Before, it told games to use none at all, and white words on clouds could hardly be read.
+- Flames that count nearly the same no longer take each other's shadows from one picture to the next, which made candles and the floor under them flash. A flame keeps its shadows until another counts half as much more, and then they change hands softly in 0.6 seconds.
 
 ## 0.1.1 (2026-12-28)
 

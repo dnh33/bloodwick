@@ -89,6 +89,8 @@ pub struct Thing {
     pub seed: u32 = 0
     /// Whether it throws a shadow. Not for flames, or for rocks far out in space.
     pub casts: bool = true
+    /// Nobody sees it, and no lamp's shadow knows it. It only stands before the flames of `Picture.shades`.
+    pub unseen: bool = false
     /// Whether the shadows of others fall on it. Not for clouds, mist or smoke made as shapes: sharp shadows make snow of them.
     pub shaded: bool = true
     /// How much of each of the model's poses (its shape keys, the first eight) is added: 0 none, 1 all.
@@ -100,7 +102,8 @@ pub struct Thing {
 }
 
 /// A coloured light that reaches so many metres. With a `flame` it throws shadows: that is how large the flame is, metres. The
-/// flames that count most do, one to four of them by `effort`.
+/// flames that count most do, one to four of them by `effort`. One that has them keeps them until another counts
+/// clearly more.
 @derive(Copy, Eq, Show)
 pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub bright: f32 = 1.0, pub flame: f32 = 0.0 }
 
@@ -157,6 +160,26 @@ pub struct Film {
 /// metres on.
 @derive(Copy, Eq, Show)
 pub struct Closeup { pub at: Vec3, pub radius: f32 }
+
+/// The shadow of what is `unseen`, thrown from `from` on all that lies behind: the player's own body, a figure that isn't there.
+/// It lies over the picture whatever other lamps shine, so it stays to be read where a real one would be washed out, and it may
+/// come late, come from another place or go its own way. It costs one small shadow picture on every level, even the lowest.
+///
+///     p.shades.push(kit.Shade { from: hearth, at: middle_of_him, radius: 1.1, deep: 0.6 })
+///     p.add(kit.Thing { shape: .Model(BODY), at: feet, unseen: true })
+@derive(Copy, Eq, Show)
+pub struct Shade {
+    /// The flame, and how large it is, metres: a larger one makes softer edges far behind.
+    pub from: Vec3
+    pub flame: f32 = 0.05
+    /// A ball around all that throws it. The flame has to be outside.
+    pub at: Vec3
+    pub radius: f32 = 1.1
+    /// How much light it takes away, 0 to 1.
+    pub deep: f32 = 0.6
+    /// Nothing nearer to the eye than this gets darker: the player's own hands.
+    pub spares: f32 = 0.0
+}
 
 /// Smoke and dust in the air: light shows in it.
 @derive(Copy, Eq, Show)
@@ -255,6 +278,8 @@ pub struct Picture {
     pub film: Film = Film { on: false }
     /// What the shadows are worked out finely on: a face, a hand. See `Closeup`.
     pub closeup: Option<Closeup> = .None
+    /// Shadows of what is `unseen`. The first two count.
+    pub shades: Vec<Shade>
     /// The liquids of this picture, by `p.liquid`.
     pub liquids: Vec<Skin> = []
     /// The joints of all skeletons, 1365 at most: `Thing.bones` says where one begins.
@@ -268,7 +293,7 @@ pub struct Picture {
     pub cut: u32 = 0
 }
 
-pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], borne: [], lamps: [], sprites: [], words: Words.new(), bones: [] } }
+pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], borne: [], lamps: [], sprites: [], words: Words.new(), shades: [], bones: [] } }
 /// The sixteen that count most for what the camera sees are used, twelve on the medium level and four on low.
 pub fn Picture.lamp(mut p: Picture, at: Vec3, color: Color, reach: f32, bright: f32) { p.lamps.push(Lamp { at, color, reach, bright }) }
 

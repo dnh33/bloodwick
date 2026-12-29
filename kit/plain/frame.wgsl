@@ -26,7 +26,7 @@ struct Frame {
   // two for each lamp: its place and reach, its light and how big it is
   lamps: array<vec4f, 32>,
   // --- the indoor painter
-  // for each lamp: which shadow cube it has (-1 none), and how large its flame is
+  // for each lamp: which shadow cube it has (-1 none), how large its flame is, and how much of its shadows shows
   lamp_more: array<vec4f, 16>,
   // where the middle of each cube is, and how near it begins
   cubes: array<vec4f, 4>,
@@ -58,6 +58,9 @@ struct Frame {
   screen: vec4f,
   // two lamps that look closely at one place, two for each: which way, and which cube is its (-1 none); its right, and how wide it sees
   closes: array<vec4f, 4>,
+  // the shadows of what nobody sees, four for each: its flame and how deep it is (0 none); which way, and how large the flame is; its
+  // right, and how wide it sees; how near it begins, how far round the eye nothing gets darker, and which layer is its
+  shades: array<vec4f, 8>,
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
   laid: array<vec4f, 16>,

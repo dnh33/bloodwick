@@ -369,6 +369,54 @@ fn lamp_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, size: f32, turn: f3
   }
   return lit / f32(looks);
 }
+// The shadow of what nobody sees (kit.Shade): 1 none of it. Sharp where the body stands near the wall, soft far behind it.
+fn unseen_shadow(place: vec3f, n: vec3f, turn: f32, looks: i32) -> f32 {
+  var left = 1.0;
+  for (var k = 0u; k < 2u; k++) {
+    let from_ = frame.shades[k * 4u];
+    if (from_.w <= 0.0) { break; }
+    let ahead = frame.shades[k * 4u + 1u];
+    let right = frame.shades[k * 4u + 2u];
+    let more = frame.shades[k * 4u + 3u];
+    let v = place - from_.xyz;
+    let z = dot(v, ahead.xyz);
+    if (z < more.x) { continue; }
+    let up = cross(right.xyz, ahead.xyz);
+    let span = z * right.w;
+    let at = vec2f(dot(v, right.xyz), -dot(v, up)) / span;
+    if (max(abs(at.x), abs(at.y)) > 0.995) { continue; }
+    // what is turned away from the flame has no light of it to lose
+    var much = from_.w * smoothstep(-0.05, 0.20, -dot(n, normalize(v)));
+    if (more.y > 0.0 && frame.room_mid.w < 0.5) { much *= smoothstep(more.y * 0.8, more.y, length(place)); }
+    if (much <= 0.0) { continue; }
+    let layer = u32(more.z);
+    let dots = frame.shake.z;
+    let mid = at * 0.5 + 0.5;
+    var way = vec2f(cos(turn), sin(turn));
+    // first: how far away is what stands between?
+    let wide = clamp(ahead.w * (z / max(more.x, 0.25) - 1.0) / span * 0.5, 1.5 / dots, 0.12);
+    var sum = 0.0;
+    var many = 0.0;
+    let first = max(looks * 2 / 3, 5);
+    for (var i = 0; i < first; i++) {
+      let r = sqrt((f32(i) + 0.5) / f32(first)) * wide;
+      let there = frame.cubes[0].w / max(textureLoad(lamp_depths, vec2i(clamp(mid + way * r, vec2f(0.0), vec2f(0.9999)) * dots), layer, 0), 1e-9);
+      if (there < z - 0.02) { sum += there; many += 1.0; }
+      way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
+    }
+    if (many < 0.5) { continue; }
+    let stands = sum / many;
+    let soft = clamp(ahead.w * (z - stands) / stands / span * 0.5, 1.2 / dots, 0.12);
+    var lit = 0.0;
+    for (var i = 0; i < looks; i++) {
+      let r = sqrt((f32(i) + 0.5) / f32(looks)) * soft;
+      lit += textureSampleCompareLevel(lamp_depths, lamp_sampler, mid + way * r, layer, frame.cubes[0].w / (z - 0.02));
+      way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
+    }
+    left *= 1.0 - much * (1.0 - lit / f32(looks));
+  }
+  return left;
+}
 // How many metres of stuff the light has gone through to come here.
 fn lamp_deep(cube: u32, place: vec3f, n: vec3f, turn: f32) -> f32 {
   // a few places around it, or the dots of the shadow picture would show in the glow
@@ -523,7 +571,7 @@ fn onward(c: f32) -> f32 {
       if (reach <= 0.0) { continue; }
       let more = frame.lamp_more[j];
       var open = 1.0;
-      if (more.x >= 0.0) { open = lamp_open(u32(more.x), at); }
+      if (more.x >= 0.0) { open = mix(1.0, lamp_open(u32(more.x), at), more.z); }
       light += frame.lamps[j * 2u + 1u].rgb * (reach * reach / (d * d + 0.02) * open * onward(dot(way, to / max(d, 0.001))));
     }
     if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), s.at.xy, 1) * onward(dot(way, sun.to_sun.xyz)) * frame.shake.w); }
@@ -982,7 +1030,7 @@ struct Frame {
   // two for each lamp: its place and reach, its light and how big it is
   lamps: array<vec4f, 32>,
   // --- the indoor painter
-  // for each lamp: which shadow cube it has (-1 none), and how large its flame is
+  // for each lamp: which shadow cube it has (-1 none), how large its flame is, and how much of its shadows shows
   lamp_more: array<vec4f, 16>,
   // where the middle of each cube is, and how near it begins
   cubes: array<vec4f, 4>,
@@ -1014,6 +1062,9 @@ struct Frame {
   screen: vec4f,
   // two lamps that look closely at one place, two for each: which way, and which cube is its (-1 none); its right, and how wide it sees
   closes: array<vec4f, 4>,
+  // the shadows of what nobody sees, four for each: its flame and how deep it is (0 none); which way, and how large the flame is; its
+  // right, and how wide it sees; how near it begins, how far round the eye nothing gets darker, and which layer is its
+  shades: array<vec4f, 8>,
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
   laid: array<vec4f, 16>,
@@ -2379,8 +2430,9 @@ fn mirrored(n: vec3f, view: vec3f, l: vec3f, rough: f32, f0: vec3f, wide: f32) -
   let f = f0 + (1.0 - f0) * pow(1.0 - saturate(dot(view, h)), 5.0);
   return f * (ndf * vis * nl);
 }
-// One light on it. `light`: what comes there if nothing is between, `open`: how much of it comes, `deep`: through how many metres of it.
-fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32, deep: f32, wide: f32, relief: f32) -> vec3f {
+// One light on it. `light`: what comes there if nothing is between, `open`: how much of it comes, `deep`: through how many metres of it,
+// `glows`: how much of what comes through it shows.
+fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32, deep: f32, glows: f32, wide: f32, relief: f32) -> vec3f {
   let raw = dot(s.normal, l);
   let flat_ = dot(m.even, l);
   let nl = saturate(mix(flat_, raw, relief));
@@ -2395,7 +2447,7 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       let turned = vec3f(mix(flat_, raw, 0.35), mix(flat_, raw, 0.75), raw);
       let soft = 0.5 * (turned + sqrt(turned * turned + 4.0 * wander * wander)) * saturate(1.0 + turned * 1.6);
       let shade = pow(vec3f(open), vec3f(0.74, 0.94, 1.03));
-      let through = exp(-deep / vec3f(0.0040, 0.0019, 0.0013)) * saturate(0.32 - flat_) * 0.26;
+      let through = glows * exp(-deep / vec3f(0.0040, 0.0019, 0.0013)) * saturate(0.32 - flat_) * 0.26;
       let shine = mirrored(s.normal, view, l, s.roughness, f0, wide) * 0.72 + mirrored(s.normal, view, l, min(s.roughness * 1.7, 1.0), f0, wide) * 0.38;
       // what the skin mirrors doesn't go into it
       let kept = 1.0 - mirror_share(f0, s.roughness, saturate(dot(s.normal, view)));
@@ -2404,7 +2456,7 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
     case WAX: {
       let wrap = vec3f(0.55, 0.45, 0.32);
       let soft = saturate((vec3f(raw) + wrap) / ((1.0 + wrap) * (1.0 + wrap)));
-      let through = exp(-deep / vec3f(0.020, 0.0105, 0.0048)) * (0.55 - 0.35 * flat_);
+      let through = glows * exp(-deep / vec3f(0.020, 0.0105, 0.0048)) * (0.55 - 0.35 * flat_);
       return (paint * 0.7 * (soft * open + through * vec3f(1.0, 0.78, 0.55)) + mirrored(s.normal, view, l, s.roughness, f0, wide) * open) * light;
     }
     case HAIR: {
@@ -2417,12 +2469,12 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       let first = pow(sqrt(max(1.0 - th * th, 0.0)), 120.0) * 0.018;
       let second = pow(sqrt(max(1.0 - th2 * th2, 0.0)), 26.0) * 0.7;
       let side = saturate(flat_ * 0.8 + 0.2);
-      let through = exp(-deep / 0.012);
+      let through = glows * exp(-deep / 0.012);
       return (paint * round * 0.4 * side + (vec3f(first) + s.albedo * second / PI) * side) * light * mix(open, 1.0, through * 0.25);
     }
     case CLOTH, LEAVES: {
       let fuzz = pow(1.0 - saturate(dot(s.normal, view)), 3.0) * 0.55;
-      let through = exp(-deep / 0.0045) * saturate(-flat_ * 1.1 + 0.05) * 0.42;
+      let through = glows * exp(-deep / 0.0045) * saturate(-flat_ * 1.1 + 0.05) * 0.42;
       return (paint * (nl * (1.0 + fuzz) * open + through) + mirrored(s.normal, view, l, s.roughness, f0, wide) * open * 0.6) * light;
     }
     default: {
@@ -2509,10 +2561,12 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
       let off = select(0.0, 0.0035, m.kind == SKIN || m.kind == WAX || m.kind == HAIR);
       open = lamp_shadow(cube, place, even.xyz, off, more.y, turn + f32(i), looks);
       if (goes_in) { deep = lamp_deep(cube, place, even.xyz, turn + f32(i)); }
+      // shadows that come or go. `deep` stays as it is: a little more of it already takes all of the glow
+      open = mix(1.0, open, more.z);
     }
     if (open <= 0.0 && deep > 0.06) { continue; }
     if (by_itself) {
-      sum += one_light(s, m, view, to_lamp, come, open, deep, (light.w + more.y) / max(far, 0.02), smoothstep(0.0, even.w, along));
+      sum += one_light(s, m, view, to_lamp, come, open, deep, more.z, (light.w + more.y) / max(far, 0.02), smoothstep(0.0, even.w, along));
     } else {
       // near a lamp a face is fully lit at the least tilt. Where the light only grazes it the relief would be nothing but
       // bright and black blotches, so there the even face decides
@@ -2529,10 +2583,12 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   if (!by_itself) {
     sum += direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade);
   } else if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) {
-    sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, select(1.0, 0.004, shade > 0.5), 0.009, 1.0);
+    sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, select(1.0, 0.004, shade > 0.5), 1.0, 0.009, 1.0);
   }
-  if (frame.room_low.w > 0.5) { return sum + from_room(s, m, view, place); }
-  return sum + from_everywhere(s, m, view, place);
+  var stays = 1.0;
+  if (!m.unshaded) { stays = unseen_shadow(place, even.xyz, turn, looks); }
+  if (frame.room_low.w > 0.5) { return (sum + from_room(s, m, view, place)) * stays; }
+  return (sum + from_everywhere(s, m, view, place)) * stays;
 }
 
 @fragment fn fs(p: Point) -> @location(0) vec4f {
