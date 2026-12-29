@@ -141,6 +141,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | | |
 |---|---|
 | `orc make` | A model out of a short script: parts that are cut, turned, forged or carved, each worn, dirtied and rusted, or painted with a picture, in a file that is ready for a game. No Blender, no Python and no compiler to install |
+| `orc bench` | Say or type what you want and watch it grow in your browser. It asks Claude through your own Claude Code, with your own account; nothing comes with the engine but the page |
 | Fine detail | Cracks, pits, chisel marks, hammered metal, weave and grain, baked into the pictures. They cost no triangles |
 | Figures | Joints and movements stand in the same script, for beings of stone, clay or metal |
 | Shut in | A script gets no files, no network and no other programs |
@@ -189,6 +190,7 @@ A fault that also happens there is best reported there. What concerns anything l
 | `sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `open` | The game in your own browser, built again when a file changes |
 | `make` | Makes a model or a figure out of a short script, without Blender, and shows it from eight sides |
+| `bench` | For a person: say or type what you want, and a model grows in your browser |
 | `speed` | Pictures a second on this computer's own graphics card, at chosen moments of a play, and how much of the processor the game takes. It uses the card fully, so an agent asks you first |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
