@@ -120,6 +120,8 @@ test "sign shader samples the SDF atlas in uniform control flow with fwidth and 
     assert SIGN_WGSL.contains("textureSample(sign_atlas, sign_look, p.uv)")
     assert SIGN_WGSL.contains("fwidth(d)")
     assert SIGN_WGSL.contains("in_haze(light, p.place)") && SIGN_WGSL.contains("if (p.how.x >= 2.0) { light *= taken(p.place, p.even, p.at.xy); }")
+    // a lamp with a cone lights ink only inside it, as it does the wall
+    assert SIGN_WGSL.contains("in_cone(i, -way")
 }
 
 test "a sign stands in front of open water after the sea is drawn" {
