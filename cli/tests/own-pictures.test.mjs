@@ -127,6 +127,22 @@ test('a game\'s own surface pictures: true size, the right way round, and mistak
       assert.ok(!red(at_(2, 0)) && at_(2, 0)[2] > at_(2, 0)[0] + 50, `the game's own surface goes on top: ${at_(2, 0)}`);
     };
 
+    // The thing's `rough` is added to the picture's: at 0 a picture of rough stuff stays rough, and is no mirror all of a sudden.
+    const rough = async () => {
+      const g = await made(at, 'rough', world('.covering(kit.Covering { color: "grey.png", surface: "rough.png" })', '        p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.0, 0.0, 0.0), size: kit.vec3(5.0, 5.0, 5.0), covering: .Some(0), rough: 0.6 })'), { 'grey.png': drawn(4, 4, () => [90, 90, 90]), 'rough.png': drawn(4, 4, () => [255, 255, 0]) });
+      const file = path.join(g.to, 'game/game.blood'), text = fs.readFileSync(file, 'utf8'), light = [];
+      for (const v of ['0.0', '0.02', '0.6']) {
+        fs.writeFileSync(file, text.replace('rough: 0.6', `rough: ${v}`));
+        const seen = await g.see('--size', '200x150', '--out', 'r.png');
+        assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
+        const p = read(path.join(g.to, 'r.png'));
+        light.push(Array.from({ length: 41 }, (_, i) => p.at(80 + i, 75)[1]));
+      }
+      const apart = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+      assert.ok(apart(light[0], light[1]) <= 20, `0 and 0.02 look different: ${light[0]} and ${light[1]}`);
+      assert.ok(apart(light[0], light[2]) > 30, 'and the number does nothing at all');
+    };
+
     const wrong = async () => {
       const g = await made(at, 'wrong', world('.covering(kit.Covering { color: "a.png", metres: 1.0 })', '        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, 0.0), covering: .Some(0) })'), {});
       assert.match(JSON.stringify((await g.see()).problems), /assets\/a\.png/);
@@ -138,6 +154,6 @@ test('a game\'s own surface pictures: true size, the right way round, and mistak
       assert.match(JSON.stringify((await g.see()).problems), /has the surface picture 3/);
     };
     // side by side, but not more: each draws in software
-    await Promise.all([example().then(ruler), relief(), everywhere().then(wrong)]);
+    await Promise.all([example().then(ruler), relief(), everywhere().then(wrong), rough()]);
   } finally { throwAway(at); }
 });

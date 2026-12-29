@@ -1772,6 +1772,19 @@ test "things with a surface picture are drawn by themselves, with their pictures
     assert p.picture(one_color(p.jobs.len().to_u32() - 1, 4, [9, 9, 9, 255]))
     let shown = p.sets[p.cover_sets[0]].pictures[0]
     assert shown >= PICTURES && p.sets[p.cover_sets[1]].pictures[0] == shown
+    // files come in any order: also after pictures of the engine's own surfaces
+    let mixed = Painter.new(1)
+    mixed.covers([a_covering("a.png", 1.0), a_covering("b.png", 2.0)])
+    mixed.prepare([])
+    mixed.needs(.Limestone)
+    let theirs = mixed.jobs.len()
+    mixed.surface_came(0, a_surface(), 0)
+    mixed.covering_came("a.png", [1, 2, 3], 4)
+    mixed.covering_came("b.png", [1, 2, 3], 5)
+    assert mixed.jobs.len() == theirs + 4 && mixed.made.len() == mixed.tickets.len()
+    assert mixed.picture(one_color(mixed.tickets.len().to_u32() - 1, 4, [9, 9, 9, 255]))
+    let late = mixed.sets[mixed.cover_sets[0]].pictures[0]
+    assert late >= PICTURES && mixed.sets[mixed.cover_sets[1]].pictures[0] == late
     // a game without any has no such shader, and one that isn't there is told
     let bare = ready([])
     assert light(painted(mut bare, q, 64, 64)) == [PIPELINES + THING]
