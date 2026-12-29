@@ -105,6 +105,8 @@ For those who change the engine: whoever changes something that a game notices w
 - A thin thing close to a wall throws a whole shadow from a flame and no dots.
 - `docs/looks.md` shows how an opponent of stone or metal is made that moves, a golem, a statue or a robot: stiff parts that hang on each other, sculpted with Node alone. `AGENTS.md` of a game, `orc model --help` and the kit's README lead there. It says plainly that people and animals can't be made this way.
 - `.preload("NAME")` in `about`: the page fetches and reads that sound, or works it out, behind the loading page, so that the first word or a scare in the first second is heard in its step. Before, one that was asked for first and wasn't ready within a quarter of a second was left out. Without it nothing changes. In a browser `orcSound.stats()` counts what was asked for, begun, too late and missing.
+- `kit.scene(18.0)` begins a short scene told in shots (`kit.Shot`: from where, at what, which lens), with hard cuts between them. `passed` gives a cue in its one step, `part` moves a light or a door, `step(true)` skips it through a moment of dark, `calm` keeps the camera still, and it ends with a cut to what the player sees (`kit/scene.blood`).
+- `orc see --film --sound` is a film with everything that the game asks to be heard: the sounds are played by the same code as in the game, with its rooms, walls and places, and mixed at the end. A film that is ended early has none.
 
 ### Mended
 
