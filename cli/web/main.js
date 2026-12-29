@@ -7,6 +7,7 @@ import { LEVELS, Player } from './play.js';
 import { Sounds, decoded } from './sound.js';
 import { Words, readWords } from './words.js';
 
+document.querySelector('#late')?.remove();
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
 const params = new URLSearchParams(location.search), tool = params.has('tool');
 const problems = [];
@@ -15,6 +16,30 @@ const phone = !tool && (params.has('touch') ? params.get('touch') !== '0' : matc
 let running = true, workers = [], sound = null, maker = null, own = null;
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
+
+/** What doesn't come is asked for again a little later: a line drops for a moment, and a site may just be renewed. `ask` gets the number of
+ *  the try and gives null for nothing. Null at last. */
+const waits = tool || globalThis.orcInside ? [] : [300, 1000, 3000];
+async function patiently(ask, over = () => false) {
+  for (let i = 0; ; i++) {
+    const it = await Promise.resolve(i).then(ask).catch(() => null);
+    if (it || i >= waits.length || !running || over()) return it;
+    await new Promise((done) => { setTimeout(done, waits[i]); });
+    coming.news = performance.now();
+  }
+}
+/** The game can't begin without a part that didn't come (index.html). */
+function lost(text) {
+  note({ kind: 'file', text });
+  if (!running || begun) return;
+  if (!globalThis.orcLost) return stop('The game didn’t load completely', 'A part of it got lost on the way. Check that you are online, then load the page again.');
+  running = false;
+  for (const w of workers) w.terminate();
+  maker?.terminate();
+  sound?.close();
+  globalThis.orcLost();
+}
+let begun = false;
 
 function note(p) { if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
 /** Ends the game with a sentence for whoever plays. */
@@ -39,9 +64,9 @@ async function open() {
   if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
   // timing the passes is for the speed readout (F9 or ?bench); a card without it is as good as any other
   const device = await adapter.requestDevice(adapter.features?.has('timestamp-query') ? { requiredFeatures: ['timestamp-query'] } : {});
-  const answer = await get('game.wasm'), code = answer.ok ? await pieces('game.wasm', answer) : null;
+  const code = await patiently(async () => { const answer = await get('game.wasm'); return answer.ok ? pieces('game.wasm', answer) : null; });
   coming.done.add('game.wasm');
-  if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
+  if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file', lost: true });
   const module = await WebAssembly.compile(code);
   const level = LEVELS[params.get('level')] ?? (phone ? 0 : 2), seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed'))
     // a visitor gets a game of its own each time; `orc see` and written plays say theirs, or get the first
@@ -50,7 +75,13 @@ async function open() {
   document.title = game.about.name;
   // A game may bring a page of its own (assets/page/page.js): it sets the words and signs, holds actions of its own and can pause.
   const named = document.querySelector('meta[name="orc-page"]')?.content;
-  if (named) own = await (await import(new URL(named, location.href).href)).default({ tool, canvas, params, phone });
+  if (named) {
+    // a browser may remember an address that failed, so a second try has another one
+    let why;
+    const page = await patiently((i) => { const at = new URL(named, location.href); if (i) at.searchParams.set('again', i); return import(at.href).catch((e) => { why = e; throw e; }); });
+    if (!page) throw Object.assign(why ?? new Error('The page of the game could not be loaded.'), { kind: 'file', lost: true });
+    own = await page.default({ tool, canvas, params, phone });
+  }
   const host = new Host(device, canvas, note);
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
@@ -83,19 +114,22 @@ async function pieces(name, answer) {
 const address = (path) => `assets/${path.split('/').map(encodeURIComponent).join('/')}`;
 /** On a phone the lighter copy of a file, if the game has one in assets/light/. */
 const lighter = (path) => (phone && coming.sizes?.[`assets/light/${path}`] ? `light/${path}` : path);
-async function file(asked) {
-  const path = lighter(asked), name = `assets/${path}`, answer = await get(address(path)).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
+async function file(asked, needed = true) {
+  const path = lighter(asked), name = `assets/${path}`;
+  // one that isn't in the folder at all won't come later either
+  let missing = false;
+  const bytes = await patiently(async () => { const answer = await get(address(path)); missing = !answer.ok && !coming.sizes?.[name]; return answer.ok ? pieces(name, answer) : null; }, () => missing);
   coming.done.add(name);
   coming.heard(name);
   if (bytes) return bytes;
   // A game in one file has only those of the engine's surfaces that orc publish knew of, and it said which it left out.
-  if (!(globalThis.orcInside && path.startsWith('engine/'))) note({ kind: 'file', text: `assets/${path} didn't come` });
+  if (!(globalThis.orcInside && path.startsWith('engine/'))) { const text = `assets/${path} didn't come`; if (needed && coming.sizes?.[name] && !tool) lost(text); else note({ kind: 'file', text }); }
   return null;
 }
 
 /** The game's own letters. Ours stay behind them, and take over when they don't come. */
 async function ownLetters(font) {
-  const bytes = font && await file(font);
+  const bytes = font && await file(font, false);
   if (!bytes) return;
   try { document.fonts.add(await new FontFace('Own', bytes, { weight: '600' }).load()); } catch { note({ kind: 'file', text: `assets/${font} can't be read as a font` }); }
 }
@@ -119,7 +153,7 @@ function sounds({ game, module }) {
   const made = new Map(), order = [], files = game.sounds.filter((s) => s.file).map((s) => s.file), bytes = new Map(), unread = [...files];
   // Files come once the game stands, so that it doesn't wait for them, and are there when the first sound is asked for. The waiting page hears nothing
   // of them.
-  const fetched = (f) => bytes.get(f) ?? bytes.set(f, get(address(lighter(f))).then((a) => (a.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
+  const fetched = (f) => bytes.get(f) ?? bytes.set(f, patiently(() => get(address(lighter(f))).then((a) => (a.ok ? a.arrayBuffer() : null))).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
   // Many cuts of one file are one buffer: it is unpacked once.
   const whole = new Map(), read = (s) => { if (!s.long) return unpacked(s); if (whole.has(s.file)) unread.splice(unread.indexOf(s.file), 1); else whole.set(s.file, unpacked({ file: s.file, loops: true })); return whole.get(s.file); };
   const unpacked = async ({ file: f, loops }) => {
@@ -213,7 +247,7 @@ function live({ game, host, module, letters, words }, cover) {
     w.postMessage({ module });
     w.busy = 0;
     w.onmessage = ({ data }) => { w.busy -= 1; coming.news = performance.now(); if (data.error) wrong(Error(data.error)); else if (running) try { game.jobDone(data.result); } catch (e) { wrong(e); } };
-    w.onerror = (e) => wrong(Error(e.message || 'a background worker failed'));
+    w.onerror = (e) => (e.message || begun ? wrong(Error(e.message || 'a background worker failed')) : lost('worker.js didn\'t come'));
     return w;
   });
   if (game.i.has('orc_job')) workers = hire(phone ? 2 : 4);
@@ -419,7 +453,7 @@ if (tool) {
 } else {
   // The name stands in the page's title before the game itself is there.
   const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) { cover.show(coming.part()); own?.comes?.(coming.part()); } else clearInterval(moves); }, 50);
-  open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch((e) => { note(plain(e)); stop('This game can’t start here', e.message); });
+  open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch((e) => { if (e.lost) return lost(e.message); note(plain(e)); stop('This game can’t start here', e.message); });
   const done = cover.end;
-  cover.end = () => { clearInterval(moves); own?.comes?.(1); done(); };
+  cover.end = () => { begun = true; try { sessionStorage.removeItem('orc-again'); } catch { /* nothing was kept */ } clearInterval(moves); own?.comes?.(1); done(); };
 }

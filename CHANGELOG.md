@@ -73,6 +73,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `p.fire(seed, name, at, kit.Fire { .. })`: a flame with depth, from a candle to a hall that burns. `kit.Sprite` has two new fields for it, `bed` and `wild`, which are nothing for all others.
 - `p.least` (0.4 to 1): the share of the size below which the light never gets while the computer can't keep up.
 - A game can bring a page of its own, `assets/page/page.js`: it draws words and signs, holds actions and can pause the game (`cli/CONTRACT.md`, "A page of the game's own"). On a phone, files from `assets/light/` come in place of those with the same name.
+- A sturdier start: what doesn't come is asked for again three times, then the page loads itself anew once, then it says so with a "Try again" button. A game no longer begins without a picture, model or script that got lost; the game's own letters still may be missing.
+- A game can bring a page of its own, `assets/page/page.js`: it draws words and signs, holds actions and can pause the game. On a phone, files from `assets/light/` come in place of those with the same name.
 - On the low level a colour picture without relief, something painted or written, is kept at 1280 dots and not 512, so that it can be read.
 - A thin thing close to a wall throws a whole shadow from a flame and no dots.
 - `docs/looks.md` shows how an opponent of stone or metal is made that moves, a golem, a statue or a robot: stiff parts that hang on each other, sculpted with Node alone. `AGENTS.md` of a game, `orc model --help` and the kit's README lead there. It says plainly that people and animals can't be made this way.

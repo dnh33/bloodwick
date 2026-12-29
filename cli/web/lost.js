@@ -1,0 +1,22 @@
+// A part of the game didn't come, though it was asked for several times. Once the page loads itself anew, for a browser remembers a
+// script that failed, and a site may just have been renewed. After that it says so, and whoever plays decides: it never goes round in circles.
+// It is a script of its own, so that it is there even when main.js isn't, and in a file, for a strict site forbids scripts in the page.
+globalThis.orcLost = async () => {
+  if (globalThis.orcGone) return;
+  globalThis.orcGone = true;
+  const there = await fetch(location.href, { cache: 'no-store' }).then((a) => a.ok, () => false);      // without a line, loading anew would end on the browser's own error page
+  let first = false;
+  try { first = !sessionStorage.getItem('orc-again'); if (there && first) sessionStorage.setItem('orc-again', '1'); } catch { /* nothing may be kept: then it can't tell a second time from the first */ }
+  if (there && first) return location.reload();
+  const stopped = document.querySelector('#stop'), button = document.createElement('button');
+  document.querySelector('#loading')?.remove();
+  document.querySelector('#late')?.remove();
+  stopped.querySelector('h1').textContent = 'The game didn’t load completely';
+  stopped.querySelector('p').textContent = 'A part of it got lost on the way. Check that you are online, then try again.';
+  button.textContent = 'Try again';
+  button.onclick = () => location.reload();
+  stopped.append(button);
+  stopped.hidden = false;
+  button.focus();
+};
+addEventListener('error', (e) => { if (e.target?.tagName === 'SCRIPT' && !new URLSearchParams(location.search).has('tool')) orcLost(); }, true);

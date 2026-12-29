@@ -49,6 +49,8 @@ export function oneFile(folder) {
   const licences = /<h1>[\s\S]*(?=<\/html>)/.exec(read('licences.html'))?.[0] ?? fault('the page of licences has no beginning');
   let page = read('index.html');
   page = replaced(page, '<link rel="license" href="licences.html">', `${SIGN}\n<link rel="license" href="#licences">`);
+  // here nothing can get lost on the way
+  page = replaced(page, '<script src="lost.js"></script>\n', '').replace(/<div id="late">.*?<\/div>\n/, '');
   page = replaced(page, 'url(letters.ttf)', `url(data:font/ttf;base64,${bytes('letters.ttf').toString('base64')})`);
   page = replaced(page, '</style>', `  /* Whose work is in this file: open it with #licences behind its address. */
   #licences { display: none; }

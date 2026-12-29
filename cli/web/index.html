@@ -23,6 +23,13 @@
   #stop, noscript div { position: fixed; inset: 0; display: grid; place-content: center; padding: 16px; text-align: center; background: #000d; }
   #stop[hidden] { display: none; }
   #stop p, noscript p { max-width: 60ch; line-height: 1.5; margin: 8px auto; }
+  /* It needs no script: when not one of them comes, it shows itself. main.js and lost.js take it away. */
+  #late { position: fixed; inset: 0; display: grid; place-content: center; padding: 16px; text-align: center; line-height: 1.5; visibility: hidden; animation: late 0s 12s forwards; }
+  noscript div { z-index: 1; background: #000; }
+  #late a { display: block; padding: 12px; color: inherit; }
+  @keyframes late { to { visibility: visible; } }
+  #stop button { justify-self: center; margin-top: 12px; min-height: 44px; padding: 8px 24px; border: 1px solid #eee8; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+  #stop button:hover, #stop button:focus-visible { background: #fff2; }
 </style>
 <canvas></canvas>
 <div id="words" aria-live="off"></div>
@@ -30,5 +37,7 @@
 <div id="sound" role="status" hidden></div>
 <div id="stop" role="alert" hidden><h1></h1><p></p></div>
 <noscript><div><h1>This game can’t start here</h1><p>It needs JavaScript, and in this browser that is switched off. Allow it for this page and load the page again. It also needs a current Chrome or Edge, or on a Mac Safari 26 or newer.</p></div></noscript>
+<div id="late">Nothing has come for a while. Check that you are online.<a href="">Load the page again</a></div>
+<script src="lost.js"></script>
 <script type="module" src="main.js"></script>
 </html>

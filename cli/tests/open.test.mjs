@@ -353,8 +353,25 @@ test('the game begins when its files are there and what is made of them, and wha
     assert.ok(await until(async () => (await early.locator('#loading').innerText().catch(() => '')).trim() === 'Test square', 5000));
     await early.close();
 
-    // A file that fails is an answer; one that never comes, not a byte of it, holds the game up for 20 seconds and no longer.
-    for (const [how, wait] of [[(r) => r.abort(), 0], [() => {}, 21000]]) {
+    // A file that fails is asked for again. When it doesn't come at all, the page loads itself anew once and then says so, with a button.
+    const poor = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    let loads = 0, asked = 0, fails = Infinity;
+    poor.on('framenavigated', () => { loads++; });
+    await poor.addInitScript(watch);
+    await poor.route('**/assets/**', (r) => (asked++ < fails ? r.abort() : r.continue()));
+    await poor.goto(o.url);
+    assert.ok(await until(() => poor.locator('#stop button').isVisible().catch(() => false), 20000));
+    assert.match(await poor.locator('#stop').innerText(), /didn’t load completely[\s\S]*Try again/);
+    await new Promise((done) => { setTimeout(done, 1500); });
+    assert.equal(loads, 2, 'once anew, and not in circles');
+    assert.equal(asked % 8, 0, 'each file four times on each of the two pages');
+    fails = asked + 2;
+    await poor.click('#stop button');
+    assert.match(await first(poor) ?? '', /files 1/);
+    assert.equal(loads, 3);
+    await poor.close();
+    // One that never comes, not a byte of it, holds the game up for 20 seconds and no longer.
+    for (const [how, wait] of [[() => {}, 21000]]) {
       const other = await browser.newPage({ viewport: { width: 640, height: 360 } });
       await other.addInitScript(watch);
       if (wait) await other.clock.install();
