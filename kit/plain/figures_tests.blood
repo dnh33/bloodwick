@@ -109,6 +109,28 @@ test "a figure throws its shadow in the light of a flame, if asked, on the sides
         assert (casts, drawn, [k for k in passes if k < 99].len()) == (casts, if casts && asked { 1 } else { 0 }, if casts && asked { 1 } else { 0 })
     }
 }
+test "a lamp draws only the figures that its side sees" {
+    let s = a_stage(1)
+    let drawn: Vec<(u32, u32)> = []
+    for round in 0..2u64 {
+        let q = kit.Picture.new()
+        q.camera = kit.camera(kit.vec3(0.0, 2.0, 30.0), kit.vec3(0.0, 0.5, 0.0), 60.0)
+        // far off, near, near, far off, and one that throws none
+        for x in [40.0f32, 3.0, 3.5, -40.0] { q.actor(post(1.8, kit.vec3(x, 0.0, 0.0))) }
+        let none = post(1.8, kit.vec3(3.2, 0.0, 0.0))
+        none.casts = false
+        q.actor(none)
+        q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 0.9, 0.0), color: kit.rgb(0xFFC080), reach: 8.0, casts: true })
+        drawn.clear()
+        let ours = false
+        for c in s.shows(q) {
+            if c.code == 13 { ours = c.words[0] == FIGURE_LAMP_PIPELINE }
+            if c.code == 18 && ours { drawn.push((c.words[1], c.words[4])) }
+        }
+    }
+    assert !drawn.is_empty()
+    for (some, first) in drawn { assert (some, first) == (2, 1) }
+}
 test "it stands with its feet on its place, as tall as it was asked for, and looks where it goes" {
     let s = a_stage(0)
     let a = post(2.0, kit.vec3(5.0, 1.0, -3.0))

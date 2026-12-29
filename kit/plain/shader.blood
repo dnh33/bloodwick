@@ -2997,7 +2997,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
       if (cube >= SMALL) {
         open = small_shadow(cube, place, even.xyz, off, turn + f32(i), clamp(looks / 2, 4, 8));
         // how much it has gone through is not looked up: in shade nothing glows
-        deep = (1.0 - open) * 0.05;
+        deep = 1.0 - open;
       } else {
         open = lamp_shadow(cube, place, even.xyz, off, more.y, turn + f32(i), looks);
         if (goes_in) { deep = lamp_deep(cube, place, even.xyz, turn + f32(i)); }

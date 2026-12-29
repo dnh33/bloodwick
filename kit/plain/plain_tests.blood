@@ -1226,6 +1226,29 @@ test "what glows doesn't take the place of a lamp with shadows, unless that one 
         assert (z, casts, l.len(), l[2] == z) == (z, casts, 32, there)
     }
 }
+test "lamps with shadows leave half of the places to all others, so a hall of them doesn't put out the flame in one's hand" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -1.0), 50.0)
+    for i in 0..12u64 { q.lamps.push(kit.Lamp { at: kit.vec3(i.to_f32() - 6.0, 2.0, -20.0), color: kit.rgb(0xFFFFFF), reach: 5.0, bright: 0.3, casts: true }) }
+    q.flame(kit.vec3(0.2, 0.0, -0.4), kit.rgb(0xFF0000), 6.0, 1.0, 0.01)
+    for most in [4u64, 12, 16] {
+        let (flames, casts): (Vec<f32>, Vec<f32>) = ([], [])
+        let _ = lamps_of(q, [], [], most, mut flames, mut casts)
+        assert [f for f in flames if f > 0.0].len() == 1 && [c for c in casts if c > 0.0].len() == std.num.min(most - 1, 12)
+    }
+}
+test "a side is drawn again when its lamp reaches further, and not for a little wavering" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let sides: Vec<u64> = []
+    for reach in [8.0f32, 8.0, 8.1, 8.2, 11.0, 11.0] {
+        let q = kit.Picture.new()
+        q.box(kit.vec3(0.0, -3.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF))
+        q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 0.0, 0.0), color: kit.rgb(0xFFC080), reach, casts: true })
+        sides.push(passes_into(painted(mut p, q, 64, 64), SMALL_CUBES).len())
+    }
+    assert sides[1] == 0 && sides[3] == 0 && sides[4] > 0 && sides[5] == 0
+}
 test "after a cut a closeup is lit as if nothing had been shown before" {
     let p = ready([])
     let first: [f32; 4] = [0.0, 0.0, 0.0, 0.0]

@@ -1012,8 +1012,8 @@ trait Others {
     fn send(mut o: Self, mut p: Painter)
     /// Each in a pass that has begun, with the groups of the things behind number 1 and up.
     fn shade(o: Self, mut p: Painter)
-    /// The same for one side around a lamp, whose group is number 1 (CUBE_LAYOUT).
-    fn shade_lamp(o: Self, mut p: Painter)
+    /// The same for one side around a lamp, whose group is number 1 (CUBE_LAYOUT): only those that `look` sees from `eye`.
+    fn shade_lamp(o: Self, look: Look, eye: kit.Vec3, mut p: Painter)
     fn form(o: Self, mut p: Painter)
     fn light(o: Self, mut p: Painter)
     /// Upside down, as a polished floor mirrors them, with the frame POLISH_FRAME.
@@ -1025,7 +1025,7 @@ impl Others for Nobody {
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)> { [] }
     fn send(mut o: Self, mut p: Painter) {}
     fn shade(o: Self, mut p: Painter) {}
-    fn shade_lamp(o: Self, mut p: Painter) {}
+    fn shade_lamp(o: Self, look: Look, eye: kit.Vec3, mut p: Painter) {}
     fn form(o: Self, mut p: Painter) {}
     fn light(o: Self, mut p: Painter) {}
     fn mirror(mut o: Self, mut p: Painter) {}
@@ -1273,7 +1273,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_pipeline(MORE + 100 + LAMPSHADE)
         if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
         for d in draws { if d.casting > 0 { p.draw_seen(d, d.casting, balls, look, false) } }
-        if picture.figures_by_flame && stands_in(others, look, c.at) { others.shade_lamp(mut p) }
+        if picture.figures_by_flame && stands_in(others, look, c.at) { others.shade_lamp(look, c.at, mut p) }
         p.out.end_pass()
     }
 
@@ -1528,6 +1528,7 @@ fn Look.sees(l: Look, b: Ball) -> bool {
     if z < -b.r || v.length() - b.r > l.reach { return false }
     v.dot(l.right).abs() <= z * l.wide + b.r * (1.0 + l.wide * l.wide).sqrt() && v.dot(l.up).abs() <= z * l.high + b.r * (1.0 + l.high * l.high).sqrt()
 }
+/// `reach`: rounded up to a quarter of a metre, so that a flame that wavers a little doesn't have its shadows drawn anew for it.
 @derive(Copy)
 priv struct Side { cube: u64, side: u32, at: kit.Vec3, reach: f32, near: f32 }
 priv struct Close { cube: f32, look: Look }
@@ -1695,7 +1696,7 @@ priv fn Cubes.give(mut p: Cubes, lamps: [f32], wants: [bool], nears: [f32], c: k
         if !same { k.at = places[i] ; k.drawn = [0; 6] }
         for n in 0..if all { 6u32 } else { 2 } {
             let s = (k.next + n) % 6
-            sides.push(Side { cube: has[i], side: s, at: k.at.minus(c.at), reach: lamps[i * 8 + 3], near: nears[i] })
+            sides.push(Side { cube: has[i], side: s, at: k.at.minus(c.at), reach: (lamps[i * 8 + 3] * 4.0).ceil() * 0.25, near: nears[i] })
         }
         k.next = (k.next + 2) % 6
         k.last = p.count
@@ -1732,7 +1733,7 @@ priv fn Painter.lamp_sides<O: Others>(mut p: Painter, others: O, sides: [Side], 
             for b in bodies { if b.at.minus(s.at).length() - b.r < s.reach { near.push(b) } }
         }
         let look = Look { at: s.at, ahead: SIDE_AHEAD[s.side.to_u64()], up: SIDE_UP[s.side.to_u64()], right: SIDE_AHEAD[s.side.to_u64()].cross(SIDE_UP[s.side.to_u64()]), wide: 1.0, high: 1.0, reach: s.reach }
-        let mark = marked(MARK, [s.near])
+        let mark = marked(MARK, [s.near, s.reach])
         for b in near { if look.sees(b) { if b.mark == 0 { mark = 0 ; break } ; mark = both_marks(mark, b.mark) } }
         let had = if small { p.small.all[s.cube].drawn[s.side.to_u64()] } else { p.fine.all[s.cube].drawn[s.side.to_u64()] }
         if mark != 0 && mark == had { continue }
@@ -1748,7 +1749,7 @@ priv fn Painter.lamp_sides<O: Others>(mut p: Painter, others: O, sides: [Side], 
         p.out.use_pipeline(MORE + 100 + LAMPSHADE)
         if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
         for d in draws { if d.casting > 0 { p.draw_seen(d, d.casting, balls, look, false) } }
-        for b in bodies { if look.sees(b) { others.shade_lamp(mut p) ; break } }
+        for b in bodies { if look.sees(b) { others.shade_lamp(look, eye, mut p) ; break } }
         p.out.end_pass()
     }
 }
@@ -1758,7 +1759,7 @@ priv fn stands_in<O: Others>(others: O, look: Look, eye: kit.Vec3) -> bool {
     false
 }
 /// A figure as a ball: about its middle, with room for arms that reach out. It moves by itself.
-priv fn body(at: kit.Vec3, size: f32, eye: kit.Vec3) -> Ball { Ball { at: at.minus(eye), r: size * 0.8, casts: true, mark: 0 } }
+fn body(at: kit.Vec3, size: f32, eye: kit.Vec3) -> Ball { Ball { at: at.minus(eye), r: size * 0.8, casts: true, mark: 0 } }
 priv const NOBODY: u64 = 1000
 priv const MARK: u64 = 0xcbf29ce484222325
 /// Another number for whatever is another. Never 0: that says of a thing that it moves by itself, and of a side that it has to be drawn.
@@ -2095,6 +2096,10 @@ priv fn weight_of(away: kit.Vec3, light: kit.Vec3, reach: f32, ahead: kit.Vec3) 
     let far = (away.length() - reach).max(0.0) + (-away.dot(ahead) - reach).max(0.0) * 10.0
     light.length() * reach / (1.0 + far * far) / (4.0 + away.length())
 }
+/// Those that are kept first, then the strongest, and of equal ones the first.
+priv fn by_weight(a: (bool, f32, u64), b: (bool, f32, u64)) -> std.Ordering {
+    if a.0 != b.0 { if a.0 { .Less } else { .Greater } } else if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else { a.2.cmp(b.2) }
+}
 /// `more`: the lights of others.
 fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut flames: Vec<f32>, mut casts: Vec<f32>) -> Vec<f32> {
     let all: Vec<Light> = []
@@ -2104,12 +2109,17 @@ fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut 
     let weighed: Vec<(bool, f32, u64)> = []
     for i in 0..all.len() {
         let l = all[i]
-        // one with `casts` is meant to be seen: what only glows can't take its place, unless all of its light lies behind the camera
-        let first = l.casts > 0.0 && l.at.minus(p.camera.at).dot(p.camera.ahead) >= -l.reach
-        weighed.push((first, weight_of(l.at.minus(p.camera.at), l.light, l.reach, p.camera.ahead), i))
+        weighed.push((false, weight_of(l.at.minus(p.camera.at), l.light, l.reach, p.camera.ahead), i))
     }
-    // the strongest first, and of equal ones the first
-    weighed.sort_by { (a: (bool, f32, u64), b: (bool, f32, u64)) -> std.Ordering => if a.0 != b.0 { if a.0 { .Less } else { .Greater } } else if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else { a.2.cmp(b.2) } }
+    weighed.sort_by { (a: (bool, f32, u64), b: (bool, f32, u64)) -> std.Ordering => by_weight(a, b) }
+    // One with `casts` is meant to be seen: what only glows can't take the place of the strongest of them, unless all of its light lies behind the
+    // camera. Half of the places are for all others, such as the flame in the player's hand.
+    let kept: u64 = 0
+    for i in 0..weighed.len() {
+        let l = all[weighed[i].2]
+        if kept < most / 2 && l.casts > 0.0 && l.at.minus(p.camera.at).dot(p.camera.ahead) >= -l.reach { weighed[i] = (true, weighed[i].1, weighed[i].2) ; kept += 1 }
+    }
+    weighed.sort_by { (a: (bool, f32, u64), b: (bool, f32, u64)) -> std.Ordering => by_weight(a, b) }
     let out: Vec<f32> = []
     for k in 0..std.num.min(weighed.len(), most) {
         let l = all[weighed[k].2]
