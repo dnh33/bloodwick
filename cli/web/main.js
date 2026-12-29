@@ -528,7 +528,18 @@ function driven({ game, host, words, module, letters, card }) {
     /** Plays on for `n` steps at most: { gone, over, judged }. */
     start(play) { this.player = new Player(game, play); },
     /** The same from the beginning, in a new game. */
-    again(play) { const { flush } = game; game.free(); host.clear(); game = new Game(module, play); game.flush = flush; this.player = play.orders ? new Player(game, play) : null; },
+    async again(play) {
+      await host.done();
+      const { flush } = game;
+      // one that a trap has stopped can't give anything back, and the new one has a memory of its own
+      try { game.free(); } catch { /* it was told where it happened */ }
+      host.clear();
+      words.clear();
+      if (play.fresh) problems.length = 0;
+      game = new Game(module, play);
+      game.flush = flush;
+      this.player = play.orders ? new Player(game, play) : null;
+    },
     look(...a) { game.look(...a); },
     /** The texts of all shaders that the game has made so far. */
     shaders() { return host.shaders(); },

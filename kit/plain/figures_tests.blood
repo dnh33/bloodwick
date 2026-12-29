@@ -286,6 +286,83 @@ test "a lamp on a joint is where a lantern hangs, with the arm down and up, and 
     s.cast.pose(mut late, mut s.p)
     assert late.lamps.is_empty() && s.p.wrong.is_empty()
 }
+/// A sprite at the hand, as the painter gets it.
+fn Set2.sprite(mut s: Set2, who: kit.Actor, sprite: kit.Sprite, hangs: bool) -> kit.Sprite {
+    let q = kit.Picture.new()
+    q.sprite_on(who, "hand", sprite)
+    q.sprites_on[0].hangs = hangs
+    s.cast.pose(mut q, mut s.p)
+    q.sprites[0]
+}
+/// What is held or hangs at the hand, at this place from it.
+fn Set2.at_hand(mut s: Set2, who: kit.Actor, at: kit.Vec3, hangs: bool) -> kit.Vec3 { let t = kit.Thing { shape: .Box, at } ; if hangs { s.hung(who, t).at } else { s.held(who, t).at } }
+test "many sparks at one hand need one pose, and another figure or a moved one gets its own" {
+    let s = a_stage(0)
+    let place = kit.vec3(1.0, 0.0, 2.0)
+    let (a, b) = (post(2.0, place), post(2.0, kit.Vec3 {}))
+    let spark = kit.Sprite { look: .Spark, at: kit.vec3(0.0, 0.05, -0.6), tail: kit.Vec3 {}, size: 0.1, bright: 1.0 }
+    let q = kit.Picture.new()
+    for _ in 0..40u32 { q.sprite_on(a, "hand", spark) }
+    for _ in 0..3u32 { q.sprite_on(b, "hand", spark) }
+    s.cast.pose(mut q, mut s.p)
+    assert s.cast.poses == 2 && q.sprites.len() == 43
+    assert q.sprites[0].at == q.sprites[39].at && close_to(q.sprites[42].at, q.sprites[0].at.minus(place))
+    a.step(place, kit.RIGHT)
+    let then = kit.Picture.new()
+    then.sprite_on(a, "hand", spark)
+    s.cast.pose(mut then, mut s.p)
+    assert s.cast.poses == 1 && !close_to(then.sprites[0].at, q.sprites[0].at)
+}
+test "a sprite at a joint has both ends where the hand would hold them, however the figure stands, turns and swings its arm" {
+    let s = a_stage(0)
+    let place = kit.vec3(1.0, 0.0, 2.0)
+    let flash = kit.Sprite { look: .Spark, at: kit.vec3(0.0, 0.05, -0.6), tail: kit.vec3(0.0, 0.05, -0.45), size: 0.15, bright: 6.0 }
+    // the hand of the post that looks ahead is half a metre to its right and 1.1 m up
+    let first = post(2.0, place)
+    first.step(place, kit.AHEAD)
+    let k = s.sprite(first, flash, false)
+    assert close_to(k.at, kit.vec3(1.5, 1.15, 1.4)) && close_to(k.tail, kit.vec3(1.5, 1.15, 1.55)) && k.size == 0.15 && k.bright == 6.0 && k.look == .Spark
+    for (tall, way, raise) in [(2.0f32, kit.AHEAD, false), (2.0, kit.RIGHT, false), (2.0, kit.RIGHT, true), (4.0, kit.vec3(-0.6, 0.0, 0.8), true)] {
+        let a = post(tall, place)
+        for _ in 0..91u32 { if raise { a.play_once("Raise") } ; a.step(place, way) }
+        for hangs in [false, true] {
+            let k = s.sprite(a, flash, hangs)
+            assert close_to(k.at, s.at_hand(a, flash.at, hangs)) && close_to(k.tail, s.at_hand(a, flash.tail, hangs))
+        }
+    }
+    // with the arm up what points up from the hand points aside, and with `hangs` it stays upright
+    let up = post(2.0, place)
+    for _ in 0..91u32 { up.play_once("Raise") ; up.step(place, kit.AHEAD) }
+    let rod = kit.Sprite { look: .Spark, at: kit.vec3(0.0, 0.3, 0.0), tail: kit.Vec3 {} }
+    let (held, hung) = (s.sprite(up, rod, false), s.sprite(up, rod, true))
+    assert (held.at.y - held.tail.y).abs() < 0.001 && (hung.at.y - hung.tail.y - 0.3).abs() < 0.0005 && s.p.wrong.is_empty()
+}
+test "a line goes from a joint to a place, or from one joint to another, and a light on a gun turns with it" {
+    let s = a_stage(0)
+    let (here, there) = (kit.vec3(1.0, 0.0, 2.0), kit.vec3(-3.0, 0.0, 0.0))
+    let (a, b) = (post(2.0, here), post(4.0, there))
+    for _ in 0..91u32 { a.play_once("Raise") ; a.step(here, kit.RIGHT) ; b.step(there, kit.AHEAD) }
+    let barrel = kit.vec3(0.0, 0.05, -0.6)
+    let q = kit.Picture.new()
+    q.line_on(a, "hand", barrel, kit.vec3(10.0, 1.0, 2.0), 0.02, kit.rgb(0xFF3020), 4.0)
+    q.tether(kit.at_joint(a, "hand", kit.Vec3 {}), kit.at_joint(b, "hand", kit.vec3(0.0, -0.1, 0.0)), 0.03, kit.rgb(0x80E0FF), 2.0)
+    q.lamp_held(a, "hand", kit.Lamp { at: barrel, color: kit.rgb(0xFFFFFF) })
+    q.lamp_on(a, "hand", kit.Lamp { at: barrel, color: kit.rgb(0xFFFFFF) })
+    s.cast.pose(mut q, mut s.p)
+    assert q.sprites.len() == 2 && q.lamps.len() == 2
+    // a line is a spark drawn out from where it begins to where it ends
+    let (shot, tie) = (q.sprites[0], q.sprites[1])
+    assert close_to(shot.tail, s.at_hand(a, barrel, false)) && shot.at == kit.vec3(10.0, 1.0, 2.0) && shot.size == 0.02 && shot.bright == 4.0 && shot.look == .Spark
+    assert close_to(tie.tail, s.at_hand(a, kit.Vec3 {}, false)) && close_to(tie.at, s.at_hand(b, kit.vec3(0.0, -0.1, 0.0), false)) && tie.size == 0.03
+    assert close_to(q.lamps[0].at, s.at_hand(a, barrel, false)) && close_to(q.lamps[1].at, s.at_hand(a, barrel, true)) && !close_to(q.lamps[0].at, q.lamps[1].at)
+    // one whose figure isn't there yet isn't drawn, nor anything at its joints
+    let late = kit.Picture.new()
+    let l = kit.actor("late.glb", 1.0, kit.Vec3 {})
+    late.sprite_on(l, "hand", kit.Sprite { at: kit.Vec3 {}, tail: kit.Vec3 {} })
+    late.line_on(l, "hand", kit.Vec3 {}, kit.UP, 0.02, kit.rgb(0xFFFFFF), 1.0)
+    s.cast.pose(mut late, mut s.p)
+    assert late.sprites.is_empty() && s.p.wrong.is_empty()
+}
 test "a turn comes out of a place as it went in" {
     for axis in [kit.UP, kit.RIGHT, kit.AHEAD, kit.vec3(1.0, 2.0, -3.0).unit()] {
         for k in 0..13u64 {
@@ -309,6 +386,10 @@ test "a name that the file doesn't have is told with those that are there, also 
     assert told({ q => q.hangs(post(1.0, kit.Vec3 {}), "hnad", kit.Thing { shape: .Box, at: kit.Vec3 {} }) }).contains("\"hnad\"")
     assert told({ q => q.actor(kit.actor("other.glb", 1.0, kit.Vec3 {})) }).contains("`figures`")
     assert told({ q => q.lamp_on(post(1.0, kit.Vec3 {}), "hnda", kit.Lamp { at: kit.Vec3 {}, color: kit.rgb(0xFFFFFF) }) }).contains("\"hnda\"")
+    assert told({ q => q.lamp_held(post(1.0, kit.Vec3 {}), "hnda", kit.Lamp { at: kit.Vec3 {}, color: kit.rgb(0xFFFFFF) }) }).contains("\"hnda\"")
+    assert told({ q => q.sprite_on(post(1.0, kit.Vec3 {}), "hnad", kit.Sprite { at: kit.Vec3 {}, tail: kit.Vec3 {} }) }).contains("\"hnad\"")
+    assert told({ q => q.line_on(post(1.0, kit.Vec3 {}), "hnad", kit.Vec3 {}, kit.UP, 0.02, kit.rgb(0xFFFFFF), 1.0) }).contains("\"hnad\"")
+    assert told({ q => q.tether(kit.End { at: kit.UP }, kit.at_joint(post(1.0, kit.Vec3 {}), "hnad", kit.Vec3 {}), 0.02, kit.rgb(0xFFFFFF), 1.0) }).contains("\"hnad\"")
     // holding a limb still with a clip that doesn't move it is no mistake
     assert told({ q => let a = post(1.0, kit.Vec3 {}) ; a.play_on("hat", "Raise") ; q.actor(a) }).is_empty()
     // one that is still on its way is no mistake

@@ -1,7 +1,8 @@
 // orc check with the test game, whole and broken in each way it knows. Needs the tools and the browser.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { plainNumbers } from '../lib/check.mjs';
+import { judge, plainNumbers } from '../lib/check.mjs';
+import { Stage } from '../lib/stage.mjs';
 import { game, says } from './kit.mjs';
 import { link } from './windows.mjs';
 
@@ -143,4 +144,71 @@ test('long fluent .model() chain hits resolve depth with split-chain hint, and s
   assert.ok(p && /let a = kit\.about/.test(p.fix) && /\.Model\(n\)/.test(p.fix), JSON.stringify(bad.json.problems));
   const good = await broken(({ write }) => write('game/chain.blood', split), '--quick');
   assert.equal(good.code, 0, JSON.stringify(good.json.problems));
+});
+test('replay render checkpoints catch late render failures and reuse one browser across multiple plays', async () => {
+  const fs = await import('node:fs');
+  // Fixture draws normally for steps 0..149, and draws nothing (blank frame) from step 150 on.
+  const g = game(({ swap, write }) => {
+    swap('game/game.blood', 'g.put(17, [6, 1, 0, 0])', 'if g.steps < 150 { g.put(17, [6, 1, 0, 0]) }');
+    write('plays/late.play', 'level medium\nwait 150\nsee late-blank\nexpect state = playing\n');
+  });
+  try {
+    assert.equal((await g.orc('play', 'late')).code, 0);
+    // --quick and --tests still launch no browser even with opted-in checkpoints.
+    assert.equal((await g.orc('check', '--quick')).code, 0);
+    const bad = await g.orc('check', '--json');
+    assert.equal(bad.code, 1, JSON.stringify(bad.json));
+    const p = bad.json.problems.find((x) => /plays\/late\.play/.test(x.where ?? ''));
+    assert.ok(p, JSON.stringify(bad.json.problems));
+    assert.match(p.where, /step 150/);
+    assert.match(p.where, /level medium/);
+    assert.match(p.what, /drew nothing/);
+    assert.match(p.fix, /orc see plays\/late\.play --at 150 --level medium/);
+  } finally { g.end(); }
+
+  // Two kept plays both with render checkpoints pass cleanly in one reused browser instance, and --save-shots writes PNGs.
+  const two = game(({ write }) => {
+    write('plays/first.play', 'level low\nhold right 20\nsee first-mid\nhold right 30\nexpect state = won\n');
+    write('plays/second.play', 'level medium\nwait 10\nsee at 10 second-early\nhold left 48\nsee second-end\nexpect state = lost\n');
+  });
+  try {
+    assert.equal((await two.orc('play', 'first')).code, 0);
+    assert.equal((await two.orc('play', 'second')).code, 0);
+    const res = await two.orc('check', '--save-shots', '--json');
+    assert.equal(res.code, 0, JSON.stringify(res.json.problems));
+    assert.ok(res.json.checks.some((c) => c.name === 'checkpoints' && c.ok && /3 render checkpoints across 2 plays/.test(c.what)), JSON.stringify(res.json.checks));
+    assert.ok(res.json.unchecked.some((u) => /3 checked replay checkpoints/.test(u)), JSON.stringify(res.json.unchecked));
+    assert.equal(res.json.shots?.length, 3, JSON.stringify(res.json.shots));
+    for (const shot of res.json.shots) assert.ok(fs.existsSync(two.file(shot)), shot);
+    // --quick and --tests reject --save-shots and stay browser-free.
+    assert.equal((await two.orc('check', '--quick', '--save-shots', '--json')).code, 2);
+  } finally { two.end(); }
+
+  // A game that stops with a trap before the plays are looked at takes none of them with it, and two plays of one name in two folders keep a picture each.
+  const trap = game(({ write }) => { for (const at of ['a', 'b']) write(`plays/${at}/same.play`, 'wait 10\nsee\nexpect state = playing\n'); });
+  try {
+    for (const one of ['a/same', 'b/same']) assert.equal((await trap.orc('play', `plays/${one}.play`)).code, 0);
+    fs.writeFileSync(trap.file('game/game.blood'), trap.read('game/game.blood').toString().replace('g.put(17, [6, 1, 0, 0])', 'assert !(g.steps == 60) ; g.put(17, [6, 1, 0, 0])'));
+    const { json } = await trap.orc('check', '--save-shots', '--json');
+    assert.ok(json.problems.some((p) => /assert was not true/.test(p.what)) && !json.problems.some((p) => /same\.play/.test(p.where ?? '')), JSON.stringify(json.problems));
+    assert.deepEqual(json.shots?.map((s) => s.replaceAll('\\', '/')).sort(), ['.orc/check/a/same-step-10.png', '.orc/check/b/same-step-10.png']);
+  } finally { trap.end(); }
+
+  // If stage.reset() fails on the first play with checkpoints (cpCount === 0), judge() still fails and reports it.
+  const resetFail = game(({ write }) => {
+    write('plays/one.play', 'hold right 48\nsee end\nexpect state = won\n');
+  });
+  try {
+    assert.equal((await resetFail.orc('play', 'one')).code, 0);
+    const { answer } = await judge(resetFail.at, false, false, {
+      openStage: async (...args) => {
+        const s = await Stage.open(...args);
+        s.reset = async () => { s.found.push({ kind: 'card', text: 'simulated reset failure' }); return null; };
+        return s;
+      },
+    });
+    assert.equal(answer.verdict, 'fail', JSON.stringify(answer));
+    assert.ok(answer.checks.some((c) => c.name === 'checkpoints' && !c.ok), JSON.stringify(answer.checks));
+    assert.ok(answer.problems.some((p) => /plays\/one\.play/.test(p.where ?? '') && /simulated reset failure/.test(p.what)), JSON.stringify(answer.problems));
+  } finally { resetFail.end(); }
 });

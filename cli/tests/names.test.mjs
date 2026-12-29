@@ -14,6 +14,8 @@ test('a plain name in a call is found', () => {
   assert.deepEqual(names('a.play_on("shoulder.R", "Carry") ; a.stop_on("tail")\na.look("head", kit.vec3(0.0, 1.0, 0.0))'), ['joint shoulder.R 1', 'clip Carry 1', 'joint tail 1', 'joint head 2']);
   assert.deepEqual(names('p.held(g.man, "hand.R", kit.Thing { shape: .Box })\nif a.passes("Walk", 0.8, [0.3, 0.7]) { s.play(.Step, kit.How {}) }'), ['joint hand.R 1', 'clip Walk 2']);
   assert.deepEqual(names('g.man.shape("smile", 0.8)\na.shape_in("jaw", loud, 0.02) ; let t = kit.Thing { shape: .Box }'), ['shape smile 1', 'shape jaw 2']);
+  assert.deepEqual(names('p.sprite_on(g.man, "hand.R", flash) ; p.line_on(g.man, "gun", kit.Vec3 {}, g.hit, 0.02, red, 4.0)\np.lamp_held(g.man, "hand.L", lamp)\np.tether(kit.at_joint(g.man, "belt", kit.Vec3 {}), kit.End { at: g.pod }, 0.03, blue, 2.0)'),
+    ['joint hand.R 1', 'joint gun 1', 'joint hand.L 2', 'joint belt 3']);
 });
 
 test('whatever isn\'t surely a name is passed over', () => {
@@ -56,6 +58,7 @@ test('a name that no figure has is told with its line, and one that can\'t be ju
     assert.ok(/no joint called "nose"/.test(json.hints[1].what) && /Take one that is there: .*head/.test(json.hints[1].fix), JSON.stringify(json.hints[1]));
     assert.ok(!json.checks.some((c) => c.name === 'names'));
     assert.deepEqual(of('["strider.glb"]', '    a.play("Walk")\n    a.play("Wave")'), { files: ['strider.glb'], names: 2, hints: [] });
+    assert.deepEqual(of('["strider.glb"]', '    p.sprite_on(a, "hnad", s)\n    p.line_on(a, "gun", v, w, 0.02, c, 1.0)').hints.map((h) => h.where), ['game/moves.blood:4', 'game/moves.blood:5']);
     // Not all of its files are known, or one isn't there or can't be read: then nothing is said.
     for (const figures of ['["strider.glb", other()]', '["strider.glb", "gone.glb"]', 'all_of_them()', '[]']) assert.deepEqual(of(figures, '    a.play("walk")').hints, [], figures);
     fs.writeFileSync(g.file('game/music.blood'), 'namespace game\npub fn Music.play(mut m: Music, track: str) { m.now = track.clone() }\n');

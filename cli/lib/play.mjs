@@ -24,7 +24,8 @@ What a play can say:
   expect score >= 3                       # a remark
   set door_width 0.78                     what a page around the game may set (a colour without its #)
   expect open = true                      a flag is true or false, and never 1 or 0
-  expect sound.pass >= 3                  how often the game asked for a sound so far; --watch sound.pass shows it, too`;
+  expect sound.pass >= 3                  how often the game asked for a sound so far; --watch sound.pass shows it, too
+  see [LABEL]                             orc check draws this moment and looks for faults in it (also: see at TIME [LABEL])`;
 
 const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;
 
@@ -110,9 +111,9 @@ function added(file, name) {
   const text = fs.readFileSync(file, 'utf8'), another = 'Give --write another name, or delete the file first.';
   if (!text.startsWith(`# ${TITLE}`)) throw stopped(`${name} was not written by --auto, and it would be lost`, another);
   const lines = text.split(/\r?\n/), said = lines.map((l) => l.replace(/(^|\s)#.*$/, '').trim().replace(/\s+/g, ' ')), state = /^expect state = (menu|playing|won|lost)$/;
-  const first = said.findIndex((l) => /^(expect|until) /.test(l)), wait = first < 0 ? -1 : said.findIndex((l, i) => i > first && l.startsWith('wait '));
+  const first = said.findIndex((l) => /^(expect|until|see)(\s|$)/.test(l)), wait = first < 0 ? -1 : said.findIndex((l, i) => i > first && l.startsWith('wait '));
   // With a wait behind it, the first expect has to be the end that --auto wrote itself: else that wait may be one of its own steps.
-  if (first >= 0 && (said.slice(first).some((l) => l && !/^(expect|wait) /.test(l)) || (wait >= 0 && !/^expect state = (won|lost)$/.test(said[first])))) throw stopped(`${name} has lines of yours between its steps, and they would be lost`, another);
+  if (first >= 0 && (said.slice(first).some((l) => l && !/^(expect|wait|see)(\s|$)/.test(l)) || (wait >= 0 && !/^expect state = (won|lost)$/.test(said[first])))) throw stopped(`${name} has lines of yours between its steps, and they would be lost`, another);
   const from = said.slice(0, first < 0 ? lines.length : first).findLastIndex(Boolean) + 1;
   // Its own end is written anew. Behind a wait, all the others are somebody's.
   return lines.slice(from).filter((l, i) => l.trim() && !(wait >= 0 ? from + i === first : state.test(said[from + i])));

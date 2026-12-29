@@ -14,7 +14,8 @@ function game() {
   g.i = {
     send: (name, bytes) => { assert.equal(name, 'orc_job_done'); held.push(bytes.length); },
     receive: (name) => { assert.equal(name, 'orc_commands'); return new Uint8Array([held.length]); },
-    call: (name) => { assert.equal(name, 'orc_clear'); held.length = 0; },
+    call: (name) => { if (name === 'orc_commands') return 0; assert.equal(name, 'orc_clear'); held.length = 0; },
+    slim: () => {},
   };
   return { g, waits: () => held.reduce((n, b) => n + b, 0) };
 }
@@ -26,6 +27,13 @@ test('many large pictures go to the card while the game still loads', () => {
   for (let i = 0; i < 10; i++) { g.jobDone(picture); assert.ok(waits() < WAITING, `${waits()} bytes wait`); }
   assert.deepEqual(flushed, [4, 4]);
   assert.equal(waits(), 2 * picture.length, 'the rest waits for the first picture');
+});
+
+test('with no card and nobody who looks they are let go', () => {
+  const { g, waits } = game();
+  g.drops = true;
+  for (let i = 0; i < 10; i++) g.jobDone(picture);
+  assert.equal(waits(), 2 * picture.length);
 });
 
 test('without a card they stay where they are', () => {
