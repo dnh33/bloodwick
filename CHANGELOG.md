@@ -28,6 +28,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- A `kit.ground` keeps a second number for each corner, by `mark`, `mark_at`, `set_mark` and `fade`: how trodden or how wet it is. A surface of the game's own finds it as `o.mark`.
 - Ground that keeps what happens to it: `kit.ground`, `press`, `raise`, `change`, `fill`, and `p.ground` draws it. Up to 512 by 512 heights stay on the graphics card, and only rows that changed are sent again (`kit/README.md`, "Ground that keeps what happens to it"; `docs/examples/tracks.blood`).
 - A lamp can shine in a cone, as a torch or a headlamp does: `aim`, `cone` and `soft` on `kit.Lamp`. With shadows, in smoky air and in a figure's hand, too (`kit/README.md`, "A torch or a headlamp"). Without `aim` a lamp is as before.
 - A surface of the game's own, in WGSL: `fn surface() -> str` beside `meshes`, and `own: .Some(0)` on the things that have it. It knows the place in the world, the way to the eye and the sun, the size of a pixel and eight numbers from the game (`p.tells`), and changes colour, roughness, metal, relief, glow and soft light (`kit/README.md`, "A surface of your own"; `docs/examples/own-surface.blood`). Games without it have the same shaders as before.

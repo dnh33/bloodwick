@@ -10,10 +10,16 @@ struct Bent { place: vec3f, normal: vec3f }
 // along x. Four heights lie in each vec4.
 const GROUND: u32 = 15u;
 fn height_of(first: u32, i: u32) -> f32 { return poses[first + (i >> 2u)][i & 3u]; }
+// The second number of a corner of ground, behind all the heights; 0 for ground without any and for all else.
+fn mark_of(v: u32, how: vec4f) -> f32 {
+  let y = u32(how.y);
+  if ((u32(how.z) & 15u) != GROUND || (y >> 20u) == 0u) { return 0.0; }
+  return height_of(u32(how.x), (y & 1023u) * ((y >> 10u) & 1023u) + v);
+}
 fn on_ground(v: u32, corner: vec3f, how: vec4f) -> Bent {
   let first = u32(how.x);
   let across = u32(how.y) & 1023u;
-  let along = u32(how.y) >> 10u;
+  let along = (u32(how.y) >> 10u) & 1023u;
   let x = v % across;
   let z = v / across;
   let a = max(x, 1u) - 1u; let b = min(x + 1u, across - 1u);
