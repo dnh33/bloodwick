@@ -47,7 +47,8 @@ priv fn odd_held(h: Held) -> str {
     let by = odd_actor(h.by)
     if by.is_empty() { "" } else { "is held by a figure that $by" }
 }
-priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright) && whole(l.clear)) }
+priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright) && whole(l.clear) && whole3(l.aim) && whole(l.cone) && whole(l.soft)) }
+priv fn odd_beam(l: Lamp) -> str { if whole3(l.aim) && whole(l.cone) && whole(l.soft) { "" } else { "; it aims at ${say(l.aim)} with a cone of ${l.cone} degrees, ${l.soft} soft" } }
 priv fn odd_sprite(s: Sprite) -> bool { !(whole3(s.at) && whole3(s.tail) && whole(s.size) && whole(s.bright) && whole(s.fade) && whole(s.kind) && whole3(s.bed) && whole(s.wild)) }
 priv fn odd_sign(s: Sign) -> bool { !(whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w) && whole(s.wide) && whole(s.high) && whole(s.size) && whole(s.glow)) }
 
@@ -74,7 +75,7 @@ fn Picture.mend_figures(mut p: Picture) -> str {
     p.held.retain { h => odd_held(h).is_empty() }
     for b in p.borne {
         let by = odd_actor(b.by)
-        if odd_lamp(b.lamp) { complain(mut why, "The lamp at \"${b.joint}\" of a figure stands at ${say(b.lamp.at)} from it, reaches ${b.lamp.reach} metres, is ${b.lamp.bright} bright and has a `clear` of ${b.lamp.clear}. $WHY") }
+        if odd_lamp(b.lamp) { complain(mut why, "The lamp at \"${b.joint}\" of a figure stands at ${say(b.lamp.at)} from it, reaches ${b.lamp.reach} metres, is ${b.lamp.bright} bright and has a `clear` of ${b.lamp.clear}${odd_beam(b.lamp)}. $WHY") }
         else if !by.is_empty() { complain(mut why, "The lamp at \"${b.joint}\" is carried by a figure that $by. $WHY") }
     }
     p.borne.retain { b => !odd_lamp(b.lamp) && odd_actor(b.by).is_empty() }
@@ -96,7 +97,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     if bad > 0 { p.things.retain { t => odd_thing(t).is_empty() } }
     for i in 0..p.lamps.len() {
         let l = p.lamps[i]
-        if odd_lamp(l) { complain(mut why, "Lamp $i in the picture stands at ${say(l.at)}, reaches ${l.reach} metres, is ${l.bright} bright and has a `clear` of ${l.clear}. $WHY") }
+        if odd_lamp(l) { complain(mut why, "Lamp $i in the picture stands at ${say(l.at)}, reaches ${l.reach} metres, is ${l.bright} bright and has a `clear` of ${l.clear}${odd_beam(l)}. $WHY") }
     }
     p.lamps.retain { l => !odd_lamp(l) }
     for s in p.sprites {
