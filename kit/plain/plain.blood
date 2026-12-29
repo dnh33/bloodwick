@@ -1852,7 +1852,7 @@ priv fn Painter.maps_read(p: Painter, throws: [sun.Throw], picture: kit.Picture,
             for i in 0..81u32 {
                 let (across, up) = ((i % 9).to_f32() / 4.0 - 1.0, (i / 9).to_f32() / 4.0 - 1.0)
                 let way = c.ahead.plus(c.right().times(across * eye.wide)).plus(c.up.times(up * eye.high)).unit_or(c.ahead)
-                if !well_inside(Box3 { at: way.times(9.0), half: spot }, x, y, z, v) { inside = false ; break }
+                if !well_inside(Box3 { at: way.times(air_reach(picture)), half: spot }, x, y, z, v) { inside = false ; break }
             }
         }
         if inside { return t.map + 1 }
@@ -2078,8 +2078,10 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
         film.corners.clamp(0.0, 10.0), film.fringe.clamp(0.0, 1.0), film.colour.clamp(0.0, 3.0), film.hard.clamp(0.3, 3.0),
         film.cool.x, film.cool.y, film.cool.z, film.cool_much.clamp(0.0, 1.0), film.warm.x, film.warm.y, film.warm.z, film.warm_much.clamp(0.0, 1.0),
         e.looks.to_f32(), e.rays.to_f32(), e.steps.to_f32(), e.mirror.to_f32(), v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
-    ]) && put(mut b, v.closes) && put(mut b, v.shades) && put(mut b, [if who is .Camera { p.touch.clamp(0.0, 1.0) } else { 0.0 }, if p.true_shine { 1.0 } else { 0.0 }, wet, 0.0])
+    ]) && put(mut b, v.closes) && put(mut b, v.shades) && put(mut b, [if who is .Camera { p.touch.clamp(0.0, 1.0) } else { 0.0 }, if p.true_shine { 1.0 } else { 0.0 }, wet, air_reach(p)])
 }
+/// How far light shows in the air.
+fn air_reach(p: kit.Picture) -> f32 { if p.air.reach.is_finite() { p.air.reach.clamp(1.0, 200.0) } else { 9.0 } }
 priv fn halton(n: u32, base: u32) -> f32 {
     let (i, f, out) = (n, 1.0f32, 0.0f32)
     while i > 0 {

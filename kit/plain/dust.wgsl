@@ -49,7 +49,7 @@ fn onward(c: f32) -> f32 {
   let ray = frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y;
   let long = length(ray);
   let way = ray / long;
-  let far = min(z * long, 9.0);
+  let far = min(z * long, frame.finer.w);
   let steps = i32(frame.air.w);
   let start = grain_at(s.at.xy);
   var left = 1.0;
