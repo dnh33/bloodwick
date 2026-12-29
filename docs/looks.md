@@ -31,6 +31,8 @@ Write a list of what fills the picture most and longest: what the player steers,
 Nearly all the weight of a model is its pictures: about 1.3 MB with 1024. Stay below 20 MB for the whole game, for people wait while it loads. That court has 33 models with 106,000 triangles, no picture above 1024, and 21 MB; with larger pictures it was 60. What repeats inside a thing is a small model drawn many times: a balustrade as one mesh weighed 2.7 MB, its frame and one baluster drawn 51 times 1.8 MB. That saves loading, not triangles in the picture.
 
 ## 2. Sculpt and bake
+**The first choice is `orc make`:** a script of parts, each worn and dirtied, with fine relief, joints and clips. [models.md](models.md) is its guide. What follows here is the smaller way with Node only, for whoever can't fetch its 20 MB; its lists of what makes a surface good hold for both.
+
 Shapes from code (`kit.Mesh`) can't carry pictures. `engine/art/sculpt.mjs` makes shapes from formulas and bakes colour, relief, roughness, metal and dirt into pictures inside one `.glb`. It needs only Node and takes seconds. The court's own models were made with a larger tool, Bloodshot: sculpted with very many triangles, reduced, and the fine shape baked into the pictures. You don't need it, not even for a golem or a robot. Here all fine shape has to come from `look`, above all from `h`, so compare, and don't take the first try. `engine/art/milestone.mjs` is a whole example: `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb`. Delete that file again if your game doesn't use it.
 
 1. Write `art/NAME.mjs` in your game and take what you need from `'../engine/art/sculpt.mjs'`.
@@ -56,7 +58,7 @@ Write each material once, as a function of `p` and `n`, in one file beside your 
 - An own shape can have a colour in each corner, `m.painted(..)`: darker below and in corners, paler on top.
 
 ### An opponent of stone or metal, in parts that move
-**Golems, statues that wake, robots and other machines can be made with `engine/art/sculpt.mjs` alone:** stiff parts that hang on each other, without a skeleton. **People, animals and whatever else has skin, fur or a face can't,** they come out as dolls. For those take a file with a skeleton that you may use ("Figures" in `engine/kit/README.md`), or keep them covered with helmet, hood and armour, and tell your person that this is the part to improve.
+**Golems, statues that wake, robots and other machines can be made with `orc make`, with a skeleton and clips,** or with `engine/art/sculpt.mjs` alone: stiff parts that hang on each other, without a skeleton. **People, animals and whatever else has skin, fur or a face can't,** they come out as dolls. For those take a file with a skeleton that you may use ("Figures" in `engine/kit/README.md`), or keep them covered with helmet, hood and armour, and tell your person that this is the part to improve.
 
 1. **The table first.** Our stone giant is drawn 6 m tall and shown at 0.55 of that: 15 files, 28,600 triangles and 10.6 MB in all. A judge who didn't know how it was made gave 8 of 10 for its looks; its shoulders and steps, the weak points then, are mended below. x, y, z is where each part turns, in the whole figure; that place is the origin of its file.
 
