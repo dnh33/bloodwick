@@ -28,6 +28,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc publish --one-file` takes a page of the game's own (`assets/page/page.js`) along, with its scripts, styles, letters and pictures.
 - Ground that keeps what happens to it: `kit.ground`, `press`, `raise`, `change`, `fill`, and `p.ground` draws it. Up to 512 by 512 heights stay on the graphics card, and only rows that changed are sent again (`kit/README.md`, "Ground that keeps what happens to it"; `docs/examples/tracks.blood`).
 - A lamp can shine in a cone, as a torch or a headlamp does: `aim`, `cone` and `soft` on `kit.Lamp`. With shadows, in smoky air and in a figure's hand, too (`kit/README.md`, "A torch or a headlamp"). Without `aim` a lamp is as before.
 - A surface of the game's own, in WGSL: `fn surface() -> str` beside `meshes`, and `own: .Some(0)` on the things that have it. It knows the place in the world, the way to the eye and the sun, the size of a pixel and eight numbers from the game (`p.tells`), and changes colour, roughness, metal, relief, glow and soft light (`kit/README.md`, "A surface of your own"; `docs/examples/own-surface.blood`). Games without it have the same shaders as before.
@@ -110,6 +111,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc see --no-words` left standing what a page of the game's own shows over the picture. Now it is the game alone.
 - `Snow` had a soft blue edge to its shade in the shaders, but nothing ever switched it on, so it was lit like chalk. Now light wanders a few centimetres in it, in the sun and, with a film, near lamps. Nothing to change in `game/`; look at a picture of a game that has snow.
 - The very first start of a game took seconds longer than needed, because the graphics card made its drawing programs one after another, and some only when all files were there. Now it makes them side by side while the files load.
 - The sea, and what a polished floor mirrors, threw their pixels away before they were done. Safari can make bright dots of any colour of that on an iPhone or a Mac. Now they do it last. Nothing to change in `game/`; a game with shaders of its own runs `orc check`.

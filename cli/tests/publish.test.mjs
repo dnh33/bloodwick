@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { launch } from '../lib/browser.mjs';
@@ -191,6 +192,55 @@ test('--one-file: the whole game in one page, by a double click and inside someb
     assert.deepEqual(await after(part), [part, 'block']); assert.deepEqual(await after('#'), ['', 'none']);
     assert.ok(!fs.existsSync(g.file('.orc/one-file')) && !fs.existsSync(g.file('.orc/publish')));
   } finally { await browser?.close(); server?.close(); server?.closeAllConnections(); g.end(); }
+});
+
+test('--one-file takes a page of the game\'s own along: its scripts, styles, letters, pictures and what it fetches', async () => {
+  const PAGE = `// import { gone } from './gone.js';
+import { sheet } from './parts/sheet.js';
+import { LATE } from './parts/late.js';
+export const WORD = 'round';
+export default async () => {
+  sheet(new URL('page.css', import.meta.url).href);
+  const far = await (await fetch(new URL('../words.json', import.meta.url))).json(), near = await (await fetch('assets/words.json')).json(), other = (await import('./parts/other.js')).other();
+  document.body.insertAdjacentHTML('beforeend', '<p id="mine">here</p>');
+  window.mine = { far, near, other, late: LATE, away: new URL('/x', 'https://example.com/y').href };
+  return { look: { x: 1, y: 1 }, live() {}, held: () => [], show() {} };
+};
+`;
+  const g = game(({ write }) => {
+    write('assets/page/page.js', PAGE); write('assets/words.json', '{"a":"</script> 1"}');
+    write('assets/page/parts/sheet.js', "import './late.js';\nexport const sheet = (href) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href }));\n");
+    write('assets/page/parts/late.js', "export const LATE = 'late';\n");
+    // the two know each other
+    write('assets/page/parts/other.js', "import { WORD } from '../page.js';\nexport const other = () => WORD;\n");
+    write('assets/page/page.css', "@import 'parts/more.css';\n@font-face { font-family: Mine; src: url(mine.ttf); }\n#mine { position: fixed; z-index: 3; inset: 0; margin: 0; font-family: Mine; background: rgb(9, 8, 7); }\n");
+    write('assets/page/parts/more.css', '#mine { color: rgb(1, 2, 3); border-image: url("../dot.svg") 1; }\n');
+    write('assets/page/mine.ttf', narrow()); write('assets/page/dot.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>');
+    write('CREDITS.md', '- assets/page/mine.ttf: Jo Doe, OFL\n- assets/page/dot.svg: Jo Doe, CC0\n');
+  });
+  let browser = null;
+  try {
+    const r = await g.orc('publish', '--one-file', '--json');
+    assert.equal(r.code, 0, JSON.stringify(r.json.problems));
+    browser = await launch();
+    const page = await browser.newPage({ viewport: { width: 400, height: 260 } }), asked = [], faults = [];
+    page.on('request', (q) => { if (!/^(?:data|blob):/.test(q.url())) asked.push(q.url()); }); page.on('pageerror', (e) => faults.push(e.message));
+    const file = pathToFileURL(g.file('publish.html')).href;
+    await page.goto(file);
+    await page.waitForFunction(() => window.mine && (!document.querySelector('#loading') || !document.querySelector('#stop').hidden), null, { timeout: 60000 });
+    assert.deepEqual(await page.evaluate(() => window.mine), { far: { a: '</script> 1' }, near: { a: '</script> 1' }, other: 'round', late: 'late', away: 'https://example.com/x' });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#mine')).backgroundColor === 'rgb(9, 8, 7)');
+    assert.deepEqual(await page.evaluate(async () => { await document.fonts.load('16px Mine'); const s = getComputedStyle(document.querySelector('#mine')); return [s.color, /^url\("blob:/.test(s.borderImageSource), [...document.fonts].some((f) => /Mine/.test(f.family) && f.status === 'loaded')]; }), ['rgb(1, 2, 3)', true, true]);
+    assert.deepEqual([asked, faults], [[file], []]);
+    // what such a page lays over the game is left out as well
+    const see = async (...more) => { const s = await g.orc('see', '--size', '320x180', '--json', '--out', 'seen.png', ...more); assert.equal(s.code, 0, JSON.stringify(s.json.problems)); return g.read('seen.png'); };
+    const [all, bare] = [await see(), await see('--no-words')];
+    fs.rmSync(g.file('assets/page'), { recursive: true });
+    assert.ok(!all.equals(bare) && bare.equals(await see('--no-words')), 'a picture without words is the game alone');
+    fs.mkdirSync(g.file('assets/page')); fs.writeFileSync(g.file('assets/page/page.js'), "import './gone.js';\nexport default async () => ({});\n");
+    const gone = await g.orc('publish', '--one-file', '--json');
+    assert.ok(gone.code !== 0 && JSON.stringify(gone.json).includes('assets/page/gone.js'), JSON.stringify(gone.json));
+  } finally { await browser?.close(); g.end(); }
 });
 
 test('what is packed and can\'t be opened, or not all of it, is never passed over', () => {

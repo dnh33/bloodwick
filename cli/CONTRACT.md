@@ -159,7 +159,7 @@ If the game has `assets/page/page.js`, the usual page leaves the words and signs
 | `touch`, `turned()` | `touch: true` when the page has controls of its own for fingers; `turned()` gives `[across, up]`, how far they turned since the last step, in radians |
 | `comes(part)` | While the files come: 0 to 1 |
 
-Styles, letters and pictures for it lie beside it in `assets/page/`. `texts` come from the player's game, so set them with `textContent`. `orc see` and `orc play` use the page too. `orc publish --one-file` can't take it along yet and says so.
+Styles, letters and pictures for it lie beside it in `assets/page/`. `texts` come from the player's game, so set them with `textContent`. `orc see` and `orc play` use the page too. `orc publish --one-file` takes it along: what the page finds by `import … from './other.js'`, by `new URL('style.css', import.meta.url)`, by `fetch` and by `url(..)` in a style is then in the file. An address that is put together in another way isn't found there.
 
 On a phone the page begins on the low level, and a file that also lies in `assets/light/` under the same name comes from there: a lighter model, picture, sound or font.
 

@@ -140,7 +140,6 @@ export async function publish(argv) {
   const there = fs.lstatSync(to, { throwIfNoEntry: false });
   if (there?.isSymbolicLink()) throw stopped(`${name} is a link to somewhere else`, `Name the ${one ? 'file' : 'folder'} itself.`);
   if (one) {
-    if (fs.existsSync(path.join(game, 'assets/page/page.js'))) throw stopped('a game with a page of its own, assets/page/page.js, can\'t go into one file yet', 'Publish it as a folder: orc publish');
     if (!/\.html?$/i.test(to)) throw stopped(`${name} is no name for a page`, 'With --one-file, --out names the file: --out my-game.html');
     if (there && !(there.isFile() && fs.readFileSync(to, 'utf8').slice(0, 2000).includes(SIGN))) throw stopped(`${name} is there and isn't a page that orc publish --one-file wrote`, 'Name another file with --out, or clear it yourself.');
   }

@@ -379,7 +379,7 @@ test('letters of the game\'s own are there with its first words, and without the
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
-test('a page of the game\'s own shows the words, holds actions, pauses, and can\'t go into one file', async () => {
+test('a page of the game\'s own shows the words, holds actions and pauses', async () => {
   const mine = 'export default async ({ phone }) => (window.mine = { look: { x: 1, y: 1 }, holds: [], phone, live(has) { this.has = Object.keys(has); has.sound.loud(0.5); }, held() { return this.holds; }, show(now) { this.now = now; } });\n';
   const g = game(({ write }) => { write('assets/page/page.js', mine); write('assets/light/colours.txt', 'light'); }), browser = await launch(), o = await start(g);
   try {
@@ -429,8 +429,6 @@ test('a page of the game\'s own shows the words, holds actions, pauses, and can\
     assert.match(await poor.locator('#stop').innerText(), /assets\/page\/page\.js imports assets\/page\/wrods\.js, and that isn't there/);
     assert.equal(loads, 3);
     await poor.close();
-    const one = await g.orc('publish', '--one-file', '--json');
-    assert.ok(one.code !== 0 && JSON.stringify(one.json).includes('assets/page/page.js'), JSON.stringify(one.json));
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
