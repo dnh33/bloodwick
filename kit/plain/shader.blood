@@ -2698,7 +2698,8 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   // the package mixes its mirror with the light around by the roughness; ours stays sharper for longer
   let rough = s.roughness;
   let better = there * (1.0 - rough * rough) - known * (1.0 - rough) + ambient_from(s.normal) * (rough * rough - rough);
-  return max(ambient_light(s, view) * cool + better * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
+  let more = there * (m.whole - 1.0);
+  return max(ambient_light(s, view) * cool + (better + more) * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
 // What kind of light goes into it, its normal without any relief, the way its strands run, and where in the picture it is.
@@ -2869,7 +2870,8 @@ fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
 // brass gets too dark. This gives it back, in the metal's own colour (Turquin, as Filament and Three.js do it).
 fn made_whole(s: Surface, view: vec3f) -> vec3f {
   let once = mirror_share(vec3f(1.0), s.roughness, saturate(dot(s.normal, view))).x;
-  return 1.0 + mix(vec3f(0.04), s.albedo, s.metallic) * (1.0 / max(once, 0.3) - 1.0);
+  // glass says by a metal below 0 how much it covers
+  return 1.0 + mix(vec3f(0.04), s.albedo, max(s.metallic, 0.0)) * (1.0 / max(once, 0.3) - 1.0);
 }
 // Where things touch: a few steps from the place towards the light through the depth of the picture. 1 nothing stands there.
 // A flame's shadow picture has some millimetres to a dot and has to begin above the surface, so it misses just these.
@@ -2952,7 +2954,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
       // near a lamp a face is fully lit at the least tilt. Where the light only grazes it the relief would be nothing but
       // bright and black blotches, so there the even face decides
       given += come * open * max(mix(along, dot(s.normal, to_lamp), smoothstep(0.0, even.w, along)), 0.0) / PI;
-      glint += direct_light(bare, view, to_lamp, come * open);
+      glint += direct_light(bare, view, to_lamp, come * open) * m.whole;
     }
   }
   // close to a lamp an eye gets used to it: paint keeps its colour and never gets brighter than a third of sunlight, and only
@@ -2968,6 +2970,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   if (m.coat.x > 0.0 && sun_there) { clear += mirrored(m.even, view, sun.to_sun.xyz, m.coat.y, vec3f(0.04), 0.009) * sun.sun_light.rgb * shade; }
   if (!by_itself) {
     sum += direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade);
+    if (frame.finer.y > 0.5) { sum += direct_light(bare, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) * (m.whole - 1.0); }
   } else if (sun_there) {
     sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, select(1.0, 0.004, shade > 0.5), 1.0, 0.009, 1.0);
   }
