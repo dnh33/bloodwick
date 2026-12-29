@@ -48,6 +48,8 @@ pub fn orc_job_done(h: u64, result: [u8]) { plain.job_done<Play>(h, result) }
 pub fn orc_sharp(h: u64, mut out: [f32]) -> u32 { plain.sharp<Play>(h, mut out) }
 @export("orc_took")
 pub fn orc_took(h: u64, between: f32, work: f32) { plain.took<Play>(h, between, work) }
+@export("orc_drawn")
+pub fn orc_drawn(h: u64, mut out: [u8]) -> u32 { plain.drawn<Play>(h, mut out) }
 @export("orc_words")
 pub fn orc_words(h: u64, mut out: [u8]) -> u32 { plain.words<Play>(h, mut out) }
 @export("orc_sounds")

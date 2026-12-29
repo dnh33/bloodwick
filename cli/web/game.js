@@ -6,7 +6,7 @@ import { fromWord, judge, readValues } from './values.js';
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set'];
 const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
@@ -280,6 +280,15 @@ export class Game {
     return { ...own, ...Object.fromEntries(Object.entries(this.begun).map(([k, n]) => [`sound.${k}`, n])) };
   }
   problem() { return this.i.text('orc_problem', this.h); }
+  /** What the last picture says of itself, for the tools: { lights: { all, used, room, casting, cast } }, or nothing. */
+  drawn() {
+    if (!this.i.has('orc_drawn')) return {};
+    const text = this.i.text('orc_drawn', this.h), form = 'It is JSON, and `lights` holds the whole numbers all, used, room, casting and cast: see cli/CONTRACT.md.';
+    let d;
+    try { d = JSON.parse(text); } catch { throw new GameError('orc_drawn gives no JSON', form); }
+    if (!['all', 'used', 'room', 'casting', 'cast'].every((k) => Number.isInteger(d?.lights?.[k]) && d.lights[k] >= 0)) throw new GameError('orc_drawn does not have the form of the contract', form);
+    return { lights: d.lights };
+  }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
   camera() {
     const v = this.i.floats('orc_camera', 11, this.h);

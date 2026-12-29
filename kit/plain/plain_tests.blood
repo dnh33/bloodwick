@@ -1719,6 +1719,17 @@ test "orc_sounds writes preload only when asked, and reports an unknown preload"
     let pre = sounds_json(kit.about("t").sound_file("radio", "radio.mp3").preload("radio").preload("missing"))
     assert pre.contains("\"file\":\"radio.mp3\",\"preload\":true") && pre.contains("{\"name\":\"missing\",\"wrong\":\"preload\"}")
 }
+test "the painter tells how many lights found room, and which of them throw shadows" {
+    let p = ready([])
+    let q = a_picture()
+    q.lamps.clear()
+    for i in 0..9u64 { q.lamps.push(kit.Lamp { at: kit.vec3(i.to_f32() * 0.1, 1.0, 0.0), color: kit.rgb(0xFFFFFF), reach: 5.0, casts: i < 2 }) }
+    // one that is dark is no light
+    q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 1.0, 0.0), color: kit.rgb(0xFFFFFF), bright: 0.0 })
+    let _ = painted(mut p, q, 640, 360)
+    let l = p.lit
+    assert (l.all, l.used, l.casting, l.cast) == (9, l.room, 2, 2) && l.room == 4
+}
 
 fn light(all: [Command]) -> Vec<u32> { [w[0] for w in of(all, OP_USE) if one_of(w[0], [PIPELINES + THING, OWN_LIGHT])] }
 test "a game's own surface has a shader of its own, and what hasn't got one is drawn as before" {
