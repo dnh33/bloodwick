@@ -37,11 +37,13 @@ globalThis.orcInside = {
     const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(e.textContent) : Uint8Array.from(atob(e.textContent), (c) => c.charCodeAt(0));
     return new Response(e.dataset.packed === undefined ? bytes : new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')));
   },
-  /** The page of the game's own. What lies beside it gets an address of its own first, letters and pictures before the styles that name them. */
+  /** The page of the game's own. What lies beside it, or is named by it, gets an address of its own first, letters and pictures before the styles that name them. */
   async page(named) {
-    const KINDS = { css: 'text/css', svg: 'image/svg+xml', html: 'text/html', json: 'application/json', txt: 'text/plain' }, folder = named.slice(0, named.lastIndexOf('/') + 1), all = [...held.keys()].filter((n) => n.startsWith(folder));
+    const KINDS = { css: 'text/css', svg: 'image/svg+xml', html: 'text/html', json: 'application/json', txt: 'text/plain' }, folder = named.slice(0, named.lastIndexOf('/') + 1), all = [...held.keys()].filter((n) => n.startsWith(folder) || held.get(n).dataset.named !== undefined);
     const made = (n, what) => at.set(n, URL.createObjectURL(new Blob([what], { type: KINDS[n.split('.').pop().toLowerCase()] ?? '' })));
-    await Promise.all(all.filter((n) => !/\.css$/i.test(n)).map(async (n) => made(n, await (await this.get(encodeURIComponent(n))).arrayBuffer())));
+    // a page opened by a double click starts no worker and no sound script from a blob, but from an address that holds the script
+    const code = async (n) => at.set(n, 'data:text/javascript;charset=utf-8,' + encodeURIComponent(await (await this.get(encodeURIComponent(n))).text()));
+    await Promise.all(all.filter((n) => !/\.css$/i.test(n)).map(async (n) => (/\.m?js$/i.test(n) ? code(n) : made(n, await (await this.get(encodeURIComponent(n))).arrayBuffer()))));
     const styles = async (n) => {
       if (at.has(n)) return;
       at.set(n, '');      // one that names itself in a round finds this
@@ -94,13 +96,29 @@ export function ownScripts(named, there, read) {
   return out;
 }
 
+/** The files outside the page's folder that its scripts and styles name, and that a style among these names in turn. */
+export function namedOutside(named, scripts, all, read) {
+  const folder = named.slice(0, named.lastIndexOf('/') + 1), out = new Set(), text = (f) => /\.(?:m?js|css)$/i.test(f), left = all.filter((f) => text(f) && (f.startsWith(folder) || `orc:${f}` in scripts));
+  const others = all.filter((f) => f.startsWith('assets/') && !f.startsWith(folder) && !(`orc:${f}` in scripts));
+  while (left.length) {
+    const code = read(left.pop());
+    for (const f of others) {
+      const last = path.posix.basename(f);
+      if (out.has(f) || !(code.includes(last) || code.includes(encodeURIComponent(last)))) continue;
+      out.add(f);
+      if (text(f)) left.push(f);
+    }
+  }
+  return out;
+}
+
 /** `folder`: what orc publish wrote. Gives the whole page as text. */
 export function oneFile(folder) {
   const bytes = (f) => fs.readFileSync(path.join(folder, f)), read = (f) => bytes(f).toString('utf8'), attribute = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-  const all = filesIn(folder), named = /<meta name="orc-page" content="([^"]+)">/.exec(read('index.html'))?.[1], scripts = named ? ownScripts(named, new Set(all), read) : null;
+  const all = filesIn(folder), named = /<meta name="orc-page" content="([^"]+)">/.exec(read('index.html'))?.[1], scripts = named ? ownScripts(named, new Set(all), read) : null, outside = named ? namedOutside(named, scripts, all, read) : null;
   const held = all.filter((f) => (f === 'game.wasm' || f.startsWith('assets/')) && !(scripts && `orc:${f}` in scripts)).map((f) => {
     const whole = bytes(f), small = zlib.gzipSync(whole, { level: 9 }), packed = small.length < whole.length * 0.95;
-    return `<script type="text/plain" data-file="${attribute(f)}"${packed ? ' data-packed' : ''}>${(packed ? small : whole).toString('base64')}</script>`;
+    return `<script type="text/plain" data-file="${attribute(f)}"${packed ? ' data-packed' : ''}${outside?.has(f) ? ' data-named' : ''}>${(packed ? small : whole).toString('base64')}</script>`;
   });
   const workers = Object.fromEntries(['worker', 'sound-worker'].map((n) => [n, START + joined(`${n}.js`, read)]));
   const licences = /<h1>[\s\S]*(?=<\/html>)/.exec(read('licences.html'))?.[0] ?? fault('the page of licences has no beginning');

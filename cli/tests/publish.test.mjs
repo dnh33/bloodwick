@@ -203,7 +203,11 @@ export default async () => {
   sheet(new URL('page.css', import.meta.url).href);
   const far = await (await fetch(new URL('../words.json', import.meta.url))).json(), near = await (await fetch('assets/words.json')).json(), other = (await import('./parts/other.js')).other();
   document.body.insertAdjacentHTML('beforeend', '<p id="mine">here</p>');
-  window.mine = { far, near, other, late: LATE, away: new URL('/x', 'https://example.com/y').href };
+  // what the game shares with the page lies above it, and a worker is named by its address alone
+  const picture = new Image(); picture.src = new URL('../shared%20dot.svg', import.meta.url).href; await picture.decode();
+  const work = new Worker(new URL('work.js', import.meta.url), { type: 'module' }), said = await new Promise((yes, no) => { work.onmessage = (e) => yes(e.data); work.onerror = () => no(new Error('no worker')); });
+  await new OfflineAudioContext(1, 128, 44100).audioWorklet.addModule(new URL('tone.mjs', import.meta.url));
+  window.mine = { wide: picture.naturalWidth, said, far, near, other, late: LATE, away: new URL('/x', 'https://example.com/y').href };
   return { look: { x: 1, y: 1 }, live() {}, held: () => [], show() {} };
 };
 `;
@@ -213,10 +217,11 @@ export default async () => {
     write('assets/page/parts/late.js', "export const LATE = 'late';\n");
     // the two know each other
     write('assets/page/parts/other.js', "import { WORD } from '../page.js';\nexport const other = () => WORD;\n");
-    write('assets/page/page.css', "@import 'parts/more.css';\n@font-face { font-family: Mine; src: url(mine.ttf); }\n#mine { position: fixed; z-index: 3; inset: 0; margin: 0; font-family: Mine; background: rgb(9, 8, 7); }\n");
+    write('assets/page/page.css', "@import 'parts/more.css';\n@font-face { font-family: Mine; src: url(mine.ttf); }\n@font-face { font-family: Shared; src: url('../shared.ttf'); }\n#mine { position: fixed; z-index: 3; inset: 0; margin: 0; font-family: Mine; background: rgb(9, 8, 7); }\n");
     write('assets/page/parts/more.css', '#mine { color: rgb(1, 2, 3); border-image: url("../dot.svg") 1; }\n');
+    write('assets/shared.ttf', narrow()); write('assets/shared dot.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="6" height="6"/>'); write('assets/page/work.js', "postMessage('work');\n"); write('assets/page/tone.mjs', "registerProcessor('tone', class extends AudioWorkletProcessor { process() { return false; } });\n");
     write('assets/page/mine.ttf', narrow()); write('assets/page/dot.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>');
-    write('CREDITS.md', '- assets/page/mine.ttf: Jo Doe, OFL\n- assets/page/dot.svg: Jo Doe, CC0\n');
+    write('CREDITS.md', '- assets/shared.ttf: Jo Doe, OFL\n- assets/shared dot.svg: Jo Doe, CC0\n- assets/page/mine.ttf: Jo Doe, OFL\n- assets/page/dot.svg: Jo Doe, CC0\n');
   });
   let browser = null;
   try {
@@ -228,9 +233,9 @@ export default async () => {
     const file = pathToFileURL(g.file('publish.html')).href;
     await page.goto(file);
     await page.waitForFunction(() => window.mine && (!document.querySelector('#loading') || !document.querySelector('#stop').hidden), null, { timeout: 60000 });
-    assert.deepEqual(await page.evaluate(() => window.mine), { far: { a: '</script> 1' }, near: { a: '</script> 1' }, other: 'round', late: 'late', away: 'https://example.com/x' });
+    assert.deepEqual(await page.evaluate(() => window.mine), { wide: 6, said: 'work', far: { a: '</script> 1' }, near: { a: '</script> 1' }, other: 'round', late: 'late', away: 'https://example.com/x' });
     await page.waitForFunction(() => getComputedStyle(document.querySelector('#mine')).backgroundColor === 'rgb(9, 8, 7)');
-    assert.deepEqual(await page.evaluate(async () => { await document.fonts.load('16px Mine'); const s = getComputedStyle(document.querySelector('#mine')); return [s.color, /^url\("blob:/.test(s.borderImageSource), [...document.fonts].some((f) => /Mine/.test(f.family) && f.status === 'loaded')]; }), ['rgb(1, 2, 3)', true, true]);
+    assert.deepEqual(await page.evaluate(async () => { await document.fonts.load('16px Mine'); await document.fonts.load('16px Shared'); const s = getComputedStyle(document.querySelector('#mine')); return [s.color, /^url\("blob:/.test(s.borderImageSource), ['Mine', 'Shared'].every((n) => [...document.fonts].some((f) => f.family.includes(n) && f.status === 'loaded'))]; }), ['rgb(1, 2, 3)', true, true]);
     assert.deepEqual([asked, faults], [[file], []]);
     // what such a page lays over the game is left out as well
     const see = async (...more) => { const s = await g.orc('see', '--size', '320x180', '--json', '--out', 'seen.png', ...more); assert.equal(s.code, 0, JSON.stringify(s.json.problems)); return g.read('seen.png'); };

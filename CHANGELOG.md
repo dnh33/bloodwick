@@ -113,6 +113,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- A page of the game's own can show an `.svg` picture and import an `.mjs` script in `orc play` and `orc see`: orc now names their kinds.
 - `orc see --no-words` left standing what a page of the game's own shows over the picture. Now it is the game alone.
 - `Snow` had a soft blue edge to its shade in the shaders, but nothing ever switched it on, so it was lit like chalk. Now light wanders a few centimetres in it, in the sun and, with a film, near lamps. Nothing to change in `game/`; look at a picture of a game that has snow.
 - The very first start of a game took seconds longer than needed, because the graphics card made its drawing programs one after another, and some only when all files were there. Now it makes them side by side while the files load.
