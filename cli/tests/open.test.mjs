@@ -29,6 +29,10 @@ async function start(g, ...args) {
 }
 const ask = (url, more = {}) => new Promise((done, fail) => { const r = http.request(url, more, (a) => { let t = ''; a.on('data', (d) => { t += d; }); a.on('end', () => done({ code: a.statusCode, text: t, type: a.headers['content-type'] })); }); r.on('error', fail); r.end(); });
 const until = async (what, long = 20000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 100); }); } return false; };
+/** The game's words, once it has begun. They are there a little before that, behind the curtain, with the first picture, and what is pressed then is dropped. */
+const wordsOf = (page) => page.evaluate(() => (document.querySelector('#loading') ? '' : document.querySelector('#words').innerText)).catch(() => '');
+/** In the page: a graphics card that takes a second for the first picture. */
+const slowCard = () => { const own = GPUQueue.prototype.onSubmittedWorkDone; let n = 0; GPUQueue.prototype.onSubmittedWorkDone = function done() { return n++ ? own.call(this) : own.call(this).then(() => new Promise((go) => { setTimeout(go, 1000); })); }; };
 
 test('a window only for a person who sits there', () => {
   const at = { asked: false, tty: true, env: { DISPLAY: ':0' }, platform: 'linux' };
@@ -219,7 +223,7 @@ test('each button of the mouse is held for as long as it is down, whatever the o
     if (refuse) await page.addInitScript(() => { Element.prototype.requestPointerLock = async () => { throw Error('not here'); }; });
     if (look) await page.route('**/game.js', async (r) => { const a = await r.fetch(), text = await a.text(); assert.equal(text.split('return a;').length, 2); await r.fulfill({ response: a, body: text.replace('return a;', `a.mouse = "look"; ${begin ? 'a.actions[0].name = "begin"; ' : ''}return a;`) }); });
     await page.goto(o.url);
-    const told = async () => /held (\d+) for (\d+) (\d+)\./.exec(await page.locator('#words').innerText().catch(() => ''))?.slice(1).map(Number);
+    const told = async () => /held (\d+) for (\d+) (\d+)\./.exec(await wordsOf(page))?.slice(1).map(Number);
     const holds = async (want, what) => assert.ok(await until(async () => (await told())?.[0] === want, 5000), `${what}: ${want} should be held, and it is ${await told()}`);
     const still = () => new Promise((done) => { setTimeout(done, 300); });
     await holds(0, 'at the beginning');
@@ -472,7 +476,8 @@ test('the game begins when its files are there and what is made of them, and wha
     // The first picture takes the card a second, for all its shaders: the curtain stays, a tap is dropped, nobody is told.
     const late = await browser.newPage({ viewport: { width: 640, height: 360 } });
     await late.addInitScript(watch);
-    await late.addInitScript(() => { const own = GPUQueue.prototype.onSubmittedWorkDone; let n = 0; GPUQueue.prototype.onSubmittedWorkDone = function done() { return n++ ? own.call(this) : own.call(this).then(() => new Promise((go) => { setTimeout(go, 1000); })); }; let took; window.longest = 0; Object.defineProperty(window, 'orcTook', { get: () => took, set: (t) => { took = t; window.longest = Math.max(window.longest, t.between, t.work); } }); });
+    await late.addInitScript(slowCard);
+    await late.addInitScript(() => { let took; window.longest = 0; Object.defineProperty(window, 'orcTook', { get: () => took, set: (t) => { took = t; window.longest = Math.max(window.longest, t.between, t.work); } }); });
     await late.goto(o.url);
     assert.match(await first(late), /steps 0/);
     assert.equal(await late.locator('#loading').count(), 1, 'the first picture is not done yet');
@@ -481,6 +486,15 @@ test('the game begins when its files are there and what is made of them, and wha
     assert.match(await late.locator('#words').innerText(), /place 0(\.0)? /);
     assert.ok(await late.evaluate(() => window.longest) < 900, 'the long first picture is told to nobody');
     await late.close();
+
+    // Whoever presses as soon as the curtain is gone presses in time, however slow the card is: here in the very moment in which it goes.
+    const soon = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    await soon.addInitScript(slowCard);
+    await soon.addInitScript(() => addEventListener('DOMContentLoaded', () => { let there = !!document.querySelector('#loading'); new MutationObserver((_, me) => { const now = !!document.querySelector('#loading'); if (there && !now) { me.disconnect(); window.pressed = true; dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); } there ||= now; }).observe(document.body, { childList: true }); }));
+    await soon.goto(o.url);
+    assert.ok(await until(() => soon.evaluate(() => window.pressed)), 'the curtain goes');
+    assert.ok(await until(async () => Number(/place (\S+)/.exec(await wordsOf(soon))?.[1]) > 0, 5000), `the first press counts: ${await wordsOf(soon)}`);
+    await soon.close();
 
     // A slow line whose host doesn't say how long a file is, as those that pack on the way: 45 seconds in all. As long as something comes, the game waits for it.
     let line = null;

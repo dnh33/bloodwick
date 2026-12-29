@@ -1,0 +1,252 @@
+namespace plain
+
+priv const OP_WRITE_TEXTURE: u32 = 6
+priv const OP_DRAW_SIGN: u32 = 17
+
+test "every printable ASCII glyph has an SDF inside its cell and clean margins so neighbours never bleed" {
+    let atlas = build_sign_atlas()
+    assert atlas.len() == (ATLAS_W * ATLAS_H).to_u64()
+    // space (cell 0) is completely blank
+    for py in 0..CELL_H { for px in 0..CELL_W { assert atlas[py.to_u64() * ATLAS_W.to_u64() + px.to_u64()] == 0 } }
+    for code in 33..=126u32 {
+        assert !glyph_segments(code).is_empty()
+        let idx = code - 32
+        let ox = (idx % ATLAS_COLS) * CELL_W
+        let oy = (idx / ATLAS_COLS) * CELL_H
+        let peak: u8 = 0
+        for py in 0..CELL_H {
+            let row = (oy + py).to_u64() * ATLAS_W.to_u64() + ox.to_u64()
+            // outer cell border stays below threshold so bilinear filtering never leaks into neighbours
+            assert atlas[row] < 64 && atlas[row + (CELL_W - 1).to_u64()] < 64
+            if py == 0 || py == CELL_H - 1 {
+                for px in 0..CELL_W { assert atlas[row + px.to_u64()] < 64 }
+            }
+            for px in 0..CELL_W { if atlas[row + px.to_u64()] > peak { peak = atlas[row + px.to_u64()] } }
+        }
+        assert peak >= 150
+    }
+    // degree glyph ° (U+00B0, cell 95) also has clean margins and full SDF peak
+    assert !glyph_segments(176).is_empty()
+    let (ox, oy, peak) = ((95u32 % ATLAS_COLS) * CELL_W, (95u32 / ATLAS_COLS) * CELL_H, 0u8)
+    for py in 0..CELL_H {
+        let row = (oy + py).to_u64() * ATLAS_W.to_u64() + ox.to_u64()
+        assert atlas[row] < 64 && atlas[row + (CELL_W - 1).to_u64()] < 64
+        if py == 0 || py == CELL_H - 1 { for px in 0..CELL_W { assert atlas[row + px.to_u64()] < 64 } }
+        for px in 0..CELL_W { if atlas[row + px.to_u64()] > peak { peak = atlas[row + px.to_u64()] } }
+    }
+    assert peak >= 150
+}
+
+test "live numeric readouts stay pixel-locked in place and follow position and rotation" {
+    let eye = kit.vec3(0.0, 1.0, 5.0)
+    let a = std.bytes.Bytes.new()
+    let b = std.bytes.Bytes.new()
+    let s1 = kit.Sign { at: kit.vec3(1.0, 1.5, 0.0), wide: 0.9, high: 0.2, back: .Some(kit.rgb(0x0B1520)), text: "101.3 kPa" }
+    let s2 = kit.Sign { at: kit.vec3(1.0, 1.5, 0.0), wide: 0.9, high: 0.2, back: .Some(kit.rgb(0x0B1520)), text: "042.0 kPa" }
+    // 1 background panel + 8 non-space glyphs ("101.3kPa") = 9 quads each
+    assert sign_quads(mut a, s1, eye, 100) == 9 && sign_quads(mut b, s2, eye, 100) == 9
+    let (va, vb) = (a.view_of(), b.view_of())
+    // first quad is the background panel (kind == 0.0), remaining 8 are glyphs (kind == 1.0)
+    assert float(va, 3) == 0.0 && float(va, 23) == 1.0
+    // every quad has the exact same 3D origin, right, and down vectors (zero horizontal digit jitter)
+    for q in 0..9u64 {
+        let base = q * 20
+        for k in [0u64, 1, 2, 4, 5, 6, 8, 9, 10] { assert float(va, base + k) == float(vb, base + k) }
+    }
+    // glyph 0 changed from '1' to '0', so its atlas u0 changed while 'k' (quad 6) stayed identical
+    assert float(va, 20 + 7) != float(vb, 20 + 7)
+    assert float(va, 6 * 20 + 7) == float(vb, 6 * 20 + 7)
+    // rotating 90 deg left (+y) turns right (+x) into ahead (-z) while keeping up (+y)
+    let turned = std.bytes.Bytes.new()
+    let s3 = kit.Sign { at: kit.vec3(2.0, 1.0, 0.0), turn: kit.turn_about(kit.UP, std.f32.HALF_PI), wide: 0.8, high: 0.2, back: .Some(kit.rgb(0x101010)), text: "A\nB" }
+    assert sign_quads(mut turned, s3, kit.Vec3 {}, 100) == 3
+    let vt = turned.view_of()
+    // background panel right vector is (0, 0, -0.8) and down vector is (0, -0.2, 0)
+    assert float(vt, 4).abs() < 0.0001 && (float(vt, 6) + 0.8).abs() < 0.0001 && (float(vt, 9) + 0.2).abs() < 0.0001
+    // second line ('B') is lower in y than first line ('A')
+    assert float(vt, 2 * 20 + 1) < float(vt, 20 + 1)
+}
+
+test "games without signs make no sign objects, and signs create the atlas once and reuse it" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let dry = a_picture()
+    let _ = painted(mut p, dry, 640, 360)
+    assert !p.sign_room.has_room
+
+    let q = a_picture()
+    q.sign(kit.Sign { at: kit.vec3(0.0, 1.0, 0.0), text: "101.3 kPa", back: .Some(kit.rgb(0x0B1520)) })
+    let first = painted(mut p, q, 640, 360)
+    assert p.sign_room.has_room && p.wrong.is_empty()
+    assert of(first, OP_WRITE_TEXTURE).any { w => w[0] == SIGN_ATLAS }
+    assert of(first, OP_PIPELINE).any { w => w[0] == SIGN_PIPELINE }
+    assert of(first, OP_DRAW_SIGN).any { w => w[0] == 6 && w[1] == 9 }
+
+    // second frame updates text without recreating texture or pipeline
+    q.signs[0].text = "042.0 kPa"
+    let second = painted(mut p, q, 640, 360)
+    assert of(second, OP_WRITE_TEXTURE).is_empty() && of(second, OP_PIPELINE).is_empty()
+    assert of(second, OP_DRAW_SIGN).any { w => w[0] == 6 && w[1] == 9 }
+    assert p.wrong.is_empty()
+}
+
+test "every sign object is made before use on all levels, and broken signs are reported" {
+    for level in [0u32, 1, 2] {
+        let p = Painter.new(level)
+        p.prepare([])
+        let made = Set.new<u32>()
+        let q = a_picture()
+        q.sign(kit.Sign { at: kit.vec3(0.0, 1.0, 0.0), text: "OK" })
+        for (w, h) in [(640u32, 360u32), (300, 900)] {
+            p.paint(q, w, h)
+            for c in read(p.out.bytes()) {
+                if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+                if c.code == OP_FREE { assert made.remove(c.words[0]) }
+                if one_of(c.code, [3u32, 13, 16]) { assert made.contains(c.words[0]) }
+                if one_of(c.code, [14u32, 15]) { assert made.contains(c.words[1]) }
+            }
+            p.out.clear()
+        }
+        assert p.wrong.is_empty()
+    }
+    let bad = ready([])
+    let q = a_picture()
+    q.sign(kit.Sign { at: kit.vec3(std.f32.NAN, 0.0, 0.0), text: "BAD" })
+    let _ = painted(mut bad, q, 640, 360)
+    assert bad.wrong.contains("Sign number 0") && !bad.sign_room.has_room
+}
+
+test "sign shader samples the SDF atlas in uniform control flow with fwidth and haze" {
+    assert SIGN_WGSL.contains("textureSample(sign_atlas, sign_look, p.uv)")
+    assert SIGN_WGSL.contains("fwidth(d)")
+    assert SIGN_WGSL.contains("in_haze(light, p.place)") && SIGN_WGSL.contains("if (p.how.x >= 2.0) { light *= taken(p.place, p.even, p.at.xy); }")
+    // a lamp with a cone lights ink only inside it, as it does the wall
+    assert SIGN_WGSL.contains("in_cone(i, -way")
+}
+
+test "a sign stands in front of open water after the sea is drawn" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.sea = .Some(kit.Sea { level: -1.0 })
+    q.sign(kit.Sign { at: kit.vec3(0.0, 1.0, 0.0), text: "OK", back: .Some(kit.rgb(0x0B1520)) })
+    p.paint(q, 640, 360)
+    let (sign, sea, n) = (0u64, 0u64, 0u64)
+    for c in read(p.out.bytes()) {
+        n += 1
+        if c.code == 13 && c.words[0] == SIGN_PIPELINE { sign = n }
+        if c.code == 13 && c.words[0] == PIPELINES + SEA { sea = n }
+    }
+    assert sign > 0 && sea > 0 && sign > sea && p.wrong.is_empty()
+}
+
+test "signs beyond the quad limit stop the game, and degree works while unsupported letters become ?" {
+    // exactly 16,000 quads (1600 * 10): fine
+    let ok = Painter.new(1)
+    ok.prepare([])
+    let q_ok = a_picture()
+    for _ in 0..1600u32 { q_ok.sign(kit.Sign { at: kit.Vec3 {}, text: "0123456789" }) }
+    let _ = painted(mut ok, q_ok, 640, 360)
+    assert ok.wrong.is_empty()
+
+    // over 16,000 quads: stops the game via p.wrong
+    let over = Painter.new(1)
+    over.prepare([])
+    let q_over = a_picture()
+    for _ in 0..1700u32 { q_over.sign(kit.Sign { at: kit.Vec3 {}, text: "0123456789" }) }
+    let _ = painted(mut over, q_over, 640, 360)
+    assert over.wrong.contains("16000") && over.wrong.contains("stops")
+
+    // degree glyph ° renders cleanly without error
+    let deg = Painter.new(1)
+    deg.prepare([])
+    let q_deg = a_picture()
+    q_deg.sign(kit.Sign { at: kit.Vec3 {}, text: "21°C" })
+    let cmds = painted(mut deg, q_deg, 640, 360)
+    assert deg.wrong.is_empty() && of(cmds, OP_DRAW_SIGN).any { w => w[0] == 6 && w[1] == 4 }
+
+    // unsupported non-ASCII character renders as '?' and does NOT stop the game
+    let other = Painter.new(1)
+    other.prepare([])
+    let q_other = a_picture()
+    q_other.sign(kit.Sign { at: kit.Vec3 {}, text: "café" })
+    let _ = painted(mut other, q_other, 640, 360)
+    assert other.wrong.is_empty()
+    let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    assert sign_quads(mut a, kit.Sign { at: kit.Vec3 {}, text: "café" }, kit.Vec3 {}, 10) == 4
+    assert sign_quads(mut b, kit.Sign { at: kit.Vec3 {}, text: "caf?" }, kit.Vec3 {}, 10) == 4
+    assert a.view_of() == b.view_of()
+}
+
+test "ink takes the light of the place and no glow, and a screen has its own" {
+    let floats: fn(bool, f32) -> Vec<f32> = { lit, glow =>
+        let b = std.bytes.Bytes.new()
+        let _ = sign_quads(mut b, kit.Sign { at: kit.Vec3 {}, color: kit.rgb(0xFFFFFF), back: .Some(kit.rgb(0x101010)), text: "I", lit, glow }, kit.Vec3 {}, 9)
+        [float(b.view_of(), i) for i in 0..40u64]
+    }
+    let (ink, screen) = (floats(true, 5.0), floats(false, 5.0))
+    assert (ink[3], ink[23], screen[3], screen[23]) == (2.0, 3.0, 0.0, 1.0)
+    assert (ink[36] - 1.0).abs() < 0.001 && (screen[36] - 5.0).abs() < 0.001
+}
+test "signs come after the water, in a pass that only reads the depth, and are made at the opening" {
+    for sea in [false, true] {
+        let p = Painter.new(1)
+        p.prepare([])
+        let q = a_picture()
+        if sea { q.sea = .Some(kit.Sea { level: -1.0 }) }
+        q.sign(kit.Sign { at: kit.vec3(0.0, 1.0, 0.0), text: "OK", lit: true })
+        p.out.clear()
+        p.expects(q)
+        assert of(read(p.out.bytes()), OP_PIPELINE).any { w => w[0] == SIGN_PIPELINE }
+        let (n, sign, water) = (0u64, 0u64, 0u64)
+        for c in painted(mut p, q, 640, 360) {
+            n += 1
+            assert c.code != OP_PIPELINE || c.words[0] != SIGN_PIPELINE
+            if c.code == 13 && c.words[0] == SIGN_PIPELINE { sign = n }
+            if c.code == 13 && c.words[0] == PIPELINES + SEA { water = n }
+        }
+        assert water < sign && (water > 0) == sea && p.wrong.is_empty()
+    }
+}
+test "of two signs one behind the other the nearer is drawn last, whichever came first" {
+    for near_first in [true, false] {
+        let p = ready([])
+        let q = a_picture()
+        q.camera = kit.camera(kit.vec3(0.0, 1.0, 5.0), kit.vec3(0.0, 1.0, 0.0), 50.0)
+        for z in if near_first { [2.0f32, -2.0] } else { [-2.0f32, 2.0] } { q.sign(kit.Sign { at: kit.vec3(0.0, 1.0, z), wide: 0.4 - z * 0.05, back: .Some(kit.rgb(0x101010)), text: "" }) }
+        let w = [std.f32.from_bits(v) for v in of_id(painted(mut p, q, 640, 360), SIGNS)]
+        // how wide each panel is, after three words of where they go
+        assert (w[3 + 4] - 0.5).abs() < 0.001 && (w[3 + 24] - 0.3).abs() < 0.001 && p.wrong.is_empty()
+    }
+}
+test "ink far behind all things has its sun map drawn, and the shadow of somebody unseen falls on it" {
+    let maps: Vec<u64> = []
+    for (lit, at) in [(false, -40.0f32), (true, -40.0), (true, 60.0)] {
+        let p = Painter.new(2)
+        p.prepare([])
+        let last = 0u64
+        for t in 0..4u64 {
+            let q = kit.Picture.new()
+            q.time = t.to_f32() / 60.0
+            q.camera = kit.camera(kit.vec3(0.0, 1.0, 3.0), kit.vec3(0.0, 0.5, 0.0), 50.0)
+            q.box(kit.vec3(0.0, 0.5, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF))
+            q.sign(kit.Sign { at: kit.vec3(0.0, 1.0, at), text: "FAR", lit })
+            last = [w[0] for w in of(painted(mut p, q, 640, 360), OP_PASS) if w[w.len() - 4] >= SUN && w[w.len() - 4] < LENS].len()
+        }
+        maps.push(last)
+    }
+    // one that shines asks for none, and neither does ink that is behind the camera
+    assert maps[1] > maps[0] && maps[2] == maps[0]
+    assert SIGN_WGSL.contains("unseen_shadow(place, n, turn, 6)")
+}
+test "writing goes into the depth after its light and before the glass, so that what is behind it stays there" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.sign(kit.Sign { at: kit.vec3(0.0, 1.0, 0.0), text: "OK", back: .Some(kit.rgb(0x0B1520)) })
+    let used = [w[0] for w in of(painted(mut p, q, 640, 360), 13)]
+    let (light, deep) = (used.find_index({ w => w == SIGN_PIPELINE }), used.find_index({ w => w == SIGNED_PIPELINE }))
+    assert light.is_some() && deep == .Some((light ?? 0) + 1) && p.wrong.is_empty()
+    // a panel that is hardly there hides nothing
+    assert SIGNED_WGSL.contains("* p.how.y < 0.5) { discard; }")
+}
