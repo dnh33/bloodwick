@@ -2101,8 +2101,14 @@ priv fn weight_of(away: kit.Vec3, light: kit.Vec3, reach: f32, ahead: kit.Vec3) 
 }
 /// The strongest first, and of equal ones the first.
 priv fn by_weight(a: (f32, u64), b: (f32, u64)) -> std.Ordering { if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
-/// How much of a light's weight one with `casts` needs to take its place.
-priv const ENOUGH: f32 = 0.01
+/// Whether what a lamp lights can be in the picture and isn't tiny in it: a tenth of the way there, or more. On the widest of screens.
+priv fn lights_the_view(c: kit.Camera, l: Light) -> bool {
+    let to = l.at.minus(c.at)
+    let ahead = to.dot(c.ahead)
+    let half = (if c.lens.is_finite() { c.lens * 0.5 } else { 0.5 }).clamp(0.02, 1.4)
+    let wide = std.f32.sin(half) / std.f32.cos(half) * 2.4
+    l.reach >= to.length() * 0.1 && ahead >= -l.reach && to.minus(c.ahead.times(ahead)).length() - ahead * wide <= l.reach * std.f32.sqrt(1.0 + wide * wide)
+}
 /// `more`: the lights of others.
 fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut flames: Vec<f32>, mut casts: Vec<f32>) -> Vec<f32> {
     let all: Vec<Light> = []
@@ -2115,8 +2121,7 @@ fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut 
         weighed.push((weight_of(l.at.minus(p.camera.at), l.light, l.reach, p.camera.ahead), i))
     }
     weighed.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => by_weight(a, b) }
-    // One with `casts` is meant to be seen: it takes the place of the weakest that throws none, unless it counts for next to nothing beside that
-    // one, or all of its light lies behind the camera. At most half of the places go to them so: a flame in the player's hand stays.
+    // One with `casts` is meant to be seen: it takes the place of the weakest that throws none, as long as what it lights can be seen. At most half of the places go to them so: a flame in the player's hand stays.
     let inside = std.num.min(weighed.len(), most)
     let throwing: u64 = 0
     for k in 0..inside { if all[weighed[k].1].casts > 0.0 { throwing += 1 } }
@@ -2124,9 +2129,9 @@ fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut 
     for i in inside..weighed.len() {
         if throwing >= most / 2 { break }
         let l = all[weighed[i].1]
-        if l.casts == 0.0 || l.at.minus(p.camera.at).dot(p.camera.ahead) < -l.reach { continue }
+        if l.casts == 0.0 || !lights_the_view(p.camera, l) { continue }
         while last > 0 && all[weighed[last - 1].1].casts > 0.0 { last -= 1 }
-        if last == 0 || weighed[i].0 < weighed[last - 1].0 * ENOUGH { break }
+        if last == 0 { break }
         last -= 1
         weighed[last] = weighed[i]
         throwing += 1

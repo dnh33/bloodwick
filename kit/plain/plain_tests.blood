@@ -1221,7 +1221,7 @@ test "what glows doesn't take the place of a lamp with shadows, unless that one 
     q.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -1.0), 50.0)
     for i in 0..8u64 { q.add(kit.Thing { shape: .Ball, at: kit.vec3(i.to_f32() - 4.0, 0.0, -4.0), size: kit.vec3(1.0, 1.0, 1.0), color: kit.rgb(0xFFFFFF), glow: 9.0 }) }
     for (z, casts, there) in [(-9.0f32, true, true), (-9.0, false, false), (9.0, true, false)] {
-        q.lamps = [kit.Lamp { at: kit.vec3(0.0, 0.0, z), color: kit.rgb(0xFF0000), reach: 4.0, casts }]
+        q.lamps = [kit.Lamp { at: kit.vec3(0.0, 0.0, z), color: kit.rgb(0xFF0000), reach: 4.0, bright: 0.2, casts }]
         let l = nearest_lamps(q, [], 4)
         assert (z, casts, l.len(), [k for k in 0..4u64 if l[k * 8 + 2] == z].len() == 1) == (z, casts, 32, there)
     }
@@ -1240,7 +1240,8 @@ test "lamps with shadows leave half of the places to all others, so a hall of th
 test "far lamps with shadows leave the near lights their places, and with a film there are fewer places" {
     let q = kit.Picture.new()
     q.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -1.0), 50.0)
-    for z in [-150.0f32, -160.0] { q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 2.0, z), color: kit.rgb(0xFFFFFF), reach: 8.0, casts: true }) }
+    // far ahead, and near but off to the side
+    for (x, z) in [(0.0f32, -150.0f32), (0.0, -160.0), (60.0, -10.0)] { q.lamps.push(kit.Lamp { at: kit.vec3(x, 2.0, z), color: kit.rgb(0xFFFFFF), reach: 8.0, casts: true }) }
     for x in [-1.0f32, 0.0, 1.0] { q.lamp(kit.vec3(x, 1.0, -2.0), kit.rgb(0xFFFFFF), 6.0, 0.5) }
     let l = nearest_lamps(q, [], 4)
     assert [k for k in 0..4u64 if l[k * 8 + 2] == -2.0].len() == 3
