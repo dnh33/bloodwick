@@ -1424,6 +1424,15 @@ test "a wet floor tells only the camera how wet it is, and broken numbers are dr
     }
     assert p.wrong.is_empty()
 }
+test "where water stands is the stone's own, and water calms the relief under it" {
+    let text = thing_text()
+    let from = text.split("let deep = 0.62")
+    assert from.len() == 2
+    let line = from[1].split(";")[0]
+    // the picture's own dark corners walk along with whoever walks there
+    assert !line.contains("occlusion") && !line.contains("seen") && line.contains("more.r * made.open")
+    assert text.contains("0.5 * uneven * relief * relief")
+}
 fn coats(all: [Command]) -> u64 { [w[0] for w in of(all, 13) if w[0] == PIPELINES + COAT_LIGHT].len() }
 test "the clear layer has a shader of its own, which only what has such a layer uses" {
     assert thing_text().contains("const COATED = false;") && coated_text().contains("const COATED = true;")
