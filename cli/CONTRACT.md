@@ -98,7 +98,7 @@ It has all six for two players or none of them.
 
 ### Two players
 
-Both machines play the same game, step by step, and send each other only what is pressed (`cli/web/pair.js`). What the other one presses is guessed until it comes; when the guess was wrong, the game goes back to a step that was put by and plays on from there with the real one. So a step must depend on nothing but the game and the two players' presses, and `orc_step` must not ask who looks: only pictures, numbers and sounds may. `point` and `wheel` are not sent.
+Both machines play the same game, step by step, and send each other only what is pressed (`pair.js` beside the page). What the other one presses is guessed until it comes; when the guess was wrong, the game goes back to a step that was put by and plays on from there with the real one. So a step must depend on nothing but the game and the two players' presses, and `orc_step` must not ask who looks: only pictures, numbers and sounds may. `point` and `wheel` are not sent.
 
 The game's own page brings the connection. The engine tells it through `live({ two, .. })`: `two.can`, `two.build` (a text that says which game it is: both need the same), `two.begin({ seed, seat, send, say })`, which gives `{ receive }` for every message of the friend, `two.left()` when the friend is gone, and `two.end()` for a game for one again.
 

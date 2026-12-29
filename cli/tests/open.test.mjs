@@ -237,7 +237,7 @@ test('a page of the game\'s own shows the words, holds actions, pauses, and can\
     await page.goto(o.url);
     assert.ok(await until(() => page.evaluate(() => window.mine?.now?.texts.length > 0)), 'it is told the words');
     assert.equal(await page.evaluate(() => document.querySelector('#words').childElementCount), 0, 'the usual page writes none');
-    assert.deepEqual(await page.evaluate(() => [window.mine.phone, window.mine.has]), [false, ['sound', 'resume', 'locked']]);
+    assert.deepEqual(await page.evaluate(() => [window.mine.phone, window.mine.has]), [false, ['sound', 'two', 'resume', 'locked']]);
     await page.evaluate(() => { window.mine.holds = ['right']; });
     assert.ok(await until(() => page.evaluate(() => Number(window.mine.now.numbers.x) > 0)), 'an action that it holds');
     const steps = () => page.evaluate(() => Number(window.mine.now.numbers.steps)), rest = (ms) => new Promise((done) => { setTimeout(done, ms); });
