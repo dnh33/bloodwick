@@ -28,6 +28,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 - Many lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Up to two on low, eight on medium and twelve on high, as far as the picture's places for lamps go. Without it a lamp lights as before, and costs what it did.
 - A figure on a polished floor no longer stops the game ("it stands inside a pass").
+- What goes with a figure's joint: `p.sprite_on` for sparks and smoke at a hand, `p.line_on` and `p.tether` for a line of light from one joint to a place or to another joint, `p.lamp_held` for a lamp that turns with the hand. `p.lamp_on` stays upright as before.
 - Writing in the world: `p.sign(kit.Sign { .. })` for gauges, names over doors and words on a wall. With `lit: true` it is ink that takes the light of the place, shadows of lamps included; without it, it shines like a screen.
 - Light in the air (`p.air`) can show further off than 9 m: `reach: 32.0` for the shafts of a long nave. Nothing changes without it.
 - Puddles and damp stone: `wet: 0.4` on a `kit.Polish` lays water on the floor that mirrors, also on rough stone that mirrors nothing by itself. Without it a polished floor looks as before.
