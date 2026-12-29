@@ -1,0 +1,6 @@
+/// How a room answers a sound, worked out from the room itself: its size, and what its walls swallow. Pure numbers: no files, no
+/// clock, nothing of the browser. The page only folds a sound with what comes out of it.
+Package {
+    name: "echo"
+    caps: []
+}

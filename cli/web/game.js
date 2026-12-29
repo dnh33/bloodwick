@@ -109,7 +109,7 @@ export function readNumbers(text) {
 }
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
-/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long }], `file` only for one that comes from a file, `from` and `long`,
+/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, echo, near }], `file` only for one that comes from a file, `from` and `long`,
  *  in seconds, only for a loop that is a part of one. Empty for a game without any. `odd` beside them: what its
  *  `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
 export function readSounds(instance) {
@@ -119,13 +119,14 @@ export function readSounds(instance) {
   if (!Array.isArray(list) || !list.every((s) => typeof s?.name === 'string')) throw new GameError('orc_sounds does not have the form of the contract', 'It is a list, and each sound in it has a name and says whether it loops. See "Sound" in CONTRACT.md.');
   const odd = list.filter((s) => s.wrong), seen = new Set();
   list = list.filter((s) => !s.wrong);
-  for (const { name, loops, file, from, long } of list) {
+  for (const { name, loops, file, from, long, echo } of list) {
     if (/\.(wav|mp3)$/i.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'The name comes first and then the file: .sound_file("gate", "gate.wav").');
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'A name begins with a small letter and has only small letters, digits, _ and -.');
     if (seen.has(name)) throw new GameError(`two sounds are called ${name}`, 'Give the game\'s own, in `.sound(..)`, `.sound_file(..)`, `.loop_file(..)` or `.loop_part(..)`, another name. If you want one of the kit\'s own to be different (pass, hit, win, ...), use `.retune(.Hit, kit.Tone { like: .Hit, .. })`.');
     if (typeof loops !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} loops`, 'Give it `loops`: true or false.');
     if (file !== undefined && (typeof file !== 'string' || !inside(file) || !/\.(wav|mp3)$/i.test(file))) throw new GameError(`the sound ${name} comes from the file ${JSON.stringify(file)}`, 'It has to be a .wav or an .mp3, which every browser reads, named from the folder assets/, with / between folders and without `..`.');
-    if ((from !== undefined || long !== undefined) && !(file && loops && Number.isFinite(from) && from >= 0 && Number.isFinite(long) && long >= 0.2)) throw new GameError(`the part of ${name} that goes round begins at ${from} s and is ${long} s long`, 'Both are seconds in a file: .loop_part("music", "music.mp3", 0.12, 55.38) goes round from 0.12 to 55.5. It is for long loops, 0.2 s at least: a shorter one is a .wav with .loop_file.');
+    if ((from !== undefined || long !== undefined) && !(file && Number.isFinite(from) && from >= 0 && Number.isFinite(long) && long >= (loops ? 0.2 : 0.01))) throw new GameError(`the part of ${name} that ${loops ? 'goes round' : 'is played'} begins at ${from} s and is ${long} s long`, 'Both are seconds in a file: .loop_part("music", "music.mp3", 0.12, 55.38) goes round from 0.12 to 55.5. It is for long loops, 0.2 s at least: a shorter one is a .wav with .loop_file.');
+    if (echo && (loops || file !== undefined)) throw new GameError(`the echo ${name} ${loops ? 'loops' : 'comes from a file'}`, 'An echo is worked out by the game itself, and is no loop: .echo("hall", kit.Hall { .. }).');
     seen.add(name);
   }
   return Object.assign(list, { odd });
@@ -204,7 +205,8 @@ export class Game {
     for (const line of this.heard.split('\n')) {
       if (!line) continue;
       const w = line.split(' '), [what, name] = w, sound = this.sounds.find((s) => s.name === name);
-      const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold'].includes(what) || ![4, 8].includes(w.length) ? 'form' : !sound ? 'unknown'
+      if (what === 'room' && w.length === 4 && sound?.echo && w.slice(2).every((x) => /^\d+(\.\d+)?$/.test(x))) continue;
+      const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold'].includes(what) || ![4, 8, 9].includes(w.length) ? 'form' : !sound ? 'unknown' : sound.echo ? 'echo'
         : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
       if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else holding.set(name, (holding.get(name) ?? 0) + 1);
     }

@@ -90,7 +90,7 @@ A game has all three for sound or none of them. One without is silent.
 
 ### Sound
 
-`orc_sounds` gives JSON, in the order of `orc_sound`: `[{"name": "pass", "loops": false, "vary": 0}]`. A name begins with a small letter and has only small letters, digits, `_` and `-`; each comes once. `vary` is how far the pitch may differ from one time to the next, 0.03 for three hundredths. One that comes from a file has `"file": "rain.wav"`, too: a .wav or .mp3 below `assets/`, named as `orc_want` names files. The host fetches it once the game stands and reads it itself, and `orc_sound` gives nothing for it. A loop from a file may have `"from": 0.12, "long": 55.38`: only that part goes round, both in seconds, `long` 0.2 at least, and the file has a tenth of a second more of the same before and behind it. `orc publish` wants a line in the game's CREDITS.md for each sound, model, picture and font in `assets/`. The samples are 32-bit numbers from -1 to 1, 48,000 a second, one channel. A loop has to go on at its beginning without a seam. After the sounds there may be some `{"name": "hit", "wrong": "loop"}`: what the game's `about` asks of a sound and can't be, `loop` (one that goes on made into one that sounds once, or the other way), `own` (one of the game's own retuned) or `like` (built on one of the game's own). The page passes them over, `orc sound` and `orc check` tell them.
+`orc_sounds` gives JSON, in the order of `orc_sound`: `[{"name": "pass", "loops": false, "vary": 0}]`. A name begins with a small letter and has only small letters, digits, `_` and `-`; each comes once. `vary` is how far the pitch may differ from one time to the next, 0.03 for three hundredths. One that comes from a file has `"file": "rain.wav"`, too: a .wav or .mp3 below `assets/`, named as `orc_want` names files. The host fetches it once the game stands and reads it itself, and `orc_sound` gives nothing for it. A loop from a file may have `"from": 0.12, "long": 55.38`: only that part goes round, both in seconds, `long` 0.2 at least, and the file has a tenth of a second more of the same before and behind it. One that sounds once may have the two as well, `long` 0.01 at least: it is cut out of a file that holds many, which is fetched and unpacked once. `"near": true` is heard past the room, as one's own breath is. `"echo": true` is no sound but how a room answers a clap at a metre's distance: its samples are left and right by turns, and it is named in a `room` line only. `orc publish` wants a line in the game's CREDITS.md for each sound, model, picture and font in `assets/`. The samples are 32-bit numbers from -1 to 1, 48,000 a second, one channel. A loop has to go on at its beginning without a seam. After the sounds there may be some `{"name": "hit", "wrong": "loop"}`: what the game's `about` asks of a sound and can't be, `loop` (one that goes on made into one that sounds once, or the other way), `own` (one of the game's own retuned) or `like` (built on one of the game's own). The page passes them over, `orc sound` and `orc check` tell them.
 
 `orc_heard` gives one thing a line. The host reads it after every step:
 
@@ -98,8 +98,12 @@ A game has all three for sound or none of them. One without is silent.
 play NAME LOUD PITCH            once
 play NAME LOUD PITCH X Y Z REACH    at a place in the world, and how far it is heard, in metres, 1 or more
 hold NAME LOUD PITCH            a loop; it fades out after a step that doesn't hold it. A place may follow, too
+play NAME LOUD PITCH X Y Z REACH BEHIND    BEHIND is how much stands between it and the ears, 0 to 1. Also with hold
+room NAME WET OPEN              the room one is in: an echo, how much of it is heard, 0 to 4, and the highest tone that gets to
+                                the ears at all, in Hz. Once a step at most; without it there is no echo
 wrong NAME WHY                  number: one of its numbers is infinite or none; play: a loop was played; hold: one that
-                                sounds once was held; none: there is no such sound; many: it was one more than a step may ask for
+                                sounds once was held; none: there is no such sound; many: it was one more than a step may ask for;
+                                echo: an echo was played or held; room: what was named as a room is none
 ```
 
 - `LOUD` is 0 to 1, `PITCH` 0.1 to 4, 1 as made.

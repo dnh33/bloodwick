@@ -1,0 +1,53 @@
+namespace echo
+
+priv fn strong(x: Vec<f32>, from: u64, to: u64, ear: u64) -> f32 {
+    let sum = 0.0f32
+    for i in from..to { sum += x[i * 2 + ear] * x[i * 2 + ear] }
+    sum
+}
+priv fn hall() -> Room { Room { size: three(18.0, 6.0, 14.0), swallow: three(0.10, 0.08, 0.14) } }
+
+test "a bare room lasts longer than a soft one, and a large one longer than a small one" {
+    let bare = Room { size: three(4.0, 3.0, 6.0), swallow: three(0.03, 0.03, 0.03) }.lasts().b
+    let soft = Room { size: three(4.0, 3.0, 6.0), swallow: three(0.3, 0.3, 0.3) }.lasts().b
+    let large = Room { size: three(12.0, 9.0, 18.0), swallow: three(0.3, 0.3, 0.3) }.lasts().b
+    assert bare > soft * 5.0
+    assert large > soft * 2.0
+}
+test "a room of known size and walls lasts as Eyring says" {
+    // 1512 cubic metres, 888 square metres, 0.08: 0.161 * 1512 / (888 * 0.08338 + 4.8) = 3.09 s
+    let middle = hall().lasts().b
+    assert (middle - 3.09).abs() < 0.05
+}
+test "nothing is heard before the nearest wall can answer" {
+    let x = hall().answer()
+    // the floor is 3 m below the ears and the sound 1.55 m: 4.45 m of way are 622 samples
+    assert strong(x, 0, 400, 0) < 0.0001
+    assert strong(x, 400, 1500, 0) > 0.0001
+}
+test "it dies as fast as it says" {
+    let x = hall().answer()
+    let (early, late) = (strong(x, 14400, 19200, 0), strong(x, 62400, 67200, 0))
+    // one second later in the middle of the tones: 60 dB in 3.09 s are 19.4 dB a second, the high ones faster, the low ones slower
+    let down = 4.3429448 * (early / late).ln()
+    assert down > 14.0
+    assert down < 27.0
+}
+test "both ears get as much, and not the same" {
+    let x = hall().answer()
+    let n = x.len() / 2
+    let (l, r, both) = (strong(x, 4800, n, 0), strong(x, 4800, n, 1), 0.0f32)
+    for i in 4800..n { both += x[i * 2] * x[i * 2 + 1] }
+    assert (l / r).ln().abs() < 0.35
+    assert (both / (l * r).sqrt()).abs() < 0.7
+}
+test "it is the same each time, whole, and never a number that isn't one" {
+    let (a, b) = (hall().answer(), hall().answer())
+    assert a.len() == hall().samples() * 2
+    assert a == b
+    for v in a { assert v.is_finite() && v.abs() < 1.0 }
+}
+test "a room that swallows all of it has no rest" {
+    let x = Room { size: three(4.0, 3.0, 5.0), swallow: three(1.0, 1.0, 1.0) }.answer()
+    assert strong(x, 0, x.len() / 2, 0) < 0.02
+}

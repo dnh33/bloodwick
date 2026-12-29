@@ -120,7 +120,9 @@ function sounds({ game, module }) {
   // Files come once the game stands, so that it doesn't wait for them, and are there when the first sound is asked for. The waiting page hears nothing
   // of them.
   const fetched = (f) => bytes.get(f) ?? bytes.set(f, get(address(f)).then((a) => (a.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
-  const read = async ({ file: f, loops }) => {
+  // Many cuts of one file are one buffer: it is unpacked once.
+  const whole = new Map(), read = (s) => { if (!s.long) return unpacked(s); if (whole.has(s.file)) unread.splice(unread.indexOf(s.file), 1); else whole.set(s.file, unpacked({ file: s.file, loops: true })); return whole.get(s.file); };
+  const unpacked = async ({ file: f, loops }) => {
     const b = await fetched(f);
     // as it came it isn't needed any more once every sound of that file has it
     unread.splice(unread.indexOf(f), 1);
@@ -134,7 +136,7 @@ function sounds({ game, module }) {
     order.push(i);
     if (order.length < game.sounds.length - files.length) return;      // all of them are asked for at once, in the order in which they are wanted
     const w = maker = worker('sound-worker');
-    w.onmessage = ({ data }) => { if (data.done) w.terminate(); else made.get(data.i)(data.samples && { samples: data.samples }); };
+    w.onmessage = ({ data }) => { if (data.done) w.terminate(); else made.get(data.i)(data.samples && { samples: data.samples, channels: game.sounds[data.i].echo ? 2 : 1 }); };
     w.onerror = (e) => { e.preventDefault(); w.terminate(); };
     w.postMessage({ module, order });
   }));

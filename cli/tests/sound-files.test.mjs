@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { isWavOrMp3, judged, measure, measureAll, partOf, wav } from '../lib/sound.mjs';
+import { cutOf, isWavOrMp3, judged, measure, measureAll, partOf, wav } from '../lib/sound.mjs';
 import { nameless } from '../lib/credits.mjs';
 import { readSounds } from '../web/game.js';
 import { RATE, Sounds, softened } from '../web/sound.js';
@@ -109,7 +109,15 @@ test('what is inside a file is told by its first bytes', () => {
 test('a part of a file goes round, and its two numbers have to be some', () => {
   const of = (more) => readSounds({ has: () => true, text: () => JSON.stringify([{ name: 'music', loops: true, file: 'music.mp3', ...more }]) });
   assert.deepEqual([of({ from: 0.12, long: 2 })[0].from, of({ from: 0, long: 2 })[0].long, of({})[0].long], [0.12, 2, undefined]);
-  for (const more of [{ from: 0.12 }, { long: 2 }, { from: -1, long: 2 }, { from: 0, long: 0 }, { from: 0.02, long: 0.08 }, { from: 0.12, long: 0.19 }, { from: null, long: 2 }, { from: 0, long: 2, loops: false }, { from: 0, long: 2, file: undefined }]) assert.throws(() => of(more), /goes round/, JSON.stringify(more));
+  for (const more of [{ from: 0.12 }, { long: 2 }, { from: -1, long: 2 }, { from: 0, long: 0 }, { from: 0.02, long: 0.08 }, { from: 0.12, long: 0.19 }, { from: null, long: 2 }, { from: 0, long: 2, file: undefined }]) assert.throws(() => of(more), /goes round/, JSON.stringify(more));
+});
+test('one of many in a file is cut out, played once and measured alone', async () => {
+  const of = (more) => readSounds({ has: () => true, text: () => JSON.stringify([{ name: 'step1', loops: false, file: 'steps.wav', ...more }]) });
+  assert.equal(of({ from: 0.5, long: 0.05 })[0].long, 0.05);
+  for (const more of [{ from: 0.5 }, { from: 0.5, long: 0.001 }, { from: -1, long: 1 }]) assert.throws(() => of(more), /is played/);
+  const x = Float32Array.from({ length: RATE }, (_, i) => i / RATE);
+  assert.deepEqual([cutOf([x], { from: 0.5, long: 0.25 }).channels[0].length, cutOf([x], { from: 0.5, long: 0.25 }).channels[0][0]], [12000, 0.5]);
+  assert.match(cutOf([x], { from: 0.9, long: 0.25 }).wrong.what, /file ends at 1 s/);
 });
 test('the page lets exactly that part go round, and other loops whole', async () => {
   for (const [duration, want] of [[2.24, [true, 0.12, 2.12, [0, 0.12]]], [2.1, [true, undefined, undefined, [0, 0]]]]) {

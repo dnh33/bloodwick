@@ -13,7 +13,10 @@ pub fn sounds<G: kit.Game>(mut out: [u8]) -> u32 {
         // what is a tune stays in tune; feet and blows are a little different each time. A file is heard as it was made
         w.key("vary") ; w.f64(match made { .Tone(t) => if t.like.is_tune() { 0.0 } else { 0.03 }, _ => 0.0 })
         if made is .File(file, _) { w.key("file") ; w.str(file) }
+        if made is .Echo(_) { w.key("echo") ; w.bool(true) }
+        if G.about().is_close(name) { w.key("near") ; w.bool(true) }
         if made is .Part(file, from, long) { w.key("file") ; w.str(file) ; w.key("from") ; w.f64(from.to_f64()) ; w.key("long") ; w.f64(long.to_f64()) }
+        if made is .Cut(file, from, long) { w.key("file") ; w.str(file) ; w.key("from") ; w.f64(from.to_f64()) ; w.key("long") ; w.f64(long.to_f64()) }
         w.end_object()
     }
     // what `about` asks of a sound and can't be: the page passes it over, the tools tell it
@@ -21,12 +24,15 @@ pub fn sounds<G: kit.Game>(mut out: [u8]) -> u32 {
     w.end_array()
     give(mut out, std.bytes.of_str(w.finish()))
 }
-/// The samples of the `i`-th, 48,000 a second, one channel. Nothing after the last, and for a file. Needs no game that runs, so a worker of
+/// The samples of the `i`-th, 48,000 a second, one channel; of a room left and right by turns. Nothing after the last, and for a file. Needs no game that runs, so a worker of
 /// its own can do it.
 pub fn sound<G: kit.Game>(i: u32, mut out: [f32]) -> u32 {
     let all = G.about().all_sounds()
     if i.to_u64() >= all.len() { return 0 }
-    match all[i.to_u64()].1 { .Tone(t) => give_floats(mut out, make(t)), _ => 0 }
+    match all[i.to_u64()].1 { .Tone(t) => give_floats(mut out, make(t))
+        .Echo(h) => give_floats(mut out, echo.Room { size: echo.three(h.wide, h.high, h.deep), swallow: echo.three(h.low, h.middle, h.bright) }.answer())
+        _ => 0
+    }
 }
 /// What the last step asked for, a line each. Reading it changes nothing.
 pub fn heard<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {

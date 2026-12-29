@@ -102,6 +102,14 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `p.polish` | A polished floor mirrors what stands on it, softer the rougher it is |
 | `kit.liquid` | A basin or a dark wall that ripples, and gives way under a hand |
 
+**Sound**
+
+| | |
+|---|---|
+| `.echo` | A room answers: its echo is worked out from its size and walls, and changes as you walk into the next one |
+| `behind`, `open` | A sound behind a wall gets dull, and under water everything does |
+| `.cut` | Many short sounds in one file, such as the steps of one real walk |
+
 **Teaching the player**
 
 | | |
