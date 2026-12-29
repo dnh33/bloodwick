@@ -98,6 +98,8 @@ async function open() {
   }
   const host = new Host(device, canvas, note);
   game.flush = (stream) => host.run(stream);
+  // The card begins with the drawing programs while the files are still on their way.
+  if (!tool) { host.sideBySide(true); game.sendAhead(); }
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
   return { game, host, module, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
 }
@@ -488,15 +490,22 @@ function live({ game, host, module, build, letters, words }, cover) {
     // Whoever has waited in vain once doesn't wait a second time.
     for (let i = 0; running && i < 8; i++) {
       values.apply();
+      game.sendAhead();
+      await host.ready();
+      if (!running) return;
+      // What the picture itself still asks for it also draws with at once, so that is made in the usual way, and once.
+      host.sideBySide(false);
       paint(0);
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
       if (!running) return;
       const more = background(), why = game.problem();
       if (why) throw Error(why);
       if (!all || !more) break;
+      host.sideBySide(true);
       all = await settled();
     }
     if (!running) return;
+    host.sideBySide(false);
     cover.end();
     // The pictures are read. A fresh one stands by for any that are wanted later, and the memory of the others is free again.
     if (phone && workers.every((w) => !w.busy)) { for (const w of workers) w.terminate(); workers = workers.length ? hire(1) : []; }
