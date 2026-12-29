@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
 import { throwAway } from '../lib/cache.mjs';
+import { Player, readPlay } from '../web/play.js';
 import { Values, isSite, listen, readValues } from '../web/values.js';
 
 const bits = (x) => { const f = new Float32Array([x]); return new Uint32Array(f.buffer)[0].toString(16).toUpperCase().padStart(8, '0'); };
@@ -109,6 +110,20 @@ test('only the page around the frame is heard, and only from a site that the gam
   for (const nowhere of ['null', undefined, 'file://']) { const b = run(nowhere, []); for (const o of ['null', 'undefined', undefined, 'file://']) assert.equal(b.say(o), 0, `${nowhere} ${o}`); }
 });
 
+test('what a play sets after its last step is in that step\'s picture, and what waits for something is not cut short', () => {
+  const after = (text, steps, at = 99) => {
+    const game = { steps: 0, puts: [], held: () => 0, value: (name, word) => ({ name, number: Number(word) }), put(name, number) { this.puts.push([this.steps, number]); }, told() { return { score: this.steps >= at ? 1 : 0 }; }, step() { this.steps += 1; } };
+    const player = new Player(game, readPlay(text));
+    for (let i = 0; i < steps; i++) assert.ok(player.next(), `${text} ${i}`);
+    return { puts: [...game.puts], over: player.next() === null, all: game.puts.length, judged: player.judged.map((j) => j.ok) };
+  };
+  assert.deepEqual(after('wait 3\nset a 5\nexpect score = 0\nset a 6', 3), { puts: [[3, 5], [3, 6]], over: true, all: 2, judged: [true] });
+  assert.deepEqual(after('wait 3\nset a 5', 2).puts, [], 'not before');
+  assert.deepEqual(after('until score = 1 within 9\nset a 5', 4, 4), { puts: [[4, 5]], over: true, all: 1, judged: [true] });
+  assert.deepEqual(after('until score = 1 within 9\nset a 5', 9), { puts: [], over: true, all: 0, judged: [false] }, 'what comes after a wait in vain means nothing');
+  assert.deepEqual(after('tap jump\nset a 5\nwait 1', 2).puts, [], 'one that goes on sets it before its next step');
+});
+
 const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs');
 const PLAY = `# the page asks for another room
 expect room = 96
@@ -130,6 +145,8 @@ set guests 200
 set room_width 4
 wait 1
 expect all_seated = false
+set room_width 12
+expect room = 120
 `;
 test('made to measure: a play sets values, and a page of another site does it through a frame', async () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-values-')), from = path.join(at, 'from'), to = path.join(at, 'measure'), servers = [];
@@ -155,6 +172,7 @@ test('made to measure: a play sets values, and a page of another site does it th
     const played = JSON.parse(orc(to, 'play', 'sizes', 'wrong', 'none', '--json').stdout);
     assert.deepEqual(played.plays.map((p) => p.verdict), ['pass', 'fail', 'fail'], JSON.stringify(played.problems));
     assert.match(JSON.stringify(played.problems), /door_width goes from 0\.6 to 1\.8.*no value called window.*It has: room_width/);
+    assert.equal(played.plays[0].numbers.room, 120, 'what was set after the last step is told at the end');
     for (const f of ['wrong', 'none']) fs.rmSync(path.join(to, `plays/${f}.play`));
     const published = JSON.parse(orc(to, 'publish', '--json').stdout);
     assert.equal(published.verdict, 'pass', JSON.stringify(published.problems));
@@ -183,7 +201,8 @@ test('made to measure: a play sets values, and a page of another site does it th
     await view.waitForFunction(() => /guests goes from 0 to 200/.test(document.querySelector('#said').textContent), null, { timeout: 120000 });
     assert.equal((await now()).guests, 40);
     assert.equal(await inner.evaluate(() => document.querySelector('#stop').hidden), true);
-    assert.deepEqual(said, []);
+    // a question that comes before the frame has loaded is held back by the browser, which notes it
+    assert.deepEqual(said.filter((t) => !/target origin provided .* does not match the recipient/.test(t)), []);
 
     // the same page on a site that the game doesn't name, and in a sandbox, where the game has no site at all
     const other = await browser.newPage({ viewport: { width: 640, height: 300 } }), warned = [];

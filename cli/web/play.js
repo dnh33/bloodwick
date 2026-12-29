@@ -157,8 +157,14 @@ export class Player {
   }
   next() {
     const input = this.input();
-    if (input) this.game.step(input);
+    if (input) { this.game.step(input); this.ending(); }
     return input;
+  }
+  /** What a play sets after its last step belongs into that step's picture: who takes a strip or a film never asks for one more. */
+  ending() {
+    const o = this.play.orders[this.order], rest = this.play.orders.slice(this.order + 1);
+    if (!rest.some((r) => r.kind === 'set') || rest.some((r) => r.kind !== 'set' && r.kind !== 'expect')) return;
+    if (o.kind === 'until' ? this.judge(o, this.game.told()) : this.gone >= (o.kind === 'tap' ? 2 : o.steps)) this.input();
   }
 }
 

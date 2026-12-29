@@ -81,7 +81,12 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     }
     // Once more at the very end, where the last step's picture would show.
     // It may want a file that nothing asked for before.
-    if (!problems.length) { two.draw(640, 360, 1); same(one.numbersText()); await two.settle(load); }
+    if (!problems.length) {
+      two.draw(640, 360, 1);
+      text = one.numbersText();
+      if (same(text)) numbers = Object.fromEntries(readNumbers(text));      // the play may have set something after its last step
+      await two.settle(load);
+    }
     for (const [name, { step, why }] of one.unheard) problems.push({ where: why === 'form' ? 'orc_heard' : `the sound ${name}`, ...({
       __proto__: null,
       number: { what: `it was asked for in step ${step} with a loudness, pitch, place or reach that is infinite or no number`, fix: 'Something was divided by 0 there. The page leaves such a sound out.' },

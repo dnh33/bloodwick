@@ -33,7 +33,8 @@
       open.delete(data.id);
     });
     const ask = (what) => new Promise((done) => { open.set(++last, done); frame.contentWindow.postMessage({ orc: 1, id: last, ...what }, site); });
-    // it answers once its files are there, so ask until it does
+    // It answers once its files are there, so ask until it does. Before the frame has loaded, the browser may note that the site doesn't match:
+    // that is this question, held back because nobody it is meant for is there yet.
     let values = null;
     while (!values) values = await Promise.race([ask({ ask: 'values' }).then((a) => a.values), new Promise((done) => { setTimeout(done, 300); })]);
     open.clear();
