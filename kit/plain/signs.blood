@@ -9,6 +9,8 @@ priv const SIGN_GROUP: u32 = 652
 priv const SIGN_SHADER: u32 = 653
 priv const SIGN_PIPELINE: u32 = 654
 priv const SIGNS: u32 = 655
+priv const SIGNED_SHADER: u32 = 656
+priv const SIGNED_PIPELINE: u32 = 657
 
 priv const SIGN_BYTES: u32 = 80
 /// More than this many quads in one picture are left out, the last ones first.
@@ -31,7 +33,9 @@ fn Painter.make_sign_room(mut p: Painter) {
     p.out.write_texture(SIGN_ATLAS, 0, 0, ATLAS_W, ATLAS_H, ATLAS_W, atlas)
     p.out.group(SIGN_GROUP, SIGN_LAYOUT, [(.Texture, SIGN_ATLAS), (.Sampler, SMOOTH)])
     p.out.shader(SIGN_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$CUBE_WGSL$ROOM_WGSL$SIGN_WGSL")
+    p.out.shader(SIGNED_SHADER, "$FRAME_WGSL$SIGNED_WGSL")
     let quad = render.VertexSlot { stride: SIGN_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4), (4, 64, .F32x4)] }
+    p.out.pipeline(SIGNED_PIPELINE, render.Pipeline { shader: SIGNED_SHADER, layouts: [FRAME_LAYOUT, SIGN_LAYOUT], slots: [quad.clone()], depth: .Some(.Greater), cull: 1 })
     p.out.pipeline(SIGN_PIPELINE, render.Pipeline { shader: SIGN_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SIGN_LAYOUT, SEEN_LAYOUT], slots: [quad], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, cull: 1, blend: 1 })
 }
 
@@ -188,7 +192,7 @@ fn inks(picture: kit.Picture, eye: Look) -> Vec<(kit.Vec3, f32)> {
     out
 }
 
-/// In the pass of the light, after all that is solid and after the water, and before the glass that one may see them through.
+/// In the pass of the light, after all that is solid and after the water, and before the glass that one may see them through. It leaves a new pass of the light open.
 fn Painter.paint_signs(mut p: Painter, quads: u32, turn: u32) {
     p.out.use_pipeline(SIGN_PIPELINE)
     p.out.use_group(0, FRAME_GROUP)
@@ -197,4 +201,14 @@ fn Painter.paint_signs(mut p: Painter, quads: u32, turn: u32) {
     p.out.use_group(3, OPEN_GROUPS + turn)
     p.out.vertices(0, SIGNS, 0)
     p.out.draw(6, quads, 0, 0)
+    p.out.end_pass()
+    // into the depth only now: a panel and its letters lie in one plane and would hide each other here and there
+    p.out.pass(0, [], .Some(render.DepthTarget { texture: DEPTH }))
+    p.out.use_pipeline(SIGNED_PIPELINE)
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_group(1, SIGN_GROUP)
+    p.out.vertices(0, SIGNS, 0)
+    p.out.draw(6, quads, 0, 0)
+    p.out.end_pass()
+    p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
 }
