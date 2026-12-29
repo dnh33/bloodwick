@@ -1134,7 +1134,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.bends_were[m] = bends
         if count + unseen > 0 {
             let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, coated }
-            if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if coated { p.prepare_coat() } }
+            if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if coated && !p.thin[m] { p.prepare_coat() } }
         }
         first += count + unseen
     }
@@ -1311,7 +1311,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.vertices(1, THINGS, 0)
     }
     for d in draws { if !p.thin[d.mesh.to_u64()] && !d.coated { p.draw_seen(d, d.count, balls, eye, true) } }
-    if draws.find_index({ d => d.coated }) is .Some(_) {
+    if draws.find_index({ d => d.coated && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
         p.out.use_pipeline(PIPELINES + COAT_LIGHT)
         for d in draws { if !p.thin[d.mesh.to_u64()] && d.coated { p.draw_seen(d, d.count, balls, eye, true) } }
     }

@@ -183,7 +183,7 @@ pub fn auto<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
 /// pictures stay as they are.
 pub fn two<G: kit.Game + std.Storable>(h: u64, seed: u64, seat: u32) {
     let s = std.hot.box_take<Stage<G>>(h)
-    s.run = if seat < 2 { kit.run_for_two<G>(seed, seat) } else { kit.run<G>(seed, 2) }
+    s.run = if seat < 2 { kit.run_for_two<G>(seed, seat) } else { kit.run<G>(seed, s.level) }
     std.hot.box_put(h, move s)
 }
 /// What the second player does in the next step.

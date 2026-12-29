@@ -64,6 +64,7 @@ export class Pair {
     for (let c = Math.ceil((old + 1) / MARK) * MARK; c <= top && c < this.now; c += MARK) if (!this.marks.has(c) && this.saved[c]) this.mark(c, this.saved[c]);
   }
   mark(k, state) { // a fingerprint of every input so far, and one of the whole state
+    if (this.over) return;
     let a = this.marks.get(k - MARK)?.a ?? this.key.inputs;
     const [p, q] = this.seat ? [this.his, this.mine] : [this.mine, this.his];
     for (let j = k - MARK; j < k; j++) for (const x of [p[j] ?? NONE, q[j] ?? NONE]) a = mix(mix(mix(a, x[0]), bits(x[1])), bits(x[2]));
@@ -101,6 +102,8 @@ export class Pair {
     if (c) this.compare(c, a, s);
     return true;
   }
+  // the two stay apart: no more marks, for each holds a whole game that nobody would let go again
+  gives_up() { this.over = true; for (const k of [...this.marks.keys()]) this.forgets(k); }
   compare(c, a, s) {
     const m = this.marks.get(c); if (!m || c <= this.key.at) return;
     if (m.a === a && m.s === s) {
@@ -108,7 +111,7 @@ export class Pair {
       if (this.wrong) { this.wrong = 0; this.asked = 0; this.stats.mended ??= this.now; this.say('mended'); }
     } else if (!this.wrong) {
       this.stats.found ??= {at: this.now, inputs: m.a !== a, state: m.s !== s}; this.say('apart');
-      if (this.mend) this.wrong = c;
-    } else if (this.asked > 80 && !this.over) { this.over = true; this.say('lost'); }
+      if (this.mend) this.wrong = c; else this.gives_up();
+    } else if (this.asked > 80) { this.gives_up(); this.say('lost'); }
   }
 }

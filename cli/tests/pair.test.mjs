@@ -11,10 +11,10 @@ function toy() {
     drop: (n) => { assert.ok(kept.delete(n), 'dropped twice'); }, step([a, x], [b, y]) { state = Math.imul(state ^ (a * 31 + b * 17 + x * 1000 + y * 3000), 0x01000193) >>> 0; } };
 }
 /** Plays `seconds` with two of them. `line`: thousandths of a second on the way, how much that varies, and which part gets lost. */
-function played({ lag, varies, lost, sleeps = false, seconds = 30, spoils = 0 }) {
+function played({ lag, varies, lost, sleeps = false, seconds = 30, spoils = 0, mend = true, strange = false }) {
   let chance = 7, now = 0;
   const random = () => (chance = (chance * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, way = [], said = [];
-  const two = [0, 1].map((seat) => { const game = toy(); return { game, pair: new Pair({ seat, game, say: (w) => said.push(w), read: () => [random() < 0.1 ? 1 << (random() * 8) : 0, Math.fround(random() * 0.01), 0], send: (b) => { if (random() >= lost) way.push({ at: now + (lag + random() * varies) / 1000, to: 1 - seat, b }); } }) }; });
+  const two = [0, 1].map((seat) => { const game = toy(); if (strange && seat) { const mark = game.mark; game.mark = (n) => (mark(n) ^ 1) >>> 0; } return { game, pair: new Pair({ mend, seat, game, say: (w) => said.push(w), read: () => [random() < 0.1 ? 1 << (random() * 8) : 0, Math.fround(random() * 0.01), 0], send: (b) => { if (random() >= lost) way.push({ at: now + (lag + random() * varies) / 1000, to: 1 - seat, b }); } }) }; });
   for (let f = 0; f < seconds * 60; f++) {
     now = f / 60;
     for (let i = way.length; i--;) if (way[i].at <= now) { const [m] = way.splice(i, 1); two[m.to].pair.receive(m.b); }
@@ -39,6 +39,14 @@ test('a press that came wrong is found and mended', () => {
   const { two, said } = played({ lag: 30, varies: 5, lost: 0, spoils: 600 });
   assert.ok(said.includes('apart') && said.includes('mended'), said.join(' '));
   assert.ok(two[0].pair.key.at >= 1500);
+});
+test('two that can\'t be brought together any more put nothing more by', () => {
+  for (const mend of [true, false]) {
+    // the second one's game goes its own way at every step
+    const { two, said } = played({ lag: 30, varies: 5, lost: 0, seconds: 90, mend, strange: true });
+    assert.equal(said.filter((w) => w === (mend ? 'lost' : 'apart')).length, 2, said.join(' '));
+    for (const { pair, game } of two) { assert.ok(game.kept.size < 40, `${game.kept.size} are put by`); pair.close(); assert.equal(game.kept.size, 0); }
+  }
 });
 test('messages that no friend would send change nothing', () => {
   const game = toy(), pair = new Pair({ seat: 0, game, read: () => [0, 0, 0], send() {} });

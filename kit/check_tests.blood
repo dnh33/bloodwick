@@ -147,3 +147,20 @@ test "asking for the camera gives the newest one, a free one while there is one,
     r.eye()
     assert !r.problem().is_empty()
 }
+struct Ends { state: State }
+impl Game for Ends {
+    fn about() -> About { about("Ends") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Ends { state: .Playing } }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) {}
+    fn state(g: Self) -> State { g.state }
+    fn numbers(g: Self, mut n: Numbers) { n.number("same", 1.0) }
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+test "two games that differ only in how they stand don't have the same mark" {
+    let (a, b) = (run<Ends>(1, 1), run<Ends>(1, 1))
+    assert a.mark() == b.mark()
+    b.game.state = .Won
+    assert a.mark() != b.mark()
+}

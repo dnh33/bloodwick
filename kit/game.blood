@@ -324,7 +324,13 @@ pub fn Run.mark<G: Game>(r: Run<G>) -> u32 {
     let h: u32 = 0x811C9DC5
     for seat in 0..2u32 {
         let n = Numbers.new()
-        if r.game.seen_by(seat) is .Some(g) { g.numbers(mut n) } else { r.game.numbers(mut n) }
+        if r.game.seen_by(seat) is .Some(g) {
+            n.word("state", state_name(g.state()))
+            g.numbers(mut n)
+        } else {
+            n.word("state", state_name(r.game.state()))
+            r.game.numbers(mut n)
+        }
         for b in std.bytes.of_str(n.lines) { h = hashed(h, b.to_u32()) }
     }
     h
