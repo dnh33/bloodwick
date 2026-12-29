@@ -207,6 +207,10 @@ priv const LIQUID_BYTES: u64 = 4194304
 priv const MOST_POOLS: u64 = 8
 /// The mesh of a liquid with so many corners along each side. Where these are now and where they were in the picture before stand as two
 /// poses in the buffer of the poses: so shadows, mirrors and what smooths a movement take it as any thing that bends.
+/// A ground on the card: where its heights begin there, the mesh it is drawn with, its heights as the card has them, how low and high they go, and how
+/// often they changed. `made`: which buffer they lie in.
+struct Lies { place: u64, pool: u64, across: u32, along: u32, last: Vec<f32>, low: f32, high: f32, turns: u32, made: u32 }
+
 struct Pool { across: u32, along: u32, mesh: u32, taken: bool, last: Vec<f32>, moves: bool }
 
 /// What the last picture did with its lights, for `orc see`: how many there were and how many it had room for, and the same of those with `casts`.
@@ -287,6 +291,11 @@ struct Painter {
     pools: Vec<Pool> = []
     /// For each liquid of this picture its place in `pools`.
     skins: Vec<u64> = []
+    /// The grounds, by their place in the picture.
+    lies: Vec<Lies> = []
+    /// How many bytes they have at the end of the buffer, and how often that buffer was made.
+    ground_bytes: u64 = 0
+    pose_made: u32 = 0
     /// How large their buffer is: at first only the joints have room in it.
     pose_bytes: u64 = 0
     /// What the card has been given room for so far.
@@ -485,6 +494,7 @@ priv fn thing_slots() -> Vec<render.VertexSlot> {
 /// The buffer of the poses and joints in this size, and the groups that hold it. What was in it is gone.
 priv fn Painter.room_for_poses(mut p: Painter, bytes: u64) {
     p.pose_bytes = bytes
+    p.pose_made += 1
     p.out.buffer(POSES, bytes, render.STORAGE)
     p.out.group(FRAME_GROUP, FRAME_LAYOUT, [(.Uniform, FRAME), (.Storage, POSES)])
     for i in 0..7u32 { p.out.group(SIDE_FRAME_GROUPS + i, FRAME_LAYOUT, [(.Uniform, SIDE_FRAMES + i), (.Storage, POSES)]) }
@@ -494,13 +504,80 @@ priv fn Painter.free_poses(mut p: Painter) {
     p.out.free(FRAME_GROUP)
     p.out.free(POSES)
 }
+/// The ball round the flat mesh of a liquid, with room for its waves.
+priv const FLAT_BALL: (kit.Vec3, f32) = (kit.Vec3 {}, 0.8)
+/// Brings the grounds of this picture to the card, before its liquids. Each keeps its place at the end of the buffer for as long as those before it
+/// keep their size, and then only the rows that changed are written.
+priv fn Painter.lay(mut p: Painter, grounds: [kit.Skin]) {
+    p.ground_bytes = 0
+    for i in 0..p.pools.len() { p.pools[i].taken = false }
+    let sound: Vec<bool> = []
+    for g in grounds {
+        let whole = g.across > 1 && g.along > 1 && g.across <= 512 && g.along <= 512 && g.heights.len() == g.across.to_u64() * g.along.to_u64() && g.wide > 0.0 && g.deep > 0.0
+        if whole { p.ground_bytes += ground_room(g) } else { p.says("A ground of the picture has a size that is none, or too few heights. `kit.ground` makes a whole one.") }
+        sound.push(whole)
+    }
+    p.lies.truncate(grounds.len())
+    if p.ground_bytes == 0 { p.lies.clear() }
+    // in steps of a mebibyte, so that a ground that comes and goes doesn't make it anew each time
+    let room = if p.pose_bytes < POSE_BYTES { std.num.max(p.pose_bytes, POSE_END + LIQUID_BYTES + (p.ground_bytes + 1048575) / 1048576 * 1048576) } else { p.pose_bytes }
+    let fits = p.pose_next + p.ground_bytes <= room - POSE_END && room <= POSE_BYTES
+    if !fits { p.says("The grounds and the poses of all models of one picture together are too large.") ; p.ground_bytes = 0 }
+    else if p.ground_bytes > 0 && room != p.pose_bytes { p.free_poses() ; p.room_for_poses(room) }
+    let used: u64 = 0
+    for i in 0..grounds.len() {
+        let g = grounds[i]
+        if !sound[i] || !fits {
+            let none = Lies { place: 0, pool: p.pool_for((0, 0)), across: 0, along: 0, last: [], low: 0.0, high: 0.0, turns: 0, made: 0 }
+            if i < p.lies.len() { p.lies[i] = none } else { p.lies.push(none) }
+            continue
+        }
+        used += ground_room(g)
+        let place = p.pose_bytes - POSE_END - used
+        let pool = p.pool_for((g.across, g.along))
+        let mesh = p.pools[pool].mesh.to_u64()
+        p.poses[mesh] = ((place / 16).to_u32(), g.across + 1024 * g.along, GROUND)
+        let same = i < p.lies.len() && p.lies[i].place == place && p.lies[i].across == g.across && p.lies[i].along == g.along && p.lies[i].made == p.pose_made
+        let turns: u32 = if i < p.lies.len() { p.lies[i].turns } else { 0 }
+        let n = g.across.to_u64()
+        // neighbouring rows go in one piece
+        let from: Option<u64> = .None
+        let changed = false
+        for row in 0..g.along.to_u64() + 1 {
+            let other = row < g.along.to_u64() && (!same || p.lies[i].last[row * n..(row + 1) * n] != g.heights[row * n..(row + 1) * n])
+            if other { changed = true ; if from.is_none() { from = .Some(row) } }
+            else if from is .Some(first) {
+                let b = std.bytes.Bytes.with_capacity((row - first) * n * 4)
+                for h in g.heights[first * n..row * n] { b.push_u32_le((if h.is_finite() { h } else { 0.0f32 }).to_bits()) }
+                p.out.write_buffer(POSES, (place + first * n * 4).to_u32(), b.view_of())
+                from = .None
+            }
+        }
+        if changed {
+            let (low, high) = (1.0e30f32, -1.0e30f32)
+            for h in g.heights { if h.is_finite() { low = low.min(h) ; high = high.max(h) } else { p.says("A ground of the picture has a height that is infinite or none at all (NaN).") } }
+            if low > high { low = 0.0 ; high = 0.0 }
+            let now = Lies { place, pool, across: g.across, along: g.along, last: g.heights.clone(), low, high, turns: turns + 1, made: p.pose_made }
+            if i < p.lies.len() { p.lies[i] = now } else { p.lies.push(now) }
+        }
+        p.lies[i].pool = pool
+        let (low, high) = (p.lies[i].low, p.lies[i].high)
+        for k in 0..p.patches[mesh].len() { p.patches[mesh][k].low.y = low ; p.patches[mesh][k].high.y = high }
+        // measured in its longer side, as a thing's size counts for it
+        let big = g.wide.max(g.deep).max(1.0)
+        p.balls[mesh] = (kit.vec3(0.0, (low + high) * 0.5, 0.0), 0.7072 + (high - low) * 0.5 / big)
+    }
+}
+/// How many bytes its heights take, in whole numbers of four.
+priv fn ground_room(g: kit.Skin) -> u64 { (g.heights.len() * 4 + 15) / 16 * 16 }
+/// What bend.wgsl takes for ground, where others have the number of their poses.
+priv const GROUND: u32 = 15
 /// Brings the liquids of this picture to the card. Each takes a mesh of as many corners that no other in the picture has: the first
 /// liquid the first of them, so that it keeps its own from picture to picture. Their poses lie at the end of the buffer, laid out anew
 /// for each picture, so a liquid that is gone needs no room.
 priv fn Painter.pour(mut p: Painter, skins: [kit.Skin], fresh: bool) {
     p.skins.clear()
-    for i in 0..p.pools.len() { p.pools[i].taken = false }
-    let used: u64 = 0
+    let used = p.ground_bytes
     for s in skins {
         let many = s.across.to_u64() * s.along.to_u64()
         let whole = s.across > 1 && s.along > 1 && s.heights.len() == many && s.wide > 0.0 && s.deep > 0.0
@@ -510,6 +587,10 @@ priv fn Painter.pour(mut p: Painter, skins: [kit.Skin], fresh: bool) {
         let at = p.pool_for(if whole { (s.across, s.along) } else { (0, 0) })
         p.skins.push(at)
         if !whole { continue }
+        // the mesh may have been a ground's before, with the bounds of that
+        let mesh = p.pools[at].mesh.to_u64()
+        p.balls[mesh] = FLAT_BALL
+        for k in 0..p.patches[mesh].len() { p.patches[mesh][k].low.y = 0.0 ; p.patches[mesh][k].high.y = 0.0 }
         used += many * 64
         let place = p.pose_bytes - POSE_END - used
         p.poses[p.pools[at].mesh.to_u64()] = ((place / 16).to_u32(), many.to_u32(), 2)
@@ -524,7 +605,7 @@ priv fn Painter.pour(mut p: Painter, skins: [kit.Skin], fresh: bool) {
 }
 /// Whether the liquids of a picture have so many bytes behind the poses of the models. The buffer grows for the first of them.
 priv fn Painter.has_room(mut p: Painter, bytes: u64) -> bool {
-    let room = std.num.max(p.pose_bytes, POSE_END + LIQUID_BYTES)
+    let room = std.num.max(p.pose_bytes, POSE_END + LIQUID_BYTES + p.ground_bytes)
     if p.pose_next + bytes > room - POSE_END { return false }
     if room != p.pose_bytes { p.free_poses() ; p.room_for_poses(room) }
     true
@@ -570,7 +651,7 @@ priv fn Painter.dig(mut p: Painter, mesh: u32, across: u32, along: u32) {
     let reach: Vec<f32> = Vec.filled(many * 8, 0.0f32)
     for i in 0..many { reach[i * 8 + 1] = 0.5 }
     p.fill(mesh, b.view_of(), order, [], [reach], false)
-    p.balls[mesh.to_u64()] = (kit.Vec3 {}, 0.8)
+    p.balls[mesh.to_u64()] = FLAT_BALL
     p.were[mesh.to_u64()] = []
     p.bends_were[mesh.to_u64()] = []
 }
@@ -957,6 +1038,7 @@ priv fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
         .Box => [0], .Ball => [1], .Cylinder => [2], .Plane => [3]
         .Own(n) => if n < p.own { [BUILT_IN + n] } else { [] }
         .Liquid(n) => if n.to_u64() < p.skins.len() { [p.pools[p.skins[n.to_u64()]].mesh] } else { [] }
+        .Ground(n) => if n.to_u64() < p.lies.len() { [p.pools[p.lies[n.to_u64()].pool].mesh] } else { [] }
         .Model(n) => if n.to_u64() < p.models.len() { p.models[n.to_u64()].clone() } else { [] }
     }
 }
@@ -1184,6 +1266,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
+    p.lay(picture.grounds)
     p.pour(picture.liquids, fresh)
     // things of one shape stand together, so each shape is one draw
     let sorted: Vec<Vec<u64>> = []
@@ -1213,6 +1296,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                 // a liquid is the first of its two poses, and was the second
                 let pool: Option<u64> = if t.shape is .Liquid(k) { .Some(p.skins[k.to_u64()]) } else { .None }
                 if pool.is_some() { t.bends = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+                let turns: u32 = if t.shape is .Ground(k) { p.lies[k.to_u64()].turns } else { 0 }
+                if turns > 0 { t.bends = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] ; t.sways = 0.0 ; t.bones = .None }
                 if thing_bytes(mut bytes, t, c.at) is .Some(rows) {
                     // where it was: the one at the same place in the row, if that can be it
                     let was = rows
@@ -1240,7 +1325,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                     let (mid, r) = p.balls[m]
                     let big = t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs())
                     balls.push(Ball { at: t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size))), r: r * big + tidy(t.sways).abs() * 2.0 + 0.002, casts: kind == 0
-                        mark: if kind != 0 || joint > 0 || t.sways != 0.0 || pool.is_some() { 0 } else { marked(marked(MARK, [m.to_f32(), t.at.x, t.at.y, t.at.z, t.size.x, t.size.y, t.size.z, t.turn.x, t.turn.y, t.turn.z, t.turn.w]), b) } })
+                        mark: if kind != 0 || joint > 0 || t.sways != 0.0 || pool.is_some() { 0 } else { marked(marked(MARK, [m.to_f32(), t.at.x, t.at.y, t.at.z, t.size.x, t.size.y, t.size.z, t.turn.x, t.turn.y, t.turn.z, t.turn.w, turns.to_f32()]), b) } })
                     p.begins.push(p.boxes.len())
                     if !t.unseen { for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) } }
                     now.push(rows)

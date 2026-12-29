@@ -115,6 +115,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `.echo` | A room answers: its echo is worked out from its size and walls, and changes as you walk into the next one |
 | `behind`, `open` | A sound behind a wall gets dull, and under water everything does |
 | `.cut` | Many short sounds in one file, such as the steps of one real walk |
+| `orc see --film --sound` | A film with everything the game asks to be heard, rooms and walls included |
 | `.preload` | A sound that has to be there in the first second comes with the loading page |
 
 **Teaching the player**
@@ -137,6 +138,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `focus`, `open`, `shutter` | A lens: what is nearer or farther goes soft, and what moves is drawn out |
 | Settling | Each picture builds on those before it, for calmer edges and light. `p.cut` begins anew |
 | `p.effort`, `p.sharp` | How much work goes into a picture, and how large its light is worked out |
+| `kit.scene`, `kit.Shot` | A short scene told in shots with cuts, lenses and cues, that a player can skip and that ends in the player's own view |
 
 **Making models**
 

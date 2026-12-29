@@ -19,6 +19,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A phone or a tablet drew on the level of a computer. Now it begins on `low`, draws at most 1.4 million dots and fewer when it can't keep up. `?level=high` asks for more.
 - `kit.Look` has a new value, `Fire`. Only a `match` on a `Look` that names them all needs an arm for it.
 - `kit.Shape` has a new value, `Liquid`. Only a `match` on a `Shape` that names them all needs an arm for it.
+- `kit.Shape` has a new value, `Ground`. Only a `match` on a `Shape` that names them all needs an arm for it.
 - `kit.Picture` has a new field, `shades`. Only a game that writes `kit.Picture { .. }` out itself has to add `shades: []`.
 - `kit.Picture` has a new field, `tells`, and `kit.Thing` has `own`. Only a game that writes `kit.Picture { .. }` out itself has to add `tells: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]`.
 - The page now uses the P key: it shows and hides how fast the game runs. A game that asks for `KeyP` gets both, so give its action another key.
@@ -27,6 +28,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- Ground that keeps what happens to it: `kit.ground`, `press`, `raise`, `change`, `fill`, and `p.ground` draws it. Up to 512 by 512 heights stay on the graphics card, and only rows that changed are sent again (`kit/README.md`, "Ground that keeps what happens to it"; `docs/examples/tracks.blood`).
 - A lamp can shine in a cone, as a torch or a headlamp does: `aim`, `cone` and `soft` on `kit.Lamp`. With shadows, in smoky air and in a figure's hand, too (`kit/README.md`, "A torch or a headlamp"). Without `aim` a lamp is as before.
 - A surface of the game's own, in WGSL: `fn surface() -> str` beside `meshes`, and `own: .Some(0)` on the things that have it. It knows the place in the world, the way to the eye and the sun, the size of a pixel and eight numbers from the game (`p.tells`), and changes colour, roughness, metal, relief, glow and soft light (`kit/README.md`, "A surface of your own"; `docs/examples/own-surface.blood`). Games without it have the same shaders as before.
 - Many lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Up to two on low, eight on medium and twelve on high, as far as the picture's places for lamps go. Without it a lamp lights as before, and costs what it did.
@@ -104,6 +106,8 @@ For those who change the engine: whoever changes something that a game notices w
 - A thin thing close to a wall throws a whole shadow from a flame and no dots.
 - `docs/looks.md` shows how an opponent of stone or metal is made that moves, a golem, a statue or a robot: stiff parts that hang on each other, sculpted with Node alone. `AGENTS.md` of a game, `orc model --help` and the kit's README lead there. It says plainly that people and animals can't be made this way.
 - `.preload("NAME")` in `about`: the page fetches and reads that sound, or works it out, behind the loading page, so that the first word or a scare in the first second is heard in its step. Before, one that was asked for first and wasn't ready within a quarter of a second was left out. Without it nothing changes. In a browser `orcSound.stats()` counts what was asked for, begun, too late and missing.
+- `kit.scene(18.0)` begins a short scene told in shots (`kit.Shot`: from where, at what, which lens), with hard cuts between them. `passed` gives a cue in its one step, `part` moves a light or a door, `step(true)` skips it through a moment of dark, `calm` keeps the camera still, and it ends with a cut to what the player sees (`kit/scene.blood`).
+- `orc see --film --sound` is a film with everything that the game asks to be heard: the sounds are played by the same code as in the game, with its rooms, walls and places, and mixed at the end. A film that is ended early has none.
 
 ### Mended
 

@@ -1,0 +1,128 @@
+/// Ground that keeps what happens to it: snow, mud or sand that one treads down, a grave that is dug, a floor that sinks. The rules change its
+/// heights, and it stays so until they change it again.
+///
+///     snow: kit.ground(24.0, 24.0, 256, 256)                   // in `start`: 24 by 24 metres, so many corners
+///     g.snow.press(foot.x, foot.z, 0.14, -0.08)                // in `step`, once for each step on it
+///     g.snow.fill(g.fresh, 0.0005, 4)                          // in every step, if it is to fill again
+///     p.ground(g.snow, kit.Thing { shape: .Plane, at: kit.Vec3 {}, color: kit.rgb(0xEEF2F6), rough: 0.7, stuff: .Snow })     // in `draw`
+///
+/// It lies flat around the thing's place. x and z are metres from its middle, heights metres above it. The heights stay on the graphics card, and
+/// only rows that changed go there again. They are kept here too, so the rules may ask how high it is, the same in every play and on every
+/// computer. Only + - * / and square roots.
+namespace kit
+
+@derive(Eq, Show)
+pub struct Ground {
+    /// Metres along x and along z.
+    pub wide: f32
+    pub deep: f32
+    /// Corners along each, 4 to 512. A mark shows if it is wider than two gaps between corners.
+    pub across: u32
+    pub along: u32
+    /// Row after row.
+    priv heights: Vec<f32>
+    /// The row that `fill` goes on with.
+    priv next: u32 = 0
+}
+/// No height is further from the middle than this, metres.
+priv const HIGHEST: f32 = 1000.0
+
+/// A flat one.
+pub fn ground(wide: f32, deep: f32, across: u32, along: u32) -> Ground {
+    let (n, m) = (std.num.clamp(across, 4, 512), std.num.clamp(along, 4, 512))
+    Ground { wide: if wide > 0.01 && wide.is_finite() { wide } else { 0.01 }, deep: if deep > 0.01 && deep.is_finite() { deep } else { 0.01 }, across: n, along: m, heights: Vec.filled(n.to_u64() * m.to_u64(), 0.0f32) }
+}
+/// Metres between two corners, along x and along z.
+pub fn Ground.gaps(g: Ground) -> (f32, f32) { (g.wide / (g.across - 1).to_f32(), g.deep / (g.along - 1).to_f32()) }
+/// Where a corner is, metres from the middle.
+pub fn Ground.corner(g: Ground, column: u32, row: u32) -> (f32, f32) { let (gx, gz) = g.gaps() ; (column.to_f32() * gx - g.wide * 0.5, row.to_f32() * gz - g.deep * 0.5) }
+/// The height of one corner; 0 where there is none.
+pub fn Ground.at(g: Ground, column: u32, row: u32) -> f32 { if column < g.across && row < g.along { g.heights[row.to_u64() * g.across.to_u64() + column.to_u64()] } else { 0.0 } }
+/// Makes a corner so high. What is no number is left out.
+pub fn Ground.set(mut g: Ground, column: u32, row: u32, high: f32) {
+    if column < g.across && row < g.along && high.is_finite() { g.heights[row.to_u64() * g.across.to_u64() + column.to_u64()] = high.clamp(-HIGHEST, HIGHEST) }
+}
+/// The corners that a mark of this radius reaches: the first and the one behind the last, along x and along z.
+priv fn Ground.under(g: Ground, x: f32, z: f32, r: f32) -> (u32, u32, u32, u32) {
+    let (gx, gz) = g.gaps()
+    let (a, b) = span((x - r + g.wide * 0.5) / gx, (x + r + g.wide * 0.5) / gx, g.across)
+    let (c, d) = span((z - r + g.deep * 0.5) / gz, (z + r + g.deep * 0.5) / gz, g.along)
+    (a, b, c, d)
+}
+priv fn span(from: f32, to: f32, many: u32) -> (u32, u32) {
+    let most = many.to_f32()
+    (from.clamp(0.0, most).to_u32(), (to + 1.0).clamp(0.0, most).to_u32())
+}
+/// Changes every corner within the radius: `f` is told its height and how much of the touch reaches it, 1 in the middle and 0 at the radius with
+/// no edge in between, and says its new height. A radius smaller than two gaps between corners is made that large.
+pub fn Ground.change(mut g: Ground, x: f32, z: f32, radius: f32, f: fn(f32, f32) -> f32) {
+    if !(x.is_finite() && z.is_finite() && radius.is_finite()) { return }
+    let (gx, gz) = g.gaps()
+    let r = radius.max(gx.max(gz) * 2.0)
+    let (a, b, c, d) = g.under(x, z, r)
+    for row in c..d { for column in a..b {
+        let (cx, cz) = g.corner(column, row)
+        let k = 1.0 - ((cx - x) * (cx - x) + (cz - z) * (cz - z)) / (r * r)
+        if k > 0.0 { g.set(column, row, f(g.at(column, row), k * k)) }
+    } }
+}
+/// Raises it by so many metres in the middle, less towards the radius. Below 0 it digs.
+pub fn Ground.raise(mut g: Ground, x: f32, z: f32, radius: f32, by: f32) {
+    if !(x.is_finite() && z.is_finite() && radius.is_finite() && by.is_finite()) { return }
+    let (gx, gz) = g.gaps()
+    let r = radius.max(gx.max(gz) * 2.0)
+    let (a, b, c, d) = g.under(x, z, r)
+    for row in c..d { for column in a..b {
+        let k = g.felt_at(column, row, x, z, r)
+        if k > 0.0 { g.set(column, row, g.at(column, row) + by * k) }
+    } }
+}
+priv fn Ground.felt_at(g: Ground, column: u32, row: u32, x: f32, z: f32, r: f32) -> f32 {
+    let (cx, cz) = g.corner(column, row)
+    let k = (1.0 - ((cx - x) * (cx - x) + (cz - z) * (cz - z)) / (r * r)).max(0.0)
+    k * k
+}
+/// Presses it down to this height, as a foot or a wheel does: flat at the bottom, with a steep wall around it
+/// inside the outer third. What is lower stays, so to press again in the same place changes nothing, however often.
+pub fn Ground.press(mut g: Ground, x: f32, z: f32, radius: f32, to: f32) {
+    if !(x.is_finite() && z.is_finite() && radius.is_finite() && to.is_finite()) { return }
+    let (gx, gz) = g.gaps()
+    let r = radius.max(gx.max(gz) * 2.0)
+    let (a, b, c, d) = g.under(x, z, r)
+    for row in c..d { for column in a..b {
+        let k = (g.felt_at(column, row, x, z, r) * 4.0).min(1.0)
+        // how low it is here goes by the place alone: a part of what is left would sink further with every step
+        let low = to + (1.0 - k) * r
+        if k > 0.0 && g.at(column, row) > low { g.set(column, row, low) }
+    } }
+}
+/// Goes back towards another one of the same size, such as the ground as it was at the start: each height by at most `by` metres. Only so many
+/// rows in one call, and the next call goes on behind them, for each row that changes is sent to the graphics card.
+pub fn Ground.fill(mut g: Ground, to: Ground, by: f32, rows: u32) {
+    if to.across != g.across || to.along != g.along || !(by > 0.0) { return }
+    let n = g.across.to_u64()
+    for _ in 0..std.num.min(rows, g.along) {
+        if g.next >= g.along { g.next = 0 }
+        let from = g.next.to_u64() * n
+        for i in from..from + n { let h = g.heights[i] ; let t = to.heights[i] ; if h != t { g.heights[i] = if (t - h).abs() <= by { t } else if t > h { h + by } else { h - by } } }
+        g.next += 1
+    }
+}
+/// How high it is at a place, metres from the middle; outside it is as at the edge.
+pub fn Ground.height(g: Ground, x: f32, z: f32) -> f32 {
+    if !(x.is_finite() && z.is_finite()) { return 0.0 }
+    let (gx, gz) = g.gaps()
+    let (fx, fz) = (((x + g.wide * 0.5) / gx).clamp(0.0, (g.across - 1).to_f32()), ((z + g.deep * 0.5) / gz).clamp(0.0, (g.along - 1).to_f32()))
+    let (a, c) = (std.num.min(fx.to_u32(), g.across - 2), std.num.min(fz.to_u32(), g.along - 2))
+    let (kx, kz) = (fx - a.to_f32(), fz - c.to_f32())
+    let one: f32 = g.at(a, c) * (1.0 - kx) + g.at(a + 1, c) * kx
+    let two: f32 = g.at(a, c + 1) * (1.0 - kx) + g.at(a + 1, c + 1) * kx
+    one * (1.0 - kz) + two * kz
+}
+/// Which way it looks there, one long: for a foot or a wheel that stands on it.
+pub fn Ground.up(g: Ground, x: f32, z: f32) -> Vec3 {
+    let (gx, gz) = g.gaps()
+    vec3((g.height(x - gx, z) - g.height(x + gx, z)) / (2.0 * gx), 1.0, (g.height(x, z - gz) - g.height(x, z + gz)) / (2.0 * gz)).unit_or(UP)
+}
+/// What `p.ground` puts into the picture.
+pub fn Ground.seen(g: Ground) -> Skin { Skin { wide: g.wide, deep: g.deep, across: g.across, along: g.along, heights: g.heights.clone() } }
