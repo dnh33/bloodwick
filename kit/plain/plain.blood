@@ -520,6 +520,11 @@ priv fn Painter.prepare_thin(mut p: Painter) {
     // only what stands in the depth is lit, and nothing is thrown away in the shader, so a card needn't work out what lies behind
     p.out.pipeline(PIPELINES + THIN_LIGHT, render.Pipeline { shader: SHADERS + THIN_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0, blend: 1 })
 }
+/// What the game's first picture will need is made at the opening, with the rest: made only when that picture is drawn, a card stands still for it.
+fn Painter.expects(mut p: Painter, first: kit.Picture) {
+    if p.level > 0 && first.things.find_index({ t => t.coat > 0.0 && !t.unseen }) is .Some(_) { p.prepare_coat() }
+    if first.sprites.find_index({ s => s.look == .Fire }) is .Some(_) { p.prepare_fire() }
+}
 /// What lights things with a clear layer: the shader of all things, with it. A shader of its own, for its second mirror makes the one for
 /// all things slower even where nothing has such a layer.
 priv fn Painter.prepare_coat(mut p: Painter) {

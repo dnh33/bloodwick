@@ -23,6 +23,7 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     // what is there from the beginning comes with the other files, before the first picture
     let first = run.picture(1.0)
     painter.wants_pictured(first.pictured)
+    painter.expects(first)
     if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { painter.needs(t.stuff) } } }
     Stage { run, painter, level: l, files: about.models(), cast }
 }

@@ -31,6 +31,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `p.polish` lets a flat floor mirror what stands on it, softer the rougher the floor is (`kit/README.md`, "A polished floor").
 - `p.touch` (0 to 1) gives things small shadows where they touch, so that a finger or a book no longer seems to float (`kit/README.md`, "Where things touch").
 - `coat` and `coat_rough` of a `kit.Thing` lay a clear layer over it that shines by itself: wet stone, lacquer, sweat (`kit/README.md`, "A clear layer"). It is drawn by a shader of its own, so a game without it pays nothing.
+- What draws the clear layer and flames is made while the game loads, if its first picture has them, and no longer when that picture is drawn.
 - On `low` neither of the three (`p.touch`, `coat`, `p.true_shine`) is drawn.
 - `p.true_shine` makes rough metal as bright as it should be and calms the sparkle of fine relief. `docs/examples/close-light.blood` shows all three.
 - `kit.liquid` is a surface that ripples and gives way, drawn with `p.liquid` (`kit/README.md`, "A liquid that gives way"). `docs/examples/still-room.blood` shows both.

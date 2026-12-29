@@ -182,6 +182,8 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Truer metal:** `p.true_shine = true` lets rough metal give back all of its light, which makes brass and gold warmer and brighter, and turns relief that is finer than a dot into roughness, so that it doesn't sparkle while one moves. It changes a whole picture a little: look at it before you keep it.
 
+The clear layer is a drawing program of its own. A game whose very first picture has a thing with a `coat` gets it made while it loads; one that shows the first such thing later may stand still for a moment then.
+
 On `low`, where phones begin, none of the three is drawn, and none costs anything.
 
 All three as a small scene: [The Close Light](https://github.com/dnh33/bloodwick/blob/main/docs/examples/close-light.blood).
