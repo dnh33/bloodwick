@@ -170,9 +170,9 @@ export async function heardOf(game, module, only = [], each = () => {}) {
     : wrong === 'close' ? { what: '`.close` names it, and the game has no sound of that name', fix: 'Write the name as it stands in `.sound`, `.sound_file` or `.cut`. A room\'s echo can\'t be close.' }
     : wrong === 'hall' ? { what: 'one of the numbers of its kit.Hall is infinite or no number, or a size isn\'t above 0, and there is no echo', fix: 'Give `wide`, `high` and `deep` in metres, and what the walls keep from 0 to 1.' }
     : { what: '`about` retunes it with a `like` that ' + (of(name)?.loops ? 'sounds once, and this one is a loop' : 'is a loop, and this one sounds once') + ': it stays as the kit made it', fix: 'Take a `like` of the same kind, or add a sound of your own with `.sound(..)`.' }) }));
-  const from = reader(game), there = {}, key = (s) => `${s.loops ? 'loop' : 'once'} ${s.file}`;
+  const from = reader(game), there = {}, raw = (s) => Boolean(s.loops || s.long), key = (s) => `${raw(s) ? 'loop' : 'once'} ${s.file}`;      // a cut is played as it lies in the file, so it is measured so, too
   let files = {};
-  for (const s of asked) if (s.file) { const bytes = from.read(s.file); if (bytes) there[key(s)] = { bytes, once: !s.loops }; }
+  for (const s of asked) if (s.file) { const bytes = from.read(s.file); if (bytes) there[key(s)] = { bytes, once: !raw(s) }; }
   problems.push(...from.problems());
   // Without the browser everything else can still be told.
   if (Object.keys(there).length) try { files = await unpack(there); } catch (e) { if (e.name !== 'Stopped') throw e; unchecked.push(`the sound files ${[...new Set(asked.filter((s) => there[key(s)]).map((s) => `assets/${s.file}`))].join(', ')}: ${e.message}. ${e.fix}`); }

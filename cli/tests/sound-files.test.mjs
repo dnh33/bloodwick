@@ -115,6 +115,7 @@ test('one of many in a file is cut out, played once and measured alone', async (
   const of = (more) => readSounds({ has: () => true, text: () => JSON.stringify([{ name: 'step1', loops: false, file: 'steps.wav', ...more }]) });
   assert.equal(of({ from: 0.5, long: 0.05 })[0].long, 0.05);
   for (const more of [{ from: 0.5 }, { from: 0.5, long: 0.001 }, { from: -1, long: 1 }]) assert.throws(() => of(more), /is played/);
+  assert.throws(() => of({ from: 0.5, long: 0.001 }), (e) => /\.cut\(.*0\.01 s/.test(e.fix) && !/loop/.test(e.fix));
   const x = Float32Array.from({ length: RATE }, (_, i) => i / RATE);
   assert.deepEqual([cutOf([x], { from: 0.5, long: 0.25 }).channels[0].length, cutOf([x], { from: 0.5, long: 0.25 }).channels[0][0]], [12000, 0.5]);
   assert.match(cutOf([x], { from: 0.9, long: 0.25 }).wrong.what, /file ends at 1 s/);
@@ -128,6 +129,15 @@ test('the page lets exactly that part go round, and other loops whole', async ()
   s.hear('hold music 0.2 1\nhold rain 1 1\n', 1, () => null);
   assert.deepEqual(made.map((n) => [n.loop, n.loopStart, n.loopEnd, n.began]), [want, [true, undefined, undefined, [0, 0]]]);
   }
+});
+test('a cut at the very beginning of a file is measured as the page plays it: not softened, so a tick is told', async () => {
+  const cut = [{ name: 'step1', loops: false, vary: 0, file: 'steps.wav', from: 0, long: 0.3 }], text = (x) => JSON.stringify(x).replaceAll('"', '\\"');
+  const g = game(({ write, swap }) => { write('game/sounds.blood', EXPORTS.replace(text(SOUNDS), text(cut)).replace('hold rain 0.5 1', 'play step1 0.5 1')); swap('game/web.blood', 'priv fn copy_out', 'fn copy_out'); });
+  try {
+    fs.mkdirSync(g.file('assets'), { recursive: true }); fs.writeFileSync(g.file('assets/steps.wav'), wav(tone(1, 0.5, 0).map((_, i) => 0.5 * Math.cos(2 * Math.PI * 300 * i / RATE))));
+    const r = (await g.orc('sound', '--json')).json;
+    assert.ok([...r.problems, ...r.hints].some((h) => /step1/.test(h.where) && /tick/.test(h.what + h.fix)), JSON.stringify(r));
+  } finally { g.end(); }
 });
 test('the last one in a file is cut out as well, though its numbers come rounded, and never all of the file', async () => {
   const made = [], node = () => new Proxy({}, { get: (t, k) => t[k] ??= ['gain', 'frequency', 'pan', 'playbackRate', 'threshold', 'knee', 'ratio', 'attack', 'release'].includes(k) ? { setTargetAtTime() {} } : () => {} });
