@@ -90,6 +90,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- The very first start of a game took seconds longer than needed, because the graphics card made its drawing programs one after another, and some only when all files were there. Now it makes them side by side while the files load.
 - The sea, and what a polished floor mirrors, threw their pixels away before they were done. Safari can make bright dots of any colour of that on an iPhone or a Mac. Now they do it last. Nothing to change in `game/`; a game with shaders of its own runs `orc check`.
 - With `p.closeup`, a false shadow could flash for one picture on a face or a hand beside a flame that moves a little: its fine shadows were drawn from the flame's new place and read from the old one. Nothing to change in `game/`.
 - On a graphics card that can't keep up, three or four pictures waited in a row, so the view followed the mouse that much later. Now two at most are on their way. The readout under P gives the card's own time for one picture, without the waiting, and the size of the light goes by that number too.

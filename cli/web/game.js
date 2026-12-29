@@ -307,7 +307,11 @@ export class Game {
     // Decoded pictures wait among the commands for the next picture. Many large ones would outgrow the memory a game can have,
     // so whoever has a card (`flush`) takes them on the way.
     this.waiting = (this.waiting ?? 0) + result.length;
-    if (!this.flush || this.waiting < WAITING) return;
+    if (this.waiting >= WAITING) this.sendAhead();
+  }
+  /** Gives the card what is there for it so far, without a picture. */
+  sendAhead() {
+    if (!this.flush) return;
     this.waiting = 0;
     const stream = this.i.receive('orc_commands', this.h).slice();
     this.i.call('orc_clear', this.h);
