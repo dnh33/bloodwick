@@ -17,6 +17,12 @@ export function softened(x) {
   if (Math.abs(x[0]) > 0.005) for (let i = 0; i < n; i++) x[i] *= i / n;
   if (Math.abs(x[last]) > 0.005) for (let i = 0; i < n; i++) x[last - i] *= i / n;
 }
+/** A room's answer with another count of samples a second, and as strong as before: fewer of them have to be larger. */
+export function counted(x, channels, rate) {
+  const n = x.length / channels, m = Math.floor((n - 1) * rate / RATE), by = RATE / rate, out = new Float32Array(m * channels);
+  for (let i = 0; i < m; i++) { const at = Math.floor(i * by), k = i * by - at; for (let c = 0; c < channels; c++) out[i * channels + c] = (x[at * channels + c] * (1 - k) + x[(at + 1) * channels + c] * k) * by; }
+  return out;
+}
 /** A sound file as an AudioBuffer, with all its channels. It needs no key and no sound device, so the tools hear with it the same as the page. One reader
  *  for all files: browsers count them. `bytes` are gone after it. One that sounds `once` comes and goes softly. */
 let reader = null;
@@ -149,7 +155,9 @@ export class Sounds {
     if (had || !made) return had;
     this.ready.delete(name);      // whatever happens: one that can't be used isn't tried again at every step
     if (made.buffer) { this.buffers.set(name, made.buffer); return made.buffer; }
-    const { samples, channels = 1 } = made, n = samples.length / channels, b = this.ctx.createBuffer(channels, n, RATE);
+    // What folds has to have the device's own count of samples a second, or the browser refuses it; all else it brings over by itself.
+    const its = this.ctx.sampleRate, { samples, channels = 1 } = made.echo && its && its !== RATE ? { samples: counted(made.samples, made.channels, its), channels: made.channels } : made;
+    const n = samples.length / channels, b = this.ctx.createBuffer(channels, n, made.echo && its ? its : RATE);
     for (let c = 0; c < channels; c++) { const to = b.getChannelData(c); if (channels === 1) to.set(samples); else for (let i = 0; i < n; i++) to[i] = samples[i * channels + c]; }
     this.buffers.set(name, b);
     return b;

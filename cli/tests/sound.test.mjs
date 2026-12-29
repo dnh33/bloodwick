@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { judged, measure, picture, wav } from '../lib/sound.mjs';
 import { Game, makeSound, readSounds } from '../web/game.js';
-import { MOST, RATE, Sounds, placed, readHeard, varied } from '../web/sound.js';
+import { MOST, RATE, Sounds, counted, placed, readHeard, varied } from '../web/sound.js';
 
 const tone = (hz, seconds, loud = 0.5, ends = 0.01) => Float32Array.from({ length: RATE * seconds }, (_, i) => Math.sin(2 * Math.PI * hz * i / RATE) * loud * Math.min(1, i / RATE / ends, (seconds - (i + 1) / RATE) / ends));
 const faults = (x, loops) => judged('it', measure(x, loops), loops);
@@ -117,6 +117,12 @@ test('a room, its echo, what stands between, and what is heard past it', async (
   s.ctx.currentTime += 5; s.hear('room pool 1 20000\n', 3, () => cam); assert.ok(!hall.on && !s.sent.to.has(hall.folds)); assert.ok(s.rooms.get('pool').on);
   const g = Object.assign(Object.create(Game.prototype), { sounds: [{ name: 'hall', echo: true, loops: false }], begun: {}, heard: '', unheard: new Map(), steps: 1, i: { text: () => 'room hall 1 20000\nplay hall 1 1\nroom moo 1 1\n' } });
   g.listen(); assert.deepEqual([...g.unheard.values()].map((u) => u.why), ['echo', 'form']);
+});
+test('a room answers on a device with 44,100 samples a second, too, and as loudly', async () => {
+  const x = Float32Array.from({ length: 4800 }, (_, i) => Math.exp(-i / 960) * (i % 2 ? 1 : 2)), y = counted(x, 2, 44100), all = (v, c) => v.reduce((s, a, i) => (i % 2 === c ? s + a : s), 0);
+  for (const c of [0, 1]) assert.ok(Math.abs(all(y, c) / all(x, c) - 1) < 0.01, `${all(y, c)} ${all(x, c)}`); assert.equal(y.length % 2, 0);
+  const asked = [], s = new Sounds([{ name: 'hall', echo: true }], null, { store: null, page: null }); s.ctx = { sampleRate: 44100, createBuffer: (c, n, rate) => { asked.push([c, rate]); return { getChannelData: () => new Float32Array(n) }; } };
+  s.ready.set('hall', { samples: x, channels: 2, echo: true }); s.buffer('hall'); s.ready.set('hit', { samples: x }); s.buffer('hit'); assert.deepEqual(asked, [[2, 44100], [1, RATE]]);
 });
 test('a number called sound.on is a game\'s own when it has no sounds', () => {
   const g = (sounds) => Object.assign(Object.create(Game.prototype), { sounds, begun: {}, numbers: () => ({ 'sound.on': 1 }) });
