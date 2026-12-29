@@ -6,6 +6,7 @@ import { Bench } from './bench.js';
 import { LEVELS, Player } from './play.js';
 import { Pair } from './pair.js';
 import { Sounds, decoded } from './sound.js';
+import { Values, listen } from './values.js';
 import { Words, readWords } from './words.js';
 
 document.querySelector('#late')?.remove();
@@ -364,6 +365,8 @@ function live({ game, host, module, build, letters, words }, cover) {
     sound?.hear([...plays, ...game.heard.split('\n').filter((l) => l && !l.startsWith('play '))].join('\n'), game.steps, () => game.camera());
     plays = [];
   };
+  // What a page sets. Two machines play one game only as long as nothing but presses goes into it, so then nobody sets anything.
+  const values = new Values(game, () => !solo);
   const safely = (work) => { try { return work(); } catch (e) { wrong(e); } };
   const two = {
     /** Whether the game can be played by two, and which game it is: both need the same. */
@@ -381,9 +384,10 @@ function live({ game, host, module, build, letters, words }, cover) {
     /** The friend is gone: whoever is left goes on alone in the same night. */
     left() { pair?.close(); pair = null; last = null; owed = 0; },
     /** Back to a game for one, from its beginning. */
-    end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); },
+    end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); values.again(); },
   };
-  own?.live({ sound: sound ?? { loud() {} }, two, resume: () => canvas.requestPointerLock(), locked: () => document.pointerLockElement === canvas });
+  own?.live({ sound: sound ?? { loud() {} }, two, values, resume: () => canvas.requestPointerLock(), locked: () => document.pointerLockElement === canvas });
+  listen(values, game.pages, { told: (text) => console.warn(text), numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
   addEventListener('keydown', (e) => { if (e.code === 'F9' && !e.repeat) { e.preventDefault(); bench.toggle(); } });
@@ -409,6 +413,7 @@ function live({ game, host, module, build, letters, words }, cover) {
       if (pair) owed = pair.stuck ? 1 : Math.min(1, pair.clock);      // nothing stands still here for one of two
       else if (own?.paused) { owed = own.wants?.() ? 1 : 0; none(); look.fill(0); wheel = 0; }      // one step, when it has set something
       const from = performance.now();
+      values.apply();
       while (!pair && owed >= 1) {
         const now = presses(), other = { held: GONE, look: [0, 0], point: [0, 0], wheel: 0 };
         if (!solo) game.other(...(seat ? [now.held, ...now.look] : [GONE, 0, 0]));
@@ -449,6 +454,7 @@ function live({ game, host, module, build, letters, words }, cover) {
     // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
     // Whoever has waited in vain once doesn't wait a second time.
     for (let i = 0; running && i < 8; i++) {
+      values.apply();
       paint(0);
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
       if (!running) return;

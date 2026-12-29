@@ -42,7 +42,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
   try {
     [one, two] = [newGame(module, play), newGame(module, play)];
     two.forgets = true;
-    player = new Player(one, play);
+    player = new Player(one, play, [two]);
     const began = one.memory();
     if (auto && !one.auto()) throw stopped('this game has no player of its own', 'Export orc_auto (cli/CONTRACT.md), or write a play.');
     let text = '', numbers = {};

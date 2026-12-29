@@ -8,6 +8,7 @@
 //     hold thrust 60 look 90 0                     and the mouse turns 90 degrees right in that time, 0 up
 //     wait 2s                                      nothing held; also with look, point and wheel
 //     tap restart                                  held for one step, then let go for one
+//     set door_width 0.78                          what a page around the game may set, before the next step; a colour without its #: 8a3b2c
 //     until state = won within 60s hold thrust     plays on until it is true; a fail when it never is
 //     expect score >= 3                            is it true now?
 //     expect sound.pass >= 3                       how often a sound was begun so far
@@ -73,6 +74,10 @@ export function readPlay(text) {
         if (bad) return no(bad, 'After the time there may be, each once: look RIGHT UP (degrees), point X Y (-1 to 1), wheel NOTCHES. Several actions at once: hold left+jump 30');
         break;
       }
+      case 'set':
+        if (w.length !== 3) return no(`can't read "${said}"`, 'Write: set NAME VALUE, for example: set door_width 0.78, set fabric wool, or set curtain 8a3b2c for a colour.');
+        Object.assign(order, { name: w[1], value: w[2] });
+        break;
       case 'tap':
         if (w.length !== 2) return no('a tap is one word', 'For example: tap jump, or tap jump+left');
         order.held = w[1].split('+');
@@ -92,7 +97,7 @@ export function readPlay(text) {
         if (bad) return no(`can't read "${said}"`, bad);
         break;
       }
-      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, hold, wait, tap, until and expect.');
+      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, hold, wait, tap, set, until and expect.');
     }
     play.orders.push(order);
   });
@@ -103,8 +108,10 @@ const rad = Math.PI / 180;
 
 /** Plays the orders. Each `next()` is one step of the game or null at the end; `judged` collects what was expected. */
 export class Player {
-  constructor(game, play) {
+  /** `beside`: other runs of the same game, which get what the play sets, too. */
+  constructor(game, play, beside = []) {
     this.game = game;
+    this.games = [game, ...beside];
     this.play = play;
     this.judged = [];
     this.point = [0, 0];
@@ -112,7 +119,7 @@ export class Player {
     this.gone = 0;       // steps of this order that are done
     this.stopped = false;
     for (const o of play.orders) {
-      try { game.held(o.held); } catch (e) { e.line = o.line; throw e; }
+      try { game.held(o.held); if (o.kind === 'set') o.put = game.value(o.name, o.value); } catch (e) { e.line = o.line; throw e; }
     }
   }
   judge(o, numbers) {
@@ -133,6 +140,7 @@ export class Player {
         if (late) { this.stopped = true; return null; }
         if (o.kind === 'expect' || ok) continue;
       }
+      if (o.kind === 'set') { for (const g of this.games) g.put(o.put.name, o.put.number); continue; }
       const long = o.kind === 'tap' ? 2 : o.steps;
       if (this.gone >= long) continue;
       if (o.point) this.point = o.point;
@@ -155,7 +163,7 @@ export class Player {
 }
 
 /** How many steps a play has, if every `until` takes its whole time. */
-export const longest = (play) => play.orders.reduce((n, o) => n + (o.kind === 'expect' ? 0 : o.kind === 'tap' ? 2 : o.steps), 0);
+export const longest = (play) => play.orders.reduce((n, o) => n + (o.kind === 'expect' || o.kind === 'set' ? 0 : o.kind === 'tap' ? 2 : o.steps), 0);
 
 /** Steps that were taken, as a play that does the same. `inputs`: what each step got. */
 export function writePlay(game, inputs, { seed, level, title, last }) {

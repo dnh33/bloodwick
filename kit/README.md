@@ -26,6 +26,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `spring.blood` | Numbers and places that follow a goal with weight, never with a jump | `g.lean.follow(goal, 0.06)` |
 | `liquid.blood` | A surface that ripples and gives way: a basin, a dark wall | `g.pool.push(x, z, 0.1, 1.2)`, `g.pool.step()`, `p.liquid(g.pool, thing)` |
 | `lessons.blood` | A quick tutorial: each thing done once, in the game itself, with progress, skipping and help for whoever is stuck | `g.lessons.step(done, i.pressed(SKIP))`, `g.lessons.show(mut p.words, "Jump the gap", "Space", "Enter skips")` |
+| `values.blood` | What a page around the game may set while it runs: sliders, choices, colours | `.number("door_width", 0.6, 1.8, 0.78)` in `about`, `g.door = v.number(DOOR)` in `set_from` |
 | `sound.blood`, `tone.blood` | What is heard: once, or for as long as a step says it | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
@@ -54,6 +55,17 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 ## Two players
 
 Say in `fn pairs` that the game becomes one for two, read the second player's presses in `step` as `i.other` (`i.turned()` is the input with the two changed over, so rules for one serve both), and give in `fn seen_by` the game as the second player has it: then `draw`, `numbers` and `auto` need to know only one player. `s.theirs(1, at)` before a player's own sounds, and `s.theirs(0, ..)` after them, lets the friend hear them from where that player stands, and `inner: true` in a `kit.How` keeps a sound to whoever it belongs to. In `step` nothing may ask who looks. The page needs a connection between the two: see "Two players" in `cli/CONTRACT.md`. A game that leaves `pairs` and `seen_by` away is for one, and pays nothing.
+
+## Values that a page sets
+
+For a configurator, a shop or a page with sliders: name in `about` what may be set, `.number(name, low, high, first)`, `.whole`, `.choice(name, words, first)`, `.flag(name, first)`, `.color(name, first)`, and take them over in `fn set_from(mut g: Self, v: kit.Values)`. It comes right after `start`, after every step, and at once when one changes. They are numbered in the order in which they stand, as actions are.
+
+- **Compare before you do something large:** `set_from` comes after every step. `if wide != g.wide { .. }`.
+- **Shapes that change size** are blocks, cylinders and planes of the picture, which take any size in `draw`, or shapes of your own made once and stretched with `size`. `meshes` is asked once, at the start.
+- `.listens_to("https://www.example.com")` names a site that may set them when it shows the game in a frame; the game's own site always may, all others never.
+- A play sets them, too: `set door_width 0.9`.
+
+A whole small one with its web page: [Made to Measure](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.blood). How a page sends them, and what is let in, stands in `cli/CONTRACT.md` of the engine, "Values".
 
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch.

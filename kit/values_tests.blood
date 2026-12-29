@@ -1,0 +1,57 @@
+namespace kit
+
+/// Begins again on any press, as many games do: all of it is new then.
+struct Door { wide: f32, guests: i32, wood: u32, paint: Color, open: bool, sets: u32, steps: u32 }
+impl Game for Door {
+    fn about() -> About { about("Door").number("wide", 0.6, 1.4, 0.78).whole("guests", 1, 200, 60).choice("wood", ["oak", "walnut"], 1).color("paint", rgb(0x8A3B2C)).flag("open", true).listens_to("https://www.example.com") }
+    fn meshes(_level: u32) -> Vec<Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { Door { wide: 0.0, guests: 0, wood: 0, paint: Color {}, open: false, sets: 0, steps: 0 } }
+    fn step(mut g: Self, i: Input, mut _s: Sound) { if i.pressed(0) { g = Door.start(1, 0) } ; g.steps += 1 }
+    fn draw(g: Self, mut p: Picture) { p.camera = camera(vec3(0.0, 1.0, g.wide), vec3(0.0, 1.0, -5.0), 60.0) }
+    fn state(_g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) { n.number("wide", g.wide) }
+    fn auto(_g: Self) -> Option<Moves> { .None }
+    fn set_from(mut g: Self, v: Values) { g.wide = v.number(0) ; g.guests = v.whole(1) ; g.wood = v.choice(2) ; g.paint = v.color(3) ; g.open = v.flag(4) ; g.sets += 1 }
+}
+test "a game has its first values before the first step, and each new one at once" {
+    let r = run<Door>(1, 0)
+    assert r.game.wide == 0.78 && r.game.guests == 60 && r.game.wood == 1 && r.game.paint == rgb(0x8A3B2C) && r.game.open && r.game.sets == 1
+    assert r.set(4, 0.0) && !r.game.open && r.set(0, 1.25) && r.set(1, 200.0) && r.set(2, 0.0) && r.set(3, 16777215.0)
+    assert r.game.wide == 1.25 && r.game.guests == 200 && r.game.wood == 0 && r.game.paint == rgb(0xFFFFFF)
+    assert r.eye().at.z == 1.25
+    assert r.set(0, 0.6) && r.eye().at.z == 0.6
+}
+test "one that begins again by start keeps what was set" {
+    let r = run<Door>(1, 0)
+    assert r.set(0, 1.25)
+    r.step(Moves {})
+    r.step(Moves { held: 1 })
+    assert r.game.steps == 1 && r.game.wide == 1.25
+}
+test "what can't be is not taken, whatever the page said" {
+    let r = run<Door>(1, 0)
+    let (none, endless) = (std.f32.from_bits(0x7FC00000), std.f32.from_bits(0x7F800000))
+    for (which, x) in [(0u32, 0.59f32), (0, 1.41), (0, -1.0), (0, none), (0, endless), (0, -endless), (1, 0.0), (1, 201.0), (1, 60.5), (1, none), (2, 2.0), (2, -1.0), (2, 0.5), (2, none),
+        (3, -1.0), (3, 16777216.0), (3, 0.5), (3, none), (4, 0.5), (4, 2.0), (4, -1.0), (4, none), (5, 0.0), (4294967295, 0.0)] { assert !r.set(which, x) }
+    assert r.game.wide == 0.78 && r.game.guests == 60 && r.game.wood == 1 && r.game.paint == rgb(0x8A3B2C) && r.game.sets == 1
+}
+test "in a game for two nobody sets anything" {
+    let r = run_for_two<Door>(1, 0)
+    assert !r.set(0, 1.25) && r.game.wide == 0.78
+    let kept = r.clone()
+    r.back_to(kept)
+    assert !r.set(0, 1.25)
+}
+test "what was put by has its values with it" {
+    let r = run<Door>(1, 0)
+    let _ = r.set(0, 1.0)
+    let kept = r.clone()
+    let _ = r.set(0, 1.25)
+    r.back_to(kept)
+    r.step(Moves {})
+    assert r.game.wide == 1.0
+}
+test "a game without values says nothing of them" {
+    assert about("Plain").json() == "{\"name\":\"Plain\",\"mouse\":\"none\",\"actions\":[]}"
+    assert Door.about().json().contains("\"pages\":[\"https://www.example.com\"]")
+}

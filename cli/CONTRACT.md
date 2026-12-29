@@ -91,6 +91,7 @@ The tools look whether they are there.
 | `orc_back(h, kept: u64)` | Goes on from there. What was put by stays |
 | `orc_mark(kept: u64) -> u32` | One number for all that `orc_numbers` tells of it, for both players: two machines compare it |
 | `orc_drop(kept: u64)` | Lets go of it. Every number of `orc_keep` has to come here in the end |
+| `orc_set(h, which: u32, value: f32) -> u32` | Sets the `which`-th value of `values` in `orc_about`, between two steps. 1 when it was taken, 0 when there is none of that number, when it can't be that, and in a game for two. See "Values" |
 
 A game has all three for sound or none of them. One without is silent.
 
@@ -150,7 +151,7 @@ If the game has `assets/page/page.js`, the usual page leaves the words and signs
 | `show({ numbers, texts, now, width, height })` | Needed. After every picture: the game's numbers, its text and boxes read into objects, milliseconds |
 | `held()` | Needed. The names of the actions that the page holds for the next step, `[]` for none |
 | `look` | Needed. `{ x, y }`: how fast the mouse turns, 1 as usual, below 0 the other way round |
-| `live({ sound, resume, locked })` | Needed. Once, before the first step: the sounds (`sound.loud(0 to 1)`, also in a game without any), `resume()` holds the mouse again, `locked()` says whether it is held |
+| `live({ sound, values, resume, locked })` | Needed. Once, before the first step: the sounds (`sound.loud(0 to 1)`, also in a game without any), `values` (see "Values"), `resume()` holds the mouse again, `locked()` says whether it is held |
 | `paused`, `still`, `dark` | While true: the game stands still; the sounds do; nothing is drawn, because the page covers it all |
 | `wants()` | While `paused`: true asks for one step, when the page has set something |
 | `alone` | While true: keys and mouse do nothing in the game, only what the page holds counts. For a title whose menu the page draws |
@@ -160,6 +161,55 @@ If the game has `assets/page/page.js`, the usual page leaves the words and signs
 Styles, letters and pictures for it lie beside it in `assets/page/`. `texts` come from the player's game, so set them with `textContent`. `orc see` and `orc play` use the page too. `orc publish --one-file` can't take it along yet and says so.
 
 On a phone the page begins on the low level, and a file that also lies in `assets/light/` under the same name comes from there: a lighter model, picture, sound or font.
+
+## Values
+
+A page can set numbers, choices and colours in a running game: a slider for the width of a door, a fabric, a time of day. The game names them, and nothing else gets in. A game that names none is as it always was.
+
+```blood
+const DOOR: u32 = 0
+const WOOD: u32 = 1
+
+fn about() -> kit.About {
+    kit.about("The Door").number("door_width", 0.6, 1.8, 0.78).choice("wood", ["oak", "walnut"], 0)
+        .listens_to("https://www.example.com")
+}
+fn set_from(mut g: Self, v: kit.Values) { g.door = v.number(DOOR) ; g.wood = v.choice(WOOD) }
+```
+
+There are `.number`, `.whole`, `.choice`, `.flag` and `.color`, 64 values at most. In `orc_about` they stand so, and only when there are any:
+
+```json
+{"values": [{"name": "door_width", "kind": "number", "low": "3F19999A", "high": "3FE66666", "first": "3F47AE14"},
+            {"name": "wood", "kind": "choice", "of": ["oak", "walnut"], "first": "00000000"}],
+ "pages": ["https://www.example.com"]}
+```
+
+`low`, `high` and `first` are the bits of a 32-bit number, so that both sides have exactly the same one. A choice travels as the number of its word from 0, a flag as 0 or 1, a colour as 0xRRGGBB.
+
+**When they count:** before the next step, and before the next picture while the game stands still. In between they wait, and of many for one value only the last is taken. A written play sets them with `set door_width 0.78`, a colour without its #, so a game with values can be tested like any other.
+
+**From the game's own page** (`assets/page/page.js`): `live({ values })` brings `values.set({ door_width: 0.9 })`, which gives back what it left out as `[{ name, why }]`, and `values.list()`, every value with what it may be and what it is `now`.
+
+**From a page that shows the game in a frame**, by `postMessage`:
+
+| To the game | Its answer |
+|---|---|
+| `{ orc: 1, id, set: { door_width: 0.9, wood: 'walnut' } }` | `{ orc: 1, id, refused: [] }`, or `[{ name, why }]` for each that it left out; the rest counts |
+| `{ orc: 1, id, ask: 'values' }` | `{ orc: 1, id, values: [{ name, kind, low, high, of, first, now }] }` |
+| `{ orc: 1, id, ask: 'numbers' }` | `{ orc: 1, id, numbers: { state: 'playing', .. } }`, `null` while it has none |
+
+`id` is a number or a short text of yours. The game answers only once its files are there, so ask until it does. [`docs/examples/made-to-measure.html`](../docs/examples/made-to-measure.html) has a function to copy that does all this, and [`made-to-measure.blood`](../docs/examples/made-to-measure.blood) is its game.
+
+**Who may, and what gets in:**
+
+- Only the page directly around the frame is heard, and only from the game's own site or one that `.listens_to` names, letter for letter: https, no path, no `*`. (http works for `localhost` and `127.0.0.1` only.) The browser itself says who sent a message. A file or a sandbox without a site is never heard. The answer goes to that site alone.
+- A name that the game doesn't have, another type, a number out of its range, infinite or none: left out, and the value stays as it was. The page's code looks, and the game looks once more by itself.
+- A value is one number to the game, never code, an address or a path. Words of a choice are compared with the game's own list, and only their number goes on.
+- 64 messages in a tenth of a second are read, the rest is passed over.
+- In a game for two nobody sets anything: the other machine wouldn't know of it, and one player's page has no business in the other's game.
+
+This says who may set values, not who may show the game. For that your web server sends a header with the game's page, `Content-Security-Policy: frame-ancestors 'self' https://www.example.com`; it can't stand in the page itself. And whatever a visitor's own page sets, the visitor can set too: prices and orders are worked out and checked on your server, never taken from the game.
 
 ## A game's folder
 

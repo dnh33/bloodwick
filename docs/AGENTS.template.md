@@ -36,7 +36,7 @@ orc blood show NAME                      # inspect a symbol's docs, signature, o
 - Keep passing plays in `plays/*.play`: `orc check` re-runs kept plays so earlier behavior cannot regress silently.
 - In a unit test (`game/*_tests.blood`) compare two values: `assert reached >= 5` shows both when it fails, a plain condition such as `assert all_reached` shows none. Write one test for each case instead of a loop over them, or the answer doesn't say which one failed.
 
-`orc help COMMAND` says more about each; `orc help play` is all there is to know about writing a play:
+`orc help COMMAND` says more about each; `orc help play` is all there is to know about writing a play, also how one sets what a web page may set ("Values that a page sets" in `engine/kit/README.md`):
 
 ```
 # plays/win.play

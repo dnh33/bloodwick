@@ -1,0 +1,75 @@
+/// Values that somebody outside may set while the game runs: a slider on the page around it, a choice in a shop, a colour. The game
+/// says which there are and what each may be; nothing else gets in.
+///
+///     fn about() -> kit.About { kit.about("The Door").number("door_width", 0.6, 1.4, 0.78).choice("wood", ["oak", "walnut"], 0) }
+///     fn set_from(mut g: Self, v: kit.Values) { g.wide = v.number(DOOR_WIDTH) ; g.wood = v.choice(WOOD) }
+///
+/// The first one is number 0, the next 1, as for actions: `const DOOR_WIDTH: u32 = 0`. How a page sets them stands in
+/// cli/CONTRACT.md, "Values".
+namespace kit
+
+/// What a value may be.
+@derive(Copy, Eq, Show)
+pub enum Takes {
+    /// Any number from the first to the second.
+    Number(f32, f32)
+    /// The same without a fraction.
+    Whole(f32, f32)
+    /// One of so many.
+    Choice(u32)
+    /// On or off: 1 or 0.
+    Flag
+    /// 0xRRGGBB, which a 32-bit float holds exactly.
+    Color
+}
+/// Whether this number is one of them. Every value that comes in is asked here, whatever the page has looked at before.
+pub fn Takes.has(t: Takes, x: f32) -> bool {
+    if !x.is_finite() { return false }
+    match t {
+        .Number(low, high) => x >= low && x <= high
+        .Whole(low, high) => x >= low && x <= high && x == x.floor()
+        .Choice(n) => x >= 0.0 && x < n.to_f32() && x == x.floor()
+        .Flag => x == 0.0 || x == 1.0
+        .Color => x >= 0.0 && x <= 16777215.0 && x == x.floor()
+    }
+}
+
+/// All values of a game as they are now.
+pub struct Values { priv takes: Vec<Takes>, priv now: Vec<f32> }
+
+/// As they are at the beginning.
+pub fn values_of(a: About) -> Values { Values { takes: a.takes(), now: a.first_values() } }
+pub fn Values.is_empty(v: Values) -> bool { v.takes.is_empty() }
+/// Sets one. False, and nothing changes, when there is none of that number or it can't be that.
+pub fn Values.put(mut v: Values, which: u32, x: f32) -> bool {
+    let i = which.to_u64()
+    if i >= v.takes.len() { return false }
+    if !v.takes[i].has(x) { return false }
+    v.now[i] = x
+    true
+}
+/// One of `.number(..)`. Asking for one of another kind stops the game, as an index past the end does.
+pub fn Values.number(v: Values, which: u32) -> f32 {
+    assert v.takes[which.to_u64()] is .Number(_, _)
+    v.now[which.to_u64()]
+}
+/// One of `.whole(..)`.
+pub fn Values.whole(v: Values, which: u32) -> i32 {
+    assert v.takes[which.to_u64()] is .Whole(_, _)
+    v.now[which.to_u64()].to_i32()
+}
+/// One of `.choice(..)`: 0 for the first of its words.
+pub fn Values.choice(v: Values, which: u32) -> u32 {
+    assert v.takes[which.to_u64()] is .Choice(_)
+    v.now[which.to_u64()].to_u32()
+}
+/// One of `.flag(..)`.
+pub fn Values.flag(v: Values, which: u32) -> bool {
+    assert v.takes[which.to_u64()] is .Flag
+    v.now[which.to_u64()] == 1.0
+}
+/// One of `.color(..)`.
+pub fn Values.color(v: Values, which: u32) -> Color {
+    assert v.takes[which.to_u64()] is .Color
+    rgb(v.now[which.to_u64()].to_u32())
+}
