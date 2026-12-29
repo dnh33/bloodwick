@@ -19,7 +19,7 @@ pub fn spring(at: f32) -> Spring { Spring { at } }
 pub fn spring3(at: Vec3) -> Spring3 { Spring3 { at } }
 
 /// How stiff it is for a half-life: twice ln 2, over the seconds.
-fn stiff(half: f32) -> f32 { 1.8862944 / half }
+fn stiff(half: f32) -> f32 { 1.3862944 / half }
 /// e to the power of -x, for x from 0 up.
 fn fades(x: f32) -> f32 { 1.0 / (1.0 + x * (1.0 + x * (0.5 + x * (0.16666667 + x * 0.041666668)))) }
 
