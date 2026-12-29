@@ -81,6 +81,8 @@ export class Instance {
       this.room = more;
     }
   }
+  /** Gives back the room of a large answer once nobody reads it any more: it would stay as large for the whole game. */
+  slim(most = 4e6) { if (this.room > most) { this.call('blood_free', this.out, this.room); this.room = 0; } }
   text(name, ...before) { return new TextDecoder().decode(this.receive(name, ...before)); }
   /** Up to `n` numbers from a function with `out: [f32]`. */
   floats(name, n, ...before) {
@@ -150,8 +152,8 @@ export function makeSound(instance, i) {
 
 const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 
-/** So many bytes of finished jobs may wait in a game for its next picture. */
-export const WAITING = 96e6;
+/** So many bytes for the card may wait in a game while it loads. */
+export const WAITING = 24e6;
 
 /** What a game says of itself in orc_about, without the values that a page may set: { name, mouse, actions, font? }. */
 export function readAbout(instance) {
@@ -319,7 +321,10 @@ export class Game {
     }
     return out;
   }
-  give(i, bytes) { this.i.send('orc_file', bytes ?? new Uint8Array(0), this.h, i, bytes ? 1 : 0); }
+  give(i, bytes) {
+    this.i.send('orc_file', bytes ?? new Uint8Array(0), this.h, i, bytes ? 1 : 0);
+    this.hand();
+  }
   job() {
     if (!this.i.has('orc_job')) return null;
     const b = this.i.receive('orc_job', this.h);
@@ -327,10 +332,18 @@ export class Game {
   }
   jobDone(result) {
     this.i.send('orc_job_done', result, this.h);
-    // Decoded pictures wait among the commands for the next picture. Many large ones would outgrow the memory a game can have,
-    // so whoever has a card (`flush`) takes them on the way.
     this.waiting = (this.waiting ?? 0) + result.length;
-    if (this.waiting >= WAITING) this.sendAhead();
+    this.hand();
+  }
+  /** Decoded pictures and the corners of models wait among the commands for the next picture. Many large ones would outgrow the memory a
+   *  game can have, so whoever has a card (`flush`) takes them on the way, and whoever has none and looks at no picture lets them go (`drops`).
+   *  A game may keep what jobs gave it somewhere else than among its commands, so the larger of the two counts. Asked without room,
+   *  orc_commands only says how much there is. */
+  hand() {
+    if (!(this.flush || this.drops) || Math.max(this.waiting ?? 0, this.i.call('orc_commands', this.h, 16, 0) >>> 0) < WAITING) return;
+    if (!this.drops) return this.sendAhead();
+    this.waiting = 0;
+    this.i.call('orc_clear', this.h);
   }
   /** Gives the card what is there for it so far, without a picture. */
   sendAhead() {
@@ -338,6 +351,7 @@ export class Game {
     this.waiting = 0;
     const stream = this.i.receive('orc_commands', this.h).slice();
     this.i.call('orc_clear', this.h);
+    this.i.slim();
     this.flush(stream);
   }
   /** The tools' way with files and jobs: everything that is wanted is there before the next step. `read(path)` gives
