@@ -122,6 +122,10 @@ test('what a play sets after its last step is in that step\'s picture, and what 
   assert.deepEqual(after('until score = 1 within 9\nset a 5', 4, 4), { puts: [[4, 5]], over: true, all: 1, judged: [true] });
   assert.deepEqual(after('until score = 1 within 9\nset a 5', 9), { puts: [], over: true, all: 0, judged: [false] }, 'what comes after a wait in vain means nothing');
   assert.deepEqual(after('tap jump\nset a 5\nwait 1', 2).puts, [], 'one that goes on sets it before its next step');
+  assert.deepEqual(after('wait 2\nset a 5\nsee here\nset a 6\nwait 1', 2).puts, [[2, 5]], 'but before a look at that moment, and no more than stands before it');
+  assert.deepEqual(after('wait 2\nset a 5\nsee here\nset a 6\nwait 1', 3), { puts: [[2, 5], [2, 6]], over: true, all: 2, judged: [] }, 'each once');
+  assert.deepEqual(after('set a 5\nsee first\nwait 1', 0).puts, [[0, 5]], 'also before the first step');
+  assert.deepEqual(after('wait 3\nset a 5\nsee end', 3).puts, [[3, 5]]);
 });
 
 const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs');

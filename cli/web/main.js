@@ -531,7 +531,8 @@ function driven({ game, host, words, module, letters, card }) {
     async again(play) {
       await host.done();
       const { flush } = game;
-      game.free();
+      // one that a trap has stopped can't give anything back, and the new one has a memory of its own
+      try { game.free(); } catch { /* it was told where it happened */ }
       host.clear();
       words.clear();
       if (play.fresh) problems.length = 0;

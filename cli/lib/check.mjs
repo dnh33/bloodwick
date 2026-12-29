@@ -129,7 +129,8 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
     const baseProblems = await stage.problems();
     // A broken shader leaves an empty picture too: then the shader is what to mend.
     const problems = baseProblems.length ? baseProblems : empty;
-    const shaky = baseProblems.length || !stage.stands ? [] : await stage.shaky();
+    const doubts = new Map(), shaky = async () => { for (const h of await stage.shaky()) doubts.set(`${h.where} ${h.what}`, h); };
+    if (!baseProblems.length && stage.stands) await shaky();
     const checkpointProblems = [], checkpointHints = [], shots = [];
     let cpCount = 0, cpPlays = 0;
     const plans = opened && checkpoints ? await checkpoints.catch(() => []) : [];
@@ -141,7 +142,8 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
           checkpointHints.push({ where: `${play.name}:${s.line}`, what: `see at step ${s.step} is past the end of the play (${playedSteps} steps)`, fix: 'Move the checkpoint earlier, or let the play run longer.' });
           continue;
         }
-        if (!byStep.has(s.step)) byStep.set(s.step, s);
+        // of two at one step the last counts, for between them something may be set
+        if (!s.at || !byStep.has(s.step)) byStep.set(s.step, s);
       }
       const points = [...byStep.values()].sort((a, b) => a.step - b.step);
       if (!points.length) continue;
@@ -178,13 +180,12 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
         }
         if (seen && !found.length) {
           const e = emptiness(seen, await stage.colours(await stage.bare()));
-          if (e) found.push(e);
+          if (e) found.push(e); else await shaky();
         }
         if (saveShots && seen) {
-          const dir = path.join(game, '.orc/check');
-          fs.mkdirSync(dir, { recursive: true });
-          const stem = path.basename(play.name, '.play').replace(/[^A-Za-z0-9._-]/g, '_');
-          const shot = path.join(dir, `${stem}-step-${cp.step}${cp.label ? `-${cp.label}` : ''}.png`);
+          // in the same folders as the plays, for two may have one name
+          const shot = path.join(game, '.orc/check', `${play.name.replace(/^plays\//, '').replace(/\.play$/, '')}-step-${cp.step}${cp.label ? `-${cp.label}` : ''}.png`);
+          fs.mkdirSync(path.dirname(shot), { recursive: true });
           fs.writeFileSync(shot, await stage.picture());
           shots.push(short(game, shot));
         }
@@ -200,7 +201,7 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
         }
       }
     }
-    return { problems, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, drawn, shaky };
+    return { problems, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, drawn, shaky: [...doubts.values()] };
   } finally { await stage.close(); }
 }
 

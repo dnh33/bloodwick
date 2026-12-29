@@ -142,6 +142,8 @@ export class Player {
     for (const o of play.orders) {
       try { game.held(o.held); if (o.kind === 'set') o.put = game.value(o.name, o.value); } catch (e) { e.line = o.line; throw e; }
     }
+    const first = this.till(0);
+    if (first) this.input(first);
   }
   judge(o, numbers) {
     if (!(o.name in numbers)) throw Object.assign(new GameError(`the game has no number called ${o.name}`, `It has: ${Object.keys(numbers).join(', ')}.`, 'play'), { line: o.line });
@@ -150,9 +152,9 @@ export class Player {
     if (typeof got !== typeof o.value) throw Object.assign(new GameError(`${o.name} is ${kind(got)} (${got}), and ${o.value} is ${kind(o.value)}`, `Compare it with ${kind(got)}.`, 'play'), { line: o.line });
     return OPS[o.op](got, o.value);
   }
-  /** The input for the next step, or null when the play is over. */
-  input() {
-    for (; !this.stopped && this.order < this.play.orders.length; this.order++, this.gone = 0) {
+  /** The input for the next step, or null when the play is over. `till`: only the orders before that one, which take no step. */
+  input(till = this.play.orders.length) {
+    for (; !this.stopped && this.order < till; this.order++, this.gone = 0) {
       const o = this.play.orders[this.order], now = () => this.game.told();
       if (o.kind === 'see') {
         this.sees.push({ line: o.line, step: o.at ?? this.game.steps, ...(o.label && { label: o.label }), ...(o.at !== undefined && { at: true }) });
@@ -185,11 +187,21 @@ export class Player {
     if (input) { this.game.step(input); this.ending(); }
     return input;
   }
-  /** What a play sets after its last step belongs into that step's picture: who takes a strip or a film never asks for one more. */
+  /** How far the orders from `from` on belong into the picture that is there: what is set after the last step, or before a `see`. 0: none do. */
+  till(from) {
+    const { orders } = this.play;
+    let to = from, set = false, seen = 0;
+    for (; to < orders.length && ['set', 'expect', 'see'].includes(orders[to].kind); to++) {
+      if (orders[to].kind === 'set') set = true;
+      if (set && orders[to].kind === 'see') seen = to + 1;
+    }
+    return set && to === orders.length && from ? to : seen;
+  }
+  /** Who takes a picture, a strip or a film never asks for one step more, so what belongs into this one is done now. */
   ending() {
-    const o = this.play.orders[this.order], rest = this.play.orders.slice(this.order + 1);
-    if (!rest.some((r) => r.kind === 'set') || rest.some((r) => r.kind !== 'set' && r.kind !== 'expect')) return;
-    if (o.kind === 'until' ? this.judge(o, this.game.told()) : this.gone >= (o.kind === 'tap' ? 2 : o.steps)) this.input();
+    const o = this.play.orders[this.order], till = this.till(this.order + 1);
+    if (!till) return;
+    if (o.kind === 'until' ? this.judge(o, this.game.told()) : this.gone >= (o.kind === 'tap' ? 2 : o.steps)) this.input(till);
   }
 }
 

@@ -184,6 +184,20 @@ test('replay render checkpoints catch late render failures and reuse one browser
     assert.equal((await two.orc('check', '--quick', '--save-shots', '--json')).code, 2);
   } finally { two.end(); }
 
+  // One that stops with a trap takes no other with it, and two plays of one name in two folders keep a picture each.
+  const trap = game(({ swap, write }) => {
+    swap('game/game.blood', 'g.put(17, [6, 1, 0, 0])', 'assert !(g.steps == 30) ; g.put(17, [6, 1, 0, 0])');
+    for (const at of ['a', 'b']) write(`plays/${at}/same.play`, 'wait 10\nsee\nexpect state = playing\n');
+    write('plays/a/bad.play', 'wait 30\nsee\nexpect state = playing\n');
+  });
+  try {
+    for (const one of ['a/same', 'b/same', 'a/bad']) assert.equal((await trap.orc('play', `plays/${one}.play`)).code, 0);
+    const { json } = await trap.orc('check', '--save-shots', '--json');
+    const where = json.problems.map((p) => p.where ?? '');
+    assert.ok(where.some((w) => /bad\.play/.test(w)) && !where.some((w) => /same\.play/.test(w)), JSON.stringify(json.problems));
+    assert.deepEqual(json.shots?.filter((s) => /same/.test(s)).map((s) => s.replaceAll('\\', '/')).sort(), ['.orc/check/a/same-step-10.png', '.orc/check/b/same-step-10.png']);
+  } finally { trap.end(); }
+
   // If stage.reset() fails on the first play with checkpoints (cpCount === 0), judge() still fails and reports it.
   const resetFail = game(({ write }) => {
     write('plays/one.play', 'hold right 48\nsee end\nexpect state = won\n');
