@@ -207,7 +207,8 @@ test('a film that is ended while its last pictures are written is cut or whole, 
     const name = `end${i}.webm`, r = await ended(['--film', '--for', '24', '--size', '160x90', '--level', 'low', '--out', name, '--json'], i % 4 < 2 ? 'SIGTERM' : 'SIGINT', (err) => /pictures in/.test(err) && performance.now() - (from ||= performance.now()) >= i * 400 / many, i % 2 === 1), said = `${i}: ${r.code} ${r.out} ${r.err}`;
     assert.ok(!/broke/.test(r.out + r.err), said);
     const json = r.out ? JSON.parse(r.out) : null;      // killed after the film was whole, it says nothing more
-    if (json) assert.deepEqual([r.code, json.verdict, json.problems], json.cut ? [2, 'void', []] : [0, 'pass', []], said);
+    // The end can also come between its last word and its leaving: then there is no code, and all it said is still true.
+    if (json) assert.deepEqual([r.code ?? (json.cut ? 2 : 0), json.verdict, json.problems], json.cut ? [2, 'void', []] : [0, 'pass', []], said);
     assert.ok(!json || json.cut || json.pictures === 13, said); assert.ok(!fs.existsSync(g.file(`${name}.new`)), said);
     const seconds = (await played(g.read(name)))[2];
     assert.ok(Math.abs(seconds - (json?.pictures ?? 13) / 30) < 0.02, `${seconds} ${said}`);
