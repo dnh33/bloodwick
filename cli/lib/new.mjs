@@ -10,7 +10,7 @@ import { REPO, engine as thisEngine } from './version.mjs';
 export const help = `orc new NAME --from STARTER [--json]
   Makes the folder NAME with a small game that runs, wins, loses and starts again, and AGENTS.md beside it.
   NAME may be a path, as for git clone. Nothing outside that folder is touched, and one that isn't empty is refused.
-  Hidden things such as .git or .claude may be in it.
+  Hidden things such as .git or .claude, and what \`npx skills add\` puts there (skills-lock.json), may be in it.
   Without --from it names the starters there are.`;
 
 const starters = () => { const at = path.join(REPO, 'starters'); return fs.existsSync(at) ? fs.readdirSync(at).filter((d) => fs.existsSync(path.join(at, d, 'game/package.blood'))).sort() : []; };
@@ -45,10 +45,28 @@ const forGames = (text) => text.replace(/\n## Checks\n[\s\S]*?(?=\n## |$)/, '\n'
 const FORBIDDEN = 'Use letters, digits, spaces, - and _, and begin with a letter or a digit.';
 // Letters of every script: a folder that somebody already has is often called in their own language.
 const GOOD = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._ '()+,&!-]*(?<![. ])$/u;
+const isSkillLock = (folder, name) => name.toLowerCase() === 'skills-lock.json' && fs.lstatSync(path.join(folder, name), { throwIfNoEntry: false })?.isFile() === true;
+const isSkillDir = (folder, name) => {
+  if (!['agent', 'data'].includes(name.toLowerCase())) return false;
+  const dir = path.join(folder, name);
+  if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return false;
+  const kids = fs.readdirSync(dir);
+  return kids.length === 1 && kids[0].toLowerCase() === 'skills' && fs.lstatSync(path.join(dir, kids[0]), { throwIfNoEntry: false })?.isDirectory() === true;
+};
 /** What is in the way in a folder that has to be empty. Hidden things are not, as long as a new game brings none of that
- *  name: an agent puts its own settings there before anything else (.claude), and a Mac its .DS_Store. On Windows and
- *  most Macs .GITIGNORE is the same file as .gitignore. */
-const inTheWay = (folder) => fs.readdirSync(folder).filter((f) => !f.startsWith('.') || ['.gitignore', '.gitattributes', '.orc', '.blood'].includes(f.toLowerCase())).sort();
+ *  name: an agent puts its own settings there before anything else (.claude), and a Mac its .DS_Store. What `npx skills add`
+ *  leaves behind (skills-lock.json and the agent's skill folder) is not in the way either. On Windows and most Macs
+ *  .GITIGNORE is the same file as .gitignore. */
+const inTheWay = (folder) => {
+  const names = fs.readdirSync(folder);
+  const hasLock = names.some((f) => isSkillLock(folder, f));
+  return names.filter((f) => {
+    if (f.startsWith('.')) return ['.gitignore', '.gitattributes', '.orc', '.blood'].includes(f.toLowerCase());
+    if (isSkillLock(folder, f)) return false;
+    if (hasLock && isSkillDir(folder, f)) return false;
+    return true;
+  }).sort();
+};
 
 /** Stands in a new game's CREDITS.md until somebody writes who made it. `orc publish` looks for it. */
 export const NOBODY = 'Nobody has written it here yet. Write the name you want to be known by; everybody who plays can read it.';
