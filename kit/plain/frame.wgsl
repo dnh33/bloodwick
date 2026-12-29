@@ -61,6 +61,8 @@ struct Frame {
   // the shadows of what nobody sees, four for each: its flame and how deep it is (0 none); which way, and how large the flame is; its
   // right, and how wide it sees; how near it begins, how far round the eye nothing gets darker, and which layer is its
   shades: array<vec4f, 8>,
+  // what the game tells its own surfaces (own.wgsl)
+  tells: array<vec4f, 2>,
   // how dark the small shadows are where things touch, whether shine is calmed and made whole (1), how wet the polished floor is, and
   // how far one looks into the air, metres
   finer: vec4f,

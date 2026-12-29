@@ -92,6 +92,8 @@ pub struct Thing {
     pub old: bool = false
     /// For `Leaves` that are leaves one by one (leaves.blood) and not a pattern on a body: the sun shines through them.
     pub thin: bool = false
+    /// Which of the game's own surfaces it has (`fn surface` of the game): that comes on top of its `stuff`, `color` and pictures. 0 to 14.
+    pub own: Option<u32> = .None
     /// Equal things have the same spots in the same place. Another number for each, such as its place in the game's own list,
     /// and each shows another part of the picture. Keep it as long as the thing is there.
     pub seed: u32 = 0
@@ -306,6 +308,8 @@ pub struct Picture {
     pub touch: f32 = 0.0
     /// Fine relief doesn't sparkle while one moves, and rough metal gives back all the light that it should. false: as it was.
     pub true_shine: bool = false
+    /// Eight numbers for the game's own surfaces, such as how hard the wind blows: `tells[0].x` to `tells[1].w` there.
+    pub tells: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     /// Shadows of what is `unseen`. The first two count.
     pub shades: Vec<Shade>
     /// The liquids of this picture, by `p.liquid`.
