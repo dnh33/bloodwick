@@ -149,6 +149,25 @@ test "one that lies down or reaches far is a ball round all of it, and none is m
     // it does lie, further from its middle than a standing one of its height goes
     assert (s.spot(0, "root", v3(0.0, 190.0, 0.0)).y - s.spot(0, "root", v3(0.0, 0.0, 0.0)).y).abs() < 0.01
 }
+test "nothing is made or written in a pass, also not when a figure comes to a polished floor or the floor to a figure" {
+    for floor_first in [true, false] {
+        let s = a_stage(1)
+        let mirrored: u64 = 0
+        for round in 0..4u64 {
+            let q = kit.Picture.new()
+            q.camera = kit.camera(kit.vec3(0.0, 2.0, 8.0), kit.vec3(0.0, 0.5, 0.0), 60.0)
+            q.box(kit.vec3(0.0, -0.1, 0.0), kit.vec3(9.0, 0.2, 9.0), kit.rgb(0xFFFFFF))
+            if round > 0 || floor_first { q.polish = .Some(kit.Polish { wet: 0.4 }) }
+            if round > 0 || !floor_first { q.actor(post(1.8, kit.vec3(1.0, 0.0, 0.0))) }
+            let inside = false
+            for c in s.shows(q) {
+                if c.code == OP_PASS { inside = true } else if c.code == 19 { inside = false } else { assert !inside || c.code >= 13 && c.code <= 18 }
+                if c.code == 13 && c.words[0] == FIGURE_POLISH_PIPELINE { mirrored += 1 }
+            }
+        }
+        assert mirrored == 3 && s.p.wrong.is_empty()
+    }
+}
 test "it stands with its feet on its place, as tall as it was asked for, and looks where it goes" {
     let s = a_stage(0)
     let a = post(2.0, kit.vec3(5.0, 1.0, -3.0))

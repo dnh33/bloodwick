@@ -27,6 +27,9 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - Many lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Up to two on low, eight on medium and twelve on high, as far as the picture's places for lamps go. Without it a lamp lights as before, and costs what it did.
+- A figure on a polished floor no longer stops the game ("it stands inside a pass").
+- Light in the air (`p.air`) can show further off than 9 m: `reach: 32.0` for the shafts of a long nave. Nothing changes without it.
+- Puddles and damp stone: `wet: 0.4` on a `kit.Polish` lays water on the floor that mirrors, also on rough stone that mirrors nothing by itself. Without it a polished floor looks as before.
 - Figures (`p.actor`) throw shadows in the light of lamps with `casts`, and with `p.figures_by_flame = true` in that of flames, too; before, only in the sun's. `casts: false` on the actor leaves them out.
 - A side of a lamp's shadows is drawn again only when something on it has moved. A flame in a room where nothing moves no longer costs that work.
 - `orc make NAME` makes a model out of a short script, `models/NAME.py`: boxes, turned, forged and cut parts or shapes out of formulas, each worn and dirtied, with fine cracks, pits, grain and weave that cost no triangles, with pictures painted by strokes for an icon, a sign or a page, and with joints and clips for a figure. It writes `assets/NAME.glb` and judges it as `orc model` does. It needs no Blender, Python or compiler; the first time fetches 20 MB. A script runs shut in, without files, network or programs. The guide is `engine/docs/models.md`.
@@ -70,6 +73,8 @@ For those who change the engine: whoever changes something that a game notices w
 - Figures have faces: `g.man.shape("smile", 0.8)` brings a shape key of the figure's file, softly and on top of its clip, `shape_in` does it as fast as you say, for a mouth that follows a voice, and `g.man.blinks(["blink"])` lets it blink by itself (`kit/README.md`, "Figures"). `orc check` tells of a shape that no figure's file has. For those who pose figures themselves: `figure.Act` has `shapes`, and `figure.Body` has `lacks_shape`.
 - `kit.spring(at)` and `kit.spring3(at)` follow a goal with weight: they start softly, never jump and don't swing past it from rest.
 - Figures and faces stay clear while they move: the painter now knows where each point of a figure, of a changing shape (`bends`) and of what sways was in the picture before. Up to now it took a figure for one that stands still, and a face for one that never changes, and smeared both. The shutter of a film draws them out by the same measure. Whoever paints figures with their own pipelines gets it with `figure.Crew.new_moving` and `Crew.was_slot`.
+- More than 24 actions in `about` are told with their number and the name of the first one too many, and so are two with one name or one that no action may have. Before, the game stopped with a bare assert.
+- `About.add_models(["a.glb", "b.glb"])` adds many models in one call, and `orc check` says how to split a chain that is too long for Blood (`nesting exceeds maximum resolve depth`).
 - `orc speed` measures how many pictures a second this computer's own graphics card draws and how much of the processor the game takes (on a Mac, leaving out what other programs disturbed). Loads the real card fully: ask the person first, and never run it on a stranger's game.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
 - `.font("NAME.ttf")`: letters of the game's own for its words, from a .ttf in `assets/`, with a line in CREDITS.md as for every file. Without `.font(..)` everything is as before.
@@ -95,6 +100,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- The very first start of a game took seconds longer than needed, because the graphics card made its drawing programs one after another, and some only when all files were there. Now it makes them side by side while the files load.
 - The sea, and what a polished floor mirrors, threw their pixels away before they were done. Safari can make bright dots of any colour of that on an iPhone or a Mac. Now they do it last. Nothing to change in `game/`; a game with shaders of its own runs `orc check`.
 - With `p.closeup`, a false shadow could flash for one picture on a face or a hand beside a flame that moves a little: its fine shadows were drawn from the flame's new place and read from the old one. Nothing to change in `game/`.
 - On a graphics card that can't keep up, three or four pictures waited in a row, so the view followed the mouse that much later. Now two at most are on their way. The readout under P gives the card's own time for one picture, without the waiting, and the size of the light goes by that number too.

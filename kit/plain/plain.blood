@@ -225,6 +225,7 @@ struct Painter {
     /// Whether what draws those is made yet, and how the corners and places of things are laid out for it.
     thin_ready: bool = false
     coat_ready: bool = false
+    polish_ready: bool = false
     fire_ready: bool = false
     /// Whether the picture before had some in it.
     hairy: bool = false
@@ -533,6 +534,13 @@ priv fn Painter.prepare_thin(mut p: Painter) {
     // only what stands in the depth is lit, and nothing is thrown away in the shader, so a card needn't work out what lies behind
     p.out.pipeline(PIPELINES + THIN_LIGHT, render.Pipeline { shader: SHADERS + THIN_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0, blend: 1 })
 }
+/// What the game's first picture will need is made at the opening, with the rest: so the card has the time in which the files come for it.
+fn Painter.expects(mut p: Painter, first: kit.Picture) {
+    let coated = first.things.find_index({ t => t.coat > 0.0 && !t.unseen }) is .Some(_) || first.held.find_index({ h => h.thing.coat > 0.0 && !h.thing.unseen }) is .Some(_)
+    if p.level > 0 && coated { p.prepare_coat() }
+    if first.polish.is_some() { p.prepare_polish() }
+    if first.sprites.find_index({ s => s.look == .Fire }) is .Some(_) { p.prepare_fire() }
+}
 /// What lights things with a clear layer: the shader of all things, with it. A shader of its own, for its second mirror makes the one for
 /// all things slower even where nothing has such a layer.
 priv fn Painter.prepare_coat(mut p: Painter) {
@@ -546,6 +554,14 @@ priv fn Painter.prepare_coat(mut p: Painter) {
 /// shader even where nobody asks for it.
 fn for_level(wgsl: str, level: u32) -> str { if level == 0 { wgsl.replace("const FINER = true;", "const FINER = false;") } else { wgsl.clone() } }
 fn coated_text() -> str { thing_text().replace("const COATED = false;", "const COATED = true;") }
+/// What lights things as a polished floor mirrors them.
+priv fn Painter.prepare_polish(mut p: Painter) {
+    if p.polish_ready { return }
+    p.polish_ready = true
+    p.out.shader(MORE + IN_POLISH, above_the_floor(for_level(thing_text(), p.level)))
+    // a mirror turns the triangles round
+    p.out.pipeline(MORE + 100 + IN_POLISH, render.Pipeline { shader: MORE + IN_POLISH, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: thing_slots(), targets: [.Rgba16Float], depth: .Some(.Greater), clockwise: true })
+}
 /// What draws flames. A game without any never compiles it.
 priv fn Painter.prepare_fire(mut p: Painter) {
     if p.fire_ready { return }
@@ -772,12 +788,7 @@ priv fn Painter.take_on(mut p: Painter, u: Uses) {
         p.out.texture(SIDES_DEPTH, size, size, 1, 1, .Depth32, render.TARGET)
         p.out.group(SIDES_GROUP, SIDES_LAYOUT, [(.TextureArray, SIDES), (.Sampler, SMOOTH)])
     }
-    if u.polish && !p.uses.polish {
-        // it comes with the first picture that has such a floor, which as a rule is the first of all
-        p.out.shader(MORE + IN_POLISH, above_the_floor(for_level(thing_text(), p.level)))
-        // a mirror turns the triangles round
-        p.out.pipeline(MORE + 100 + IN_POLISH, render.Pipeline { shader: MORE + IN_POLISH, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: thing_slots(), targets: [.Rgba16Float], depth: .Some(.Greater), clockwise: true })
-    }
+    if u.polish { p.prepare_polish() }
     p.uses = u
     if sized { p.make_uses() ; p.make_lens() ; p.make_groups() }
 }
@@ -1447,7 +1458,7 @@ priv fn polish_of(p: kit.Picture, aspect: f32) -> Option<kit.Polish> {
     let edge = (c.lens * 0.5).tan()
     let lowest = c.ahead.y - c.right().y.abs() * edge * aspect - c.up.y.abs() * edge
     if !(f.level.is_finite() && f.much.is_finite()) || f.much <= 0.0 || f.level >= c.at.y - 0.01 || lowest >= 0.0 { return .None }
-    .Some(kit.Polish { level: f.level, much: f.much.min(1.0) })
+    .Some(kit.Polish { level: f.level, much: f.much.min(1.0), wet: if f.wet.is_finite() { f.wet.clamp(0.0, 1.0) } else { 0.0 } })
 }
 /// What the polished floor mirrors: all that is above it, drawn once more with the camera upside down below it, and then blurred in steps.
 /// The sparks go in as well. Not glass, and not the sea.
@@ -1852,7 +1863,7 @@ priv fn Painter.maps_read(p: Painter, throws: [sun.Throw], picture: kit.Picture,
             for i in 0..81u32 {
                 let (across, up) = ((i % 9).to_f32() / 4.0 - 1.0, (i / 9).to_f32() / 4.0 - 1.0)
                 let way = c.ahead.plus(c.right().times(across * eye.wide)).plus(c.up.times(up * eye.high)).unit_or(c.ahead)
-                if !well_inside(Box3 { at: way.times(9.0), half: spot }, x, y, z, v) { inside = false ; break }
+                if !well_inside(Box3 { at: way.times(air_reach(picture)), half: spot }, x, y, z, v) { inside = false ; break }
             }
         }
         if inside { return t.map + 1 }
@@ -2045,6 +2056,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
     if side is .Some(s) { shaken = s.matrix(0.02) }
     // how high the polished floor lies above the eye, how much it mirrors, and whether that is being drawn (1) or there to be read (2)
     let (level, much, floor) = if v.floor is .Some(f) { (f.level - c.at.y, f.much, if who is .Camera { 2.0f32 } else if who is .Floor(_, _) { 1.0f32 } else { 0.0f32 }) } else { (0.0f32, 0.0f32, 0.0f32) }
+    let wet = if who is .Camera && v.floor is .Some(f) { f.wet } else { 0.0 }
     if who is .Floor(_, _) {
         // every place as the floor mirrors it, seen by the camera, is the place itself seen from below
         for i in 0..4u64 {
@@ -2077,8 +2089,10 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
         film.corners.clamp(0.0, 10.0), film.fringe.clamp(0.0, 1.0), film.colour.clamp(0.0, 3.0), film.hard.clamp(0.3, 3.0),
         film.cool.x, film.cool.y, film.cool.z, film.cool_much.clamp(0.0, 1.0), film.warm.x, film.warm.y, film.warm.z, film.warm_much.clamp(0.0, 1.0),
         e.looks.to_f32(), e.rays.to_f32(), e.steps.to_f32(), e.mirror.to_f32(), v.screen.0, v.screen.1, 1.0 / v.screen.0, 1.0 / v.screen.1,
-    ]) && put(mut b, v.closes) && put(mut b, v.shades) && put(mut b, [if who is .Camera { p.touch.clamp(0.0, 1.0) } else { 0.0 }, if p.true_shine { 1.0 } else { 0.0 }, 0.0, 0.0])
+    ]) && put(mut b, v.closes) && put(mut b, v.shades) && put(mut b, [if who is .Camera { p.touch.clamp(0.0, 1.0) } else { 0.0 }, if p.true_shine { 1.0 } else { 0.0 }, wet, air_reach(p)])
 }
+/// How far light shows in the air.
+fn air_reach(p: kit.Picture) -> f32 { if p.air.reach.is_finite() { p.air.reach.clamp(1.0, 200.0) } else { 9.0 } }
 priv fn halton(n: u32, base: u32) -> f32 {
     let (i, f, out) = (n, 1.0f32, 0.0f32)
     while i > 0 {

@@ -124,3 +124,23 @@ test('shader maths that an iPhone may work out differently is a LOOK with its li
   const hint = json.hints?.find((h) => /^smoothstep from 0\.5 down to 0\.2/.test(h.what));
   assert.ok(hint && /^game\/game\.blood:\d+$/.test(hint.where) && /1\.0 - smoothstep\(0\.2, 0\.5, x\)/.test(hint.fix), JSON.stringify(json.hints));
 });
+test('a 25th action fails orc check right after build naming action #25', async () => {
+  const extra = [...Array.from({ length: 17 }, (_, i) => `{"name": "aux${i}", "keys": []}`), '{"name": "aux18", "keys": []}'].join(', ');
+  const { code, json } = await broken(({ swap }) => swap('game/game.blood', '{"name": "peek", "keys": []}]}', `{"name": "peek", "keys": []}, ${extra}]}`));
+  assert.equal(code, 1);
+  const p = says(json, /^orc_about$/, /25 actions.*24.*#25.*"aux18"/);
+  assert.ok(p && /24/.test(p.fix), JSON.stringify(json.problems));
+  assert.doesNotMatch(JSON.stringify(json.problems), /assert was not true/);
+});
+test('long fluent .model() chain hits resolve depth with split-chain hint, and splitting passes', async () => {
+  const calls = (from, to) => Array.from({ length: to - from }, (_, i) => `.model("extra${from + i}.glb")`).join('');
+  const head = 'namespace game\npub struct Chain { pub models: Vec<str> }\npub fn Chain.model(move c: Chain, f: str) -> Chain { c.models.push(f.clone()); c }\n';
+  const deep = `${head}pub fn many() -> Chain {\n    Chain { models: [] }${calls(0, 195)}\n}\n`;
+  const split = `${head}pub fn many() -> Chain {\n    let a = Chain { models: [] }${calls(0, 90)}\n    a = a${calls(90, 180)}\n    a = a${calls(180, 195)}\n    a\n}\n`;
+  const bad = await broken(({ write }) => write('game/chain.blood', deep), '--quick');
+  assert.equal(bad.code, 1);
+  const p = says(bad.json, /^game\/chain\.blood:\d+$/, /nesting exceeds maximum resolve depth/i);
+  assert.ok(p && /let a = kit\.about/.test(p.fix) && /\.Model\(n\)/.test(p.fix), JSON.stringify(bad.json.problems));
+  const good = await broken(({ write }) => write('game/chain.blood', split), '--quick');
+  assert.equal(good.code, 0, JSON.stringify(good.json.problems));
+});

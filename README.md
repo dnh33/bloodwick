@@ -100,7 +100,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `unseen`, `p.shades` | The shadow of somebody who isn't seen, such as the player's own body, on every level |
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
-| `p.polish` | A polished floor mirrors what stands on it, softer the rougher it is |
+| `p.polish` | A polished floor mirrors what stands on it, softer the rougher it is. With `wet` there are puddles and damp stone on it |
 | `p.touch` | Small shadows where things touch, so that a finger or a book doesn't seem to float |
 | `coat` | A clear layer over a thing: wet stone, lacquer, sweat on skin |
 | `smooth` | A perfectly even surface, for a product or a clean studio, without the wear that everything else gets |

@@ -142,6 +142,9 @@ pub struct Polish {
     pub level: f32 = 0.0
     /// 0 none of it, 1 all that such a floor mirrors.
     pub much: f32 = 1.0
+    /// Water on it, whatever its own `rough` is: 0 dry, 0.3 damp stone that mirrors softly with a few puddles that mirror sharply, 0.5 many, 1 all
+    /// under water. It stands still, and only on what is flat at `level`.
+    pub wet: f32 = 0.0
 }
 
 /// The camera as a thing of glass and film. A picture begins without a film and is brought to the screen as it always was.
@@ -205,6 +208,10 @@ pub struct Air {
     pub uneven: f32 = 0.5
     /// The sun's and the moon's shafts, times this.
     pub shafts: f32 = 1.0
+    /// How far from the eye light shows in it, metres: as far as the hall is long. The same few looks are spread over all of it, so more than that
+    /// makes near light coarser. The sun's shafts end where its shadows are known no more: some 20 m off on the low level, 50 on the others;
+    /// a longer reach may ask for one map of them more, which costs time.
+    pub reach: f32 = 9.0
 }
 
 /// Water without an end, up to the horizon. What stands in it gets a shore.

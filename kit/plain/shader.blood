@@ -590,13 +590,23 @@ fn onward(c: f32) -> f32 {
   let d = max(1.0 + g * g - 2.0 * g * c, 0.01);
   return ((1.0 - g * g) / (d * sqrt(d)) * 0.7 + 0.3) / (4.0 * PI);
 }
+// Whether a map of the sun's shadows holds this place. Beyond the last one `sun_shadow_by` says all is lit, which would fill a closed nave with sun.
+fn sun_known(rel: vec3f) -> bool {
+  let count = u32(sun.maps.x);
+  for (var c = 0u; c < count; c++) {
+    let k = sun.cascades[c];
+    let q = abs(vec2f(dot(rel, k.right.xyz) + k.right.w, dot(rel, k.up.xyz) + k.up.w));
+    if (dot(rel, k.depth.xyz) + k.depth.w < 0.999 && max(q.x, q.y) < 0.87) { return true; }
+  }
+  return count == 0u;
+}
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   let z = far_at(s.uv);
   let p = s.uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
   let ray = frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y;
   let long = length(ray);
   let way = ray / long;
-  let far = min(z * long, 9.0);
+  let far = min(z * long, frame.finer.w);
   let steps = i32(frame.air.w);
   let start = grain_at(s.at.xy);
   var left = 1.0;
@@ -626,7 +636,7 @@ fn onward(c: f32) -> f32 {
       if (more.x >= 0.0) { open = mix(1.0, lamp_open(u32(more.x), at), more.z); }
       light += frame.lamps[j * 2u + 1u].rgb * (reach * reach / (d * d + 0.02) * open * onward(dot(way, to / max(d, 0.001))));
     }
-    if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), s.at.xy, 1) * onward(dot(way, sun.to_sun.xyz)) * frame.shake.w); }
+    if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0 && (t < 9.0 || sun_known(at))) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), s.at.xy, 1) * onward(dot(way, sun.to_sun.xyz)) * frame.shake.w); }
     let gone = exp(-thick * (next - before));
     sum += light * (left * (1.0 - gone));
     left *= gone;
@@ -655,7 +665,7 @@ struct Spot {
 fn deep_at(uv: vec2f) -> f32 {
   let size = vec2f(textureDimensions(depth_seen));
   let d = textureLoad(depth_seen, vec2i(clamp(uv * size, vec2f(0.0), size - 1.0)), 0);
-  return min(select(1e6, frame.matrix[3].z / d, d > 0.0), 50.0);
+  return min(select(1e6, frame.matrix[3].z / d, d > 0.0), max(50.0, frame.finer.w));
 }
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   let size = vec2f(textureDimensions(air));
@@ -1307,7 +1317,8 @@ struct Frame {
   // the shadows of what nobody sees, four for each: its flame and how deep it is (0 none); which way, and how large the flame is; its
   // right, and how wide it sees; how near it begins, how far round the eye nothing gets darker, and which layer is its
   shades: array<vec4f, 8>,
-  // how dark the small shadows are where things touch, and whether shine is calmed and made whole (1)
+  // how dark the small shadows are where things touch, whether shine is calmed and made whole (1), how wet the polished floor is, and
+  // how far one looks into the air, metres
   finer: vec4f,
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
@@ -3168,6 +3179,20 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   s.occlusion *= made.open;
   // dirt gathers where little sky comes in
   if (kind == OLD_STONE) { s.albedo *= mix(vec3f(0.42, 0.37, 0.28), vec3f(1.0), smoothstep(0.30, 0.92, seen)); }
+  // Water on a polished floor stands where it is lowest, in soft spots a few steps wide. Around them the stone is damp: darker, and smoother
+  // than dry (after a wet floor by OrcDev). Only what belongs to the stone says where: with the picture's own dark corners it would walk along
+  // with whoever walks there.
+  var relief = 1.0;
+  if (!THIN && frame.finer.z > 0.0 && p.surface.y >= 0.0 && abs(p.place.y - frame.horizon.w) < 0.02 && normalize(p.normal).y > 0.98) {
+    let ground = (p.place + sun.eye.xyz) * vec3f(1.0, 0.0, 1.0);
+    let deep = 0.62 * cloudy(ground * 0.8 + 31.0) + 0.38 * cloudy(ground * 2.3 + 7.0) + 0.30 * (1.0 - more.r * made.open);
+    let water = smoothstep(1.0 - frame.finer.z, 1.12 - frame.finer.z, deep);
+    let damp = saturate(frame.finer.z * 1.6 + 0.4 * water) * smoothstep(0.0, 0.05, frame.finer.z);
+    s.albedo *= mix(1.0, 0.55, damp);
+    s.roughness = mix(mix(s.roughness, min(s.roughness, 0.34), damp), 0.045, water);
+    relief = 1.0 - water * 0.97;
+    s.normal = normalize(mix(s.normal, vec3f(0.0, 1.0, 0.0), water * 0.97));
+  }
 
   let view = normalize(frame.eye.xyz - p.place);
   // strands run along the picture's height
@@ -3183,7 +3208,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   if (FINER && frame.finer.y > 0.5 && p.kind.y != EYE) {
     // relief finer than a pixel is roughness and no sparkle (Tokuyoshi and Kaplanyan)
     let r2 = s.roughness * s.roughness;
-    s.roughness = sqrt(sqrt(saturate(r2 * r2 + min(0.5 * uneven, 0.18))));
+    s.roughness = sqrt(sqrt(saturate(r2 * r2 + min(0.5 * uneven * relief * relief, 0.18))));
     whole = made_whole(s, view);
   }
   let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole);

@@ -1,8 +1,9 @@
 // The readers of written things: plays, numbers, words, and the film file. Needs no tools.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fromBlood } from '../lib/project.mjs';
 import { webm } from '../lib/webm.mjs';
-import { Game, readNumbers } from '../web/game.js';
+import { Game, readAbout, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
 import { readWords } from '../web/words.js';
 
@@ -70,6 +71,21 @@ test('a font: a .ttf in assets/, and nothing else', () => {
   for (const font of ['../own.ttf', '/own.ttf', 'a\\own.ttf', 'own.woff2', 'own', '', 3, null]) assert.throws(() => about({ font }), (e) => e.name === 'GameError' && /has to be a \.ttf/.test(e.fix), String(font));
 });
 
+test('actions: 24 pass, 25+ name action #25 and the limit, duplicates and bad names say which', () => {
+  const mk = (names) => ({ text: () => JSON.stringify({ name: 'A', mouse: 'none', actions: names.map((name) => ({ name, keys: [] })) }) });
+  const twentyFour = Array.from({ length: 24 }, (_, i) => `a${i}`);
+  assert.equal(readAbout(mk(twentyFour)).actions.length, 24);
+  assert.throws(() => readAbout(mk([...twentyFour, 'aux18'])), (e) => e.name === 'GameError'
+    && /25 actions/.test(e.message) && /24/.test(e.message) && /#25/.test(e.message) && /"aux18"/.test(e.message)
+    && !/more/.test(e.message) && /24/.test(e.fix));
+  assert.throws(() => readAbout(mk([...twentyFour, 'aux18', 'aux19', 'aux20'])), (e) => e.name === 'GameError'
+    && /27 actions/.test(e.message) && /24/.test(e.message) && /"aux18"/.test(e.message) && /2 more/.test(e.message));
+  assert.throws(() => readAbout(mk(['jump', 'fire', 'jump'])), (e) => e.name === 'GameError'
+    && /two actions are called "jump"/.test(e.message) && e.fix.length > 10);
+  assert.throws(() => readAbout(mk(['Jump'])), (e) => e.name === 'GameError'
+    && /"Jump"/.test(e.message) && /small letter/.test(e.fix));
+});
+
 test('words: boxes and texts, and nothing else', () => {
   assert.deepEqual(readWords('box tr 3 4 20 5 1 ff0000aa\ntext c 0 -5 8 ffffffff a <b> c\n'), [
     { corner: 'tr', x: 3, y: 4, w: 20, h: 5, round: 1, colour: '#ff0000aa' }, { corner: 'c', x: 0, y: -5, size: 8, colour: '#ffffffff', says: 'a <b> c' }]);
@@ -83,4 +99,20 @@ test('a film: the parts of the file are as long as they say', () => {
   assert.deepEqual(top.map((t) => t[0]), ['1a45dfa3', '18538067']);
   assert.doesNotThrow(() => webm([{ at: 0, key: true, data: Buffer.from('a') }, { at: 90000, key: false, data: Buffer.from('b') }], { width: 64, height: 48, long: 90033 }), 'a long time without a key picture');
   assert.deepEqual(read(top[1][1], top[1][1] + top[1][2]).map((t) => t[0]), ['1549a966', '1654ae6b', '1f43b675', '1f43b675']);
+});
+
+test('fromBlood attaches a split-chain hint for resolve-depth errors', () => {
+  const out = JSON.stringify({
+    ok: false,
+    diagnostics: [
+      '[resolve] rejected syntax_error: nesting exceeds maximum resolve depth at game/game.blood:12:9\n  12 | kit.about("Big")',
+    ],
+  });
+  const [p] = fromBlood(process.cwd(), { code: 1, out, err: '' });
+  assert.equal(p.where, 'game/game.blood:12');
+  assert.match(p.what, /nesting exceeds maximum resolve depth/);
+  assert.match(p.fix, /let a = kit\.about/);
+  assert.match(p.fix, /a = a\.model/);
+  assert.match(p.fix, /\.Model\(n\)/);
+  assert.doesNotMatch(p.fix, /Fix the form at the caret/);
 });
