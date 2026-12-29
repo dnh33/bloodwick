@@ -263,6 +263,46 @@ test "what throws no shadow is drawn only in the light" {
     // one box in the shadow; two boxes and the ball in the depth and in the light, the box with a shadow first
     assert draws.len() == 5 && draws[0] == [36, 1, 0, 0, 0] && draws[1] == [36, 2, 0, 0, 0] && draws[3] == [36, 2, 0, 0, 0]
 }
+test "what nobody sees stands only before its own flame" {
+    let plain = painted(mut ready([]), a_picture(), 640, 360)
+    let q = a_picture()
+    q.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, -3.0), unseen: true })
+    let without = painted(mut ready([]), q, 640, 360)
+    // without a flame of its own nothing draws it, and there is no pass more
+    assert of(without, OP_DRAW_INDEXED).all({ d => d[1] + d[4] <= 2 || d[4] == 3 })
+    assert of(without, OP_PASS).len() == of(plain, OP_PASS).len()
+    q.shades.push(kit.Shade { from: kit.vec3(0.0, 0.0, 0.0), at: kit.vec3(0.0, 0.0, -3.0), radius: 1.0 })
+    let with_it = painted(mut ready([]), q, 640, 360)
+    assert of(with_it, OP_PASS).len() == of(plain, OP_PASS).len() + 1
+    let own = [d.clone() for d in of(with_it, OP_DRAW_INDEXED) if d[0] == 36 && d[4] <= 2 && d[1] + d[4] > 2]
+    assert own == [[36, 1, 0, 0, 2]]
+}
+test "what nobody sees gives no light, even if it glows" {
+    let q = a_picture()
+    let before = nearest_lamps(q, [], 8)
+    let bright = kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, -3.0), glow: 4.0 }
+    q.add(kit.Thing { unseen: true, ..bright })
+    assert nearest_lamps(q, [], 8) == before
+    q.add(bright)
+    assert nearest_lamps(q, [], 8) != before
+}
+test "a shadow without a body, or with the flame inside it, is not drawn" {
+    let c = kit.camera(kit.Vec3 {}, kit.AHEAD, 50.0)
+    let q = a_picture()
+    let shade = kit.Shade { from: kit.vec3(0.0, 0.0, 0.0), at: kit.vec3(0.0, 0.0, -3.0), radius: 1.0 }
+    q.shades.push(shade)
+    assert shades_of(q, c).is_empty()
+    q.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, -3.0), unseen: true })
+    assert shades_of(q, c).len() == 1
+    q.shades.clear()
+    q.shades.push(kit.Shade { from: kit.vec3(0.0, 0.0, -2.5), ..shade })
+    q.shades.push(kit.Shade { radius: 0.0, ..shade })
+    q.shades.push(kit.Shade { deep: 0.0, ..shade })
+    assert shades_of(q, c).is_empty()
+    // two count, and the frame has room for just those
+    for _ in 0..3u64 { q.shades.push(shade) }
+    assert shades_of(q, c).len() == 2 && shades_told(shades_of(q, c), 24).len() == 32 && shades_told(shades_of(q, c), 24)[30] == 25.0
+}
 test "smoke comes before sparks, and from far to near" {
     let q = a_picture()
     q.camera = kit.camera(kit.Vec3 {}, kit.AHEAD, 50.0)
@@ -606,8 +646,8 @@ test "a flame that is lit later has all its shadows at once" {
     assert sides(painted(mut p, a_picture(), 64, 64)) == 0
     assert sides(painted(mut p, a_rich_picture(), 64, 64)) == 6
 }
-/// Sixteen numbers of the frame, before the 64 of the stuffs' pictures: which way each close lamp looks and which cube is its, its right and how wide it sees.
-fn closes_in(all: [Command]) -> Vec<f32> { let w = of_id(all, FRAME) ; [std.f32.from_bits(v) for v in w[w.len() - 80..w.len() - 64]] }
+/// Sixteen numbers of the frame, before the 32 of the shades and the 64 of the stuffs' pictures: which way each close lamp looks and which cube is its, its right and how wide it sees.
+fn closes_in(all: [Command]) -> Vec<f32> { let w = of_id(all, FRAME) ; [std.f32.from_bits(v) for v in w[w.len() - 112..w.len() - 96]] }
 fn passes_into(all: [Command], id: u32) -> Vec<u32> { [w[w.len() - 3] for w in of(all, OP_PASS) if w[w.len() - 4] == id] }
 test "a closeup gives the strongest flames a shadow picture of their own, by the effort" {
     let q = a_rich_picture()

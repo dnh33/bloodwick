@@ -119,6 +119,54 @@ fn lamp_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, size: f32, turn: f3
   }
   return lit / f32(looks);
 }
+// The shadow of what nobody sees (kit.Shade): 1 none of it. Sharp where the body stands near the wall, soft far behind it.
+fn unseen_shadow(place: vec3f, n: vec3f, turn: f32, looks: i32) -> f32 {
+  var left = 1.0;
+  for (var k = 0u; k < 2u; k++) {
+    let from_ = frame.shades[k * 4u];
+    if (from_.w <= 0.0) { break; }
+    let ahead = frame.shades[k * 4u + 1u];
+    let right = frame.shades[k * 4u + 2u];
+    let more = frame.shades[k * 4u + 3u];
+    let v = place - from_.xyz;
+    let z = dot(v, ahead.xyz);
+    if (z < more.x) { continue; }
+    let up = cross(right.xyz, ahead.xyz);
+    let span = z * right.w;
+    let at = vec2f(dot(v, right.xyz), -dot(v, up)) / span;
+    if (max(abs(at.x), abs(at.y)) > 0.995) { continue; }
+    // what is turned away from the flame has no light of it to lose
+    var much = from_.w * smoothstep(-0.05, 0.20, -dot(n, normalize(v)));
+    if (more.y > 0.0 && frame.room_mid.w < 0.5) { much *= smoothstep(more.y * 0.8, more.y, length(place)); }
+    if (much <= 0.0) { continue; }
+    let layer = u32(more.z);
+    let dots = frame.shake.z;
+    let mid = at * 0.5 + 0.5;
+    var way = vec2f(cos(turn), sin(turn));
+    // first: how far away is what stands between?
+    let wide = clamp(ahead.w * (z / max(more.x, 0.25) - 1.0) / span * 0.5, 1.5 / dots, 0.12);
+    var sum = 0.0;
+    var many = 0.0;
+    let first = max(looks * 2 / 3, 5);
+    for (var i = 0; i < first; i++) {
+      let r = sqrt((f32(i) + 0.5) / f32(first)) * wide;
+      let there = frame.cubes[0].w / max(textureLoad(lamp_depths, vec2i(clamp(mid + way * r, vec2f(0.0), vec2f(0.9999)) * dots), layer, 0), 1e-9);
+      if (there < z - 0.02) { sum += there; many += 1.0; }
+      way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
+    }
+    if (many < 0.5) { continue; }
+    let stands = sum / many;
+    let soft = clamp(ahead.w * (z - stands) / stands / span * 0.5, 1.2 / dots, 0.12);
+    var lit = 0.0;
+    for (var i = 0; i < looks; i++) {
+      let r = sqrt((f32(i) + 0.5) / f32(looks)) * soft;
+      lit += textureSampleCompareLevel(lamp_depths, lamp_sampler, mid + way * r, layer, frame.cubes[0].w / (z - 0.02));
+      way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
+    }
+    left *= 1.0 - much * (1.0 - lit / f32(looks));
+  }
+  return left;
+}
 // How many metres of stuff the light has gone through to come here.
 fn lamp_deep(cube: u32, place: vec3f, n: vec3f, turn: f32) -> f32 {
   // a few places around it, or the dots of the shadow picture would show in the glow

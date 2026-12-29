@@ -301,8 +301,10 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shade: f32) 
   } else if (dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0) {
     sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, select(1.0, 0.004, shade > 0.5), 0.009, 1.0);
   }
-  if (frame.room_low.w > 0.5) { return sum + from_room(s, m, view, place); }
-  return sum + from_everywhere(s, view);
+  var stays = 1.0;
+  if (!m.unshaded) { stays = unseen_shadow(place, even.xyz, turn, looks); }
+  if (frame.room_low.w > 0.5) { return (sum + from_room(s, m, view, place)) * stays; }
+  return (sum + from_everywhere(s, view)) * stays;
 }
 
 @fragment fn fs(p: Point) -> @location(0) vec4f {
