@@ -205,7 +205,10 @@ priv const MOST_POOLS: u64 = 8
 /// poses in the buffer of the poses: so shadows, mirrors and what smooths a movement take it as any thing that bends.
 struct Pool { across: u32, along: u32, mesh: u32, taken: bool, last: Vec<f32>, moves: bool }
 
+/// What the last picture did with its lights, for `orc see`: how many there were and how many it had room for, and the same of those with `casts`.
+struct Lit { all: u64 = 0, used: u64 = 0, room: u64 = 0, casting: u64 = 0, cast: u64 = 0 }
 struct Painter {
+    lit: Lit = Lit {}
     out: render.Commands
     /// 0 low, 1 medium, 2 high, for as long as it lives.
     level: u32
@@ -1075,7 +1078,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let flames: Vec<f32> = []
     // for each lamp with `casts` how near its shadows begin, 0 for others
     let casts: Vec<f32> = []
-    let lamps = lamps_of(picture, p.shines, others.lights(), e.lamps, mut flames, mut casts)
+    let all_lights = lights_in(picture, p.shines, others.lights())
+    let lamps = lamps_from(all_lights, picture, e.lamps, mut flames, mut casts)
+    p.lit = Lit { all: all_lights.len(), used: lamps.len() / 8, room: e.lamps, casting: all_lights.count { l => l.casts > 0.0 }, cast: [c for c in casts if c > 0.0].len() }
     let through = film && (picture.film.open > 0.0 || picture.film.shutter > 0.0) && e.film
     let lit = false
     for i in 0..flames.len() { if flames[i] > 0.0 && casts[i] <= 0.0 { lit = true } }
@@ -2124,11 +2129,15 @@ priv fn lights_the_view(c: kit.Camera, l: Light) -> bool {
     l.reach >= to.length() * 0.1 && ahead >= -l.reach && to.minus(c.ahead.times(ahead)).length() - ahead * wide <= l.reach * std.f32.sqrt(1.0 + wide * wide)
 }
 /// `more`: the lights of others.
-fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut flames: Vec<f32>, mut casts: Vec<f32>) -> Vec<f32> {
+fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut flames: Vec<f32>, mut casts: Vec<f32>) -> Vec<f32> { lamps_from(lights_in(p, shines, more), p, most, mut flames, mut casts) }
+fn lights_in(p: kit.Picture, shines: [Vec<Shine>], more: [Light]) -> Vec<Light> {
     let all: Vec<Light> = []
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, flame: l.flame.clamp(0.0, 1.0), casts: if l.casts { if l.clear > CUBE_NEAR { l.clear.min((l.reach * 0.5).max(CUBE_NEAR)) } else { CUBE_NEAR } } else { 0.0 } }) } }
     for t in p.things { if !t.unseen { glowing(t, shines, mut all) } }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, flame: l.flame, casts: l.casts }) }
+    all
+}
+fn lamps_from(all: [Light], p: kit.Picture, most: u64, mut flames: Vec<f32>, mut casts: Vec<f32>) -> Vec<f32> {
     let weighed: Vec<(f32, u64)> = []
     for i in 0..all.len() {
         let l = all[i]

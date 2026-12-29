@@ -28,6 +28,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 - Many lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Up to two on low, eight on medium and twelve on high, as far as the picture's places for lamps go. Without it a lamp lights as before, and costs what it did.
 - A figure on a polished floor no longer stops the game ("it stands inside a pass").
+- `orc see` says how many of a picture's lights found room, for the others light nothing. `orc upgrade` brings it. Only where you changed `game/web.blood` yourself, put these two lines before the one with `orc_words`: `@export("orc_drawn")` and `pub fn orc_drawn(h: u64, mut out: [u8]) -> u32 { plain.drawn<Play>(h, mut out) }`.
+- `orc new` takes a folder that holds only what `npx skills add` puts there.
 - Light in the air (`p.air`) can show further off than 9 m: `reach: 32.0` for the shafts of a long nave. Nothing changes without it.
 - Puddles and damp stone: `wet: 0.4` on a `kit.Polish` lays water on the floor that mirrors, also on rough stone that mirrors nothing by itself. Without it a polished floor looks as before.
 - Figures (`p.actor`) throw shadows in the light of lamps with `casts`, and with `p.figures_by_flame = true` in that of flames, too; before, only in the sun's. `casts: false` on the actor leaves them out.
