@@ -4,9 +4,9 @@
 globalThis.orcLost = async () => {
   if (globalThis.orcGone) return;
   globalThis.orcGone = true;
-  const there = await fetch(location.href, { cache: 'no-store' }).then((a) => a.ok, () => false);      // without a line, loading anew would end on the browser's own error page
+  const there = await fetch(location.href, { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then((a) => a.ok, () => false);      // without a line, or on one that is silent, loading anew would end on the browser's own error page
   let first = false;
-  try { first = !sessionStorage.getItem('orc-again'); if (there && first) sessionStorage.setItem('orc-again', '1'); } catch { /* nothing may be kept: then it can't tell a second time from the first */ }
+  try { first = !sessionStorage.getItem('orc-again'); if (there && first) sessionStorage.setItem('orc-again', '1'); } catch { first = false; /* nothing can be kept: then it can't tell a second time from the first */ }
   if (there && first) return location.reload();
   const stopped = document.querySelector('#stop'), button = document.createElement('button');
   document.querySelector('#loading')?.remove();

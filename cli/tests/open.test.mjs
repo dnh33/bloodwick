@@ -386,6 +386,25 @@ test('the game begins when its files are there and what is made of them, and wha
     assert.match(await first(poor) ?? '', /files 1/);
     assert.equal(loads, 3);
     await poor.close();
+    // Three more ways to lose something, and each ends with the message: a line gone silent, a browser that keeps nothing, and a script before main.js.
+    for (const [how, times] of [['silent', 1], ['keeps nothing', 1], ['unpack.js', 2]]) {
+      const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+      let loaded = 0, pages = 0;
+      page.on('framenavigated', () => { loaded++; });
+      await page.addInitScript(watch);
+      if (how === 'unpack.js') {
+        await page.route('**/unpack.js', (r) => r.abort());
+        await page.route(o.url, async (r) => { const answer = await r.fetch(); await r.fulfill({ response: answer, body: (await answer.text()).replace('<script type="module" src="main.js">', '<script type="module" src="unpack.js"></script>$&') }); });
+      } else await page.route('**/assets/**', (r) => r.abort());
+      if (how === 'silent') await page.route(o.url, (r) => (pages++ ? null : r.continue()));
+      if (how === 'keeps nothing') await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error('full'); }; });
+      await page.goto(o.url);
+      assert.ok(await until(() => page.locator('#stop button').isVisible().catch(() => false), 20000), how);
+      await new Promise((done) => { setTimeout(done, 1000); });
+      assert.match(await page.locator('#stop').innerText(), /didn’t load completely/, how);
+      assert.deepEqual([loaded, await page.evaluate(() => window.first ?? null)], [times, null], how);
+      await page.close();
+    }
     // One that never comes, not a byte of it, holds the game up for 20 seconds and no longer.
     for (const [how, wait] of [[() => {}, 21000]]) {
       const other = await browser.newPage({ viewport: { width: 640, height: 360 } });
