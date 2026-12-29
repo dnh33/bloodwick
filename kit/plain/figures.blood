@@ -59,7 +59,7 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     let c = Cast { crew, roles: [Role { file: f.clone(), guest: [] } for f in files], looks: [], room: 0, shining: [], standing: [] }
     c.widen(16, mut p)
     c.group(mut p)
-    p.out.shader(FIGURE_SHADERS, figure_text())
+    p.out.shader(FIGURE_SHADERS, for_level(figure_text(), p.level))
     p.out.shader(FIGURE_SHADERS + 1, "$FRAME_WGSL$THIN_WGSL${lens.NORMAL_WGSL}${other(FORM_WGSL)}${figure.POSED_WGSL}$FIGURE_FORM_WGSL")
     p.out.shader(FIGURE_SHADERS + 2, "${sun.CAST_WGSL}${figure.POSED_WGSL}$FIGURE_SHADE_WGSL")
     let slots = c.slots()
@@ -284,7 +284,7 @@ impl Others for Cast {
     fn mirror(mut o: Self, mut p: Painter) {
         if !o.polished {
             o.polished = true
-            p.out.shader(FIGURE_POLISH_SHADER, above_the_floor(figure_text()))
+            p.out.shader(FIGURE_POLISH_SHADER, above_the_floor(for_level(figure_text(), p.level)))
             p.out.pipeline(FIGURE_POLISH_PIPELINE, render.Pipeline { shader: FIGURE_POLISH_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: o.slots(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
             p.out.group(FIGURE_POLISH_GROUP, FIGURE_LAYOUT, [(.Uniform, POLISH_FRAME), (.Storage, o.crew.joints()), (.Storage, LOOKS)])
         }

@@ -54,6 +54,8 @@ struct Point {
 const THIN = false;
 // And another for what has a clear layer, so that nothing else pays for its second mirror (prepare_coat in plain.blood).
 const COATED = false;
+// Whether there are small shadows and truer metal at all. False in the shaders of the lowest level (for_level in plain.blood).
+const FINER = true;
 
 // Numbers of `kit.Stuff` that light goes into.
 const SKIN = 16u;
@@ -409,7 +411,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // the clear layer: what it mirrors of each light and of the room, and what it keeps from what lies below
   var clear = vec3f(0.0);
   let coat_f = m.coat.x * (0.04 + 0.96 * pow(1.0 - saturate(dot(m.even, view)), 5.0));
-  let touch = select(frame.finer.x, 0.0, m.unshaded || m.kind == HAIR || THIN);
+  let touch = select(frame.finer.x, 0.0, !FINER || m.unshaded || m.kind == HAIR || THIN);
   let goes_in = m.kind == SKIN || m.kind == WAX || m.kind == HAIR || m.kind == CLOTH || m.kind == LEAVES;
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];
@@ -436,7 +438,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
       // shadows that come or go. `deep` stays as it is: a little more of it already takes all of the glow
       open = mix(1.0, open, more.z);
     }
-    if (touch > 0.0 && more.x >= 0.0 && open > 0.0 && along > 0.0) {
+    if (FINER && touch > 0.0 && more.x >= 0.0 && open > 0.0 && along > 0.0) {
       open = min(open, mix(1.0, touching(place, even.xyz, to_lamp, far, fract(turn * 0.15915494 + f32(i) * 0.618034)), touch * more.z));
     }
     if (COATED && m.coat.x > 0.0) { clear += mirrored(m.even, view, to_lamp, m.coat.y, vec3f(0.04), (light.w + more.y) / max(far, 0.02)) * come * open; }
@@ -457,13 +459,13 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   glint /= 1.0 + max(glint.r, max(glint.g, glint.b)) / 2.5;
   sum += s.albedo * (1.0 - s.metallic) * given * mix(1.0, s.occlusion, 0.7) + glint;
   let sun_there = dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0;
-  if (touch > 0.0 && sun_there && shade > 0.0 && dot(even.xyz, sun.to_sun.xyz) > 0.0) {
+  if (FINER && touch > 0.0 && sun_there && shade > 0.0 && dot(even.xyz, sun.to_sun.xyz) > 0.0) {
     shade = min(shade, mix(1.0, touching(place, even.xyz, sun.to_sun.xyz, 1000.0, turn * 0.15915494), touch));
   }
   if (COATED && m.coat.x > 0.0 && sun_there) { clear += mirrored(m.even, view, sun.to_sun.xyz, m.coat.y, vec3f(0.04), 0.009) * sun.sun_light.rgb * shade; }
   if (!by_itself) {
     sum += direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade);
-    if (frame.finer.y > 0.5) { sum += direct_light(bare, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) * (m.whole - 1.0); }
+    if (FINER && frame.finer.y > 0.5) { sum += direct_light(bare, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) * (m.whole - 1.0); }
   } else if (sun_there) {
     sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, select(1.0, 0.004, shade > 0.5), 1.0, 0.009, 1.0);
   }
@@ -611,7 +613,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   }
   let coat = vec2f(f32((p.kind.w >> 1u) & 15u) / 15.0, max(f32((p.kind.w >> 5u) & 15u) / 15.0, 0.05));
   var whole = vec3f(1.0);
-  if (frame.finer.y > 0.5 && p.kind.y != EYE) {
+  if (FINER && frame.finer.y > 0.5 && p.kind.y != EYE) {
     // relief finer than a pixel is roughness and no sparkle (Tokuyoshi and Kaplanyan)
     let r2 = s.roughness * s.roughness;
     s.roughness = sqrt(sqrt(saturate(r2 * r2 + min(0.5 * uneven, 0.18))));

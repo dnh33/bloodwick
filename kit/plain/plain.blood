@@ -354,7 +354,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, thing_text()), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (GROW_LESS, GROW_WGSL.replace("const LEFT = 1.0;", "const LEFT = 0.72;"))] {
+    for (n, wgsl) in [(THING, for_level(thing_text(), level)), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (GROW_LESS, GROW_WGSL.replace("const LEFT = 1.0;", "const LEFT = 0.72;"))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     for (n, wgsl) in [(LAMPSHADE, "$FRAME_WGSL$BEND_WGSL$LAMPSHADE_WGSL"), (FOLDED, FOLDED_WGSL), (BOUNCE, "$FRAME_WGSL${lens.NORMAL_WGSL}$ROOM_WGSL$BOUNCE_WGSL"),
@@ -513,7 +513,7 @@ priv fn Painter.prepare_thin(mut p: Painter) {
     let form = FORM_WGSL.replace("const THIN = false;", "const THIN = true;")
     p.out.shader(SHADERS + THIN_FORM, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$form")
     p.out.shader(SHADERS + THIN_COVER, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}${form.replace("const COVER = false;", "const COVER = true;")}")
-    p.out.shader(SHADERS + THIN_LIGHT, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL${THING_WGSL.replace("const THIN = false;", "const THIN = true;")}")
+    p.out.shader(SHADERS + THIN_LIGHT, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL${for_level(THING_WGSL.replace("const THIN = false;", "const THIN = true;"), p.level)}")
     // a ribbon that is turned to the eye has no back
     p.out.pipeline(PIPELINES + THIN_COVER, render.Pipeline { shader: SHADERS + THIN_COVER, layouts: [FRAME_LAYOUT], slots: p.slots.clone(), targets: [.Rgba8], depth: .Some(.GreaterEqual), depth_write: false, cull: 0, blend: 1 })
     p.out.pipeline(PIPELINES + THIN_FORM, render.Pipeline { shader: SHADERS + THIN_FORM, layouts: [FRAME_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
@@ -529,6 +529,9 @@ priv fn Painter.prepare_coat(mut p: Painter) {
     let before = p.seen.is_some()
     p.out.pipeline(PIPELINES + COAT_LIGHT, render.Pipeline { shader: SHADERS + COAT_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
 }
+/// On the lowest level small shadows, truer metal and the clear layer are left out: a phone needs its time, and a card may pay for what stands in a
+/// shader even where nobody asks for it.
+fn for_level(wgsl: str, level: u32) -> str { if level == 0 { wgsl.replace("const FINER = true;", "const FINER = false;") } else { wgsl.clone() } }
 fn coated_text() -> str { thing_text().replace("const COATED = false;", "const COATED = true;") }
 /// What draws flames. A game without any never compiles it.
 priv fn Painter.prepare_fire(mut p: Painter) {
@@ -745,7 +748,7 @@ priv fn Painter.take_on(mut p: Painter, u: Uses) {
     }
     if u.polish && !p.uses.polish {
         // it comes with the first picture that has such a floor, which as a rule is the first of all
-        p.out.shader(MORE + IN_POLISH, above_the_floor(thing_text()))
+        p.out.shader(MORE + IN_POLISH, above_the_floor(for_level(thing_text(), p.level)))
         // a mirror turns the triangles round
         p.out.pipeline(MORE + 100 + IN_POLISH, render.Pipeline { shader: MORE + IN_POLISH, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: thing_slots(), targets: [.Rgba16Float], depth: .Some(.Greater), clockwise: true })
     }
@@ -1123,7 +1126,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                     if !t.unseen { for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) } }
                     now.push(rows)
                     bends.push(b)
-                    if t.unseen { unseen += 1 } else { count += 1 ; if t.coat > 0.0 { coated = true } }
+                    if t.unseen { unseen += 1 } else { count += 1 ; if t.coat > 0.0 && p.level > 0 { coated = true } }
                 } else {
                     p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
                 }

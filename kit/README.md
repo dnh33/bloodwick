@@ -182,6 +182,8 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Truer metal:** `p.true_shine = true` lets rough metal give back all of its light, which makes brass and gold warmer and brighter, and turns relief that is finer than a dot into roughness, so that it doesn't sparkle while one moves. It changes a whole picture a little: look at it before you keep it.
 
+On `low`, where phones begin, none of the three is drawn, and none costs anything.
+
 All three as a small scene: [The Close Light](https://github.com/dnh33/bloodwick/blob/main/docs/examples/close-light.blood).
 
 **A liquid that gives way:** `kit.liquid(wide, deep, across, along)` is a surface in metres with so many corners each way (4 to 128), for a basin, a puddle of oil, a wall of something dark. Keep it in the game, call `l.step()` once each `step`, and stir it: `l.push(x, z, radius, hard)` for a drop or a blow, `l.press(x, z, radius, down)` for as long as something is held in it. `quick` says how fast its waves run, `thick` how soon they die, `smooth` and `most` how fine and how high they may be. Draw it with `p.liquid(l, thing)`: `thing` says where, how it is turned, its colour and `rough`; the shape in it is not used. `l.height(x, z)` is for whatever swims, and `l.is_still()` says that nothing moves any more: then a step costs nothing. It is worked out in the game and not on the graphics card, so it is the same on every computer and a play can test it. 48 by 48 corners do for a basin and 72 by 72 for a wall; each corner is 64 bytes sent for every picture.
