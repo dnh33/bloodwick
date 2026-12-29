@@ -62,6 +62,8 @@ pub struct Hall {
     pub middle: f32 = 0.10
     pub bright: f32 = 0.16
 }
+/// Whether there can be such a room.
+pub fn Hall.can_be(h: Hall) -> bool { whole(h.wide) && whole(h.high) && whole(h.deep) && h.wide > 0.0 && h.high > 0.0 && h.deep > 0.0 && whole(h.low) && whole(h.middle) && whole(h.bright) }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true, .Cut(_, _, _) => false, .Echo(_) => false } }
 
 pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str> }
@@ -114,7 +116,7 @@ pub fn About.close(move a: About, name: str) -> About { a.close.push(name.clone(
 pub fn About.is_close(a: About, name: str) -> bool { a.close.contains(name) }
 /// What a `retune` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
 /// played once, nor the other way), `own` (the game's own are made as they should be, in `.sound`) or `like` (its `like` is an
-/// `.Own`, and only the kit's can be built on).
+/// `.Own`, and only the kit's can be built on), `close` (`.close` names no sound, or an echo) or `hall` (a room whose numbers can't be).
 pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for (what, tone) in a.tones {
@@ -122,6 +124,10 @@ pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
         else if tone.like is .Own(_) { out.push((what.name(), "like")) }
         else if what.goes_on() != tone.like.goes_on() { out.push((what.name(), "loop")) }
     }
+    let heard: Vec<str> = []
+    for (name, made) in a.all_sounds() { if !(made is .Echo(_)) { heard.push(name.clone()) } }
+    for name in a.close { if !heard.contains(name) { out.push((name.clone(), "close")) } }
+    for (name, made) in a.sounds { if made is .Echo(h) { if !h.can_be() { out.push((name.clone(), "hall")) } } }
     for (name, made) in a.sounds { if made is .Tone(tone) { if tone.like is .Own(_) { out.push((name.clone(), "like")) } } }
     out
 }

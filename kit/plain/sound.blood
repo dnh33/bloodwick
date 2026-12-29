@@ -30,7 +30,7 @@ pub fn sound<G: kit.Game>(i: u32, mut out: [f32]) -> u32 {
     let all = G.about().all_sounds()
     if i.to_u64() >= all.len() { return 0 }
     match all[i.to_u64()].1 { .Tone(t) => give_floats(mut out, make(t))
-        .Echo(h) => give_floats(mut out, echo.Room { size: echo.three(h.wide, h.high, h.deep), swallow: echo.three(h.low, h.middle, h.bright) }.answer())
+        .Echo(h) => if !h.can_be() { 0 } else { give_floats(mut out, echo.Room { size: echo.three(h.wide, h.high, h.deep), swallow: echo.three(h.low, h.middle, h.bright) }.answer()) }
         _ => 0
     }
 }

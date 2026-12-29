@@ -171,7 +171,8 @@ export class Sounds {
     Object.assign(source, { buffer, loop });
     // Only a part of a file goes round: around it lies more of the same, so it fits wherever unpacking has moved it. If the file ends before the part
     // does, all of it goes round.
-    const part = this.list.find((s) => s.name === name && s.from + s.long <= buffer.duration);
+    // One of many in a file is cut off where the file ends; its two numbers come rounded, so the last one may seem to reach past it.
+    const part = this.list.find((s) => s.name === name && s.long && (!loop || s.from + s.long <= buffer.duration));
     if (part && loop) Object.assign(source, { loopStart: part.from, loopEnd: part.from + part.long });
     dull.type = 'lowpass';
     gain.gain.value = 0;
