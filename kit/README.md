@@ -166,7 +166,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 - Begin the names of its helpers with `my_`, so that none is ever the engine's. What is finer than `o.pixel` has to fade out, or it flickers. No `discard`, no `dpdx` and no `textureSample` in it: they aren't allowed at that place. It changes how a surface looks and not its outline.
 - `orc check` and `orc see` name the line of a mistake in it. It costs only where such a thing is seen, and a game without the text has the same shaders as before.
 - The text comes from the game's program alone, before there is a page or another player. So never build it out of anything else. What a page may change goes through "Values that a page sets" and from there into `p.tells`.
-- Not on figures (`p.actor`) and hair.
+- Not on figures (`p.actor`).
 
 **Many small round things:** a `p.ball` has 224, 960 or 2,208 triangles on low, medium and high. For a hundred apples put `kit.ball_mesh(10)` into `meshes` and draw it as `.Own(0)`: 80 triangles each.
 
