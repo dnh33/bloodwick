@@ -113,7 +113,8 @@ pub struct Thing {
 /// flames that count most do, one to four of them by `effort`. One that has them keeps them until another counts
 /// clearly more.
 /// With `casts` it throws simpler shadows with an edge that is the same everywhere, and many may: two lamps on the low level, eight on
-/// the medium one, twelve on high; more of them light without shadows. One that stands still among things that stand still costs little.
+/// the medium one, twelve on high; more of them light without shadows. Every lamp, flame and glowing thing needs one of the picture's places,
+/// and the nearest and brightest get them: 6, 8, 12 or 16 by its `effort` with a film, and 4, 12 or 16 by the level without one. One that stands still among things that stand still costs little.
 /// Nothing nearer than `clear` metres throws a shadow from it: its own bulb, glass and handle.
 /// Smaller, such as 0.05, for a lantern whose bars are to be seen on the walls.
 @derive(Copy, Eq, Show)

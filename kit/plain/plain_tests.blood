@@ -1221,9 +1221,9 @@ test "what glows doesn't take the place of a lamp with shadows, unless that one 
     q.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -1.0), 50.0)
     for i in 0..8u64 { q.add(kit.Thing { shape: .Ball, at: kit.vec3(i.to_f32() - 4.0, 0.0, -4.0), size: kit.vec3(1.0, 1.0, 1.0), color: kit.rgb(0xFFFFFF), glow: 9.0 }) }
     for (z, casts, there) in [(-9.0f32, true, true), (-9.0, false, false), (9.0, true, false)] {
-        q.lamps = [kit.Lamp { at: kit.vec3(0.0, 0.0, z), color: kit.rgb(0xFF0000), reach: 4.0, bright: 0.2, casts }]
+        q.lamps = [kit.Lamp { at: kit.vec3(0.0, 0.0, z), color: kit.rgb(0xFF0000), reach: 4.0, casts }]
         let l = nearest_lamps(q, [], 4)
-        assert (z, casts, l.len(), l[2] == z) == (z, casts, 32, there)
+        assert (z, casts, l.len(), [k for k in 0..4u64 if l[k * 8 + 2] == z].len() == 1) == (z, casts, 32, there)
     }
 }
 test "lamps with shadows leave half of the places to all others, so a hall of them doesn't put out the flame in one's hand" {
@@ -1236,6 +1236,33 @@ test "lamps with shadows leave half of the places to all others, so a hall of th
         let _ = lamps_of(q, [], [], most, mut flames, mut casts)
         assert [f for f in flames if f > 0.0].len() == 1 && [c for c in casts if c > 0.0].len() == std.num.min(most - 1, 12)
     }
+}
+test "far lamps with shadows leave the near lights their places, and with a film there are fewer places" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -1.0), 50.0)
+    for z in [-150.0f32, -160.0] { q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 2.0, z), color: kit.rgb(0xFFFFFF), reach: 8.0, casts: true }) }
+    for x in [-1.0f32, 0.0, 1.0] { q.lamp(kit.vec3(x, 1.0, -2.0), kit.rgb(0xFFFFFF), 6.0, 0.5) }
+    let l = nearest_lamps(q, [], 4)
+    assert [k for k in 0..4u64 if l[k * 8 + 2] == -2.0].len() == 3
+    // a flame, and as many of them as the places leave: 8 on the first effort with a film, 12 without one on the medium level
+    for (film, most) in [(true, 7u64), (false, 8)] {
+        let p = Painter.new(1)
+        p.prepare([])
+        let q = between_two(0.0)
+        q.effort = 1
+        if film { q.film = kit.Film {} }
+        q.flame(kit.vec3(0.0, 1.0, 0.0), kit.rgb(0xFFC080), 8.0, 1.0, 0.01)
+        for i in 0..14u64 { q.lamps.push(kit.Lamp { at: kit.vec3(i.to_f32() * 0.5 - 3.0, 2.0, 1.0), color: kit.rgb(0xFFC080), casts: true }) }
+        assert (film, passes_into(painted(mut p, q, 64, 64), SMALL_CUBES).len()) == (film, most * 6)
+    }
+}
+test "a lamp whose `clear` is no number is told" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = between_two(0.0)
+    q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 1.0, 0.0), color: kit.rgb(0xFFC080), casts: true, clear: 0.0f32 / 0.0 })
+    let _ = painted(mut p, q, 64, 64)
+    assert p.wrong.contains("`clear`")
 }
 test "a side is drawn again when its lamp reaches further, and not for a little wavering" {
     let p = Painter.new(1)
