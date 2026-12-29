@@ -1445,6 +1445,42 @@ test "where water stands is the stone's own, and water calms the relief under it
     assert !line.contains("occlusion") && !line.contains("seen") && line.contains("more.r * made.open")
     assert text.contains("0.5 * uneven * relief * relief")
 }
+test "what the first picture needs is made at the opening, and not again when it is drawn" {
+    let first = a_picture()
+    first.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.0, 1.0, 0.0), coat: 1.0 })
+    first.fire(1, "fire", kit.Vec3 {}, kit.Fire {})
+    for (level, coated) in [(0u32, 0u64), (1, 1), (2, 1)] {
+        let p = Painter.new(level)
+        p.prepare([])
+        p.out.clear()
+        p.expects(first)
+        let made = [w[0] for w in of(read(p.out.bytes()), OP_PIPELINE)]
+        assert made.contains(PIPELINES + FIRE) && [n for n in made if n == PIPELINES + COAT_LIGHT].len() == coated
+        for w in of(painted(mut p, first, 640, 360), OP_PIPELINE) { assert w[0] != PIPELINES + FIRE && w[0] != PIPELINES + COAT_LIGHT }
+        // what a figure holds counts as well
+        let hand = a_picture()
+        hand.held(kit.actor("post.glb", 1.0, kit.Vec3 {}), "hand", kit.Thing { shape: .Box, at: kit.Vec3 {}, coat: 1.0 })
+        let r = Painter.new(level)
+        r.prepare([])
+        r.out.clear()
+        r.expects(hand)
+        assert of(read(r.out.bytes()), OP_PIPELINE).len() == coated
+        // so does a polished floor
+        let floor = a_picture()
+        floor.polish = .Some(kit.Polish {})
+        let f = Painter.new(level)
+        f.prepare([])
+        f.out.clear()
+        f.expects(floor)
+        assert of(read(f.out.bytes()), OP_PIPELINE).len() == 1
+        // a picture without them asks for nothing
+        let q = Painter.new(level)
+        q.prepare([])
+        q.out.clear()
+        q.expects(a_picture())
+        assert of(read(q.out.bytes()), OP_PIPELINE).is_empty()
+    }
+}
 fn coats(all: [Command]) -> u64 { [w[0] for w in of(all, 13) if w[0] == PIPELINES + COAT_LIGHT].len() }
 test "the clear layer has a shader of its own, which only what has such a layer uses" {
     assert thing_text().contains("const COATED = false;") && coated_text().contains("const COATED = true;")

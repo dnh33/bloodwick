@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
 import { Game, WAITING } from '../web/game.js';
+import { Host } from '../web/host.js';
 import { game as folder } from './kit.mjs';
 
 /** A game whose module only keeps what it is given, until `orc_clear`. */
@@ -77,4 +78,47 @@ test('commands that make no sense stop the page while it loads, too', async () =
     await page.locator('#stop').waitFor({ timeout: 20000 });
     assert.match(await page.locator('#stop').innerText(), /The game stopped[\s\S]*the object number 0 is out of range/);
   } finally { await browser.close(); o.kill(); await over; g.end(); }
+});
+
+/** A host on a card that makes a pipeline only when it is told to, and says in which way it was asked. */
+function host() {
+  const h = Object.create(Host.prototype), asked = [], waits = [];
+  h.aside = null;
+  h.device = {
+    createRenderPipeline: (d) => { asked.push(`now ${d}`); return `${d} at once`; },
+    createRenderPipelineAsync: (d) => { asked.push(`aside ${d}`); return new Promise((done, fails) => { waits.push({ done: () => done(`${d} aside`), fails: () => fails(Error('no')) }); }); },
+  };
+  return { h, asked, waits };
+}
+
+test('behind the loading page pipelines are made side by side, and it waits for all of them', async () => {
+  const { h, asked, waits } = host();
+  h.sideBySide(true);
+  const all = ['a', 'b', 'c'].map((d) => h.making(d));
+  assert.deepEqual(asked, ['aside a', 'aside b', 'aside c'], 'none waits for another');
+  assert.deepEqual(all.map((o) => o.pipeline), [null, null, null]);
+  let there = false;
+  const ready = h.ready().then(() => { there = true; });
+  waits[0].done(); waits[2].done();
+  await new Promise((done) => { setTimeout(done, 5); });
+  assert.equal(there, false, 'one is still to come');
+  // the one that can't be made is asked for in the usual way, which tells its fault
+  waits[1].fails();
+  await ready;
+  assert.deepEqual(all.map((o) => o.pipeline), ['a aside', 'b at once', 'c aside']);
+  assert.equal(asked.at(-1), 'now b');
+});
+
+test('a pipeline that was made meanwhile is not taken away, and in play they are made as they are asked for', async () => {
+  const { h, asked, waits } = host();
+  h.sideBySide(true);
+  const o = h.making('a');
+  o.pipeline = 'drawn with already';
+  waits[0].done();
+  await h.ready();
+  assert.equal(o.pipeline, 'drawn with already');
+  h.sideBySide(false);
+  assert.equal(h.making('b').pipeline, 'b at once');
+  assert.deepEqual(asked, ['aside a', 'now b']);
+  await h.ready();
 });
