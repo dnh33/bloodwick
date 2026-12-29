@@ -247,8 +247,37 @@ pub struct Held {
     pub hangs: bool = false
 }
 
-/// A lamp that goes with a figure's joint. Its place is by the figure's axes, upright, as for what hangs.
-pub struct Borne { pub by: Actor, pub joint: str, pub lamp: Lamp }
+/// A lamp that goes with a figure's joint. Its place is by the figure's axes, upright, as for what hangs. With `hangs: false` it turns with
+/// the joint, as what is held: a lamp on a gun.
+pub struct Borne { pub by: Actor, pub joint: str, pub lamp: Lamp, pub hangs: bool = true }
+
+/// A spark, a flash or smoke that goes with a figure's joint: the flash at a barrel's end. Its `at` and `tail` are in metres from the joint, by
+/// the axes of `p.held`, and turn with it. `hangs`: by those of `p.hangs`, upright.
+pub struct SpriteOn { pub by: Actor, pub joint: str, pub sprite: Sprite, pub hangs: bool = false }
+
+/// One end of a line: a place in the world, or with `by` a place by a figure's joint, in metres from it by the axes of `p.held`.
+/// `kit.End { at }` or `kit.at_joint(g.man, "hand.R", kit.vec3(0.0, 0.0, -0.6))`.
+pub struct End {
+    pub at: Vec3
+    pub by: Option<Actor> = .None
+    pub joint: str = ""
+    /// By the axes of `p.hangs`, upright.
+    pub hangs: bool = false
+}
+/// A place by a figure's joint that turns with it.
+pub fn at_joint(by: Actor, joint: str, at: Vec3) -> End { End { at, by: .Some(by.clone()), joint: joint.clone() } }
+
+/// A straight line of light between two ends, as thick as `width` metres: a tracer, a laser, a tether.
+pub struct Line {
+    pub from: End
+    pub to: End
+    pub width: f32 = 0.02
+    pub color: Color = Color { r: 255, g: 255, b: 255 }
+    /// 1 is as bright as white in the sun, from 3 on it spills over.
+    pub bright: f32 = 1.0
+    /// 1 there, 0 gone.
+    pub fade: f32 = 1.0
+}
 
 /// Writing in the world: a gauge that shines, a name over a door, words on a wall.
 /// At rest (`Turn {}`) it stands upright facing `+z` (towards a camera looking ahead along `-z`), with right along `+x` and up along `+y`.
@@ -318,6 +347,9 @@ pub struct Picture {
     pub actors: Vec<Actor>
     pub held: Vec<Held>
     pub borne: Vec<Borne>
+    /// Sprites and lines that go with figures' joints. Only the picture knows where a joint is.
+    pub sprites_on: Vec<SpriteOn> = []
+    pub lines: Vec<Line> = []
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
     /// Depth-tested 3D text panels in the world.
@@ -382,6 +414,22 @@ pub fn Picture.hangs(mut p: Picture, by: Actor, joint: str, thing: Thing) { p.he
 pub fn Picture.lamp_on(mut p: Picture, by: Actor, joint: str, lamp: Lamp) { p.borne.push(Borne { by: by.clone(), joint: joint.clone(), lamp }) }
 /// Writing in the world: `p.sign(kit.Sign { at, wide: 0.6, high: 0.2, text: "101.3 kPa" })`.
 pub fn Picture.sign(mut p: Picture, s: Sign) { p.signs.push(s.clone()) }
+/// The same for a lamp that turns with the joint, as what `p.held` holds: a light on a gun points where the barrel does.
+pub fn Picture.lamp_held(mut p: Picture, by: Actor, joint: str, lamp: Lamp) { p.borne.push(Borne { by: by.clone(), joint: joint.clone(), lamp, hangs: false }) }
+/// A spark, flash or smoke at a joint, which turns with it: `p.sprite_on(g.man, "hand.R", kit.Sprite { look: .Spark, at: kit.vec3(0.0, 0.05, -0.6),
+/// tail: kit.vec3(0.0, 0.05, -0.45), size: 0.15, color: kit.rgb(0xFFD080), bright: 6.0 })` is a muzzle flash 60 cm ahead of the hand. Its `at` and `tail`
+/// are by the axes of `p.held`. It shows only once the figure's file is there.
+pub fn Picture.sprite_on(mut p: Picture, by: Actor, joint: str, sprite: Sprite) { p.sprites_on.push(SpriteOn { by: by.clone(), joint: joint.clone(), sprite }) }
+/// A line of light from a joint to a place in the world, a tracer or a laser: `p.line_on(g.man, "hand.R", kit.vec3(0.0, 0.05, -0.6), g.hit, 0.02,
+/// kit.rgb(0xFF3020), 4.0)`. It begins at the barrel however the arm swings; where it ends is the game's business, as for every shot.
+pub fn Picture.line_on(mut p: Picture, by: Actor, joint: str, at: Vec3, to: Vec3, width: f32, color: Color, bright: f32) {
+    p.lines.push(Line { from: at_joint(by, joint, at), to: End { at: to }, width, color, bright })
+}
+/// A line of light between two ends, each in the world or at a joint: `p.tether(kit.at_joint(g.man, "hand.L", kit.Vec3 {}), kit.End { at: g.pod }, 0.03,
+/// kit.rgb(0x80E0FF), 2.0)`.
+pub fn Picture.tether(mut p: Picture, from: End, to: End, width: f32, color: Color, bright: f32) { p.lines.push(Line { from: from.clone(), to: to.clone(), width, color, bright }) }
+/// The line as a spark drawn out between its two ends, once they are places in the world.
+pub fn Line.sprite(l: Line, from: Vec3, to: Vec3) -> Sprite { Sprite { look: .Spark, at: to, tail: from, size: l.width, color: l.color, bright: l.bright, fade: l.fade } }
 /// What the last thing is made of: `p.solid(wall, kit.rgb(0x9A8F80)) ; p.of(.Stone)`. Metal is shiny too.
 pub fn Picture.of(mut p: Picture, stuff: Stuff) {
     if p.things.is_empty() { return }

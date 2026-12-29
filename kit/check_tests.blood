@@ -64,6 +64,12 @@ impl Game for Broken {
             42 => p.sign(Sign { at: Vec3 {}, wide: ENDLESS_FAR, text: "OK" })
             43 => p.sign(Sign { at: Vec3 {}, glow: NONE, text: "OK" })
             44 => p.lamps.push(Lamp { at: Vec3 {}, color: rgb(0xFFFFFF), clear: NONE })
+            45 => p.lamp_on(actor("fox.glb", 1.0, Vec3 {}), "hand.R", Lamp { at: Vec3 {}, color: rgb(0xFFFFFF), clear: ENDLESS_FAR })
+            46 => p.sprite_on(actor("fox.glb", 1.0, Vec3 {}), "hand.R", Sprite { at: vec3(NONE, 0.0, 0.0), tail: Vec3 {} })
+            47 => p.sprite_on(actor("fox.glb", 1.0, vec3(0.0, NONE, 0.0)), "hand.R", Sprite { at: Vec3 {}, tail: Vec3 {} })
+            48 => p.line_on(actor("fox.glb", 1.0, Vec3 {}), "hand.R", Vec3 {}, vec3(0.0, 0.0, ENDLESS_FAR), 0.02, rgb(0xFFFFFF), 1.0)
+            49 => p.tether(End { at: Vec3 {} }, at_joint(actor("fox.glb", 1.0, vec3(NONE, 0.0, 0.0)), "hand.R", Vec3 {}), 0.02, rgb(0xFFFFFF), 1.0)
+            50 => p.tether(End { at: Vec3 {} }, End { at: UP }, NONE, rgb(0xFFFFFF), 1.0)
             _ => {}
         }
     }
@@ -93,7 +99,7 @@ test "the game gets no input that isn't a number, and it is told of once, with i
     assert r.problem().contains("`wheel`")
 }
 test "nothing broken gets into the picture, and the problem says what it was" {
-    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`", "Figure 0 in the picture, fox.glb, stands at", "stands at", "`glow`", "What is held at \"hand.R\" in the picture, a ", "is held by a figure that stands at", "Give it the way its feet point", "Something was divided by 0", "The lamp at", "is carried by a figure that", "`mist`", "`mist_level`", "`mist_high`", "`vivid`", "Sign 0", "is turned by NaN", "Sign 0", "Sign 0", "`clear` of NaN"]
+    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`", "Figure 0 in the picture, fox.glb, stands at", "stands at", "`glow`", "What is held at \"hand.R\" in the picture, a ", "is held by a figure that stands at", "Give it the way its feet point", "Something was divided by 0", "The lamp at", "is carried by a figure that", "`mist`", "`mist_level`", "`mist_high`", "`vivid`", "Sign 0", "is turned by NaN", "Sign 0", "Sign 0", "`clear` of NaN", "The lamp at", "The Look.Dust at \"hand.R\"", "goes with a figure that stands at", "A line in the picture goes from", "A line in the picture is held at \"hand.R\" by a figure that stands at", "A line in the picture goes from"]
     for how in 0..told.len() {
         let r = run<Broken>(1, 1)
         r.step(Moves { look_x: 0.1 })
@@ -101,9 +107,17 @@ test "nothing broken gets into the picture, and the problem says what it was" {
         assert r.problem().is_empty()
         r.game.how = how.to_u32()
         let p = r.picture(1.0)
-        assert whole_picture(p) && p.camera == good.camera && p.things == good.things && p.lamps.is_empty() && p.sprites.is_empty() && p.actors.is_empty() && p.held.is_empty() && p.borne.is_empty() && p.signs.is_empty()
+        assert whole_picture(p) && p.camera == good.camera && p.things == good.things && p.lamps.is_empty() && p.sprites.is_empty() && p.actors.is_empty() && p.held.is_empty() && p.borne.is_empty() && p.signs.is_empty() && p.sprites_on.is_empty() && p.lines.is_empty()
         if how == 0 { assert r.problem().is_empty() } else { assert r.problem().contains(told[how]) && r.problem().contains("(step 1)") }
     }
+}
+test "a line between two places in the world is a spark drawn out between them, with no figure" {
+    let p = Picture.new()
+    p.tether(End { at: vec3(1.0, 2.0, 3.0) }, End { at: vec3(4.0, 5.0, 6.0) }, 0.05, rgb(0xFF0000), 3.0)
+    let c = p.camera
+    assert p.mend(c).is_empty() && p.lines.is_empty() && p.sprites.len() == 1
+    let s = p.sprites[0]
+    assert s.look == .Spark && s.tail == vec3(1.0, 2.0, 3.0) && s.at == vec3(4.0, 5.0, 6.0) && s.size == 0.05 && s.bright == 3.0 && s.color == rgb(0xFF0000)
 }
 test "a picture between two steps that isn't between them, and a free camera nowhere" {
     let r = run<Broken>(1, 1)

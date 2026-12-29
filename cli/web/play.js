@@ -12,6 +12,8 @@
 //     until state = won within 60s hold thrust     plays on until it is true; a fail when it never is
 //     expect score >= 3                            is it true now?
 //     expect sound.pass >= 3                       how often a sound was begun so far
+//     see [LABEL]                                  render checkpoint at this step during orc check
+//     see at TIME [LABEL]                          render checkpoint at TIME during orc check
 import { GameError, STEPS } from './game.js';
 
 const OPS = { '=': (a, b) => a === b, '!=': (a, b) => a !== b, '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b };
@@ -97,7 +99,25 @@ export function readPlay(text) {
         if (bad) return no(`can't read "${said}"`, bad);
         break;
       }
-      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, hold, wait, tap, set, until and expect.');
+      case 'see': {
+        const labelOk = (s) => /^[A-Za-z0-9._-]+$/.test(s);
+        if (w.length === 1) break;
+        if (w[1] === 'at') {
+          if (w.length < 3) return no('it does not say when to look', `Write: see at TIME [LABEL]. ${time}`);
+          const at = /^0+(\.0+)?s?$/.test(w[2]) ? 0 : steps(w[2]);
+          if (at === null) return no(`"${w[2]}" is no time`, time);
+          if (w.length > 4) return no('a see label is one word', 'Write: see at TIME [LABEL].');
+          if (w[3] !== undefined && !labelOk(w[3])) return no(`"${w[3]}" is no label`, 'Use letters, digits, ., _ or - for a see label.');
+          order.at = at;
+          if (w[3] !== undefined) order.label = w[3];
+          break;
+        }
+        if (w.length > 2) return no('a see label is one word', 'Write: see [LABEL] or see at TIME [LABEL].');
+        if (!labelOk(w[1])) return no(`"${w[1]}" is no label`, 'Use letters, digits, ., _ or - for a see label.');
+        order.label = w[1];
+        break;
+      }
+      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, hold, wait, tap, set, until, expect and see.');
     }
     play.orders.push(order);
   });
@@ -114,6 +134,12 @@ export class Player {
     this.games = [game, ...beside];
     this.play = play;
     this.judged = [];
+    this.sees = [];
+    this.looks = new Map();      // for each step with a `see` how many orders belong into the picture that it asks for
+    this.unseen = [];            // each `see` that a later one of the same moment took the place of, after a `set` between them
+    this.since = [];             // each `see` of this moment, and the `set` that came after it
+    // who played it before may tell where its looks were: only playing shows whether an `until` takes a step
+    this.known = new Map(play.looks ?? []);
     this.point = [0, 0];
     this.order = 0;
     this.gone = 0;       // steps of this order that are done
@@ -121,6 +147,8 @@ export class Player {
     for (const o of play.orders) {
       try { game.held(o.held); if (o.kind === 'set') o.put = game.value(o.name, o.value); } catch (e) { e.line = o.line; throw e; }
     }
+    const first = this.known.get(0) ?? this.till(0);
+    if (first) this.input(first);
   }
   judge(o, numbers) {
     if (!(o.name in numbers)) throw Object.assign(new GameError(`the game has no number called ${o.name}`, `It has: ${Object.keys(numbers).join(', ')}.`, 'play'), { line: o.line });
@@ -129,10 +157,18 @@ export class Player {
     if (typeof got !== typeof o.value) throw Object.assign(new GameError(`${o.name} is ${kind(got)} (${got}), and ${o.value} is ${kind(o.value)}`, `Compare it with ${kind(got)}.`, 'play'), { line: o.line });
     return OPS[o.op](got, o.value);
   }
-  /** The input for the next step, or null when the play is over. */
-  input() {
-    for (; !this.stopped && this.order < this.play.orders.length; this.order++, this.gone = 0) {
+  /** The input for the next step, or null when the play is over. `till`: only the orders before that one, which take no step. */
+  input(till = this.play.orders.length) {
+    for (; !this.stopped && this.order < till; this.order++, this.gone = 0) {
       const o = this.play.orders[this.order], now = () => this.game.told();
+      if (o.kind === 'see') {
+        this.sees.push({ line: o.line, step: o.at ?? this.game.steps, ...(o.label && { label: o.label }), ...(o.at !== undefined && { at: true }) });
+        if (o.at !== undefined) continue;
+        for (const s of this.since) if (s.by) this.unseen.push(s);
+        this.since = [...this.since.filter((s) => !s.by), { line: o.line, by: 0 }];
+        this.looks.set(this.game.steps, this.order + 1);
+        continue;
+      }
       if (o.kind === 'expect' || o.kind === 'until') {
         const numbers = now(), ok = this.judge(o, numbers), late = o.kind === 'until' && !ok && this.gone >= o.steps;
         if (o.kind === 'expect' || ok || late) this.judged.push({ line: o.line, said: o.said, ok, got: numbers[o.name], step: this.game.steps });
@@ -140,12 +176,17 @@ export class Player {
         if (late) { this.stopped = true; return null; }
         if (o.kind === 'expect' || ok) continue;
       }
-      if (o.kind === 'set') { for (const g of this.games) g.put(o.put.name, o.put.number); continue; }
+      if (o.kind === 'set') {
+        for (const g of this.games) g.put(o.put.name, o.put.number);
+        for (const s of this.since) s.by ||= o.line;
+        continue;
+      }
       const long = o.kind === 'tap' ? 2 : o.steps;
       if (this.gone >= long) continue;
       if (o.point) this.point = o.point;
       const first = this.gone === 0;
       this.gone += 1;
+      this.since = [];
       return {
         held: o.kind === 'tap' && !first ? 0 : this.game.held(o.held),
         look: [o.look[0] * rad / o.steps, o.look[1] * rad / o.steps],
@@ -160,16 +201,28 @@ export class Player {
     if (input) { this.game.step(input); this.ending(); }
     return input;
   }
-  /** What a play sets after its last step belongs into that step's picture: who takes a strip or a film never asks for one more. */
+  /** How far the orders from `from` on belong into the picture that is there: what is set after the last step, or before a `see`. 0: none do. */
+  till(from) {
+    const { orders } = this.play;
+    let to = from, set = false, seen = 0;
+    for (; to < orders.length && ['set', 'expect', 'see'].includes(orders[to].kind); to++) {
+      if (orders[to].kind === 'set') set = true;
+      if (set && orders[to].kind === 'see') seen = to + 1;
+    }
+    return set && to === orders.length && from ? to : seen;
+  }
+  /** Who takes a picture, a strip or a film never asks for one step more, so what belongs into this one is done now. */
   ending() {
-    const o = this.play.orders[this.order], rest = this.play.orders.slice(this.order + 1);
-    if (!rest.some((r) => r.kind === 'set') || rest.some((r) => r.kind !== 'set' && r.kind !== 'expect')) return;
-    if (o.kind === 'until' ? this.judge(o, this.game.told()) : this.gone >= (o.kind === 'tap' ? 2 : o.steps)) this.input();
+    const known = this.known.get(this.game.steps);
+    if (known) { if (known > this.order) this.input(known); return; }
+    const o = this.play.orders[this.order], till = this.till(this.order + 1);
+    if (!till) return;
+    if (o.kind === 'until' ? this.judge(o, this.game.told()) : this.gone >= (o.kind === 'tap' ? 2 : o.steps)) this.input(till);
   }
 }
 
 /** How many steps a play has, if every `until` takes its whole time. */
-export const longest = (play) => play.orders.reduce((n, o) => n + (o.kind === 'expect' || o.kind === 'set' ? 0 : o.kind === 'tap' ? 2 : o.steps), 0);
+export const longest = (play) => play.orders.reduce((n, o) => n + (o.kind === 'expect' || o.kind === 'set' || o.kind === 'see' ? 0 : o.kind === 'tap' ? 2 : o.steps), 0);
 
 /** Steps that were taken, as a play that does the same. `inputs`: what each step got. */
 export function writePlay(game, inputs, { seed, level, title, last }) {

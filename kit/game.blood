@@ -450,11 +450,13 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     if r.game.seen_by(r.seat) is .Some(g) { g.draw(mut p) } else { r.game.draw(mut p) }
     r.note(p.mend(r.camera))
     // asked like this the compiler leaves all of it out where there are none
-    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() > 0 {
+    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.lines.len() > 0 {
         r.note("The picture has a figure, and the game's `figures` names none. Name its file there: fn figures() -> Vec<str> { [\"fox.glb\"] }.")
         p.actors.clear()
         p.held.clear()
         p.borne.clear()
+        p.sprites_on.clear()
+        p.lines.clear()
     }
     r.camera = p.camera
     r.seen = r.steps + 1

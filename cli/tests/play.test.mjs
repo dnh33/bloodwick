@@ -70,6 +70,15 @@ test('--auto wins, and what it writes down wins again', async () => {
   fs.writeFileSync(at, later);
   const waited = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
   assert.deepEqual([waited.code, g.read('plays/auto.play').toString()], [0, later], JSON.stringify(waited.json));
+  // A `see` line directly before or after the final expect stays; one between steps stops so it is never lost silently.
+  fs.writeFileSync(at, first.replace('expect state = won\n', 'see goal\nexpect state = won\n'));
+  const keptSee = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
+  assert.deepEqual([keptSee.code, g.read('plays/auto.play').toString()], [0, `${first}see goal\n`], JSON.stringify(keptSee.json));
+  const midSee = first.replace('hold right 48', 'hold right 20\nsee mid\nhold right 28');
+  fs.writeFileSync(at, midSee);
+  const stopMidSee = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
+  assert.deepEqual([stopMidSee.code, g.read('plays/auto.play').toString()], [2, midSee], JSON.stringify(stopMidSee.json));
+  assert.match(JSON.stringify(stopMidSee.json), /lines of yours between its steps/);
   fs.writeFileSync(at, `${first}expect x < -5\n`);
   const wrong = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
   assert.ok(wrong.code === 1 && /x < -5/.test(JSON.stringify(wrong.json.problems)) && !/decimals/.test(JSON.stringify(wrong.json.problems)), JSON.stringify(wrong.json.problems));

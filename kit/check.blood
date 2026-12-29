@@ -52,6 +52,12 @@ priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.
 priv fn odd_beam(l: Lamp) -> str { if whole3(l.aim) && whole(l.cone) && whole(l.soft) { "" } else { "; it aims at ${say(l.aim)} with a cone of ${l.cone} degrees, ${l.soft} soft" } }
 priv fn odd_sprite(s: Sprite) -> bool { !(whole3(s.at) && whole3(s.tail) && whole(s.size) && whole(s.bright) && whole(s.fade) && whole(s.kind) && whole3(s.bed) && whole(s.wild)) }
 priv fn odd_sign(s: Sign) -> bool { !(whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w) && whole(s.wide) && whole(s.high) && whole(s.size) && whole(s.glow)) }
+priv fn odd_line(l: Line) -> bool { !(whole3(l.from.at) && whole3(l.to.at) && whole(l.width) && whole(l.bright) && whole(l.fade)) }
+/// What is wrong with the figures at the ends of a line, or nothing.
+priv fn odd_ends(l: Line) -> str {
+    for e in [l.from.clone(), l.to.clone()] { if e.by is .Some(a) { let odd = odd_actor(a) ; if !odd.is_empty() { return "is held at \"${e.joint}\" by a figure that $odd" } } }
+    ""
+}
 
 /// The first complaint is the one that counts.
 priv fn complain(mut why: str, more: str) { if why.is_empty() { why = more.clone() } }
@@ -80,6 +86,17 @@ fn Picture.mend_figures(mut p: Picture) -> str {
         else if !by.is_empty() { complain(mut why, "The lamp at \"${b.joint}\" is carried by a figure that $by. $WHY") }
     }
     p.borne.retain { b => !odd_lamp(b.lamp) && odd_actor(b.by).is_empty() }
+    for s in p.sprites_on {
+        let by = odd_actor(s.by)
+        if odd_sprite(s.sprite) { complain(mut why, "The ${s.sprite.look} at \"${s.joint}\" of a figure is at ${say(s.sprite.at)} from it, comes from ${say(s.sprite.tail)}, is ${s.sprite.size} big and ${s.sprite.bright} bright. $WHY") }
+        else if !by.is_empty() { complain(mut why, "The ${s.sprite.look} at \"${s.joint}\" goes with a figure that $by. $WHY") }
+    }
+    p.sprites_on.retain { s => !odd_sprite(s.sprite) && odd_actor(s.by).is_empty() }
+    for l in p.lines {
+        let odd = odd_ends(l)
+        if !odd.is_empty() { complain(mut why, "A line in the picture $odd. $WHY") }
+    }
+    p.lines.retain { l => odd_ends(l).is_empty() }
     why
 }
 
@@ -110,6 +127,13 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         if odd_sign(s) { complain(mut why, "Sign $i in the picture stands at ${say(s.at)}, is turned by ${s.turn.x}, ${s.turn.y}, ${s.turn.z}, ${s.turn.w}, is ${s.wide} by ${s.high} m, size ${s.size} and glow ${s.glow}. $WHY") }
     }
     p.signs.retain { s => !odd_sign(s) }
+    for l in p.lines {
+        if odd_line(l) { complain(mut why, "A line in the picture goes from ${say(l.from.at)} to ${say(l.to.at)}, is ${l.width} wide, ${l.bright} bright and fades by ${l.fade}. $WHY") }
+    }
+    p.lines.retain { l => !odd_line(l) }
+    // one between two places in the world needs no figure
+    for l in p.lines { if l.from.by.is_none() && l.to.by.is_none() { p.sprites.push(l.sprite(l.from.at, l.to.at)) } }
+    p.lines.retain { l => l.from.by.is_some() || l.to.by.is_some() }
     p.between = mended(mut why, "between", p.between, 1.0)
     p.shade = mended(mut why, "shade", p.shade, 0.45)
     p.stars = mended(mut why, "stars", p.stars, 0.0)

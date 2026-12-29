@@ -40,7 +40,7 @@ test('every link in llms.txt leads to a file, and every starter that is named is
 
 test('the guide of a new game: its play can be read, and it says how a starter becomes another game', () => {
   const guide = read('docs/AGENTS.template.md'), example = /```\n(# plays\/win\.play\n[\s\S]*?)```/.exec(guide)[1], play = readPlay(example);
-  assert.deepEqual([play.wrong, play.orders.map((o) => o.kind)], [[], ['wait', 'until', 'expect']]);
+  assert.deepEqual([play.wrong, play.orders.map((o) => o.kind)], [[], ['wait', 'until', 'expect', 'see']]);
   assert.match(guide, /\n## Make the starter your own\n/);
   assert.match(read(SKILL), /"Make the starter your own"/);
   for (const c of commands) if (c !== 'new') assert.match(guide, new RegExp(`^orc ${c}\\b`, 'm'), `the guide doesn't name orc ${c}`);
