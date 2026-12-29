@@ -196,14 +196,14 @@ export class Game {
     this.unheard = new Map();
   }
   readAbout() {
-    const a = readAbout(this.i);
-    const { list, pages, wrong } = readValues(a);
+    const about = readAbout(this.i);
+    const { list, pages, wrong } = readValues(about);
     if (wrong) throw new GameError(wrong.what, wrong.fix);
     if (list.length && !this.i.has('orc_set')) throw new GameError('the game names values that a page may set, and does not export orc_set', 'Add it to game/web.blood, or take the whole file from a game that `orc new` just made.');
     /** What a page may set, and the sites that may do it from outside. */
     this.values = list;
     this.pages = pages;
-    return a;
+    return about;
   }
   /** The bits for some action names. Throws with the names there are. */
   held(names) {
