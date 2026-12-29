@@ -102,6 +102,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `p.polish` | A polished floor mirrors what stands on it, softer the rougher it is |
 | `p.touch` | Small shadows where things touch, so that a finger or a book doesn't seem to float |
 | `coat` | A clear layer over a thing: wet stone, lacquer, sweat on skin |
+| `smooth` | A perfectly even surface, for a product or a clean studio, without the wear that everything else gets |
 | `p.true_shine` | Rough metal keeps all its light, and fine relief doesn't sparkle |
 | `kit.liquid` | A basin or a dark wall that ripples, and gives way under a hand |
 
