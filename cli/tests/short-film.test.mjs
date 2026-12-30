@@ -25,7 +25,14 @@ function read(file) {
 }
 
 // Two white bars that stand upright before a black wall: the left one 0.5 m before the lens, the right one 12 m. Sharp is 2 m.
-const scene = (glass) => `namespace game
+const BARS = `
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(-0.15, 1.0, -0.505), size: kit.vec3(0.12, 2.0, 0.01), color: kit.rgb(0xFFFFFF), glow: 1.0 })
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(3.6, 1.0, -12.0), size: kit.vec3(2.9, 9.0, 0.01), color: kit.rgb(0xFFFFFF), glow: 1.0 })`;
+// A white plate a little before what is sharp, and four dots beside its edge a black bar close before the lens. In 1280 x 800.
+const PLATE = `
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(-0.3908, 1.0, -1.723), size: kit.vec3(0.60, 2.0, 0.01), color: kit.rgb(0xFFFFFF), glow: 1.0 })
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0004, 1.0, -0.505), size: kit.vec3(0.05, 2.0, 0.01), color: kit.rgb(0x000000) })`;
+const scene = (glass, things = BARS) => `namespace game
 pub struct Play {}
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("Bars") }
@@ -39,9 +46,7 @@ impl kit.Game for Play {
         p.shade = 0.0
         p.bloom = 0.0
         p.camera = kit.camera(kit.vec3(0.0, 1.0, 0.0), kit.vec3(0.0, 1.0, -1.0), 40.0)
-        p.film = kit.Film { focus: 2.0, open: 0.8${glass} }
-        p.add(kit.Thing { shape: .Box, at: kit.vec3(-0.15, 1.0, -0.505), size: kit.vec3(0.12, 2.0, 0.01), color: kit.rgb(0xFFFFFF), glow: 1.0 })
-        p.add(kit.Thing { shape: .Box, at: kit.vec3(3.6, 1.0, -12.0), size: kit.vec3(2.9, 9.0, 0.01), color: kit.rgb(0xFFFFFF), glow: 1.0 })
+        p.film = kit.Film { focus: 2.0, open: 0.8${glass} }${things}
     }
     fn state(_g: Self) -> kit.State { .Playing }
     fn numbers(_g: Self, mut _n: kit.Numbers) {}
@@ -82,22 +87,27 @@ test('a scene with a camera crew: the example plays, and near things melt away b
       const checked = await g.orc('check');
       assert.equal(checked.verdict, 'pass', JSON.stringify(checked.problems));
     };
+    const row = async (name, text, wide = 640, high = 400) => {
+      const g = made(name, text), file = path.join(g.to, 'x.png'), seen = await g.orc('see', '--at', '1', '--no-words', '--level', 'medium', '--size', `${wide}x${high}`, '--out', file);
+      assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
+      const p = read(file);
+      return Array.from({ length: wide }, (_, x) => { let sum = 0; for (let y = high / 2 - 20; y < high / 2 + 20; y++) sum += p.at(x, y)[1]; return sum / 40; });
+    };
     /** How many dots the edges of the near and of the far bar take from black to their full light, both edges together. */
     const edges = async (name, glass) => {
-      const g = made(name, scene(glass)), file = path.join(g.to, 'x.png'), seen = await g.orc('see', '--at', '1', '--no-words', '--level', 'medium', '--size', '640x400', '--out', file);
-      assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
-      const p = read(file), row = Array.from({ length: 640 }, (_, x) => { let sum = 0; for (let y = 180; y < 220; y++) sum += p.at(x, y)[1]; return sum / 40; });
-      const wide = (part) => { const high = Math.max(...part); assert.ok(high > 60, `${name}: no bar there`); return part.filter((v) => v > high * 0.02 && v < high * 0.98).length; };
+      const dots = await row(name, scene(glass)), wide = (part) => { const high = Math.max(...part); assert.ok(high > 60, `${name}: no bar there`); return part.filter((v) => v > high * 0.02 && v < high * 0.98).length; };
       // from one dot to the next, against the full light: a soft edge that is cut off jumps
-      const near = row.slice(0, 320), steepest = Math.max(...near.slice(1).map((v, i) => Math.abs(v - near[i]))) / Math.max(...near);
-      return { near: wide(near), far: wide(row.slice(320)), steepest };
+      const near = dots.slice(0, 320), steepest = Math.max(...near.slice(1).map((v, i) => Math.abs(v - near[i]))) / Math.max(...near);
+      return { near: wide(near), far: wide(dots.slice(320)), steepest };
     };
     const [play, lens] = [edges('plain', ''), edges('glass', ', glass: 1.0')];
     await example();
-    const [a, b] = [await play, await lens], said = JSON.stringify({ play: a, lens: b });
+    const [a, b] = [await play, await lens], plate = await row('plate', scene(', glass: 1.0', PLATE), 1280, 800), said = JSON.stringify({ play: a, lens: b, plate: plate.slice(552, 592).map(Math.round) });
     if (process.env.ORC_TELL) console.log(said);
     // the film's own curve lifts what is half dark, so in the finished picture four times the blur is some three times as many dots
     assert.ok(b.near >= 2.5 * a.near && b.steepest < 0.3, said);
     assert.ok(Math.abs(b.far - a.far) <= 2, said);
+    // what stands a little before the sharp distance keeps its edge beside something very near, and isn't wiped over by what is behind it
+    assert.ok(plate[581] > 0.8 * plate[540], said);
   } finally { fs.rmSync(at, { recursive: true, force: true }); }
 });

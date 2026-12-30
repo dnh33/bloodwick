@@ -989,8 +989,11 @@ const GLASS_LOOKS = 64;
 const FEWEST = 9.0;
 // A true lens: what is nearer than the sharp distance is a layer of its own that lies over the rest. As much of it is there as the lens sees
 // past its edge, so it melts away and one looks through its rim at what is behind.
+// What is only a little nearer than sharp counts as sharp: beside something very near the first look lands past its own small round, and nothing
+// would find it but what lies behind.
 fn through_glass(at: vec2f, here: vec3f, z: f32, own: f32, most: f32, turn: f32, way: vec2f) -> vec3f {
-  let is_near = own < -0.5;
+  let edge = -max(0.5, sqrt(0.5 / f32(GLASS_LOOKS)) * most + 0.5);
+  let is_near = own < edge;
   var near = vec4f(here, 1.0) * 0.001;
   var there = vec4f(here, 1.0) * select(1.0 + 1.0 / max(own * own, 0.5), 0.001, is_near);
   var covers = 0.0;
@@ -1002,7 +1005,7 @@ fn through_glass(at: vec2f, here: vec3f, z: f32, own: f32, most: f32, turn: f32,
     let deep = deep_at(uv);
     let soft = soft_by(deep);
     let c = textureSampleLevel(light, soft_, uv, 0.0).rgb;
-    if (soft < -0.5) {
+    if (soft < edge) {
       // its light is spread over a round of its own size, which may be smaller than the one that is looked at
       let w = smoothstep(r - 1.0, r + 0.5, -soft) * pow(most / max(-soft, 1.0), 2.0);
       near += vec4f(c, 1.0) * w;
@@ -1055,7 +1058,7 @@ fn through_glass(at: vec2f, here: vec3f, z: f32, own: f32, most: f32, turn: f32,
     }
   }
   if (most < 0.6 && far < 0.7) { return vec4f(here, 1.0); }
-  if (frame.sea_at.w > 0.0) { return vec4f(through_glass(s.uv, here, z, own, most, turn, way), 1.0); }
+  if (frame.sea_at.w > 0.0 && most >= 0.6) { return vec4f(through_glass(s.uv, here, z, own, most, turn, way), 1.0); }
   // one look for each dot that the blur is long
   let looks = select(i32(clamp(far, FEWEST, f32(LOOKS))), LOOKS, most >= 0.6);
   var sum = vec4f(here, 1.0) * (1.0 + 1.0 / max(own * own, 0.5));
