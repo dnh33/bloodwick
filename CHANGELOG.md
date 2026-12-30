@@ -131,6 +131,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- The glow of a flame in a candle (`Stuff.Wax`, or a material whose name begins with `wax`) ended in a straight line 6 cm below the top. Now it fades out down the wax. Nothing to change in `game/`.
 - A camera whose horizon hangs lost that when what it looks at stood beside the middle (`aside`). Now it keeps it.
 - The first start took longer than it had to: the shader for things held all of its light three times, twice of it for glass alone. Now it is there once, and Microsoft's shader compiler, which Chrome uses on Windows, takes about half as long for it. Pictures are the same to the dot.
 - In a game that looks with the mouse, the view could suddenly jump round while one walked and turned, in Chrome and Edge on Windows: the browser sometimes tells of a large movement that nobody made. Now the page asks for the mouse's raw movement, which has none of that, and takes the plain one where a browser has no raw. The system's own pointer speed and acceleration no longer count in it, so the view may turn a little faster or slower than before for the same hand. Nothing to change in `game/`; a page of the game's own that calls `requestPointerLock` itself should use `resume()` or ask with `{ unadjustedMovement: true }`, too.

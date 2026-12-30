@@ -475,7 +475,8 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
       open = min(open, mix(1.0, touching(place, even.xyz, to_lamp, far, fract(turn * 0.15915494 + f32(i) * 0.618034)), touch * more.z));
     }
     if (COATED && m.coat.x > 0.0) { clear += mirrored(m.even, view, to_lamp, m.coat.y, vec3f(0.04), (light.w + more.y) / max(far, 0.02)) * come * open; }
-    if (open <= 0.0 && deep > 0.06) { continue; }
+    // no light left. Wax lets it so far in that a nearer limit would cut its glow off with a hard edge
+    if (open <= 0.0 && deep > select(0.06, 0.16, m.kind == WAX)) { continue; }
     if (by_itself) {
       sum += one_light(s, m, view, to_lamp, come, open, deep, more.z, (light.w + more.y) / max(far, 0.02), smoothstep(0.0, even.w, along));
     } else {
