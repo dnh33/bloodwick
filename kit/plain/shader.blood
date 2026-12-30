@@ -287,6 +287,60 @@ struct Spot {
 }
 "#
 
+pub const COVERED_WGSL: str = r#"// Surface pictures of the game's own (kit.Covering), laid on from the sides at their true size: what lies there is known in metres of the
+// thing itself, so nothing needs places in a picture. Unlike laid.wgsl it changes nothing: no tint, no spots, no other place of the picture,
+// for this is what the game wants to be seen. Between frame.wgsl and thing.wgsl, whose pictures it reads. After a change:
+// node kit/plain/make-shader.mjs
+
+struct Covered {
+  color: vec3f,
+  // how closed in, how rough, how much metal
+  more: vec3f,
+  // how it leans, along the thing's own sides, and how much of the thing's own way out is left
+  lean: vec3f,
+  out_: f32,
+}
+// `often`: pictures for each metre, below 0 when the picture's height runs along `long`. `right` and `down`: how `at` changes from
+// pixel to pixel. `side`: the way out of it. All along the thing's own sides.
+fn covered_on(often: f32, at: vec3f, right: vec3f, down: vec3f, side: vec3f, long: vec3f) -> Covered {
+  let dots = vec2f(textureDimensions(color_picture));
+  // a picture that is twice as high as wide shows twice as many metres that way
+  let many = abs(often) * vec2f(1.0, dots.x / dots.y);
+  let has_lean = textureDimensions(normal_picture).x > 1u;
+  let has_more = textureDimensions(surface_picture).x > 1u;
+  let a = abs(side);
+  // round things go over from one side to the next in a narrow band, or a board's grain would be blurred there
+  var w = a * a * a * a;
+  w *= w;
+  w /= w.x + w.y + w.z;
+  w = select(w, vec3f(0.0), w < vec3f(0.02));
+  w /= w.x + w.y + w.z;
+  var out = Covered(vec3f(0.0), vec3f(0.0), vec3f(0.0), 0.0);
+  for (var i = 0u; i < 3u; i++) {
+    if (w[i] <= 0.0) { continue; }
+    var n = vec3f(0.0);
+    n[i] = select(-1.0, 1.0, side[i] >= 0.0);
+    // the picture stands upright on what is upright, and lies with its top ahead on what lies
+    var up = select(vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, -1.0), i == 1u);
+    if (often < 0.0 && long[i] < 0.5) { up = long; }
+    // never the wrong way round, whichever side one looks at
+    let across = cross(up, n);
+    let uv = vec2f(dot(at, across), -dot(at, up)) * many + 0.5;
+    let gx = vec2f(dot(right, across), -dot(right, up)) * many;
+    let gy = vec2f(dot(down, across), -dot(down, up)) * many;
+    out.color += textureSampleGrad(color_picture, pictures, uv, gx, gy).rgb * w[i];
+    if (has_more) { out.more += textureSampleGrad(surface_picture, pictures, uv, gx, gy).rgb * w[i]; }
+    if (has_lean) {
+      let t = textureSampleGrad(normal_picture, pictures, uv, gx, gy).xyz * 2.0 - 1.0;
+      out.lean += (across * t.x + up * t.y) * w[i];
+      out.out_ += max(t.z, 0.05) * w[i];
+    }
+  }
+  if (!has_lean) { out.out_ = 1.0; }
+  return out;
+}
+"#
+
 pub const CUBE_WGSL: str = r#"// Looking into the six sides around a point, and what a lamp's flame throws of shadow. Whoever takes this in has `lamp_depths`
 // and `small_depths` (texture_depth_2d_array) and `lamp_sampler` (sampler_comparison). Behind frame.wgsl. After a change: node kit/plain/make-shader.mjs
 
@@ -351,13 +405,15 @@ fn small_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, turn: f32, looks: 
 // throw their shadow on what lies a few millimetres behind them. Below 0: it doesn't see this place.
 fn close_shadow(k: u32, place: vec3f, n: vec3f, size: f32, turn: f32, looks: i32) -> f32 {
   let ahead = frame.closes[k * 2u].xyz;
-  let right = frame.closes[k * 2u + 1u].xyz;
-  let wide_ = frame.closes[k * 2u + 1u].w;
-  let up = cross(right, ahead);
-  let layer = 24u + k;
-  let dots = frame.shake.z;
+  let right = frame.closes[k * 2u + 1u];
   let from_ = place - frame.cubes[u32(frame.closes[k * 2u].w)].xyz;
   let z = dot(from_, ahead);
+  return seen_closely(from_, z, ahead, right.xyz, right.w, 24u + k, n, size, clamp(size * (z / 0.10 - 1.0), 0.0, right.w * z * 0.5), turn, looks);
+}
+// `from_`: from the light to the place, `z` of it ahead; `reach`: metres around it in which something can still stand before a part of the light.
+fn seen_closely(from_: vec3f, z: f32, ahead: vec3f, right: vec3f, wide_: f32, layer: u32, n: vec3f, size: f32, reach: f32, turn: f32, looks: i32) -> f32 {
+  let up = cross(right, ahead);
+  let dots = frame.shake.z;
   if (z < 0.03) { return -1.0; }
   let at = vec2f(dot(from_, right), dot(from_, up)) / (z * wide_);
   if (max(abs(at.x), abs(at.y)) > 0.94) { return -1.0; }
@@ -366,7 +422,6 @@ fn close_shadow(k: u32, place: vec3f, n: vec3f, size: f32, turn: f32, looks: i32
   let slope = min(dot(mid, n), -0.12);
   let v = from_ + n * (0.0003 + texel * (0.7 + 1.3 * saturate(1.0 + slope)));
   var way = vec2f(cos(turn), sin(turn));
-  let reach = clamp(size * (z / 0.10 - 1.0), 0.0, wide_ * z * 0.5);
   var sum = 0.0;
   var many = 0.0;
   let first = max(looks * 2 / 3, 5);
@@ -1351,6 +1406,9 @@ struct Frame {
   // how dark the small shadows are where things touch, whether shine is calmed and made whole (1), how wet the polished floor is, and
   // how far one looks into the air, metres
   finer: vec4f,
+  // the sun's own look at one place: from where, and which layer is its and one more (0: there is none); which way, and how wide it sees; its right,
+  // and how large the sun is there
+  sun_close: array<vec4f, 3>,
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
   laid: array<vec4f, 16>,
@@ -2915,6 +2973,8 @@ struct Point {
 const THIN = false;
 // And another for what has a clear layer, so that nothing else pays for its second mirror (prepare_coat in plain.blood).
 const COATED = false;
+// And in those for what a game's own surface picture lies on (covered.wgsl).
+const COVERED = false;
 // Whether there are small shadows and truer metal at all. False in the shaders of the lowest level (for_level in plain.blood).
 const FINER = true;
 
@@ -2975,8 +3035,9 @@ const EYE = 19u;
   // a corner without pictures may say what it is made of where its place in them would stand
   // surface.w: what it is made of, 0 to 31, and 32 more when no shadow falls on it; above that its clear layer,
   // how much and how rough, 0 to 15 (thing_bytes in plain.blood). surface.z: its kind, its number from 0 to 1023, and which of the game's own
-  // surfaces it has, one more than its number, 0 to 15, and above that its frost, 0 to 255; these two go on top of what stands above the stuff
-  out.kind = vec4u(u32(surface.z) & 3u, max(max(u32(surface.w) & 31u, u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), (u32(surface.z) >> 2u) & 1023u, (u32(surface.w) >> 5u) | ((u32(surface.z) >> 12u) << 10u));
+  // surfaces it has, one more than its number, 0 to 15, and above that its frost, 0 to 255; these two go on top of what stands above the stuff.
+  // Above the clear layer in surface.w: which of the game's surface pictures lies on it, one more than its number; that goes on top of all
+  out.kind = vec4u(u32(surface.z) & 3u, max(max(u32(surface.w) & 31u, u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), (u32(surface.z) >> 2u) & 1023u, ((u32(surface.w) >> 5u) & 1023u) | ((u32(surface.z) >> 12u) << 10u) | ((u32(surface.w) >> 15u) << 22u));
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -3257,6 +3318,23 @@ fn touching(place: vec3f, n: vec3f, l: vec3f, far: f32, start: f32) -> f32 {
   }
   return 1.0 - hidden * seen;
 }
+// How much of the sun a place sees that the game wants to see closely (kit.Picture.sun_closeup): a finer picture from the sun of that one place, sharp where a
+// thing stands on another and softer the farther away it is, as the sun's disc makes it. Around it the sun's own maps go on.
+fn sun_seen(place: vec3f, n: vec3f, at: vec2f) -> f32 {
+  let eye = frame.sun_close[0];
+  if (eye.w <= 0.0) { return sun_shadow(place, n, at); }
+  let ahead = frame.sun_close[1];
+  let right = frame.sun_close[2].xyz;
+  let from_ = place - eye.xyz;
+  let z = dot(from_, ahead.xyz);
+  let edge = max(abs(dot(from_, right)), abs(dot(from_, cross(right, ahead.xyz)))) / (z * ahead.w);
+  if (z < 0.03 || edge > 0.93) { return sun_shadow(place, n, at); }
+  let looks = select(i32(frame.work.x), 5, frame.room_mid.w > 0.5);
+  let fine = seen_closely(from_, z, ahead.xyz, right, ahead.w, u32(eye.w) - 1u, n, frame.sun_close[2].w, 0.06, grain_at(at) * 6.2831853, looks);
+  let out_ = smoothstep(0.80, 0.93, edge);
+  if (out_ <= 0.0) { return fine; }
+  return mix(fine, sun_shadow(place, n, at), out_);
+}
 // Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief,
 // and how steep a lamp has to stand for all of the relief to show.
 // With a film (up.w) a light is as strong as it is, for the film's curve takes what is bright. Without one, paint and what
@@ -3372,9 +3450,10 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   let finer = select(clamp(log2(frame.size.x * frame.screen.z) - 0.5, -1.5, 0.0), 0.0, frame.room_mid.w > 0.5 || frame.room_low.w < 0.5);
   var paint = textureSampleBias(color_picture, pictures, p.uv, finer);
   let bump = textureSampleBias(normal_picture, pictures, p.uv, finer).xyz * 2.0 - 1.0;
-  let more = textureSampleBias(surface_picture, pictures, p.uv, finer);
+  var more = textureSampleBias(surface_picture, pictures, p.uv, finer);
   let shine = textureSample(glow_picture, pictures, p.uv);
 
+  let covering = select(0u, p.kind.w >> 22u, COVERED && p.surface.y >= 0.0);
   var n = normalize(p.normal);
   // where the picture's right and its top point to, in the world
   let area = uv_across.x * uv_down.y - uv_down.x * uv_across.y;
@@ -3382,13 +3461,21 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   let flat_right = right - n * dot(n, right);
   // measured against how far a pixel reaches here: a fixed limit would take the relief away from whatever is seen from very near
   let reach = dot(uv_across, uv_across) + dot(uv_down, uv_down);
-  if (dot(flat_right, flat_right) > 1e-8 * (dot(across, across) + dot(down, down)) * reach && abs(area) > 1e-5 * reach) {
+  if (dot(flat_right, flat_right) > 1e-8 * (dot(across, across) + dot(down, down)) * reach && abs(area) > 1e-5 * reach && covering == 0u) {
     let t = normalize(flat_right);
     let top = -(down * uv_across.x - across * uv_down.x) * sign(area);
     let b = cross(n, t);
     n = normalize(t * bump.x + b * select(-1.0, 1.0, dot(b, top) > 0.0) * bump.y + n * max(bump.z, 0.05));
   }
   if (p.kind.x != 0u) { n = worn(p, n); }
+  var without_relief = n;
+  let h = p.half_size;
+  // wood grows along the longest side
+  let long = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x > h.z), vec3f(0.0, 1.0, 0.0), h.y >= max(h.x, h.z));
+  // what a picture brings itself doesn't wait for the thing's own number of metal
+  var metal = p.surface.y;
+  var rough = p.surface.x;
+  // COVER
   // an eye: the clear cornea stands out over the iris, which lies deep behind it and hollow like a bowl
   var behind = n;
   var lids = 1.0;
@@ -3413,13 +3500,10 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     if (frame.room_mid.w < 0.5) { lids = under_lids(p.place, ball, t, b, p.at.xy); }
   }
   // what it is made of. Whatever brings normals of its own has said that already
-  let painted_on = textureDimensions(normal_picture).x > 1u;
+  let painted_on = covering > 0u || textureDimensions(normal_picture).x > 1u;
   // places in a picture may be below 0 too, and then they say nothing about what it is made of
   let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), textureDimensions(glow_picture).x) > 1u);
   let side = vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z));
-  let h = p.half_size;
-  // wood grows along the longest side
-  let long = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x > h.z), vec3f(0.0, 1.0, 0.0), h.y >= max(h.x, h.z));
   let pixel = length(size_of_pixel);
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
   let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
@@ -3443,11 +3527,11 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // a step from one pixel to the next can't be steeper than this, or edges of things would sparkle
   let most = pixel * 0.7;
   // smooth paint and glass have no grain to see
-  let much = select(1.0, smoothstep(0.1, 0.5, p.surface.x * more.g), kind == 0u);
+  let much = select(1.0, smoothstep(0.1, 0.5, rough * more.g), kind == 0u);
   let by_x = clamp(dpdx(made.high), -most, most) * much;
   let by_y = clamp(dpdy(made.high), -most, most) * much;
   // every blade of grass would throw its own dark edge in the low light of a lantern
-  let even = vec4f(select(n, normalize(p.normal), painted_on), select(0.3, 1.4, kind == GRASS));
+  let even = vec4f(select(n, select(normalize(p.normal), without_relief, covering > 0u), painted_on), select(0.3, 1.4, kind == GRASS));
   if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
   else if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
@@ -3457,8 +3541,8 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
 
   var s: Surface;
   s.albedo = p.color * paint.rgb;
-  s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
-  s.metallic = p.surface.y * more.b;
+  s.roughness = clamp(rough * more.g, 0.045, 1.0);
+  s.metallic = metal * more.b;
   s.normal = n;
   // only snow lets light wander in it (one_light, and direct_light of package sun)
   s.soft = select(0.0, 1.0, kind == SNOW);
@@ -3501,7 +3585,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   }
   let coat = vec2f(f32((p.kind.w >> 1u) & 15u) / 15.0, max(f32((p.kind.w >> 5u) & 15u) / 15.0, 0.05));
   // the way out of the triangle itself, or the bent edges would shade themselves
-  let shade = max(sun_shadow(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w & 1u));
+  let shade = max(sun_seen(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w & 1u));
   var shine_of_its_own = p.glow * shine.rgb;
   // how much ice covers it here
   var ice = 0.0;
@@ -3524,7 +3608,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     let painted = lit(s, into, even, view, p.place, shade);
     s.albedo = vec3f(0.0);
     // a pane as rough as can be is no glass but ink or shadow in the air: it mirrors nothing, however near the lamp
-    let glassy = 1.0 - smoothstep(0.90, 0.98, p.surface.x * more.g);
+    let glassy = 1.0 - smoothstep(0.90, 0.98, rough * more.g);
     let mirror = lit(s, into, even, view, p.place, shade);
     let bare = mirror * glassy;
     let flat_on = (0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0)) * glassy;

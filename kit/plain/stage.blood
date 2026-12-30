@@ -16,6 +16,7 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     let l = std.num.min(level, 2)
     let painter = Painter.new(l)
     painter.own_surface(G.surface())
+    painter.covers(G.about().coverings())
     painter.prepare(G.meshes(l))
     let about = G.about()
     let cast: Vec<Cast> = []
@@ -36,11 +37,14 @@ fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f3
         s.painter.paint_with(mut s.cast[0], p, width, height)
     }
 }
-/// Models first, then figures, then the surfaces that the game turned out to use. Nothing after the last.
+/// Models first, then figures, then the game's surface pictures, then those of the engine that it turned out to use. Nothing after the last.
 priv fn Stage.file_name<G: kit.Game>(s: Stage<G>, i: u64) -> str {
     if i < s.files.len() { return s.files[i].clone() }
     let more = G.figures()
-    if i - s.files.len() < more.len() { more[i - s.files.len()].clone() } else { s.painter.surface_file(i - s.files.len() - more.len()) }
+    let k = i - s.files.len()
+    if k < more.len() { return more[k].clone() }
+    let own = covering_files(s.painter.coverings)
+    if k - more.len() < own.len() { own[k - more.len()].clone() } else { s.painter.surface_file(k - more.len() - own.len()) }
 }
 /// A name that a figure's file doesn't have, in a picture that nobody paints.
 priv fn Stage.names<G: kit.Game>(mut s: Stage<G>, p: kit.Picture) { if !G.figures().is_empty() { s.cast[0].names(p, mut s.painter) } }
@@ -87,13 +91,22 @@ pub fn run_job(job: [u8], mut out: [u8]) -> u32 { give(mut out, texture.run_job(
 pub fn job_done<G: kit.Game + std.Storable>(h: u64, result: [u8]) {
     let s = std.hot.box_take<Stage<G>>(h)
     if !s.painter.picture(result) {
+        let named = if texture.read_head(result) is .Some(head) && head.ticket.to_u64() < s.painter.asked.len() { s.file_name(s.painter.asked[head.ticket.to_u64()]) } else { "" }
+        if covering_files(s.painter.coverings).contains(named) { s.painter.says("The surface picture assets/$named can't be used. It has to be a PNG or a JPEG of at most 8192 by 8192.") }
         let whose = if texture.read_head(result) is .Some(head) && head.ticket.to_u64() < s.painter.asked.len() { "the model assets/${s.file_name(s.painter.asked[head.ticket.to_u64()])}" } else { "one of the models" }
         s.painter.says("A picture inside $whose can't be used. It has to be a PNG or a JPEG of at most 8192 by 8192.")
     }
     std.hot.box_put(h, move s)
 }
 priv fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) {
-    let before = s.files.len() + G.figures().len()
+    let cast = s.files.len() + G.figures().len()
+    let own = covering_files(s.painter.coverings)
+    if i >= cast && i - cast < own.len() {
+        let name = own[i - cast].clone()
+        if ok { s.painter.covering_came(name, bytes, i) } else { s.painter.says("The surface picture assets/$name didn't come. Put the file there, or take it out of `.covering` in `about`.") }
+        return
+    }
+    let before = cast + own.len()
     if i >= before {
         // without it, or with a broken one, the pattern stays
         if ok && (try model.load(bytes, model.LoadOptions {})) is .Ok(m) { s.painter.surface_came(i - before, m, i) }

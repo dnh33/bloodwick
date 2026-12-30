@@ -1,0 +1,77 @@
+/// Pictures Of Your Own: a kitchen corner in oak, tiles and linen from files. A board is as wide on the shelf as on the worktop, and the
+/// worktop may grow while the scene runs. An example, not a game.
+///
+/// To see it: `orc new corner --from space`, put this file in place of all files in `corner/game/` but `package.blood` and `web.blood`, delete
+/// the plays in `corner/plays/` and the models in `corner/assets/`, make the pictures with `node own-pictures.mjs corner/assets`, then
+/// `orc open corner`. S shows it without the pictures, Up and Down make the worktop longer and shorter.
+namespace game
+
+const SHOW: u32 = 0
+const LONGER: u32 = 1
+const SHORTER: u32 = 2
+/// The surface pictures, in the order of `about`.
+const OAK: u32 = 0
+const TILES: u32 = 1
+const LINEN: u32 = 2
+const SEAT: u32 = 0
+
+pub struct Play { shown: bool, long: f32, steps: u64 }
+
+/// A soft seat, 0.44 m wide, its top a hollow.
+priv fn seat() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let n = 16u32
+    let at: fn(u32, u32) -> kit.Vec3 = { x, z =>
+        let (a, b) = (x.to_f32() / 8.0 - 1.0, z.to_f32() / 8.0 - 1.0)
+        let rim = 1.0 - (a * a * a * a).max(b * b * b * b)
+        kit.vec3(a * 0.22, 0.05 * rim.max(0.0).sqrt() - 0.02 * (1.0 - a * a) * (1.0 - b * b), b * 0.22)
+    }
+    for x in 0..n { for z in 0..n { m.quad(at(x, z + 1), at(x + 1, z + 1), at(x + 1, z), at(x, z)) } }
+    m
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Pictures Of Your Own").action("show", ["KeyS"]).action("longer", ["ArrowUp"]).action("shorter", ["ArrowDown"])
+            .covering(kit.Covering { color: "oak.png", relief: "oak_relief.png", surface: "oak_surface.png", metres: 0.6, grain: true })
+            .covering(kit.Covering { color: "tiles.png", relief: "tiles_relief.png", surface: "tiles_surface.png", metres: 0.6 })
+            .covering(kit.Covering { color: "linen.png", relief: "linen_relief.png", surface: "linen_surface.png", metres: 0.12 })
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [seat()] }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { shown: true, long: 2.2, steps: 0 } }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        g.steps += 1
+        if i.pressed(SHOW) { g.shown = !g.shown }
+        g.long = (g.long + i.axis(SHORTER, LONGER) * kit.STEP).clamp(1.2, 3.4)
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        p.camera = kit.camera(kit.vec3(0.9, 1.65, 2.6), kit.vec3(-0.1, 0.72, 0.0), 45.0)
+        p.sun = kit.vec3(0.5, 0.75, 0.7)
+        p.sun_color = kit.rgb(0xFFF1DE)
+        p.shade = 0.6
+        p.touch = 1.0
+        // the wall, the floor
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 1.2, -0.65), size: kit.vec3(5.0, 2.4, 0.1), covering: if_on(g.shown, TILES) })
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.05, 1.0), size: kit.vec3(5.0, 0.1, 4.0), color: kit.rgb(0xB8A898), covering: if_on(g.shown, TILES) })
+        // the worktop with its cupboards: each door another part of the picture
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.90, -0.28), size: kit.vec3(g.long, 0.04, 0.64), covering: if_on(g.shown, OAK) })
+        let doors = (g.long / 0.6).ceil().to_u32()
+        let wide = g.long / doors.to_f32()
+        for i in 0..doors {
+            let x = -g.long * 0.5 + (i.to_f32() + 0.5) * wide
+            p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 0.48, -0.30), size: kit.vec3(wide - 0.006, 0.78, 0.58), color: kit.rgb(0xE8D8C4), covering: if_on(g.shown, OAK), seed: i + 1 })
+        }
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 1.45, -0.50), size: kit.vec3(1.4, 0.03, 0.22), covering: if_on(g.shown, OAK), seed: 9 })
+        // a stool
+        p.add(kit.Thing { shape: .Own(SEAT), at: kit.vec3(0.35, 0.50, 0.75), turn: kit.turn_about(kit.UP, 0.4), covering: if_on(g.shown, LINEN) })
+        p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.35, 0.485, 0.75), size: kit.vec3(0.38, 0.03, 0.38), covering: if_on(g.shown, OAK) })
+        for (x, z) in [(0.13f32, 0.13f32), (-0.13, 0.13), (0.13, -0.13), (-0.13, -0.13)] {
+            p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.35 + x, 0.235, 0.75 + z), size: kit.vec3(0.035, 0.47, 0.035), covering: if_on(g.shown, OAK) })
+        }
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.flag("shown", g.shown) ; n.number("long", g.long) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+priv fn if_on(on: bool, n: u32) -> Option<u32> { if on { .Some(n) } else { .None } }

@@ -79,11 +79,29 @@ pub struct Hall {
 pub fn Hall.can_be(h: Hall) -> bool { whole(h.wide) && whole(h.high) && whole(h.deep) && h.wide > 0.0 && h.high > 0.0 && h.deep > 0.0 && whole(h.low) && whole(h.middle) && whole(h.bright) }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true, .Cut(_, _, _) => false, .Echo(_) => false } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv values: Vec<Value>, priv pages: Vec<str> }
+/// Pictures of a surface that go on without a seam on every side: .png or .jpg files below `assets/`. They are laid on in metres, so a
+/// board is as wide on a shelf as on a table, whatever size the thing has now.
+@derive(Eq)
+pub struct Covering {
+    /// Its colours as they are. The thing's own `color` tints them: white leaves them alone.
+    pub color: str
+    /// How it leans at each point (a normal map, its green pointing up as in glTF and OpenGL). "": it is even.
+    pub relief: str = ""
+    /// Red how open it lies, green how rough, blue how much metal: often called ARM or ORM. "": the thing's own `rough` and `metal`.
+    /// With it a thing's `rough` of 0.6, what it has if nobody says anything, is the picture as it was made; more or less is added.
+    pub surface: str = ""
+    /// So many metres lie across the picture's width. Its height follows from its shape.
+    pub metres: f32 = 1.0
+    /// The picture's height runs along the thing's longest side, as the grain of a board does. false: the picture stands upright on walls,
+    /// and its top is ahead (-z) on what lies.
+    pub grain: bool = false
+}
+
+pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv coverings: Vec<Covering>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv values: Vec<Value>, priv pages: Vec<str> }
 /// A value that a page may set. `words` are those of a choice.
 priv struct Value { name: str, takes: Takes, first: f32, words: Vec<str> }
 
-pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], close: [], preloads: [], values: [], pages: [] } }
+pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], coverings: [], sounds: [], tones: [], close: [], preloads: [], values: [], pages: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
 /// Letters of the game's own for `p.words`: a .ttf file below `assets/`. The kit's stay behind them, for signs that the file
 /// hasn't. CREDITS.md has to say whose it is.
@@ -100,6 +118,12 @@ pub fn About.add_models(move a: About, files: [str]) -> About {
     for f in files { a.models.push(f.clone()) }
     a
 }
+/// A surface picture of the game's own: photographed wood, tiles, a fabric. The first is `covering: .Some(0)` on a `Thing`. 16 at most.
+/// CREDITS.md has to say whose each file is.
+///
+///     .covering(kit.Covering { color: "oak.jpg", relief: "oak_relief.jpg", surface: "oak_surface.jpg", metres: 1.2, grain: true })
+pub fn About.covering(move a: About, c: Covering) -> About { a.coverings.push(c.clone()) ; a }
+pub fn About.coverings(a: About) -> Vec<Covering> { a.coverings.clone() }
 pub fn About.models(a: About) -> Vec<str> { a.models.clone() }
 /// A sound of the game's own, made from one of the kit's: `.sound("gate", kit.Tone { like: .Pass, pitch: 1.2 })`. The first is
 /// `.Own(0)`. Its name is for plays and tools: small letters, digits, _ and -, beginning with a letter.
