@@ -120,7 +120,8 @@ const coming = {
     for (const n of all) { const size = known(n) ? this.sizes[n] : 1; whole += size; there += this.done.has(n) ? size : known(n) ? Math.min(this.got.get(n) ?? 0, size * 0.99) : 0; }
     const asked = this.asked + (this.host?.asked ?? 0), made = this.made + (this.host?.made ?? 0);
     // Files are half of it. In a browser that is new to the game the card's programs may take as long again: two fifths. The rest is the first picture.
-    return (this.most = Math.max(this.most, (this.wanted || this.sizes ? 1 : 0.1) * there / whole * (0.5 + 0.4 * (asked ? made / asked : 1))));
+    // Before the game itself is there nobody knows how many programs it wants: then none of them counts.
+    return (this.most = Math.max(this.most, (this.wanted || this.sizes ? 1 : 0.1) * there / whole * (0.5 + 0.4 * (!this.host ? 0 : asked ? made / asked : 1))));
   },
 };
 /** The bytes of an answer, told piece by piece as they arrive. Null when it breaks off. */
@@ -248,7 +249,7 @@ function curtain(name) {
     // one without a size of its own gives none, and is taken for a wide one
     mark.style.setProperty('--ratio', first.naturalWidth && first.naturalHeight ? first.naturalWidth / first.naturalHeight : 3);
     mark.classList.add('drawn');
-    copies.forEach((e, i) => e.replaceChildren(i ? first.cloneNode() : first));
+    copies.forEach((e, i) => { delete e.dataset.name; e.replaceChildren(i ? first.cloneNode() : first); });      // the name may stand there already
   };
   mark.setAttribute('aria-label', name);
   if (logo) draw().catch(() => { note({ kind: 'file', text: `${logo} can't be shown as a picture` }); write(mark.getAttribute('aria-label')); }); else write(name);
@@ -661,7 +662,7 @@ if (tool) {
   window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), listen: safe(async () => o.listen()), mix: safe((...a) => o.mix(...a)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), shaders: safe(() => o.shaders()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else if (!globalThis.orcGone) {      // unpack.js runs before this one: without it the page is about to load anew, and nothing may begin beneath
   // The name stands in the page's title before the game itself is there.
-  const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) { cover.show(coming.part()); own?.comes?.(coming.part()); } else clearInterval(moves); }, 50);
+  const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) { cover.show(coming.part()); own?.comes?.(Math.min(0.99, coming.part())); } else clearInterval(moves); }, 50);
   open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch((e) => { if (e.lost) return lost(e.message); note(plain(e)); stop('This game can’t start here', e.message); });
   const done = cover.end;
   cover.end = () => { begun = true; try { sessionStorage.removeItem('orc-again'); } catch { /* nothing was kept */ } clearInterval(moves); own?.comes?.(1); done(); };

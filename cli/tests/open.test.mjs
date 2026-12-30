@@ -434,7 +434,7 @@ test('a page of the game\'s own shows the words, holds actions and pauses', asyn
 
 test('the loading page fills the game\'s logo with colour, never back, until the first picture is there', async () => {
   const svg = (colour) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" width="400" height="100"><rect width="400" height="100" fill="${colour}"/></svg>`;
-  const g = game(({ write }) => { write('assets/page/logo.svg', svg('#e01010')); write('assets/page/logo.png', 'a second one is left alone'); }), browser = await launch(), o = await start(g);
+  const write = (at, text) => fs.writeFileSync(g.file(at), text), g = game(({ write }) => { write('assets/page/logo.svg', svg('#e01010')); write('assets/page/logo.png', 'a second one is left alone'); }), browser = await launch(), o = await start(g);
   // every value that it shows, and whether the page was still there with the whole of it
   const watch = () => addEventListener('DOMContentLoaded', () => { window.parts = []; window.states = []; new MutationObserver(() => { const m = document.querySelector('#loading .mark'); if (!m) return; const v = Number(m.getAttribute('aria-valuenow')); if (window.parts.at(-1) !== v) window.parts.push(v); window.states.push(m.parentNode.className); }).observe(document.body, { childList: true, subtree: true, attributes: true }); });
   try {
@@ -471,6 +471,35 @@ test('the loading page fills the game\'s logo with colour, never back, until the
     assert.ok(parts.at(-2) <= 90, `the first picture is a part of it: ${parts}`);
     assert.ok(states.indexOf('full') >= 0 && states.indexOf('full') < states.indexOf('full gone'), 'whole first, and then it goes');
     await whole.close();
+
+    // The logo comes last, when the name of the game is known already: nothing of the name stays behind it.
+    const last = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    let come;
+    await last.route('**/assets/page/logo.svg', async (r) => { await new Promise((done) => { come = done; }); await r.continue(); });
+    await last.route('**/assets/colours.txt', () => {});
+    await last.goto(o.url, { waitUntil: 'commit' });
+    assert.ok(await until(async () => come && await last.locator('#loading .rise [data-name]').count() === 1));
+    come();
+    assert.ok(await until(() => last.locator('#loading .drawn .rise img').count()));
+    assert.equal(await last.locator('#loading [data-name]').count(), 0);
+    await last.close();
+
+    // The game itself is nearly all that comes, and then its programs are still to be made: until the card is asked, half is the most. The game's
+    // own page hears the same, and 1 only once the loading page goes.
+    write('assets/page/page.js', "export default async () => ({ look: { x: 1, y: 1 }, live() {}, held: () => [], show() {}, comes(part) { window.told.push([part, document.querySelector('#loading')?.className ?? 'none']); } });\n");
+    const long = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    await long.addInitScript(watch);
+    await long.addInitScript(slowCard);
+    await long.addInitScript(() => { window.told = []; const compile = WebAssembly.compile; WebAssembly.compile = async (b) => { await new Promise((done) => { setTimeout(done, 400); }); window.before = window.parts.at(-1); return compile(b); }; });
+    await long.goto(o.url);
+    assert.ok(await until(() => long.evaluate(() => window.told.at(-1)?.[0] === 1).catch(() => false)));
+    assert.ok(await long.evaluate(() => window.before) <= 50, `before the card is asked: ${await long.evaluate(() => window.before)}`);
+    const told = await long.evaluate(() => window.told);
+    assert.deepEqual(told.map(([p]) => p), told.map(([p]) => p).sort((a, b) => a - b));
+    assert.ok(told.some(([, how]) => how === 'full') && told.every(([p, how]) => p < 1 || how === 'full gone' || how === 'full'), JSON.stringify(told));
+    assert.equal(told.filter(([p]) => p === 1).length, 1, 'said once, when the game begins');
+    await long.close();
+    fs.rmSync(g.file('assets/page/page.js'));
 
     // A logo that is no picture stops nothing: the name stands there instead.
     fs.writeFileSync(g.file('assets/page/logo.svg'), 'no picture');
