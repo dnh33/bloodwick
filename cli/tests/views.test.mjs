@@ -92,4 +92,8 @@ test('a monitor shows another corner, and looking through changes nothing else',
   same(see({ look: false, show: false, figure: true }), see({ show: false, figure: true }), 'the main picture is another with a figure in a view');
   other(shown, see({ figure: true }), 'the figure is not in the monitor');
   see({}, '--level', 'low');
+  // a screen that `about` has no picture for is told
+  fs.writeFileSync(path.join(to, 'game/game.blood'), GAME({ hidden: 'p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 1.0, 0.0), screen: .Some(60) })' }));
+  const told = orc(to, 'see', '--at', '0.5s', '--size', '320x180', '--json');
+  assert.match(told.stdout, /number 60 \(`screen`\)/);
 });

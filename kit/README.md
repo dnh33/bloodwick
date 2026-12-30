@@ -86,7 +86,7 @@ p.look_through(g.shown, kit.camera(kit.vec3(4.5, 2.4, 2.4), kit.vec3(2.4, 0.5, -
 p.add(kit.Thing { shape: .Box, at: glass, size: kit.vec3(0.96, 0.72, 0.02), screen: .Some(g.shown) })
 ```
 
-One is drawn a picture, the others keep what they showed; before the first time it is black. It shows the same world more simply: as on the low level, without bloom, mirrors, polish, haze, air, signs, the sea, frost or other screens. On the low level and phones it is half as large. It costs a picture more of the things that camera sees, so ask only while somebody can see the screen. The main picture is the same with and without it.
+One is drawn a picture, the others keep what they showed; before the first time it is black. It shows the same world more simply: as on the low level, without bloom, mirrors, polish, haze, air, signs, the sea, frost or other screens. On the low level and phones it is half as large. Smoke keeps the main camera's order, so a camera that looks the other way may show far puffs over near ones. It costs a picture more of the things that camera sees, so ask only while somebody can see the screen. The main picture is the same with and without it.
 
 - **One camera only:** `only: .Views` on a thing and only the small pictures have it (what shows on the monitor and nowhere else), `.Main` and they don't. The shadow pictures are the main one's: what is `.Views` throws no shadow and gives no light, and the shadow of what is `.Main` still falls in a view.
 - **A lamp at the lens, night:** `p.through = .Some(kit.Through { view: 0, camera, lamp: 1.0, night: true })`. `night` is grey with the dark lifted.

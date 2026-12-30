@@ -1455,6 +1455,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     for i in 0..picture.things.len() {
         if picture.things[i].covering is .Some(n) { if n.to_u64() >= p.coverings.len() { p.says("Thing number $i of the picture has the surface picture $n (`covering`), and `about` names ${p.coverings.len()}. The first is 0.") } }
+        if picture.things[i].screen is .Some(n) { if n >= p.views.many { p.says("Thing number $i of the picture shows small picture number $n (`screen`), and `about` asks for ${p.views.many} with `.views(..)`. The first is 0.") } }
     }
     if first > p.room {
         if p.room > 0 { p.out.free(THINGS) }

@@ -432,6 +432,7 @@ pub struct Picture {
 /// Draws small picture number `view` anew from this camera, with this picture. The others keep what was last drawn in them, black at first. One in a
 /// picture: a second call takes the place of the first. Take turns for several (`view: g.steps % 6`), or draw only the one that is looked at. It shows the
 /// same world as the picture, more simply: as on the low level, without bloom, mirrors, polish, haze, air, signs, the sea, frost or screens.
+/// Smoke keeps the main camera's order, so a camera that looks the other way may show far puffs over near ones.
 /// With a lamp at the lens or as at night, say all of it: `p.through = .Some(kit.Through { view: 0, camera, lamp: 1.0, night: true })`.
 pub fn Picture.look_through(mut p: Picture, view: u32, camera: Camera) { p.through = .Some(Through { view, camera }) }
 
