@@ -29,6 +29,7 @@ impl Others for Cast {
     fn form(_o: Self, mut _p: Painter) {}
     fn light(_o: Self, mut _p: Painter) {}
     fn mirror(mut _o: Self, mut _p: Painter) {}
+    fn view(_o: Self, mut _p: Painter) {}
 }
 `;
 /** The kit's example, which has no figures, as the browser gets it, and how large it is packed as a server sends it. */

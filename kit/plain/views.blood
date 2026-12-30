@@ -48,7 +48,7 @@ fn Painter.prepare_views(mut p: Painter) {
     p.out.group(VIEW_DEPTH_GROUP, DEPTH_LAYOUT, [(.DepthTexture, VIEW_DEPTH)])
     // nothing glows around anything in it: a white dot stands where the glow is read, and counts for nothing
     p.out.group(VIEW_LIGHT_GROUP, FINISH_LAYOUT, [(.Texture, VIEW_LIGHT), (.Texture, WHITE), (.Sampler, SMOOTH)])
-    let night = "${DEVELOP_WGSL.replace("@fragment fn fs(s: Spot) -> @location(0) vec4f {", "fn colours(s: Spot) -> vec4f {")}\n@fragment fn fs(s: Spot) -> @location(0) vec4f { let grey = min(pow(colours(s).w, 0.75) * 1.15, 1.0); return vec4f(vec3f(grey), grey); }\n"
+    let night = "${DEVELOP_WGSL.replace("@fragment fn fs(s: Spot) -> @location(0) vec4f {", "fn colours(s: Spot) -> vec4f {")}\n@fragment fn fs(s: Spot) -> @location(0) vec4f { let grey = min(colours(s).w * 1.15, 1.0); return vec4f(vec3f(grey), grey); }\n"
     p.out.shader(NIGHT_SHADER, "$FRAME_WGSL$TONE_WGSL$night")
     p.out.pipeline(NIGHT, render.Pipeline { shader: NIGHT_SHADER, layouts: [FRAME_LAYOUT, FINISH_LAYOUT], targets: [.Rgba8], cull: 0 })
     p.out.shader(SCREEN_SHADER, p.lamps_in(for_level(p.own_text(with_screen(thing_text())), p.level)))
@@ -111,7 +111,7 @@ fn Painter.through_view<O: Others>(mut p: Painter, mut others: O, picture: kit.P
     q.camera = cam
     q.sun = picture.sun ; q.sun_color = picture.sun_color ; q.sky = picture.sky ; q.horizon = picture.horizon ; q.shade = picture.shade
     q.stars = picture.stars ; q.clouds = picture.clouds ; q.nebula = picture.nebula ; q.nebula_color = picture.nebula_color
-    q.exposure = picture.exposure * if t.night { 4.0 } else { 1.0 } ; q.vivid = picture.vivid ; q.time = picture.time ; q.tells = picture.tells
+    q.exposure = picture.exposure * if t.night { 2.0 } else { 1.0 } ; q.vivid = picture.vivid ; q.time = picture.time ; q.tells = picture.tells
     q.room = picture.room ; q.true_shine = picture.true_shine
     q.bloom = 0.0
     // the film's tone curve and tints are part of how lamps are meant; its glass, grain and corners are not

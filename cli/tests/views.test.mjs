@@ -11,7 +11,7 @@ import { test } from 'node:test';
 const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs');
 // `hidden`: a box before the main camera that only views have, and a ball in the other corner that only the main picture has.
 // `lens`: how the view is taken. `told`: the game's own surface reads what the monitor shows.
-const GAME = ({ look = true, show = true, hidden = '', lens = '', told = false }) => `namespace game
+const GAME = ({ look = true, show = true, hidden = '', lens = '', told = false, figure = false }) => `namespace game
 pub struct Play { steps: u64 }
 // A room of two corners. In the left one a monitor on a stand; it shows the right one, behind a wall, where a red ball turns round a candle.
 fn look() -> bool { ${look} }
@@ -19,6 +19,7 @@ fn show() -> bool { ${show} }
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("Views").views(2, 320, 240) }
     fn surface() -> str { ${told ? '"fn surface(o: Own) -> Own { var out = o; out.glow = o.screen.bgr; return out; }"' : '""'} }
+    fn figures() -> Vec<str> { ${figure ? '["strider.glb"]' : '[]'} }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(_seed: u64, _detail: u32) -> Self { Play { steps: 0 } }
     fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { g.steps += 1 }
@@ -41,6 +42,7 @@ impl kit.Game for Play {
         p.flame(kit.vec3(2.5, 1.0, 0.0), kit.rgb(0xFFB060), 6.0, 1.0, 0.02)
         p.fire(g.steps, "candle", kit.vec3(2.5, 0.8, 0.0), kit.Fire { wide: 0.06, deep: 0.06, high: 0.2, wild: 0.0 })
         ${hidden}
+        ${figure ? 'p.actor(kit.actor("strider.glb", 1.3, kit.vec3(3.4, 0.0, -0.9)))' : ''}
         p.flame(kit.vec3(-1.2, 2.2, 1.2), kit.rgb(0xFFC080), 7.0, 0.7, 0.03)
         if look() { p.look_through(0, kit.camera(kit.vec3(4.5, 2.4, 2.4), kit.vec3(2.4, 0.5, -0.2), 55.0)) }
         ${lens}
@@ -69,6 +71,8 @@ test('a monitor shows another corner, and looking through changes nothing else',
   for (const f of ['engine', 'workspace.blood', 'package.lock', 'AGENTS.md', 'game/package.blood', 'game/web.blood']) if (fs.existsSync(path.join(from, f))) fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true });
   for (const d of ['assets', 'plays', 'game']) fs.mkdirSync(path.join(to, d), { recursive: true });
 
+  fs.copyFileSync(path.join(REPO, 'figure/files/strider.glb'), path.join(to, 'assets/strider.glb'));
+
   // no screen in sight: the same to the dot with a view drawn and without
   const without = see({ look: false, show: false });
   same(without, see({ show: false }), 'the main picture is another with a view drawn');
@@ -84,5 +88,8 @@ test('a monitor shows another corner, and looking through changes nothing else',
   other(shown, lamp, 'the lamp at the lens lights nothing');
   other(lamp, see({ lens: 'p.through = .Some(kit.Through { view: 0, camera: kit.camera(kit.vec3(4.5, 2.4, 2.4), kit.vec3(2.4, 0.5, -0.2), 55.0), lamp: 1.0, night: true })' }), 'night looks like day');
   other(shown, see({ told: true }), "the game's own surface is not told what the monitor shows");
+  // a figure stands in the other corner: the monitor shows it, and it changes nothing of the main picture to look at it
+  same(see({ look: false, show: false, figure: true }), see({ show: false, figure: true }), 'the main picture is another with a figure in a view');
+  other(shown, see({ figure: true }), 'the figure is not in the monitor');
   see({}, '--level', 'low');
 });
