@@ -1680,6 +1680,10 @@ test "the clear layer has a shader of its own, which only what has such a layer 
     assert coats(painted(mut p, a_picture(), 640, 360)) == 0
     assert p.wrong.is_empty()
 }
+test "the light of a thing stands in its shader once, for a card copies it to each place that calls it" {
+    // once where it is written, once where it is called
+    for text in [thing_text(), coated_text(), figure_text(), above_the_floor(thing_text())] { assert text.split(" lit(").len() == 3 }
+}
 test "only the shader for a polished floor throws points away" {
     assert !thing_text().contains("discard;")
     for text in [above_the_floor(thing_text()), above_the_floor(figure_text())] {
