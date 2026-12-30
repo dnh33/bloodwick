@@ -31,6 +31,8 @@ export class Host {
     this.clock = null;      // while passes are timed: see `time`
     this.aside = null;      // while pipelines are made side by side: the promises of those that are still to come
     this.asked = this.made = 0;      // how many were asked for that way, and how many of them are there: the loading page shows it
+    this.skips = false;     // what draws with a program that isn't there yet is left out, rather than waited for
+    this.late = null;       // once the loading page is gone: a list of the programs that were made after it
   }
   /** From now on the card says how long each pass took, and `told(passes)` hears it for a picture a little later: for each
    *  pass { targets: [ids of textures], depth: id or 0, layer, mip, width, height, draws, triangles, ms }, `ms` being null
@@ -70,6 +72,7 @@ export class Host {
   clear() {
     this.runId += 1;
     for (const id of [...this.objects.keys()]) this.free(id);
+    this.late = null;
     this.results.clear();
     this.looking.length = 0;
   }
@@ -92,7 +95,7 @@ export class Host {
     const { device } = this, drawn = { passes: 0, draws: 0, instances: 0, triangles: 0 };
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2), f = new Float32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
     const encoder = device.createCommandEncoder();
-    let pass = null, screen = null, op = 0, timed = null;
+    let pass = null, screen = null, op = 0, timed = null, skipping = false;
     // a picture is timed only while there is room for it to come back, so that nothing piles up on a slow card
     const clock = this.clock?.away < AWAY ? this.clock : null, passes = [];
     const count = (vertices, instances) => {
@@ -154,7 +157,13 @@ export class Host {
             this.put(id, { kind: 'group', group: device.createBindGroup({ layout: this.get(w[a + 1], 'layout').layout, entries }) });
             break;
           }
-          case 11: this.put(id, this.making(this.pipeline(w.subarray(a + 1, p)))); break;
+          case 11: {
+            this.put(id, this.making(this.pipeline(w.subarray(a + 1, p))));
+            // which one: its number, its shader's number and how long that shader's text is
+            const shader = w[a + 1];
+            this.late?.push({ pipeline: id, shader, characters: this.get(shader, 'shader').code.length });
+            break;
+          }
           case 12: {
             let q = a + 2;
             if (n < 3 + id * 8 || (w[q + id * 8] && n < 7 + id * 8)) bad('it is cut off');
@@ -180,12 +189,17 @@ export class Host {
             drawn.passes += 1;
             break;
           }
-          case 13: { const o = this.get(id, 'pipeline'); pass.setPipeline(o.pipeline ??= device.createRenderPipeline(o.asked)); break; }
+          case 13: {
+            const o = this.get(id, 'pipeline');
+            skipping = this.skips && !o.pipeline;
+            if (!skipping) pass.setPipeline(o.pipeline ??= device.createRenderPipeline(o.asked));
+            break;
+          }
           case 14: pass.setBindGroup(id, this.get(w[a + 1], 'group').group); break;
           case 15: pass.setVertexBuffer(id, this.get(w[a + 1], 'buffer').buffer, w[a + 2]); break;
           case 16: pass.setIndexBuffer(this.get(id, 'buffer').buffer, 'uint32', w[a + 1]); break;
-          case 17: pass.draw(id, w[a + 1], w[a + 2], w[a + 3]); count(id, w[a + 1]); break;
-          case 18: pass.drawIndexed(id, w[a + 1], w[a + 2], w[a + 3] | 0, w[a + 4]); count(id, w[a + 1]); break;
+          case 17: if (!skipping) { pass.draw(id, w[a + 1], w[a + 2], w[a + 3]); count(id, w[a + 1]); } break;
+          case 18: if (!skipping) { pass.drawIndexed(id, w[a + 1], w[a + 2], w[a + 3] | 0, w[a + 4]); count(id, w[a + 1]); } break;
           case 19: pass.end(); pass = null; break;
           case 20: {
             const { texture } = this.get(w[a + 1], 'texture');

@@ -27,7 +27,7 @@ Blood drops the `@export`s of a fetched package, so they stand in a small entry 
 | `orc_about(out: [u8]) -> u32` | JSON, see below: the game's name, its actions and what the mouse does |
 | `orc_new(seed: u64, level: u32) -> u64` | A new game. `level` is the picture quality: 0 low, 1 medium, 2 high |
 | `orc_step(h, held: u32, look_x: f32, look_y: f32, point_x: f32, point_y: f32, wheel: f32)` | One step of 1/60 second |
-| `orc_draw(h, width: u32, height: u32, between: f32)` | Writes the commands for one picture. `between`, 0 to 1, is how far the screen is from the last step but one to the last one; the tools always give 1 |
+| `orc_draw(h, width: u32, height: u32, between: f32)` | Writes the commands for one picture. `between`, 0 to 1, is how far the screen is from the last step but one to the last one; the tools give 1. Below 0 it asks for a place to get ready: -1 is the first of `places` in `orc_about`, -2 the second. The page draws each behind the loading page, unseen; a picture drawn after it keeps nothing of it |
 | `orc_commands(h, out: [u8]) -> u32` | The command stream, with the codes of `commands.blood` in the engine's package `render` |
 | `orc_clear(h)` | Empties the stream. The host calls it once it has played it: after a picture, and also without one, at any time from `orc_new` on, so that the graphics card can begin while files are still loading. So what stands in the stream after any call has to be whole commands that can be played by themselves |
 | `orc_numbers(h, out: [u8]) -> u32` | What the game says about itself, see below |
@@ -44,6 +44,7 @@ Blood drops the `@export`s of a fetched package, so they stand in a small entry 
 - Up to 24 actions. Bit `i` of `held` is on while action `i` is held. A tap shorter than a step is held for one step. What is newly pressed the game finds out itself, from the step before.
 - `keys` are the browser's `KeyboardEvent.code`, or `Mouse0`, `Mouse1`, `Mouse2` for the mouse's buttons. The page uses the keys, written plays use the names.
 - `mouse`: `none`; `look`, then the page takes the mouse and `look_x`, `look_y` are the radians it turned in this step, right and up; `point`, then `point_x`, `point_y` are where it is, -1 to 1, right and up.
+- `"places": ["cellar", ..]`: places to get ready. Behind the loading page the page asks `orc_draw` for each (see there), twice: first only so that the card makes their drawing programs side by side, then for real. Afterwards `window.orcLate` lists every program that was still made, `{ pipeline, shader, characters }`, and the console says each. Without the entry nothing changes.
 - `"font": "NAME.ttf"`: the letters for the texts of `orc_words`, a .ttf below `assets/`, named as `orc_want` names files. The page has it before the first picture, or begins with its own letters when it doesn't come. Its own also stand in for signs that the file hasn't. Without the entry nothing changes.
 - `wheel` is in notches, up is positive.
 - Starting again is an action of the game, so that a written play can test it.

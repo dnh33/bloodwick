@@ -544,6 +544,8 @@ function live({ game, host, module, build, letters, words }, cover) {
     }
     return false;
   };
+  /** Draws each place that the game names, unseen: what it needs is made now and not when somebody first comes in. */
+  const places = () => { for (let i = 0; i < (game.about.places?.length ?? 0); i++) host.run(game.draw(...fit(), -(i + 1))); };
   (async () => {
     let all = await settled();
     // The first picture takes long, because all shaders are made for it. It is made behind the curtain, and neither the
@@ -555,6 +557,17 @@ function live({ game, host, module, build, letters, words }, cover) {
       await host.ready();
       if (!running) return;
       if (!i) await cover.glide(coming.most);
+      if (game.about.places?.length) {
+        // First only so that their programs are asked for, all side by side, and nothing waits for one. Then for real.
+        host.sideBySide(true);
+        host.skips = true;
+        places();
+        host.skips = false;
+        await host.ready();
+        if (!running) return;
+        host.sideBySide(false);
+        places();
+      }
       // What the picture itself still asks for it also draws with at once, so that is made in the usual way, and once.
       host.sideBySide(false);
       paint(0);
@@ -572,6 +585,10 @@ function live({ game, host, module, build, letters, words }, cover) {
     await cover.full();
     if (!running) return;
     cover.end();
+    // From here on a program that is made stops the picture while the card works on it. A test can ask for none: window.orcLate.
+    host.late = window.orcLate = [];
+    const push = host.late.push.bind(host.late);
+    host.late.push = (one) => { console.warn(`orc: a drawing program was made after the loading page went away: pipeline ${one.pipeline}, shader ${one.shader}, ${one.characters} characters. A place with \`.place\` in \`about\` makes it ready before.`); return push(one); };
     // The pictures are read. A fresh one stands by for any that are wanted later, and the memory of the others is free again.
     if (phone && workers.every((w) => !w.busy)) { for (const w of workers) w.terminate(); workers = workers.length ? hire(1) : []; }
     sound?.fetch();
@@ -606,6 +623,8 @@ function driven({ game, host, words, module, letters, card }) {
       this.player = play.orders ? new Player(game, play) : null;
     },
     look(...a) { game.look(...a); },
+    /** The programs made since `loaded`. */
+    late: () => host.late ?? [],
     /** The texts of all shaders that the game has made so far. */
     shaders() { return host.shaders(); },
     card: () => card,
@@ -664,6 +683,18 @@ function driven({ game, host, words, module, letters, card }) {
       const text = (b) => { let t = ''; for (const x of b) t += String.fromCharCode(x); return btoa(t); };
       return { began, silent, head: head && text(head), packets: packets.map((p) => ({ at: p.at, data: text(p.data) })) };
     },
+    /** As the loading page does it: the places the game names and the first picture are drawn, and from then on each program made is noted. */
+    async loaded() {
+      const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
+      for (let i = 0; i < 8; i++) {
+        const more = await settle();
+        if (i && !more) break;
+        for (let k = 0; k < (game.about.places?.length ?? 0); k++) host.run(game.draw(width, height, -(k + 1)));
+        host.run(game.draw(width, height, 1));
+      }
+      await host.done();
+      host.late = [];
+    },
     async draw() {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
       // The picture itself may be the first to want a file. Then the same moment is drawn again, as it is with that file.
@@ -687,7 +718,7 @@ const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : '
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
-  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), listen: safe(async () => o.listen()), mix: safe((...a) => o.mix(...a)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), shaders: safe(() => o.shaders()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
+  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), listen: safe(async () => o.listen()), mix: safe((...a) => o.mix(...a)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), shaders: safe(() => o.shaders()), loaded: safe(() => o.loaded()), late: safe(async () => o.late()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else if (!globalThis.orcGone) {      // unpack.js runs before this one: without it the page is about to load anew, and nothing may begin beneath
   // The name stands in the page's title before the game itself is there.
   const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) { cover.show(coming.part()); own?.comes?.(Math.min(0.99, coming.part())); } else clearInterval(moves); }, 50);

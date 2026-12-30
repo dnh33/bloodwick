@@ -28,15 +28,27 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     painter.wants_pictured(first.pictured)
     painter.expects(first)
     if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { painter.needs(t.stuff) } } }
+    // and what the places it names will need, so that it is asked of the card from the start
+    for name in about.places() {
+        let p = run.place(name)
+        painter.expects(p)
+        if p.pictured { for t in p.things { if look_of(t) == t.stuff.code() { painter.needs(t.stuff) } } }
+    }
     Stage { run, painter, level: l, files: about.models(), cast }
 }
+/// A `between` below 0 asks for a place to be got ready: -1 is the first that `about` names.
 fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f32) {
-    let p = s.run.picture(between)
+    let which = if between < 0.0 { (-between).to_u32().to_u64() } else { 0 }
+    let places = if which > 0 { G.about().places() } else { [] }
+    if which > places.len() { return }
+    let p = if which > 0 { s.run.place(places[which - 1]) } else { s.run.picture(between) }
     if height > 0 { p.camera = p.camera.placed(width.to_f32() / height.to_f32()) }
     if G.figures().is_empty() { s.painter.paint(p, width, height) } else {
         s.cast[0].pose(mut p, mut s.painter)
         s.painter.paint_with(mut s.cast[0], p, width, height)
     }
+    // the next picture is of another place: nothing of this one may show in it
+    if which > 0 { s.painter.number = 0 }
 }
 /// Models first, then figures, then the game's surface pictures, then those of the engine that it turned out to use. Nothing after the last.
 priv fn Stage.file_name<G: kit.Game>(s: Stage<G>, i: u64) -> str {

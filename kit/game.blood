@@ -23,6 +23,9 @@ pub trait Game {
     fn step(mut g: Self, i: Input, mut s: Sound)
     /// Fills an empty picture. It can't change the game.
     fn draw(g: Self, mut p: Picture)
+    /// One of the places that `about` names with `.place`, as `draw` would show it on coming in: the same lamps, air, floor and things, seen
+    /// from where one comes in. Nobody sees it. `g` is the game as it starts, so put into the picture what will be there later, too.
+    fn draw_place(_g: Self, _name: str, mut _p: Picture) {}
     fn state(g: Self) -> State
     /// What written plays and tools read.
     fn numbers(g: Self, mut n: Numbers)
@@ -97,7 +100,7 @@ pub struct Covering {
     pub grain: bool = false
 }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv coverings: Vec<Covering>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv values: Vec<Value>, priv pages: Vec<str>, priv every: bool = false }
+pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv coverings: Vec<Covering>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv places: Vec<str> = [], priv values: Vec<Value>, priv pages: Vec<str>, priv every: bool = false }
 /// A value that a page may set. `words` are those of a choice.
 priv struct Value { name: str, takes: Takes, first: f32, words: Vec<str> }
 
@@ -149,6 +152,10 @@ pub fn About.preload(move a: About, name: str) -> About { a.preloads.push(name.c
 /// Whether `about` asked to preload this sound.
 pub fn About.preloaded(a: About, name: str) -> bool { a.preloads.contains(name) }
 /// All that can be asked for: the kit's own, then the game's.
+/// A place to get ready: it is drawn once, unseen, behind the loading page, by the game's `draw_place`, so that the drawing programs it
+/// needs are made there and not when somebody first comes in, which stops the picture. See `Game.draw_place`.
+pub fn About.place(move a: About, name: str) -> About { a.places.push(name.clone()) ; a }
+pub fn About.places(a: About) -> Vec<str> { [p.clone() for p in a.places] }
 pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     let out: Vec<(str, Made)> = []
     for l in all_likes() {
@@ -232,6 +239,12 @@ pub fn About.json(a: About) -> str {
     }
     w.end_array()
     if !a.font.is_empty() { w.key("font") ; w.str(a.font) }
+    if !a.places.is_empty() {
+        w.key("places")
+        w.begin_array()
+        for p in a.places { w.str(p) }
+        w.end_array()
+    }
     if !a.values.is_empty() {
         w.key("values")
         w.begin_array()
@@ -468,6 +481,17 @@ pub fn Run.look_from<G: Game>(mut r: Run<G>, camera: Option<Camera>) {
 pub fn Run.eye<G: Game>(mut r: Run<G>) -> Camera {
     if r.seen != r.steps + 1 { r.picture(1.0) }
     r.free ?? r.camera
+}
+/// The picture of a place that `about` names, for getting it ready. It changes nothing of what is seen of the game.
+pub fn Run.place<G: Game>(mut r: Run<G>, name: str) -> Picture {
+    let p = Picture.new()
+    p.words.own_letters = r.own_letters
+    p.time = (r.steps.to_f64() * STEP.to_f64()).to_f32()
+    if r.game.seen_by(r.seat) is .Some(g) { g.draw_place(name, mut p) } else { r.game.draw_place(name, mut p) }
+    r.note(p.mend(r.camera))
+    if !G.figures().is_empty() { r.note(p.mend_figures()) }
+    if p.things.is_empty() && p.actors.is_empty() { r.note("`about` names the place \"$name\", and `draw_place` draws nothing for it.") }
+    p
 }
 /// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
 pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {

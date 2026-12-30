@@ -31,6 +31,8 @@ orc see [PLAY] --film [--sound] [--at TIME] [--for TIME]
   --no-words     leaves out what the game writes over its picture
   --level low|medium|high   also with a play; low is the quickest
   --seed N       only without a play, which says its own
+  --late         gets ready as the loading page does, with the places the game names, then counts the drawing programs that the
+                 pictures asked for still need. Each would stop the picture for a player: it fails unless there are 0
   Pictures go to .orc/see/ in the game's folder. --json tells the camera, what was drawn, the game's numbers and every error.
   It is drawn in software: good for looks and errors, and it says nothing about speed.`;
 
@@ -63,7 +65,7 @@ export function cameras({ from = [], to = [], lens = [] }) {
 }
 
 export async function see(argv) {
-  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, for: true, seed: true, level: true, 'no-words': false });
+  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, for: true, seed: true, level: true, 'no-words': false, late: false });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
@@ -91,15 +93,22 @@ export async function see(argv) {
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
     const stage = await Stage.open(game, bytes, { width, height, seed, level, ownEnd: named.film });
-    try { return await look(stage, { game, play, eyes, width, height, count, film: named.film, sound: named.sound, plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
+    try { return await look(stage, { game, play, eyes, width, height, count, late: named.late, film: named.film, sound: named.sound, plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
   });
 }
 
-async function look(stage, { game, play, eyes, width, height, count, film, sound, plain, moments, long, out, ended }) {
+async function look(stage, { game, play, eyes, width, height, count, late, film, sound, plain, moments, long, out, ended }) {
   const taken = [], lines = [], empties = [], hints = [], [eye] = eyes, at = moments[0] ?? null;
   let last = null, step = 0, over = false, judged = [];
+  let counting = false;
   const finish = async (more = {}) => {
     const problems = [...await stage.problems(), ...(more.problems ?? [])];
+    const made = counting ? await stage.do('late') : null;
+    if (made) {
+      lines.push(`programs made after loading: ${made.length}${made.map((m) => `\n  pipeline ${m.pipeline}, shader ${m.shader}, ${m.characters} characters`).join('')}`);
+      if (made.length) problems.push({ where: 'after loading', what: `${made.length} drawing program${made.length > 1 ? 's were' : ' was'} made only when a picture needed ${made.length > 1 ? 'them' : 'it'}: for a player the picture stands still meanwhile`, fix: 'Name the place where it happens with `.place` in `about`, and draw in `draw_place` what will be there.' });
+      more = { ...more, late: made };
+    }
     return { verdict: problems.length ? 'fail' : 'pass', ...more, ...(play && { expected: judged }), problems, ...(hints.length && { hints }), lines };
   };
   const go = async (n) => {
@@ -119,6 +128,10 @@ async function look(stage, { game, play, eyes, width, height, count, film, sound
   if (!stage.stands) return finish();
   if (play && !await stage.do('start', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();
   if (sound && !await stage.do('listen')) return finish();
+  if (late) {
+    await stage.do('loaded');
+    counting = true;
+  }
   if (eyes.length === 1 && eye && !await stage.do('look', ...eye)) return finish();
   const folder = path.join(game, '.orc/see'), file = out ? path.resolve(out) : path.join(folder, film ? 'film.webm' : count ? 'strip.png' : 'picture.png');
   fs.mkdirSync(path.dirname(file), { recursive: true });

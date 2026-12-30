@@ -86,7 +86,7 @@ export class Stage {
   /** `what`: start, go, draw or look of the page's `window.orc`. Null when the game failed; `problems()` says why. */
   async do(what, ...given) {
     try {
-      const r = await this.ask(async ([name, args]) => (await window.orc)[name](...args), [what, given], what === 'draw' ? PATIENCE * Math.ceil(this.warm / 3) : what === 'mix' ? PATIENCE + (given[0] / 60 + given[1]) * 2 : PATIENCE);
+      const r = await this.ask(async ([name, args]) => (await window.orc)[name](...args), [what, given], what === 'draw' || what === 'loaded' ? PATIENCE * Math.ceil(this.warm / 3) : what === 'mix' ? PATIENCE + (given[0] / 60 + given[1]) * 2 : PATIENCE);
       if (r.wrong) { this.found.push(r.wrong); this.stands = false; return null; }
       return r.ok ?? true;
     } catch (e) {
