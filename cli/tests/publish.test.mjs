@@ -10,10 +10,13 @@ import zlib from 'node:zlib';
 import { launch } from '../lib/browser.mjs';
 import { NOBODY } from '../lib/new.mjs';
 import { privacy } from '../lib/publish.mjs';
-import { folderOf } from '../lib/tools.mjs';
+import { BLOOD, folderOf } from '../lib/tools.mjs';
 import { visit } from '../lib/visit.mjs';
 import { game, narrow, says } from './kit.mjs';
 import { WINDOWS, below, link } from './windows.mjs';
+
+// The whole heading: the engine's own notices name a version of Blood, too.
+const INSIDE = new RegExp(`Blood ${BLOOD.replaceAll('.', '\\.')}, the language`);
 
 const files = (g) => fs.readdirSync(g.file('publish'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => below(g.file('publish'), path.join(e.parentPath, e.name))).sort();
 
@@ -32,7 +35,7 @@ test('a game without a fault: the folder, its licences, and what others put ther
     const sizes = JSON.parse(/id="orc-files">(.*?)<\/script>/.exec(page)[1]);
     assert.deepEqual(sizes, Object.fromEntries(['game.wasm', 'assets/colours.txt', 'assets/extra.txt'].map((f) => [f, g.read(`publish/${f}`).length])));
     assert.match(page, /rel="license" href="licences\.html"/);
-    for (const what of [/Made by &lt;nobody&gt; &amp; friends/, /The engine, ORC BLOOD/, /Apache License/, /Blood 0\.0\.23/, /Unicode/]) assert.match(licences, what);
+    for (const what of [/Made by &lt;nobody&gt; &amp; friends/, /The engine, ORC BLOOD/, /Apache License/, INSIDE, /Unicode/]) assert.match(licences, what);
     // The guard's list and the texts name the same addresses: no more, and none is missing.
     const mails = (t) => [...new Set(t.match(/[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}/gu))].filter((m) => !/@(users\.noreply\.github|example)\.com$/.test(m)).sort();
     assert.deepEqual(mails(licences), JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../tools/files.json'), 'utf8'))['publish/licences.html'].addresses);
@@ -161,7 +164,7 @@ test('--one-file: the whole game in one page, by a double click and inside someb
     assert.equal(r.json.bytes, Buffer.byteLength(page));
     // Nothing is asked for beside it, and everybody whose work is in it stands in it in plain words.
     assert.ok(!/(?:src|href)="(?!#|data:)[^"]*"/.test(page.replace(/<section[\s\S]*?<\/section>/, '')), 'nothing beside it');
-    for (const what of [/Made by &lt;nobody&gt; &amp; friends/, /The engine, ORC BLOOD/, /Apache License/, /Blood 0\.0\.23/, /Unicode/, /<link rel="license" href="#licences">/]) assert.match(page, what);
+    for (const what of [/Made by &lt;nobody&gt; &amp; friends/, /The engine, ORC BLOOD/, /Apache License/, INSIDE, /Unicode/, /<link rel="license" href="#licences">/]) assert.match(page, what);
     fs.appendFileSync(g.file('mine.html'), 'my own page');
     const [again, mine] = [await g.orc('publish', '--one-file', '--json'), await g.orc('publish', '--one-file', '--out', 'mine.html', '--json')];
     assert.equal(again.code, 0, 'its own page is written anew'); assert.equal(mine.code, 2); assert.match(mine.json.problems[0].what, /isn't a page that orc/); assert.equal(g.read('mine.html').toString(), 'my own page');

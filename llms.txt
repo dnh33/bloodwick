@@ -5,7 +5,7 @@
 To make a game, on Linux x86-64, a Mac with Apple silicon or Windows x86-64, with Node 22 or newer and Git:
 
 - `git clone https://github.com/dnh33/bloodwick`
-- `node bloodwick/cli/orc.mjs doctor --install` (brings what is missing: 470 MB to download the first time, about 1 GB on the disk; on Windows 940 MB and 1.2 GB)
+- `node bloodwick/cli/orc.mjs doctor --install` (brings what is missing: 480 MB to download the first time, about 1 GB on the disk; on Windows 950 MB and 1.2 GB)
 - `node bloodwick/cli/orc.mjs new my-game --from space` (or `--from arena`)
 - Go into `my-game` and read `AGENTS.md` there.
 
