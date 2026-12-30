@@ -3650,24 +3650,34 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     whole = made_whole(s, view);
   }
   let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole);
-  if (p.surface.y < 0.0) {
+  // Glass is lit twice, as paint and as a mirror alone, all else once. `lit` stands in one place only, in a loop: a card's compiler copies a function to
+  // each place that calls it, and this one is most of the shader. Three places took it twice as long.
+  let pane = p.surface.y < 0.0;
+  if (pane) {
+    s.metallic = 0.0;
+    s.occlusion = 1.0;
+  }
+  // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
+  let sunny = select(shade * mix(1.0, s.occlusion, 0.35), shade, pane);
+  var c = vec3f(0.0);
+  var mirror = vec3f(0.0);
+  var painted_so = s;
+  for (var i = 0; i < select(1, 2, pane); i++) {
+    let got = lit(painted_so, into, even, view, p.place, sunny);
+    if (i == 0) { c = got; } else { mirror = got; }
+    painted_so.albedo = vec3f(0.0);
+  }
+  if (pane) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
     let tint = max(clamp(-p.surface.y * paint.a, 0.0, 1.0), ice * 0.94);
-    s.metallic = 0.0;
-    s.occlusion = 1.0;
-    let painted = lit(s, into, even, view, p.place, shade);
-    s.albedo = vec3f(0.0);
     // a pane as rough as can be is no glass but ink or shadow in the air: it mirrors nothing, however near the lamp
     let glassy = 1.0 - smoothstep(0.90, 0.98, rough * more.g);
-    let mirror = lit(s, into, even, view, p.place, shade);
     let bare = mirror * glassy;
     let flat_on = (0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0)) * glassy;
     let cover = max(tint + (1.0 - tint) * flat_on, 1e-4);
-    return vec4f(min(in_haze((mix(bare, max(painted - mirror * (1.0 - glassy), vec3f(0.0)), mix(0.35, 1.0, ice)) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
+    return vec4f(min(in_haze((mix(bare, max(c - mirror * (1.0 - glassy), vec3f(0.0)), mix(0.35, 1.0, ice)) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
   }
-  // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
-  var c = lit(s, into, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
   if (kind == LEAF) {
     // the sun shines through a leaf, warm and yellow green, most where one looks towards it
     let through = 0.55 * saturate(-dot(n, sun.to_sun.xyz)) + 0.75 * pow(saturate(-dot(view, sun.to_sun.xyz)), 5.0);
