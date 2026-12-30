@@ -721,6 +721,18 @@ test "a flame that is lit later has all its shadows at once" {
 /// Sixteen numbers of the frame, before the 32 of the shades, the 8 the game tells and the 64 of the stuffs' pictures: which way each close lamp looks and which cube is its, its right and how wide it sees.
 fn closes_in(all: [Command]) -> Vec<f32> { let w = of_id(all, FRAME) ; [std.f32.from_bits(v) for v in w[w.len() - BEHIND - 60..w.len() - BEHIND - 44]] }
 fn passes_into(all: [Command], id: u32) -> Vec<u32> { [w[w.len() - 3] for w in of(all, OP_PASS) if w[w.len() - 4] == id] }
+test "after a place was got ready, the next picture draws the sides of a standing lamp's shadows again" {
+    for casts in [false, true] {
+        let p = Painter.new(1)
+        p.prepare([])
+        let into = if casts { SMALL_CUBES } else { CUBES }
+        // the place: what draws with a program that isn't there yet is left out, though its side counts as drawn
+        assert passes_into(painted(mut p, beside_one(0.0, 0.0, casts), 64, 64), into).len() == 6
+        // as Stage.draw leaves it: a fresh picture gives every lamp its cube anew, with nothing counted on it
+        p.number = 0
+        assert passes_into(painted(mut p, beside_one(0.0, 0.0, casts), 64, 64), into).len() == 6
+    }
+}
 test "a closeup gives the strongest flames a shadow picture of their own, by the effort" {
     let q = a_rich_picture()
     q.flame(kit.vec3(3.0, 3.0, 0.0), kit.rgb(0xFFC080), 8.0, 0.5, 0.01)
