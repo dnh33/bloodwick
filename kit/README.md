@@ -69,6 +69,12 @@ For a configurator, a shop or a page with sliders: name in `about` what may be s
 
 A whole small one with its web page: [Made to Measure](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.blood). How a page sends them, and what is let in, stands in `cli/CONTRACT.md` of the engine, "Values".
 
+## Places got ready ahead
+
+A card makes a drawing program the first time a picture needs it, and the picture stands still meanwhile, for seconds with a large one. So what a later place needs is best made behind the loading page. Name the place, `.place("cellar")` in `about`, and draw it in `fn draw_place(g: Self, name: str, mut p: kit.Picture)` of the `impl kit.Game`: the lamps, air, floor, frost and things that one meets there, seen from where one comes in. It is drawn unseen, once the game stands and before its first step; `g` is the game as it starts.
+
+`orc see --late` with `--at` at the moments you come into places says how many programs were still made, and fails unless there are none. On the page `window.orcLate` lists them. Models and pictures of every place are still read at the start, as before; nothing is got ready during play.
+
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch.
 

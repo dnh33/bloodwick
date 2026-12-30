@@ -28,6 +28,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- A game can name places to get ready, `.place("cellar")` in `about` and `fn draw_place`: each is drawn once behind the loading page, so that coming into it makes no drawing program and the picture does not stand still. `orc see --late` says how many programs were still made, and `window.orcLate` on the page.
 - The loading page is the game's name, or its logo from `assets/page/logo.svg` (or `.webp`, `.png`): first without colour, and the colour rises through it with what is really loaded, the graphics card's programs and the first picture included. Each part counts as much as the time it takes on this visit, so the colour rises about evenly on a fast line and on a slow one. It never goes back (`cli/CONTRACT.md`, "A page of the game's own"). In such a page `comes(part)` counts all that, too, and is 1 only when the game begins.
 - Every lamp lights: `.every_lamp()` in `about` for rooms with up to 256 lamps, candles and glowing things (96 on low), where only the 4 to 16 that count most did (`kit/README.md`, "Every lamp in a room"; `docs/examples/lamp-lit-restaurant.blood`). Without it nothing changes.
 - Sharp shadows of the sun on one thing: `p.sun_closeup = .Some(kit.Closeup { at, radius })`, for a product, a hand, a basket of wire. Sharp where things touch, softer the farther away, on every level.

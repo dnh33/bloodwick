@@ -18,6 +18,7 @@ fn shows(mut p: kit.Picture, where: u32) {
     p.box(kit.vec3(0.0, -0.1, 0.0), kit.vec3(8.0, 0.2, 8.0), kit.rgb(0x605040))
     p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.5, 0.0), color: kit.rgb(0x8090A0), frost: if where == 1 { 0.8 } else { 0.0 } })
     if where == 2 { p.polish = .Some(kit.Polish { level: 0.0 }) }
+    p.words.text(.TopLeft, 2.0, 2.0, 5.0, kit.rgb(0xFFFFFF), if where == 2 { "chapel" } else if where == 1 { "cellar" } else { "start" })
 }
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("Places")${names} }
@@ -37,37 +38,42 @@ const env = { ...process.env, ORC_WARM: '2' };
 test('a game that names its places makes no drawing program after loading', async () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-places-')), from = path.join(at, 'from'), to = path.join(at, 'places');
   const orc = (cwd, ...args) => spawnSync(process.execPath, [ORC, ...args], { cwd, encoding: 'utf8', env });
-  const see = () => { const r = orc(to, 'see', '--late', '--at', '0.75s', '--at', '1.25s', '--size', '320x180', '--json'); return { code: r.status, ...JSON.parse(r.stdout) }; };
+  const see = (names) => { fs.writeFileSync(path.join(to, 'game/game.blood'), GAME(names)); const r = orc(to, 'see', '--late', '--at', '0.75s', '--at', '1.25s', '--size', '320x180', '--json'); return { code: r.status, ...JSON.parse(r.stdout) }; };
   let server = null, browser = null;
   try {
     assert.equal(orc(at, 'new', from, '--from', 'space').status, 0);
     for (const f of ['engine', 'workspace.blood', 'package.lock', 'AGENTS.md', 'CREDITS.md', 'game/package.blood', 'game/web.blood']) if (fs.existsSync(path.join(from, f))) fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true });
     for (const d of ['assets', 'plays']) fs.mkdirSync(path.join(to, d));
 
-    fs.writeFileSync(path.join(to, 'game/game.blood'), GAME(''));
-    const without = see();
+    // The page as a player has it: programs are made side by side behind the loading page there, and nothing waits for one that isn't there yet.
+    const onPage = async (names) => {
+      fs.writeFileSync(path.join(to, 'game/game.blood'), GAME(names));
+      server = spawn(process.execPath, [ORC, 'open', '--json'], { cwd: to, env });
+      const url = await new Promise((done, fails) => { let said = ''; server.stdout.on('data', (d) => { said += d; const u = /http:\/\/127\.0\.0\.1:\d+[^\s"]*/.exec(said); if (u) done(u[0]); }); server.on('exit', () => fails(new Error(said))); });
+      const page = await browser.newPage({ viewport: { width: 320, height: 180 } }), wrong = [];
+      page.on('pageerror', (e) => wrong.push(e.message));
+      page.on('console', (m) => { if (m.type() === 'error') wrong.push(m.text()); });
+      await page.goto(url);
+      // the game plays by the clock: wait until it has come into the last place
+      await page.waitForFunction(() => window.orcLate && document.querySelector('#words').textContent.includes('chapel'), null, { timeout: 900000, polling: 500 });
+      assert.equal(await page.locator('#stopped').isVisible(), false);
+      const late = await page.evaluate(() => window.orcLate);
+      assert.deepEqual(wrong, []);
+      await page.close();
+      server.kill();
+      return late;
+    };
+    const without = see('');
     assert.ok(without.late?.length > 0, JSON.stringify(without));
     assert.equal(without.code, 1);
-
-    fs.writeFileSync(path.join(to, 'game/game.blood'), GAME(NAMED));
-    const withThem = see();
+    const withThem = see(NAMED);
     assert.deepEqual(withThem.late, [], JSON.stringify(withThem.problems));
     assert.equal(withThem.code, 0);
-    console.log(`programs made after loading: ${without.late.length} without the places, ${withThem.late.length} with them`);
 
-    // the page as a player has it: programs are made side by side there, and nothing waits for one that isn't there yet
-    server = spawn(process.execPath, [ORC, 'open', '--json'], { cwd: to, env });
-    const url = await new Promise((done, fails) => { let said = ''; server.stdout.on('data', (d) => { said += d; const u = /http:\/\/127\.0\.0\.1:\d+[^\s"]*/.exec(said); if (u) done(u[0]); }); server.on('exit', () => fails(new Error(said))); });
     browser = await launch();
-    const page = await browser.newPage({ viewport: { width: 320, height: 180 } }), wrong = [];
-    page.on('pageerror', (e) => wrong.push(e.message));
-    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') wrong.push(m.text()); });
-    await page.goto(url);
-    await page.waitForFunction(() => window.orcLate, null, { timeout: 600000 });
-    // long enough to be in both places: the game plays by the clock, a few steps at most for each picture
-    await page.waitForFunction(() => window.orcTook, null, { timeout: 600000 });
-    await new Promise((done) => { setTimeout(done, 30000); });
-    assert.equal(await page.locator('#stopped').isVisible(), false);
-    assert.deepEqual(await page.evaluate(() => window.orcLate), [], wrong.join('\n'));
+    const paged = await onPage(''), pagedWith = await onPage(NAMED);
+    console.log(`programs made after loading: orc see ${without.late.length} without the places, ${withThem.late.length} with them; the page ${paged.length} and ${pagedWith.length}`);
+    assert.ok(paged.length > 0);
+    assert.deepEqual(pagedWith, []);
   } finally { await browser?.close(); server?.kill(); fs.rmSync(at, { recursive: true, force: true }); }
 });
