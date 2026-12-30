@@ -159,7 +159,7 @@ If the game has `assets/page/page.js`, the usual page leaves the words and signs
 | `wants()` | While `paused`: true asks for one step, when the page has set something |
 | `alone` | While true: keys and mouse do nothing in the game, only what the page holds counts. For a title whose menu the page draws |
 | `touch`, `turned()` | `touch: true` when the page has controls of its own for fingers; `turned()` gives `[across, up]`, how far they turned since the last step, in radians |
-| `comes(part)` | How much of the loading is done, 0 to 1: the files, then what the graphics card makes of them. 1 only when the game begins |
+| `comes(part)` | How much of the wait for files, for what the graphics card makes of them and for the first picture is over, 0 to 1: a guess from what this visit has measured, never going back. 1 only when the game begins |
 
 Styles, letters and pictures for it lie beside it in `assets/page/`. `texts` come from the player's game, so set them with `textContent`. `orc see` and `orc play` use the page too. `orc publish --one-file` takes it along: what the page finds by `import` of a script beside it, by `new URL('style.css', import.meta.url)`, by `fetch` and by `url(..)` in a style is then in the file, also when it lies elsewhere in `assets/`. An address that is put together in another way isn't found there, and a script for a worker or for sound has to do without imports.
 

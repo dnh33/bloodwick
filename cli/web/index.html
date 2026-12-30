@@ -47,6 +47,7 @@
   #loading :is(.rise, .edge) { transform: translateY(calc((1 - var(--part)) * 100% - 24px)); }
   #loading :is(.rise, .edge) > span { transform: translateY(calc((1 - var(--part)) * (-100% - 24px) + 24px)); }
   #loading :is(.rise, .edge, .rise > span, .edge > span) { transition: transform 0.6s cubic-bezier(0.3, 0.6, 0.4, 1), opacity 0.6s; animation: drift 5s linear infinite; }
+  #loading.glides :is(.rise, .edge, .rise > span, .edge > span) { transition: transform 12s linear(0, 0.5 8%, 0.75 25%, 0.9 50%, 1), opacity 0.6s; }
   #loading :is(.rise, .edge) > span { animation-name: drift-back; }
   #loading.gone { pointer-events: none; animation: gone 0.4s forwards; }
   @keyframes drift { to { translate: -160px 0; } }

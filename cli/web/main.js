@@ -104,24 +104,41 @@ async function open() {
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
   return { game, host, module, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
 }
+// What the parts of loading take until this visit has measured them, in milliseconds. A cold browser on a middling card took 8 seconds for the
+// programs of a large game.
+const FILES = 6000, PROGRAMS = 8000, PICTURE = 1000;
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
 const coming = {
   sizes: JSON.parse(document.querySelector('#orc-files')?.textContent || 'null'),
-  got: new Map(), done: new Set(), wanted: null, news: performance.now(), most: 0,
+  got: new Map(), done: new Set(), wanted: null, news: performance.now(), most: 0, from: performance.now(), at: performance.now(),
   // what is made of the files, asked for and there: pictures unpacked by the workers, drawing programs by the card
   asked: 0, made: 0, host: null,
   heard(name, bytes = 0) { this.news = performance.now(); this.got.set(name, (this.got.get(name) ?? 0) + bytes); },
-  /** 0 to 0.9, and never back. Before the game says what it wants, everything in the folder counts. */
-  part() {
+  /** Milliseconds that are probably left, from what this visit has measured so far, and how much of the files is there, 0 to 1. */
+  left(now = performance.now()) {
     const all = this.wanted ? ['game.wasm', ...this.wanted] : this.sizes ? Object.keys(this.sizes).filter((n) => !n.startsWith('assets/engine/')) : ['game.wasm'], known = (n) => this.sizes?.[n] > 0;
     let there = 0, whole = 0;
     // One that isn't in the folder, or is empty, weighs next to nothing and takes nothing from the others.
     for (const n of all) { const size = known(n) ? this.sizes[n] : 1; whole += size; there += this.done.has(n) ? size : known(n) ? Math.min(this.got.get(n) ?? 0, size * 0.99) : 0; }
+    const share = there / whole, gone = now - this.from, files = share ? gone * (1 - share) / share : Math.max(FILES, gone * 4);
+    // Before the game itself is there nobody knows how many programs it wants. Later: between what a card usually takes for them and
+    // what the ones that are there have taken, because the small ones are there long before the large ones.
     const asked = this.asked + (this.host?.asked ?? 0), made = this.made + (this.host?.made ?? 0);
-    // Files are half of it. In a browser that is new to the game the card's programs may take as long again: two fifths. The rest is the first picture.
-    // Before the game itself is there nobody knows how many programs it wants: then none of them counts.
-    return (this.most = Math.max(this.most, (this.wanted || this.sizes ? 1 : 0.1) * there / whole * (0.5 + 0.4 * (!this.host ? 0 : asked ? made / asked : 1))));
+    if (asked) this.began ??= now;
+    let work = this.host ? 0 : PROGRAMS;
+    if (asked > made) { const t = now - this.began, usual = Math.max(PROGRAMS - t, t / 4); work = made && t > 500 ? Math.sqrt(usual * Math.max(t * (asked - made) / made, t / 8)) : usual; }
+    // Files come while programs are made, but the game itself has to be there first.
+    // Once only the first picture is left, each second that it takes longer makes the guess longer, too.
+    this.only = this.host && !work && share > 0.98 ? this.only ?? now : null;
+    return { ms: (this.host ? Math.max(files, work) : files + work) + PICTURE + (this.only === null ? 0 : now - this.only), share: this.wanted || this.sizes ? share : share / 10 };
+  },
+  /** How much of the wait is over, 0 to below 1, and never back. What is still open shrinks as the time that is left does, so it rises evenly
+   *  where the guess is right, and only faster or slower where it was wrong: it never jumps. With no files there it stays below a fifth. */
+  part(now = performance.now()) {
+    const { ms, share } = this.left(now), next = 1 - (1 - this.most) * ms / (ms + now - this.at);
+    this.at = now;
+    return (this.most = Math.max(this.most, Math.min(next, 0.99, 0.2 + 0.8 * share)));
   },
 };
 /** The bytes of an answer, told piece by piece as they arrive. Null when it breaks off. */
@@ -254,12 +271,15 @@ function curtain(name) {
   mark.setAttribute('aria-label', name);
   if (logo) draw().catch(() => { note({ kind: 'file', text: `${logo} can't be shown as a picture` }); write(mark.getAttribute('aria-label')); }); else write(name);
   stopped.before(page);      // whatever stops the game has to be seen over it
-  const show = (part) => { mark.style.setProperty('--part', part.toFixed(4)); mark.setAttribute('aria-valuenow', Math.round(part * 100)); };
+  let glides = false;
+  const show = (part) => { if (!glides) mark.style.setProperty('--part', part.toFixed(4)); mark.setAttribute('aria-valuenow', Math.round(part * 100)); };
   show(0);
   return {
     name: write, show,
+    /** The last bit, while the first picture keeps this script busy: the browser moves the colour by itself, slower and slower. */
+    async glide(part) { glides = true; page.classList.add('glides'); mark.style.setProperty('--part', (1 - (1 - part) / 5).toFixed(4)); await new Promise((done) => { setTimeout(done, 40); }); },
     /** All of it in colour. Whoever has waited sees that for a moment; who hasn't is not held up. */
-    async full() { show(1); page.classList.add('full'); if (performance.now() - from > 1000 && !document.hidden) await new Promise((done) => { setTimeout(done, 600); }); },
+    async full() { glides = false; page.classList.remove('glides'); show(1); page.classList.add('full'); if (performance.now() - from > 1000 && !document.hidden) await new Promise((done) => { setTimeout(done, 600); }); },
     /** The game goes on beneath while it fades. */
     end() { page.classList.add('gone'); setTimeout(() => page.remove(), 400); },
   };
@@ -527,6 +547,7 @@ function live({ game, host, module, build, letters, words }, cover) {
       game.sendAhead();
       await host.ready();
       if (!running) return;
+      if (!i) await cover.glide(coming.most);
       // What the picture itself still asks for it also draws with at once, so that is made in the usual way, and once.
       host.sideBySide(false);
       paint(0);

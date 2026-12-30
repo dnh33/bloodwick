@@ -468,7 +468,8 @@ test('the loading page fills the game\'s logo with colour, never back, until the
     const parts = await whole.evaluate(() => window.parts), states = await whole.evaluate(() => window.states);
     assert.deepEqual(parts, [...parts].sort((a, b) => a - b), 'never back');
     assert.equal(parts.at(-1), 100);
-    assert.ok(parts.at(-2) <= 90, `the first picture is a part of it: ${parts}`);
+    assert.ok(parts.at(-2) < 100, `the first picture is a part of it: ${parts}`);
+    assert.ok(states.indexOf('glides') >= 0 && states.indexOf('glides') < states.indexOf('full'), 'it moves on by itself while the first picture is made');
     assert.ok(states.indexOf('full') >= 0 && states.indexOf('full') < states.indexOf('full gone'), 'whole first, and then it goes');
     await whole.close();
 
@@ -600,7 +601,7 @@ test('the game begins when its files are there and what is made of them, and wha
         widths.push(await p.evaluate(() => 100 * parseFloat(document.querySelector('#loading .mark').style.getPropertyValue('--part'))));
       }
       line.end();
-      for (const [i, w] of widths.entries()) assert.ok(Math.abs(w - 90 * (code + Math.min((i + 1) * 20000, 59400)) / (code + 60000)) <= 1.5, `the colour follows the bytes: ${widths}`);
+      for (const [i, w] of widths.entries()) assert.ok(w > (widths[i - 1] ?? 0) && w <= 20.1 + 80 * (code + Math.min((i + 1) * 20000, 59400)) / (code + 60000), `the colour goes on with each piece, and no further than the bytes: ${widths}`);
       await new Promise((done) => { setTimeout(done, 150); });
       await p.clock.runFor(1000);
       assert.match(await first(p) ?? '', /files 1 jobs 2 steps 0/);
