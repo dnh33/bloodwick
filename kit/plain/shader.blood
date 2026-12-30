@@ -1788,8 +1788,8 @@ pub const LAMPSHADE_WGSL: str = r#"// The shadow of a lamp: one side of the cube
 pub const MANY_WGSL: str = r#"// Every lamp of a picture with `every_lamp`: beside those that `Frame` holds, each point asks which others reach the piece of space it is in.
 // Only in the shaders of a game whose `about` says `.every_lamp()`: with_many in many.blood puts it there, and writes the list. After a change: node kit/plain/make-shader.mjs
 
-// Laid out in fours, so that a lamp's place and reach are one read, and whoever is out of its reach reads no more of it. The corner where the pieces begin,
-// seen from the camera, with 1 / their size; how many there are each way, with the number where the names begin. Then four fours for each lamp, then one
+// Laid out in fours, so that a lamp's place and reach are one read, and whoever is out of its reach reads no more of it. A corner of the pieces,
+// seen from the camera, with 1 / their size; how many there are each way, after which they begin again, with the number where the names begin. Then four fours for each lamp, then one
 // number for each piece: which name is its first, times 256, and how many it has. Then the names, four to a number.
 @group(3) @binding(13) var<storage, read> many: array<vec4u>;
 const LISTED_AT = 2u;
@@ -1812,9 +1812,9 @@ fn listed_here(place: vec3f) -> vec2u {
   if (fract(frame.nebula.w) < 0.25) { return vec2u(0u); }
   let corner = bitcast<vec4f>(many[0]);
   let wide = many[1];
-  let at = (place - corner.xyz) * corner.w;
-  if (any(at < vec3f(0.0)) || any(at >= vec3f(wide.xyz))) { return vec2u(0u); }
-  let c = min(vec3u(at), wide.xyz - 1u);
+  let at = floor((place - corner.xyz) * corner.w);
+  let round = vec3f(wide.xyz);
+  let c = min(vec3u(at - round * floor(at / round)), wide.xyz - 1u);
   let piece = listed_word(wide.w - wide.x * wide.y * wide.z + c.x + wide.x * (c.y + wide.y * c.z));
   return vec2u(piece >> 8u, piece & 255u);
 }

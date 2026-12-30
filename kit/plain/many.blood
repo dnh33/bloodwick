@@ -32,59 +32,76 @@ fn listed_bytes(level: u32) -> u64 {
     (LISTED_AT + LISTED_LONG * MOST_EVERY[l] + 4096 + 1024 * MOST_HERE[l]) * 4
 }
 /// `head` is where the lamps are and how they shine, for the card in every picture. `names`: which of them each piece has. That is most of the work and
-/// of the bytes, so it stays as long as the same lamps are in it and none has moved more than `LOOSE`; `fresh` says that it is new.
+/// of the bytes, so it stays as long as the same lamps are in it and none has moved further than it is written for; `fresh` says that the card hasn't got it yet.
 /// `kept`: the share of its reach that each light keeps, 1 unless too many stand in one place. `used`: lamps in the list.
 struct Listed {
     head: Vec<u32> = [], names: Vec<u32> = [], kept: Vec<f32> = [], used: u64 = 0, fresh: bool = false
     /// Which lights those are, and how they stood when the names were written.
     priv some: Vec<u64> = [], priv stood: Vec<Light> = [], priv weighed: Vec<u64> = []
-    priv low: kit.Vec3 = kit.vec3(0.0, 0.0, 0.0), priv size: f32 = 1.0, priv wide: [u64; 3] = [1, 1, 1]
+    /// Those that have moved or turned before: a torch in a hand. They are written for further around, and not for their cone.
+    priv restless: Vec<bool> = [], priv cut: Cut = Cut {}
 }
 fn Listed.least(l: Listed) -> f32 { let out: f32 = 1.0 ; for k in l.kept { out = out.min(k) } ; out }
 /// No lamp ends earlier than at this share. If there are too many even so, a piece names those that count most.
 const LEAST_KEPT: f32 = 0.3
-/// Metres that a lamp may move, or reach further, before the names are written again. They are written for that much more.
+/// Metres that a lamp may move, or reach further, before the names are written again. They are written for that much more. The second is for the restless.
 const LOOSE: f32 = 0.05
+priv const LOOSER: f32 = 0.6
 
-/// Which pieces along one axis a lamp reaches.
-priv fn from_to(at: f32, reach: f32, size: f32, many: u64) -> (u64, u64) {
-    let a = ((at - reach) / size).floor().clamp(0.0, (many - 1).to_f32())
-    let b = ((at + reach) / size).floor().clamp(0.0, (many - 1).to_f32())
-    (a.to_u64(), b.to_u64())
+/// How the space is cut: pieces of one size, so many each way, and then the same ones again. So one light a mile away makes no piece larger, it only has
+/// its name in some piece of the room as well, where it costs one read. The pieces lie still in the world, whatever moves.
+@derive(Copy)
+priv struct Cut { size: f32 = 1.0, x: u64 = 1, y: u64 = 1, z: u64 = 1 }
+priv fn Cut.pieces(c: Cut) -> u64 { c.x * c.y * c.z }
+/// Which pieces along one axis are reached: the first one and how many, and whether that is all of them and more.
+priv fn from_to(at: f32, reach: f32, size: f32, many: u64) -> (f32, u64, bool) {
+    let (a, b) = (((at - reach) / size).floor(), ((at + reach) / size).floor())
+    if b - a + 1.0 > many.to_f32() { (0.0, many, true) } else { (a, (b - a).to_u64() + 1, false) }
 }
+/// The number of a piece along one axis, where they begin again.
+priv fn again(at: f32, many: u64) -> u64 { let m = many.to_f32() ; std.num.min((at - m * (at / m).floor()).to_u64(), many - 1) }
 /// Calls out every piece that a lamp reaches: the ball around it, and of that only what its cone may touch.
-priv fn pieces_of(at: kit.Vec3, reach: f32, beam: Beam, size: f32, wide: [u64; 3], mut out: Vec<u64>) {
+priv fn pieces_of(at: kit.Vec3, reach: f32, beam: Beam, cut: Cut, mut out: Vec<u64>) {
     out.clear()
-    let coned = beam.quick > 0.0 && beam.edge > 0.0
+    let size = cut.size
+    let ((x0, nx, all_x), (y0, ny, all_y), (z0, nz, all_z)) = (from_to(at.x, reach, size, cut.x), from_to(at.y, reach, size, cut.y), from_to(at.z, reach, size, cut.z))
+    // where it reaches all of them one way, each stands for many places, so nothing is ruled out that way
+    let coned = beam.quick > 0.0 && beam.edge > 0.0 && !all_x && !all_y && !all_z
     let (side, round) = ((1.0 - beam.edge * beam.edge).max(0.0).sqrt(), size * 0.8661 + LOOSE)
-    let ((x0, x1), (y0, y1), (z0, z1)) = (from_to(at.x, reach, size, wide[0]), from_to(at.y, reach, size, wide[1]), from_to(at.z, reach, size, wide[2]))
-    for z in z0..z1 + 1 {
-        let dz = at.z - at.z.clamp(z.to_f32() * size, (z + 1).to_f32() * size)
-        for y in y0..y1 + 1 {
-            let dy = at.y - at.y.clamp(y.to_f32() * size, (y + 1).to_f32() * size)
-            for x in x0..x1 + 1 {
-                let dx = at.x - at.x.clamp(x.to_f32() * size, (x + 1).to_f32() * size)
+    for k in 0..nz {
+        let z = z0 + k.to_f32()
+        let dz = if all_z { 0.0 } else { at.z - at.z.clamp(z * size, (z + 1.0) * size) }
+        for j in 0..ny {
+            let y = y0 + j.to_f32()
+            let dy = if all_y { 0.0 } else { at.y - at.y.clamp(y * size, (y + 1.0) * size) }
+            for i in 0..nx {
+                let x = x0 + i.to_f32()
+                let dx = if all_x { 0.0 } else { at.x - at.x.clamp(x * size, (x + 1.0) * size) }
                 if dx * dx + dy * dy + dz * dz > reach * reach { continue }
                 if coned {
-                    let to = kit.vec3((x.to_f32() + 0.5) * size, (y.to_f32() + 0.5) * size, (z.to_f32() + 0.5) * size).minus(at)
+                    let to = kit.vec3((x + 0.5) * size, (y + 0.5) * size, (z + 0.5) * size).minus(at)
                     let along = to.dot(beam.aim)
                     if beam.edge * (to.dot(to) - along * along).max(0.0).sqrt() - side * along > round { continue }
                 }
-                out.push(x + wide[0] * (y + wide[1] * z))
+                out.push(again(x, cut.x) + cut.x * (again(y, cut.y) + cut.y * again(z, cut.z)))
             }
         }
     }
 }
-/// Whether the names still hold for these lights.
-priv fn Listed.holds(l: Listed, all: [Light], some: [u64], weighed: [u64]) -> bool {
-    if l.some.is_empty() || l.stood.len() != all.len() || l.some.view_of() != some || l.weighed.view_of() != weighed { return false }
+/// Whether the names still hold for these lights. Those that broke them are restless from now on.
+priv fn Listed.holds(mut l: Listed, all: [Light], some: [u64], weighed: [u64]) -> bool {
+    if l.stood.len() != all.len() { l.restless = Vec.filled(all.len(), false) ; return false }
+    let same = !l.some.is_empty() && l.some.view_of() == some && l.weighed.view_of() == weighed
+    let hold = true
     for k in weighed {
         let (a, b) = (all[k].clone(), l.stood[k].clone())
-        if a.at.minus(b.at).length() + (a.reach - b.reach).max(0.0) > LOOSE || a.beam.quick != b.beam.quick || a.beam.edge != b.beam.edge || a.beam.aim != b.beam.aim { return false }
+        let moved = a.at.minus(b.at).length() + (a.reach - b.reach).max(0.0)
+        let turned = a.beam.quick != b.beam.quick || a.beam.edge != b.beam.edge || a.beam.aim != b.beam.aim
+        if l.restless[k] { if moved > LOOSER { hold = false } } else if moved > LOOSE || turned { l.restless[k] = true ; hold = false }
         // one that has become much shorter would keep places that others need
-        if a.reach < b.reach * 0.8 { return false }
+        if a.reach < b.reach * 0.8 { hold = false }
     }
-    true
+    same && hold
 }
 /// The list of these lights, from the one of the picture before. `own`: those that have a place of the painter's already. They count for how many stand
 /// together, so that nothing changes when the camera turns and others get those places.
@@ -102,46 +119,64 @@ fn Listed.now(mut l: Listed, all: [Light], own: [u64], c: kit.Camera, level: u32
     weighed.sort()
     let some = [k for k in weighed if !has[k]]
     l.used = some.len()
-    l.fresh = false
     if some.is_empty() { l.some = [] ; l.kept = Vec.filled(all.len(), 1.0f32) ; return }
     if !l.holds(all, some, weighed) { l.write(all, [k for (_, k) in by], has, here) ; l.fresh = true ; l.some = some.clone() ; l.weighed = weighed }
     l.head.clear()
-    let from = l.low.minus(c.at)
-    for f in [from.x, from.y, from.z, 1.0 / l.size] { l.head.push(f.to_bits()) }
-    for n in l.wide { l.head.push(n.to_u32()) }
-    l.head.push((LISTED_AT + LISTED_LONG * some.len() + l.wide[0] * l.wide[1] * l.wide[2]).to_u32())
+    let cut = l.cut
+    // a corner near the camera, so that the numbers stay small
+    for f in [corner_at(c.at.x, cut.size, cut.x), corner_at(c.at.y, cut.size, cut.y), corner_at(c.at.z, cut.size, cut.z), 1.0 / cut.size] { l.head.push(f.to_bits()) }
+    for n in [cut.x, cut.y, cut.z] { l.head.push(n.to_u32()) }
+    l.head.push((LISTED_AT + LISTED_LONG * some.len() + cut.pieces()).to_u32())
     for k in some {
         let a = all[k]
         let at = a.at.minus(c.at)
         for f in [at.x, at.y, at.z, a.reach * l.kept[k], a.light.x, a.light.y, a.light.z, a.size, a.beam.aim.x, a.beam.aim.y, a.beam.aim.z, a.beam.edge, -1.0, a.flame, 0.0, a.beam.quick] { l.head.push(f.to_bits()) }
     }
 }
-/// Cuts the space of these lights into pieces and writes which of them each piece has. The strongest come first.
-priv fn Listed.write(mut l: Listed, all: [Light], weighed: [u64], has: [bool], here: u64) {
-    let kept: Vec<f32> = Vec.filled(all.len(), 1.0f32)
+priv fn corner_at(at: f32, size: f32, many: u64) -> f32 { let long = many.to_f32() * size ; long * (at / long).floor() - at }
+priv fn pieces_in(long: f32, size: f32) -> f32 { (long / size).ceil() + 1.0 }
+/// How to cut the space for these lights. Pieces are small beside what a usual lamp reaches, and there is one of each for a whole room; only in a
+/// larger place do they begin again.
+priv fn cut_for(all: [Light], weighed: [u64], was: Cut) -> Cut {
     let (low, high) = (all[weighed[0]].at, all[weighed[0]].at)
+    let reaches: Vec<(f32, u64)> = []
     for k in weighed {
         let (at, r) = (all[k].at, all[k].reach.min(1000.0) + LOOSE)
+        reaches.push((all[k].reach.min(1000.0), k))
         low = kit.vec3(low.x.min(at.x - r), low.y.min(at.y - r), low.z.min(at.z - r))
         high = kit.vec3(high.x.max(at.x + r), high.y.max(at.y + r), high.z.max(at.z + r))
     }
-    let (long, size) = (high.minus(low), 0.7f32)
-    while (long.x / size).ceil().max(1.0) * (long.y / size).ceil().max(1.0) * (long.z / size).ceil().max(1.0) > MOST_PIECES { size = size * 1.1 }
-    let wide = [(long.x / size).ceil().max(1.0).to_u64(), (long.y / size).ceil().max(1.0).to_u64(), (long.z / size).ceil().max(1.0).to_u64()]
-    let pieces = wide[0] * wide[1] * wide[2]
+    reaches.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => by_weight(a, b) }
+    let most = (reaches[reaches.len() / 2].0 * 0.35).max(0.7)
+    let long = high.minus(low)
+    let size: f32 = 0.7
+    while pieces_in(long.x, size) * pieces_in(long.y, size) * pieces_in(long.z, size) > MOST_PIECES && size * 1.1 <= most { size = size * 1.1 }
+    let (x, y, z) = (pieces_in(long.x, size), pieces_in(long.y, size), pieces_in(long.z, size))
+    while x * y * z > MOST_PIECES { if x >= y && x >= z { x = (x * 0.9).floor() } else if z >= y { z = (z * 0.9).floor() } else { y = (y * 0.9).floor() } }
+    let now = Cut { size, x: x.to_u64(), y: y.to_u64(), z: z.to_u64() }
+    // the one there is, if it does as well, so that a lamp that walks shifts nothing for those that stand
+    if was.size == now.size && was.x >= now.x && was.y >= now.y && was.z >= now.z { was } else { now }
+}
+/// Writes which of these lights each piece has. The strongest come first.
+priv fn Listed.write(mut l: Listed, all: [Light], weighed: [u64], has: [bool], here: u64) {
+    let kept: Vec<f32> = Vec.filled(all.len(), 1.0f32)
+    let cut = cut_for(all, weighed, l.cut)
+    let pieces = cut.pieces()
+    let (loose, beams): (Vec<f32>, Vec<Beam>) = (Vec.filled(all.len(), LOOSE), Vec.filled(all.len(), Beam {}))
+    for k in weighed { if l.restless[k] { loose[k] = LOOSER } else { beams[k] = all[k].beam } }
     // where too many reach one piece, those that do end a little earlier: evenly, so that no edge shows, and no others
     let touched: Vec<u64> = []
     for _ in 0..12 {
         let count: Vec<u32> = Vec.filled(pieces, 0u32)
         for k in weighed {
-            pieces_of(all[k].at.minus(low), all[k].reach.min(1000.0) * kept[k] + LOOSE, all[k].beam, size, wide, mut touched)
+            pieces_of(all[k].at, all[k].reach.min(1000.0) * kept[k] + loose[k], beams[k], cut, mut touched)
             for i in touched { count[i] += 1 }
         }
         let crowded = false
         for n in count { if n.to_u64() > here { crowded = true } }
         if !crowded { break }
         for k in weighed {
-            pieces_of(all[k].at.minus(low), all[k].reach.min(1000.0) * kept[k] + LOOSE, all[k].beam, size, wide, mut touched)
+            pieces_of(all[k].at, all[k].reach.min(1000.0) * kept[k] + loose[k], beams[k], cut, mut touched)
             let top: u32 = 0
             for i in touched { top = std.num.max(top, count[i]) }
             if top.to_u64() > here && kept[k] > LEAST_KEPT { kept[k] = (kept[k] * (here.to_f32() / top.to_f32()).sqrt().clamp(0.7, 0.96)).max(LEAST_KEPT) }
@@ -157,7 +192,7 @@ priv fn Listed.write(mut l: Listed, all: [Light], weighed: [u64], has: [bool], h
     for _ in 0..pieces { names.push([]) }
     for k in weighed {
         if has[k] { continue }
-        pieces_of(all[k].at.minus(low), all[k].reach.min(1000.0) * kept[k] + LOOSE, all[k].beam, size, wide, mut touched)
+        pieces_of(all[k].at, all[k].reach.min(1000.0) * kept[k] + loose[k], beams[k], cut, mut touched)
         for i in touched { if names[i].len() < here { names[i].push(number[k]) } }
     }
     let words: Vec<u32> = []
@@ -173,7 +208,5 @@ priv fn Listed.write(mut l: Listed, all: [Light], weighed: [u64], has: [bool], h
     l.names = words
     l.kept = kept
     l.stood = all.to_vec()
-    l.low = low
-    l.size = size
-    l.wide = wide
+    l.cut = cut
 }

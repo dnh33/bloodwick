@@ -1455,6 +1455,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             let names = std.bytes.Bytes.with_capacity(p.list.names.len() * 4)
             for w in p.list.names { names.push_u32_le(w) }
             p.out.write_buffer(MANY, (p.list.head.len() * 4).to_u32(), names.view_of())
+            p.list.fresh = false
         }
     }
     if bends_at_all {
