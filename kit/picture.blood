@@ -194,6 +194,9 @@ pub struct Film {
     /// Sharp at so many metres, and how wide open the lens is: 0 everything is sharp, 1 only very little.
     pub focus: f32 = 2.5
     pub open: f32 = 0.0
+    /// 0 a lens for playing: what is nearer than the sharp distance stays readable, and nothing grows very soft. 1 a true one, for a scene:
+    /// a doll or a shoulder close before it melts away as it does on film. It takes about twice as long where the picture is soft.
+    pub glass: f32 = 0.0
     /// How much of the way between two pictures the shutter is open.
     pub shutter: f32 = 0.0
     pub grain: f32 = 0.0

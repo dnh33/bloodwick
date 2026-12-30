@@ -974,10 +974,17 @@ fn deep_at(uv: vec2f) -> f32 {
 }
 // How wide a dot becomes, in pixels of the screen. Below 0 it is nearer than what is sharp.
 var<private> set_to: f32;
-// What is near stays readable: hands, and words that hang before the eyes, are blurred a quarter as much.
-fn soft_by(z: f32) -> f32 { return clamp((z - set_to) / z * frame.film.y * select(1.0, 0.25, z < set_to), -1.0, 1.0) * frame.screen.y * 0.0105; }
+// What is near stays readable: hands, and words that hang before the eyes, are blurred a quarter as much. With a true lens (`Film.glass`, sea_at.w)
+// near things grow as soft as far ones, and all of it up to 3.2 hundredths of the picture's height instead of one.
+fn soft_by(z: f32) -> f32 {
+  let glass = frame.sea_at.w;
+  let widest = 1.0 + 2.1 * glass;
+  return clamp((z - set_to) / z * frame.film.y * select(1.0, mix(0.25, 1.0, glass), z < set_to), -widest, widest) * frame.screen.y * 0.0105;
+}
 
 const LOOKS = 28;
+// So wide a blur needs more of them, or it is a pattern of dots.
+const GLASS_LOOKS = 64;
 // Where only the turning eye blurs, so many are enough: a quick turn blurs the whole screen at once.
 const FEWEST = 9.0;
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
@@ -1000,16 +1007,26 @@ const FEWEST = 9.0;
   way *= min(1.0, frame.screen.y * 0.03 / max(far, 0.001));
   // something soft in front may reach over here
   var most = abs(own);
-  for (var i = 0; i < 8; i++) {
-    let a = f32(i) * 0.785398 + 0.3;
-    let r = frame.screen.y * select(0.0085, 0.0045, (i & 1) == 0);
-    let c = soft_by(deep_at(s.uv + vec2f(cos(a), sin(a)) * r * frame.screen.zw));
-    if (c < 0.0) { most = max(most, -c); }
+  let turn = fract(52.9829189 * fract(dot(s.at.xy, vec2f(0.06711056, 0.00583715)))) * 6.2831853;
+  if (frame.sea_at.w > 0.0) {
+    // so far that every dot asks in directions of its own, or the soft edge ends as if cut off
+    for (var i = 0; i < 20; i++) {
+      let a = f32(i) * 2.39996323 + turn;
+      let r = frame.screen.y * 0.0105 * (1.0 + 2.1 * frame.sea_at.w) * sqrt((f32(i) + 0.5) / 20.0);
+      let c = -soft_by(deep_at(s.uv + vec2f(cos(a), sin(a)) * r * frame.screen.zw));
+      if (c > r) { most = max(most, c); }
+    }
+  } else {
+    for (var i = 0; i < 8; i++) {
+      let a = f32(i) * 0.785398 + 0.3;
+      let r = frame.screen.y * select(0.0085, 0.0045, (i & 1) == 0);
+      let c = soft_by(deep_at(s.uv + vec2f(cos(a), sin(a)) * r * frame.screen.zw));
+      if (c < 0.0) { most = max(most, -c); }
+    }
   }
   if (most < 0.6 && far < 0.7) { return vec4f(here, 1.0); }
-  let turn = fract(52.9829189 * fract(dot(s.at.xy, vec2f(0.06711056, 0.00583715)))) * 6.2831853;
   // one look for each dot that the blur is long
-  let looks = select(i32(clamp(far, FEWEST, f32(LOOKS))), LOOKS, most >= 0.6);
+  let looks = select(i32(clamp(far, FEWEST, f32(LOOKS))), select(LOOKS, GLASS_LOOKS, frame.sea_at.w > 0.0), most >= 0.6);
   var sum = vec4f(here, 1.0) * (1.0 + 1.0 / max(own * own, 0.5));
   var dir = vec2f(cos(turn), sin(turn));
   for (var i = 0; i < looks; i++) {
@@ -1357,7 +1374,8 @@ struct Frame {
   nebula: vec4f,
   // width and height of the light, which may be larger than the screen, and one divided by each
   size: vec4f,
-  // the water's colour, and how high its waves go; its height above the camera, whether there is any, how clear it is
+  // the water's colour, and how high its waves go; its height above the camera, whether there is any, how clear it is; the last: how
+  // much the film's lens is a true one
   sea: vec4f,
   sea_at: vec4f,
   // two for each lamp: its place and reach, its light and how big it is

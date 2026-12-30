@@ -1,0 +1,82 @@
+/// The Short Film: four shots of a table by a window, with what a camera crew does. An example, not a game.
+///
+/// 1. A candle, sharp; it goes out, and the focus is pulled to the window behind it. 2. The table from the side, on a dolly that sets off
+/// and comes to rest. 3. The cup, held by hand, with the candle melting away before the lens. 4. The room, and the horizon hangs.
+///
+/// To see it: `orc new film --from space`, put this file in place of all files in `film/game/` but `package.blood` and `web.blood`, delete the
+/// plays in `film/plays/`, then `orc open film`. Space shows it again, and any other key skips it.
+namespace game
+
+const AGAIN: u32 = 0
+const SKIP: u32 = 1
+
+pub struct Play { scene: kit.Scene, steps: u64 }
+
+const WICK: kit.Vec3 = kit.Vec3 { x: 0.0, y: 1.02, z: 0.0 }
+const PANE: kit.Vec3 = kit.Vec3 { x: 0.5, y: 1.6, z: -3.0 }
+const CUP: kit.Vec3 = kit.Vec3 { x: 0.42, y: 0.79, z: -0.16 }
+const OUT_AT: f32 = 1.4
+
+fn shots() -> [kit.Shot; 4] {
+    [
+        kit.Shot { at: 0.0, eye: kit.vec3(-0.3, 1.0, 1.4), to: kit.vec3(0.1, 1.1, 0.0), lens: kit.mm(70.0), open: 0.8, glass: 1.0, sharp: .Some(WICK), pulls: .Some(PANE), pull_at: 1.8, pull_in: 1.2 }
+        kit.Shot { at: 4.5, eye: kit.vec3(1.9, 1.3, 1.5), to: kit.vec3(0.15, 0.85, 0.0), lens: kit.mm(35.0), moves: kit.vec3(-0.7, 0.0, 0.0), eases: 0.7 }
+        kit.Shot { at: 8.5, eye: kit.vec3(-0.35, 1.05, 0.55), to: CUP, lens: kit.mm(50.0), open: 0.6, glass: 1.0, hand: 0.5 }
+        kit.Shot { at: 11.5, eye: kit.vec3(-1.9, 0.5, 2.6), to: kit.vec3(0.1, 1.2, -1.0), lens: kit.mm(24.0), leans: 7.0 }
+    ]
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("The Short Film").action("again", ["Space"]).action("skip", ["Enter", "Escape"]) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { scene: kit.scene(15.0), steps: 0 } }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        g.steps += 1
+        g.scene.step(i.pressed(SKIP))
+        if i.pressed(AGAIN) { g.scene = kit.scene(15.0) }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        let shots = shots()
+        p.time = g.steps.to_f32() * kit.STEP
+        p.film = kit.Film { focus: 2.0, grain: 0.1 }
+        p.camera = g.scene.seen(shots, kit.camera(kit.vec3(0.0, 1.5, 2.6), kit.vec3(0.1, 1.0, -0.6), 50.0), p.between)
+        p.film = g.scene.focused(shots, p.film, p.camera, p.between)
+        p.cut = g.scene.cut(shots, p.between)
+
+        p.room = .Some(kit.Room { low: kit.vec3(-3.0, 0.0, -3.0), high: kit.vec3(3.0, 2.8, 3.2), middle: kit.vec3(0.0, 1.5, 0.6) })
+        p.sun_color = kit.rgb(0x000000)
+        p.sky = kit.rgb(0x04060A)
+        p.horizon = kit.rgb(0x04060A)
+        p.shade = 0.05
+        p.exposure = 1.3
+        let plaster = kit.rgb(0x857B6C)
+        p.box(kit.vec3(0.0, -0.1, 0.1), kit.vec3(6.4, 0.2, 6.6), kit.rgb(0x4A3526)) ; p.of(.Wood)
+        p.box(kit.vec3(0.0, 2.9, 0.1), kit.vec3(6.4, 0.2, 6.6), kit.rgb(0x3A3028))
+        for x in [-3.1f32, 3.1] { p.box(kit.vec3(x, 1.4, 0.1), kit.vec3(0.2, 2.8, 6.6), plaster) ; p.of(.Stone) }
+        for z in [-3.1f32, 3.3] { p.box(kit.vec3(0.0, 1.4, z), kit.vec3(6.2, 2.8, 0.2), plaster) ; p.of(.Stone) }
+        // the window: twelve panes with the evening in them
+        for x in 0..3 { for y in 0..4 {
+            p.add(kit.Thing { shape: .Box, at: PANE.plus(kit.vec3((x.to_f32() - 1.0) * 0.30, (y.to_f32() - 1.5) * 0.30, 0.02)), size: kit.vec3(0.27, 0.27, 0.02), color: kit.rgb(0x7FA6D8), glow: 1.4 })
+        } }
+        p.flame(PANE.plus(kit.vec3(0.0, 0.0, 0.5)), kit.rgb(0x86A8E0), 7.0, 1.1, 0.25)
+        // the table, a candle, a cup, three books
+        p.box(kit.vec3(0.15, 0.72, 0.0), kit.vec3(1.5, 0.05, 0.8), kit.rgb(0x6A4427)) ; p.of(.Wood)
+        for (x, z) in [(-0.52f32, -0.33f32), (0.82, -0.33), (-0.52, 0.33), (0.82, 0.33)] { p.box(kit.vec3(x, 0.35, z), kit.vec3(0.06, 0.70, 0.06), kit.rgb(0x553620)) ; p.of(.Wood) }
+        p.cylinder(kit.vec3(0.0, 0.875, 0.0), 0.028, 0.26, kit.rgb(0xEFE4C8))
+        p.cylinder(CUP, 0.042, 0.09, kit.rgb(0xB9C4C9)) ; p.of(.Metal)
+        for (n, c) in [(0u32, 0x6E2B22u32), (1, 0x2D4438), (2, 0x7A6338)] { p.box(kit.vec3(0.62, 0.765 + n.to_f32() * 0.045, 0.20), kit.vec3(0.26, 0.04, 0.19), kit.rgb(c)) }
+        // it goes out with the film, and burns again when it is over
+        let burns = if g.scene.shows() { 1.0 - g.scene.part(OUT_AT, OUT_AT + 0.15, p.between) } else { 1.0f32 }
+        if burns > 0.0 {
+            p.fire(1, "candle", WICK, kit.Fire { wide: 0.016, deep: 0.016, high: 0.05 * burns, wild: 0.0 })
+            p.flame(WICK.plus(kit.UP.times(0.03)), kit.rgb(0xFFB060), 5.0, 1.3 * burns, 0.02)
+        }
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.flag("shows", g.scene.shows())
+        n.count("shot", if g.scene.shows() { g.scene.shot(shots(), 0.0).to_i64() + 1 } else { 0 })
+    }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+test "no cut looks like a mistake" { let s = shots() ; for k in 1..s.len() { assert !s[k - 1].jumps(s[k]) } }
