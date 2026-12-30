@@ -115,7 +115,7 @@ pub fn About.font(move a: About, file: str) -> About { a.font = file.clone() ; a
 /// That file. None: the words are set in the kit's own letters, and only then does the kit know how wide one is.
 pub fn About.own_font(a: About) -> Option<str> { if a.font.is_empty() { .None } else { .Some(a.font.clone()) } }
 /// A model of the game's own: a .glb file below `assets/`. The first is `.Model(0)`. What a file has to be like stands in
-/// README.md. With many models or sounds, split the chain every ~50-80 calls (`let a = kit.about(..).model(..)` then
+/// README.md. With many models or sounds, split the chain every ~200 calls (`let a = kit.about(..).model(..)` then
 /// `a = a.model(..)`) or use `.add_models([..])` so Blood stays under its expression nesting limit; `.Model(n)` and `.Own(n)`
 /// indices stay the same.
 pub fn About.model(move a: About, file: str) -> About { a.models.push(file.clone()) ; a }
@@ -397,10 +397,10 @@ pub struct Run<G> {
     priv for_two: bool
 }
 
-pub fn run<G: Game>(seed: u64, level: u32) -> Run<G> {
-    let told = G.about()
+pub fn run<G: Game + std.Storable>(seed: u64, level: u32) -> Run<G> {
+    let told = Game.about<G>()
     let values = values_of(told)
-    let game = G.start(seed, level)
+    let game = Game.start<G>(seed, level)
     if !values.is_empty() { game.set_from(values) }
     Run { game, values, for_two: false, own_letters: told.own_font().is_some(), steps: 0, before: 0, other: Moves {}, other_before: 0, seat: 0, free: .None, camera: Camera { at: vec3(0.0, 5.0, 10.0) }, seen: 0, wrong: "", sound: Sound.new(told) }
 }
@@ -429,7 +429,7 @@ pub fn Run.set<G: Game>(mut r: Run<G>, which: u32, x: f32) -> bool {
 /// What the second player does in the next step.
 pub fn Run.other<G: Game>(mut r: Run<G>, now: Moves) { r.other = now }
 /// A game for two, from its beginning. The two players' pictures may be made differently, so nobody's `level` counts.
-pub fn run_for_two<G: Game>(seed: u64, seat: u32) -> Run<G> {
+pub fn run_for_two<G: Game + std.Storable>(seed: u64, seat: u32) -> Run<G> {
     let r = run<G>(seed, 2)
     r.seat = seat
     r.for_two = true

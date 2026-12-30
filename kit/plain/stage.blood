@@ -12,17 +12,17 @@ struct Stage<G> {
     cast: Vec<Cast>
 }
 
-fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
+fn open<G: kit.Game + std.Storable>(seed: u64, level: u32) -> Stage<G> {
     let l = std.num.min(level, 2)
     let painter = Painter.new(l)
-    painter.own_surface(G.surface())
-    painter.covers(G.about().coverings())
-    painter.many = G.about().lights_all()
-    painter.asks_views(G.about().small_pictures())
-    painter.prepare(G.meshes(l))
-    let about = G.about()
+    painter.own_surface(kit.Game.surface<G>())
+    painter.covers(kit.Game.about<G>().coverings())
+    painter.many = kit.Game.about<G>().lights_all()
+    painter.asks_views(kit.Game.about<G>().small_pictures())
+    painter.prepare(kit.Game.meshes<G>(l))
+    let about = kit.Game.about<G>()
     let cast: Vec<Cast> = []
-    if !G.figures().is_empty() { cast.push(cast_of(G.figures(), mut painter)) }
+    if !kit.Game.figures<G>().is_empty() { cast.push(cast_of(kit.Game.figures<G>(), mut painter)) }
     let run = kit.run<G>(seed, l)
     // what is there from the beginning comes with the other files, before the first picture
     let first = run.picture(1.0)

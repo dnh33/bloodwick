@@ -10,6 +10,12 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Breaks
 
+- **Blood 0.0.26 instead of 0.0.23.** Run `orc doctor --install` once, then `orc upgrade --yes` in the game's folder: it changes `workspace.blood` and `package.lock` by itself. Most games need nothing else. In `game/`, change only what is there of these:
+  - `std.bytes.Writer` is gone. Use a `Vec<u8>`: `Vec.new<u8>()` instead of `std.bytes.Writer.new()`, `.push(v)` instead of `.push_u8(v)`, and leave `.into_vec()` out.
+  - `{ FULL }` in a pattern was compared with a `const FULL` of that name. Now it is a new name that takes any value, and with `is` nothing tells you. Write `{ FULL: FULL }`. Patterns such as `.Some(FULL)` and `{ left: FULL }` compare as before.
+  - `impl<T> Trait for Thing` where `Thing` has no `T` is refused. Leave the `<T>` out.
+  - `.sin()` and `.cos()` of an `f32` are more exact: about one value in six is another one in its last digit. If a play in `plays/` ends differently for it, play it again with `orc play` and write down what is true now.
+  - A generic function of your own that calls `kit.run<G>` or `kit.run_for_two<G>` needs `G: kit.Game + std.Storable`, and then `kit.Game.about<G>()` instead of `G.about()`. A call with the game's own type, `kit.run<Play>(7, 1)`, stays as it is.
 - Each picture had its edges smoothed by itself. Now it settles over the pictures before it and is then sharpened, so the same game looks a little different. Nothing to change in `game/`. Only if the picture jumps to another place while the camera and the clock don't, give `p.cut` another number there, or the old picture shows through for a moment.
 - Every picture that `orc` takes was one drawing of its moment. Now it is 12 drawings (4 for the sheets of `orc model`), so that it has come together as it does for a player, and pictures take much longer without a graphics card. Nothing to change in `game/`; `ORC_WARM` sets another number.
 - A page without `?level=` made surfaces and lamps cheaper or richer to keep its speed, and worked the light out at up to 1.5 times the screen's size. Now they stay as the level has them and only the size of the light follows the speed: it begins at 0.77 of the screen's size and never goes above it. With `?level=` and in the tools the light has the screen's size (was up to 1.5 times). Nothing to change in `game/`.
@@ -28,6 +34,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- One expression can hold some 500 calls in a chain, as in `kit.about(..).model(..).model(..)`. Before, Blood refused it from about 190 on.
 - Small pictures through a second camera, for monitors and the like: `.views(6, 320, 240)` in `about`, `p.look_through(n, camera)` in `draw`, and `screen: .Some(n)` on the thing that shows picture `n` as light of its own. One is drawn anew per picture, more simply than the main one, and the others keep what they showed; on the low level and phones they are half as large. A game without `.views` draws as before.
 - A game can name places to get ready, `.place("cellar")` in `about` and `fn draw_place`: each is drawn once behind the loading page, so that coming into it makes no drawing program and the picture does not stand still. `orc see --late` says how many programs were still made, and `window.orcLate` on the page.
 - The loading page is the game's name, or its logo from `assets/page/logo.svg` (or `.webp`, `.png`): first without colour, and the colour rises through it with what is really loaded, the graphics card's programs and the first picture included. Each part counts as much as the time it takes on this visit, so the colour rises about evenly on a fast line and on a slow one. It never goes back (`cli/CONTRACT.md`, "A page of the game's own"). In such a page `comes(part)` counts all that, too, and is 1 only when the game begins.

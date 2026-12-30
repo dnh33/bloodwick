@@ -50,11 +50,12 @@ async function built(name, change = () => {}) {
   return { bytes, size: zlib.brotliCompressSync(bytes).length };
 }
 
-test('a game without figures is at most 4 KB larger for them, packed', async () => {
+test('a game without figures is at most 8 KB larger for them, packed', async () => {
   // `G.figures()` is a function of its own in kit.Game so that the compiler can leave all of it out. If somebody asks for the
   // list at run time instead, or calls the painter of figures without asking, every game gets some 20 KB that it never uses.
   const as = await built('as-it-is'), none = await built('none', (engine) => fs.writeFileSync(path.join(engine, 'plain/figures.blood'), NONE));
   assert.ok(!as.bytes.includes('figure_joints'), 'the shaders of figures are in a game that has none');
-  // The compiler alone makes it one or two KB more or less, by what it copies into what. The painter itself is some 30 KB.
-  assert.ok(as.size - none.size <= 4096, `${as.size} bytes with the painter of figures, ${none.size} without it: ${as.size - none.size} more, and 4096 may be`);
+  // The compiler alone makes it some KB more or less, by what it copies into what: 2 KB with Blood 0.0.23, 6 KB with 0.0.26, though the
+  // game itself got smaller. The painter itself is some 30 KB.
+  assert.ok(as.size - none.size <= 8192, `${as.size} bytes with the painter of figures, ${none.size} without it: ${as.size - none.size} more, and 8192 may be`);
 });

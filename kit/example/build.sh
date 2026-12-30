@@ -8,11 +8,11 @@ data="$HOME/.local/share" blood=blood exe=
 case "$(uname -s)" in MINGW* | MSYS*) data="$(cygpath "${LOCALAPPDATA:-$HOME/AppData/Local}")" blood=bin/blood.exe exe=.exe ;; esac      # Git's bash on Windows
 tools="${ORC_HOME:-${XDG_DATA_HOME:-$data}/orc-blood}"
 if [ -z "${BLOOD:-}" ]; then
-  BLOOD="$tools/blood-0.0.23/$blood"
+  BLOOD="$tools/blood-0.0.26/$blood"
   llvm=("$tools"/llvm-*/bin)
-  [ -x "$BLOOD" ] && [ -x "${llvm[0]}/wasm-ld$exe" ] || { echo "build: there is no Blood 0.0.23 with its linker in $tools. Run: node cli/orc.mjs doctor --install" >&2; exit 1; }
+  [ -x "$BLOOD" ] && [ -x "${llvm[0]}/wasm-ld$exe" ] || { echo "build: there is no Blood 0.0.26 with its linker in $tools. Run: node cli/orc.mjs doctor --install" >&2; exit 1; }
   export BLOOD_WASM_LD="${llvm[0]}/wasm-ld$exe" BLOOD_CC="${llvm[0]}/clang$exe" BLOOD_TOOLCHAIN=local BLOOD_CALLS=off
-  export BLOOD_HOME="$tools/blood-home" BLOOD_CACHE_DIR="$tools/cache/blood-0.0.23" BLOOD_PKG_CACHE="$tools/packages/blood-0.0.23"
+  export BLOOD_HOME="$tools/blood-home" BLOOD_CACHE_DIR="$tools/cache/blood-0.0.26" BLOOD_PKG_CACHE="$tools/packages/blood-0.0.26"
   mkdir -p "$BLOOD_CACHE_DIR"
 fi
 blood="$(realpath "$BLOOD")"
@@ -32,7 +32,7 @@ mkdir "$to/engine/echo" && cp echo/*.blood "$to/engine/echo/"
 rm "$to"/engine/*/*_tests.blood
 cat >"$to/workspace.blood" <<'W'
 Workspace {
-    toolchain: "0.0.23"
+    toolchain: "0.0.26"
     members: ["game", "engine/*"]
 }
 W

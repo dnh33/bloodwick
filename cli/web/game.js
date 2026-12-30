@@ -43,7 +43,7 @@ export class Instance {
       throw this.dead;
     }
   }
-  // Blood 0.0.23 leaves its last trap in memory. The first 32-bit word is its code; what the others mean is not
+  // Blood 0.0.26 leaves its last trap in memory. The first 32-bit word is its code; what the others mean is not
   // written down anywhere, so they are left alone.
   trap() {
     try {

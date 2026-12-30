@@ -85,13 +85,13 @@ test('--tests: the unit tests alone, without a picture and without the plays', a
 
 test('rules: another Blood, caps, an engine changed by hand, a missing export', async () => {
   const { json } = await broken(({ swap, write }) => {
-    swap('workspace.blood', 'toolchain: "0.0.23"', '// toolchain: "0.0.23"\n    toolchain: "0.0.24"');
+    swap('workspace.blood', 'toolchain: "0.0.26"', '// toolchain: "0.0.26"\n    toolchain: "0.0.27"');
     swap('game/package.blood', '    caps: []\n', '');
     write('engine/kit/a.blood', 'changed');
     write('engine/sums.json', JSON.stringify({ files: { 'kit/a.blood': 'x', 'kit/b.blood': 'y' } }));
     write('engine/kit/c.blood', 'mine');
   }, '--quick');
-  assert.ok(says(json, /workspace\.blood/, /0\.0\.24/));
+  assert.ok(says(json, /workspace\.blood/, /0\.0\.27/));
   assert.ok(says(json, /package\.blood/, /clock/));
   assert.ok(says(json, /engine\/kit\/a\.blood/, /changed by hand/));
   assert.ok(says(json, /engine\/kit\/b\.blood/, /gone/));
@@ -136,8 +136,8 @@ test('a 25th action fails orc check right after build naming action #25', async 
 test('long fluent .model() chain hits resolve depth with split-chain hint, and splitting passes', async () => {
   const calls = (from, to) => Array.from({ length: to - from }, (_, i) => `.model("extra${from + i}.glb")`).join('');
   const head = 'namespace game\npub struct Chain { pub models: Vec<str> }\npub fn Chain.model(move c: Chain, f: str) -> Chain { c.models.push(f.clone()); c }\n';
-  const deep = `${head}pub fn many() -> Chain {\n    Chain { models: [] }${calls(0, 195)}\n}\n`;
-  const split = `${head}pub fn many() -> Chain {\n    let a = Chain { models: [] }${calls(0, 90)}\n    a = a${calls(90, 180)}\n    a = a${calls(180, 195)}\n    a\n}\n`;
+  const deep = `${head}pub fn many() -> Chain {\n    Chain { models: [] }${calls(0, 600)}\n}\n`;
+  const split = `${head}pub fn many() -> Chain {\n    let a = Chain { models: [] }${calls(0, 200)}\n    a = a${calls(200, 400)}\n    a = a${calls(400, 600)}\n    a\n}\n`;
   const bad = await broken(({ write }) => write('game/chain.blood', deep), '--quick');
   assert.equal(bad.code, 1);
   const p = says(bad.json, /^game\/chain\.blood:\d+$/, /nesting exceeds maximum resolve depth/i);

@@ -18,7 +18,7 @@ fn Painter.covers(mut p: Painter, all: [kit.Covering]) {
 /// The files they need, each once, below `assets/`.
 fn covering_files(all: [kit.Covering]) -> Vec<str> {
     let out: Vec<str> = []
-    for c in all { for f in [c.color, c.relief, c.surface] { if !f.is_empty() && !out.contains(f) { out.push(f.clone()) } } }
+    for c in all { for f in [c.color.clone(), c.relief.clone(), c.surface.clone()] { if !f.is_empty() && !out.contains(f) { out.push(f.clone()) } } }
     out
 }
 /// One of these files has come. `asker`: its number among all files.

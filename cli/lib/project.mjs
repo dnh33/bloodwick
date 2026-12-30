@@ -67,7 +67,7 @@ function causesFirst(problems) {
   return [...form, ...rest].map(({ after, ...p }) => (after ? { ...p, fix: `${p.fix.replace(/[.]$/, '')}. Then check again before you mend anything below: ${after === 1 ? 'a name that is' : `${after} names that are`} said to be missing there may only follow from this` } : p));
 }
 
-const DEPTH_FIX = 'Split long fluent chains (such as kit.about(..).model(..)) every ~50-80 calls: `let a = kit.about(..).model(..)` then `a = a.model(..)`. Positional .Model(n) and .Own(n) indices stay the same.';
+const DEPTH_FIX = 'Split long fluent chains (such as kit.about(..).model(..)) every ~200 calls: `let a = kit.about(..).model(..)` then `a = a.model(..)`. Positional .Model(n) and .Own(n) indices stay the same.';
 
 /** Blood's messages in our form. They come as text: `[stage] rejected code: what (file) at file:line:column`, then the
  *  line of the program and sometimes help. */

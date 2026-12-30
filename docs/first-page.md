@@ -26,4 +26,4 @@ Start every game by implementing `impl kit.Game for Play` in `game/game.blood`, 
 ## Next to read
 
 - To play a game in your own browser: `orc open` in its folder (`orc help open`)
-- Language traps (verified against Blood 0.0.23): [blood.md](blood.md)
+- Language traps (verified against Blood 0.0.26): [blood.md](blood.md)

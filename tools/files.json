@@ -4,7 +4,7 @@
     "addresses": ["ian@cygnus.com"]
   },
   "publish/licences.html": {
-    "note": "the page that orc publish writes into a game, not a file here: these stand in the licence texts of the engine and of Blood 0.0.23",
+    "note": "the page that orc publish writes into a game, not a file here: these stand in the licence texts of the engine and of Blood 0.0.26",
     "addresses": ["ian@cygnus.com", "kpdecker@gmail.com"]
   },
   "kit/plain/surfaces/leaves.glb": { "from": "made here", "licence": "MIT OR Apache-2.0", "note": "made with Bloodshot for ORC BLOOD" },
