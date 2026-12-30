@@ -190,7 +190,14 @@ async function look(stage, { game, play, eyes, width, height, count, late, film,
       while (!over && step < most) if (!await go(Math.min(300, most - step))) return finish();
       whole = step;
       expected = judged;      // the second time ends before the lines after the last step
+      // the new game is got ready anew: nothing was counted in it yet
+      const counted = counting;
+      counting = false;
       if (!await stage.do('again', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();
+      if (counted) {
+        if (!await stage.do('loaded')) return finish();
+        counting = true;
+      }
       if (eye && !await stage.do('look', ...eye)) return finish();
       [step, over] = [0, false];
     }

@@ -624,7 +624,7 @@ function driven({ game, host, words, module, letters, card }) {
     },
     look(...a) { game.look(...a); },
     /** The programs made since `loaded`. */
-    late: () => host.late ?? [],
+    late: () => { if (!host.late) throw Error('the programs made after loading were not counted'); return host.late; },
     /** The texts of all shaders that the game has made so far. */
     shaders() { return host.shaders(); },
     card: () => card,

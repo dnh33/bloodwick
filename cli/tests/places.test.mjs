@@ -38,7 +38,7 @@ const env = { ...process.env, ORC_WARM: '2' };
 test('a game that names its places makes no drawing program after loading', async () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-places-')), from = path.join(at, 'from'), to = path.join(at, 'places');
   const orc = (cwd, ...args) => spawnSync(process.execPath, [ORC, ...args], { cwd, encoding: 'utf8', env });
-  const see = (names) => { fs.writeFileSync(path.join(to, 'game/game.blood'), GAME(names)); const r = orc(to, 'see', '--late', '--at', '0.75s', '--at', '1.25s', '--size', '320x180', '--json'); return { code: r.status, ...JSON.parse(r.stdout) }; };
+  const see = (names, how = ['--at', '0.75s', '--at', '1.25s']) => { fs.writeFileSync(path.join(to, 'game/game.blood'), GAME(names)); const r = orc(to, 'see', '--late', ...how, '--size', '320x180', '--json'); return { code: r.status, ...JSON.parse(r.stdout) }; };
   let server = null, browser = null;
   try {
     assert.equal(orc(at, 'new', from, '--from', 'space').status, 0);
@@ -66,6 +66,10 @@ test('a game that names its places makes no drawing program after loading', asyn
     const without = see('');
     assert.ok(without.late?.length > 0, JSON.stringify(without));
     assert.equal(without.code, 1);
+    // a strip of a play begins the game anew for its pictures: the new one is got ready and counted, too
+    fs.writeFileSync(path.join(to, 'plays/walk.play'), 'seed 1\nwait 75\n');
+    const strip = see('', ['walk', '--strip', '3']);
+    assert.ok(strip.late?.length > 0, JSON.stringify(strip));
     const withThem = see(NAMED);
     assert.deepEqual(withThem.late, [], JSON.stringify(withThem.problems));
     assert.equal(withThem.code, 0);

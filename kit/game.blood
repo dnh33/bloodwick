@@ -151,11 +151,11 @@ pub fn About.retune(move a: About, what: Like, tone: Tone) -> About { a.tones.pu
 pub fn About.preload(move a: About, name: str) -> About { a.preloads.push(name.clone()) ; a }
 /// Whether `about` asked to preload this sound.
 pub fn About.preloaded(a: About, name: str) -> bool { a.preloads.contains(name) }
-/// All that can be asked for: the kit's own, then the game's.
 /// A place to get ready: it is drawn once, unseen, behind the loading page, by the game's `draw_place`, so that the drawing programs it
 /// needs are made there and not when somebody first comes in, which stops the picture. See `Game.draw_place`.
 pub fn About.place(move a: About, name: str) -> About { a.places.push(name.clone()) ; a }
 pub fn About.places(a: About) -> Vec<str> { [p.clone() for p in a.places] }
+/// All that can be asked for: the kit's own, then the game's.
 pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     let out: Vec<(str, Made)> = []
     for l in all_likes() {
@@ -490,7 +490,7 @@ pub fn Run.place<G: Game>(mut r: Run<G>, name: str) -> Picture {
     if r.game.seen_by(r.seat) is .Some(g) { g.draw_place(name, mut p) } else { r.game.draw_place(name, mut p) }
     r.note(p.mend(r.camera))
     if !G.figures().is_empty() { r.note(p.mend_figures()) }
-    if p.things.is_empty() && p.actors.is_empty() { r.note("`about` names the place \"$name\", and `draw_place` draws nothing for it.") }
+    if p.things.is_empty() && p.actors.is_empty() && p.held.is_empty() && p.sprites.is_empty() && p.signs.is_empty() && p.liquids.is_empty() && p.grounds.is_empty() && p.sea.is_none() { r.note("`about` names the place \"$name\", and `draw_place` draws nothing for it.") }
     p
 }
 /// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
