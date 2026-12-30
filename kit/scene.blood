@@ -23,6 +23,8 @@
 ///     kit.Shot { at: 9.0, eye: .., to: g.hand, lens: kit.mm(85.0), open: 0.4, pulls: .Some(g.face), pull_at: 1.5, moves: .., eases: 0.6, hand: 0.3 }
 ///     p.film = g.scene.focused(shots, p.film, p.camera, p.between)   // after p.camera; without it the film's own focus stays
 ///
+/// The focus needs a film: set `p.film = kit.Film { .. }` before that line, for a picture begins without one, and then all stays sharp.
+///
 /// Two shots of one thing from nearly the same place look like a mistake: `for k in 1..shots.len() { assert !shots[k - 1].jumps(shots[k]) }`
 /// in a test of the game finds them.
 ///
@@ -152,6 +154,9 @@ pub fn Scene.focused(s: Scene, shots: [Shot], film: Film, camera: Camera, betwee
     let k = s.shot(shots, between)
     let shot = shots[k]
     if shot.open <= 0.0 { return film }
+    // the stage turns the camera for `aside`, and by how much hangs on the picture's shape, which isn't known here: 16 to 9 is meant. A picture
+    // twice as wide as high or a square one is off by a few hundredths, too little to be seen
+    let camera = camera.placed(16.0 / 9.0)
     // what it looks at goes along with it
     let first = camera.far_to(match shot.sharp { .Some(point) => point, .None => shot.to.plus(shot.follows.times(s.along(shots, k, between))) })
     let focus = match shot.pulls {
@@ -180,5 +185,4 @@ priv fn Camera.held(c: Camera, t: f32, much: f32) -> Camera {
 priv fn wave(t: f32, speed: f32, first: f32) -> f32 { 0.6 * (t * speed + first).sin() + 0.4 * (t * speed * 1.618 + first * 2.7).sin() }
 /// How far along its look a point is, as a focus counts.
 priv fn Camera.far_to(c: Camera, point: Vec3) -> f32 { point.minus(c.at).dot(c.ahead).max(0.05) }
-priv fn Camera.tipped(c: Camera, by: f32) -> Camera { Camera { up: c.up.times(by.cos()).plus(c.right().times(by.sin())), ..c } }
 priv fn gently(x: f32) -> f32 { x * x * (3.0 - 2.0 * x) }

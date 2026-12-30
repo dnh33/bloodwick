@@ -130,3 +130,18 @@ test "a cut to nearly the same picture is found, and a real one isn't" {
     assert !Shot { moves: vec3(0.0, 0.0, 2.0), ..face }.jumps(face)
 }
 test "a lens in millimetres" { assert (mm(50.0) - 22.9).abs() < 0.1 && (mm(24.0) - 45.7).abs() < 0.1 && mm(135.0) < mm(85.0) }
+/// The camera as the stage turns it.
+fn drawn(shot: Shot) -> Camera { at_second(1.0).seen(one_shot(shot), eyes_there(), 0.0).placed(16.0 / 9.0) }
+test "a shot with what it looks at beside the middle still leans, sways and is sharp where it should be" {
+    let shot = Shot { at: 0.0, eye: vec3(0.0, 1.0, 0.0), to: vec3(0.0, 1.0, -2.0), aside: 0.5 }
+    let (straight, leant) = (drawn(shot), drawn(Shot { leans: 7.0, ..shot }))
+    assert straight.up.dot(UP) > 0.9999 && straight.ahead.far_from(leant.ahead) < 0.0001
+    assert (leant.up.dot(straight.right()) - degrees(7.0).sin()).abs() < 0.001
+    // the same way over as without it
+    let middle = at_second(1.0).seen(one_shot(Shot { aside: 0.0, leans: 7.0, ..shot }), eyes_there(), 0.0)
+    assert middle.up.dot(middle.ahead.cross(UP)) > 0.1
+    assert drawn(Shot { hand: 1.0, ..shot }).up.far_from(straight.up) > 0.0005
+    // what counts is how deep the thing lies in the picture as it is drawn
+    let film = sharp(Shot { open: 0.4, ..shot }, 1.0)
+    assert (film.focus - vec3(0.0, 0.0, -2.0).dot(straight.ahead)).abs() < 0.001 && film.focus < 1.9
+}

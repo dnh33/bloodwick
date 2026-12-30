@@ -96,8 +96,8 @@ test('a scene with a camera crew: the example plays, and near things melt away b
     await example();
     const [a, b] = [await play, await lens], said = JSON.stringify({ play: a, lens: b });
     if (process.env.ORC_TELL) console.log(said);
-    // the film's own curve lifts what is half dark, so in the finished picture four times the blur is twice as many dots
-    assert.ok(b.near >= 1.8 * a.near && b.steepest < 0.45, said);
+    // the film's own curve lifts what is half dark, so in the finished picture four times the blur is some three times as many dots
+    assert.ok(b.near >= 2.5 * a.near && b.steepest < 0.3, said);
     assert.ok(Math.abs(b.far - a.far) <= 2, said);
   } finally { fs.rmSync(at, { recursive: true, force: true }); }
 });
