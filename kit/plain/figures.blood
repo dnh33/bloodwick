@@ -85,10 +85,14 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     p.out.pipeline(FIGURE_PIPELINES + 2, render.Pipeline { shader: FIGURE_SHADERS + 2, layouts: [FIGURE_LAYOUT, p.light.cast_layout()], slots, depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     p.out.shader(FIGURE_LAMP_SHADER, "${figure.POSED_WGSL}$FIGURE_LAMPSHADE_WGSL")
     p.out.pipeline(FIGURE_LAMP_PIPELINE, render.Pipeline { shader: FIGURE_LAMP_SHADER, layouts: [FIGURE_LAYOUT, CUBE_LAYOUT], slots: c.slots(), depth: .Some(.Greater), cull: 0, has_fragment: false })
+    // for the small pictures: the same shader without a pass before it, and the frame of the second camera
+    if p.views.many > 0 {
+        p.out.pipeline(FIGURE_VIEW_PIPELINE, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: c.slots(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
+    }
     c
 }
 /// The same surface as a thing's: only where a corner is comes from the joints.
-priv fn other(wgsl: str) -> str { wgsl.replace("@vertex fn vs(", "@vertex fn stiff(") }
+fn other(wgsl: str) -> str { wgsl.replace("@vertex fn vs(", "@vertex fn stiff(") }
 fn figure_text() -> str { "$FRAME_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL" }
 priv fn Cast.slots(c: Cast) -> Vec<render.VertexSlot> {
     let slots: Vec<render.VertexSlot> = [thing_slots()[0].clone()]
@@ -102,6 +106,7 @@ priv fn Cast.widen(mut c: Cast, room: u32, mut p: Painter) {
 }
 priv fn Cast.group(c: Cast, mut p: Painter) {
     p.out.group(FIGURE_GROUP, FIGURE_LAYOUT, [(.Uniform, FRAME), (.Storage, c.crew.joints()), (.Storage, LOOKS)])
+    if p.views.many > 0 { p.out.group(FIGURE_VIEW_GROUP, FIGURE_LAYOUT, [(.Uniform, VIEW_FRAME), (.Storage, c.crew.joints()), (.Storage, LOOKS)]) }
     if c.polished { p.out.group(FIGURE_POLISH_GROUP, FIGURE_LAYOUT, [(.Uniform, POLISH_FRAME), (.Storage, c.crew.joints()), (.Storage, LOOKS)]) }
 }
 
@@ -326,7 +331,7 @@ impl Others for Cast {
         if p.number == 1 { o.crew.forget() }
         let anew = o.crew.grows() || many > o.room
         // a group before what is in it
-        if anew { p.out.free(FIGURE_GROUP) ; if o.polished { p.out.free(FIGURE_POLISH_GROUP) } }
+        if anew { p.out.free(FIGURE_GROUP) ; if p.views.many > 0 { p.out.free(FIGURE_VIEW_GROUP) } ; if o.polished { p.out.free(FIGURE_POLISH_GROUP) } }
         let _ = o.crew.send(mut p.out)
         if many > o.room { o.widen(many * 2, mut p) }
         if anew { o.group(mut p) }
@@ -346,6 +351,7 @@ impl Others for Cast {
     fn shade_lamp(o: Self, look: Look, eye: kit.Vec3, mut p: Painter) { o.draw(FIGURE_LAMP_PIPELINE - FIGURE_PIPELINES, true, .Some((look, eye)), mut p) }
     fn form(o: Self, mut p: Painter) { o.draw(1, false, .None, mut p) }
     fn light(o: Self, mut p: Painter) { o.draw(0, false, .None, mut p) }
+    fn view(o: Self, mut p: Painter) { o.draw(FIGURE_VIEW_PIPELINE - FIGURE_PIPELINES, false, .None, mut p) }
     fn mirror(mut o: Self, mut p: Painter) {
         o.draw(FIGURE_POLISH_PIPELINE - FIGURE_PIPELINES, false, .None, mut p)
     }
@@ -355,7 +361,8 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, only: Option<(Look, kit.
     if c.crew.parts().is_empty() { return }
     p.out.use_pipeline(FIGURE_PIPELINES + pipeline)
     let mirrored = FIGURE_PIPELINES + pipeline == FIGURE_POLISH_PIPELINE
-    p.out.use_group(0, if mirrored { FIGURE_POLISH_GROUP } else { FIGURE_GROUP })
+    let viewed = FIGURE_PIPELINES + pipeline == FIGURE_VIEW_PIPELINE
+    p.out.use_group(0, if mirrored { FIGURE_POLISH_GROUP } else if viewed { FIGURE_VIEW_GROUP } else { FIGURE_GROUP })
     if pipeline == 0 { p.out.use_group(3, SEEN_GROUPS + p.turn) }
     for part in c.crew.parts() {
         for r in c.roles {
@@ -372,7 +379,7 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, only: Option<(Look, kit.
                 }
             } else if many > 0 { runs.push((0, many)) }
             if runs.is_empty() { continue }
-            if pipeline == 0 || mirrored {
+            if pipeline == 0 || mirrored || viewed {
                 let set: Option<u64> = if part.material is .Some(i) { g.sets[i] } else { .None }
                 p.out.use_group(2, if set is .Some(s) { p.sets[s].group } else { NO_PICTURES })
             }
