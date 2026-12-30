@@ -10,7 +10,7 @@ import { stopped } from './say.mjs';
 import { Stage } from './stage.mjs';
 
 // What every web host knows. It doesn't know .wasm, .glb and the like, and the page has to live with that.
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain' };
 const PLACE = '/somebody/games/this-one/', PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
 const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 

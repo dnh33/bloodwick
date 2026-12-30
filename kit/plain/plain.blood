@@ -733,11 +733,12 @@ priv fn Painter.prepare_frost(mut p: Painter) {
 fn with_frost(wgsl: str) -> str {
     let call = r#"let cold = f32((p.kind.w >> 14u) & 255u) / 255.0;
   let pixel_wide = length(abs(within_right) + abs(within_down));
-  let frost = frost_on(p.within, side, p.kind.z, cold, pixel_wide);
-  ice = select(0.0, frost.cover, cold > 0.0);
-  let frost_high = select(0.0, frost.high, cold > 0.0);
-  let frost_x = clamp(dpdx(frost_high), -most, most);
-  let frost_y = clamp(dpdy(frost_high), -most, most);
+  // a thing without any, drawn together with one that has it, doesn't pay for the pattern
+  var frost = Frost(0.0, 0.0);
+  if (cold > 0.0) { frost = frost_on(p.within, side, p.kind.z, cold, pixel_wide); }
+  ice = frost.cover;
+  let frost_x = clamp(dpdx(frost.high), -most, most);
+  let frost_y = clamp(dpdy(frost.high), -most, most);
   if (frost_x != 0.0 || frost_y != 0.0) { s.normal = bumped(s.normal, across, down, frost_x, frost_y); }
   s.albedo = mix(s.albedo, vec3f(0.80, 0.86, 0.93), ice);
   s.roughness = mix(s.roughness, 0.62, ice);

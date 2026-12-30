@@ -89,7 +89,7 @@ async function open() {
   if (named) {
     // A browser may remember an address that failed, so a second try has another one. A fault in the page itself is none of the line's: it is said at once.
     let why, its = false;
-    const page = await patiently((i) => { const at = new URL(named, location.href); if (i) at.searchParams.set('again', i); return import(at.href).catch((e) => { why = e; its = !/dynamically imported module|importing a module script/i.test(e.message); throw e; }); }, () => its);
+    const page = globalThis.orcInside ? await globalThis.orcInside.page(named) : await patiently((i) => { const at = new URL(named, location.href); if (i) at.searchParams.set('again', i); return import(at.href).catch((e) => { why = e; its = !/dynamically imported module|importing a module script/i.test(e.message); throw e; }); }, () => its);
     const gone = page || its ? '' : await absent(new URL(named, location.href));
     if (gone) throw new Error(`${named} imports ${gone}, and that isn't there.`);
     if (its) throw why;

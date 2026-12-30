@@ -31,6 +31,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Sharp shadows of the sun on one thing: `p.sun_closeup = .Some(kit.Closeup { at, radius })`, for a product, a hand, a basket of wire. Sharp where things touch, softer the farther away, on every level.
 - Hidden walls: a `kit.Thing` with `unseen: true, stops_sun: true` isn't seen, but the sun doesn't come through it, so that a room without its front walls and ceiling is lit through its windows only.
 - A game's own surface pictures, such as photographed wood, tiles or cloth, on boxes, cylinders, own shapes and models without pictures, at their true size: `.covering(kit.Covering { .. })` in `about`, and `covering: .Some(0)` on a `kit.Thing`. They stay as large while the thing grows. Without it nothing changes.
+- `orc publish --one-file` takes a page of the game's own (`assets/page/page.js`) along, with its scripts, styles, letters and pictures.
 - A `kit.ground` keeps a second number for each corner, by `mark`, `mark_at`, `set_mark` and `fade`: how trodden or how wet it is. A surface of the game's own finds it as `o.mark`.
 - `frost: 0.6` on a `kit.Thing` lets ice crystals grow over glass, metal or anything else, from the first stars to white all over (`kit/README.md`, "Frost"). A game that uses it nowhere pays nothing.
 - Ground that keeps what happens to it: `kit.ground`, `press`, `raise`, `change`, `fill`, and `p.ground` draws it. Up to 512 by 512 heights stay on the graphics card, and only rows that changed are sent again (`kit/README.md`, "Ground that keeps what happens to it"; `docs/examples/tracks.blood`).
@@ -117,6 +118,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- A page of the game's own can show an `.svg` picture and import an `.mjs` script in `orc play` and `orc see`: orc now names their kinds.
+- `orc see --no-words` left standing what a page of the game's own shows over the picture. Now it is the game alone.
 - `Snow` had a soft blue edge to its shade in the shaders, but nothing ever switched it on, so it was lit like chalk. Now light wanders a few centimetres in it, in the sun and, with a film, near lamps. Nothing to change in `game/`; look at a picture of a game that has snow.
 - The very first start of a game took seconds longer than needed, because the graphics card made its drawing programs one after another, and some only when all files were there. Now it makes them side by side while the files load.
 - The sea, and what a polished floor mirrors, threw their pixels away before they were done. Safari can make bright dots of any colour of that on an iPhone or a Mac. Now they do it last. Nothing to change in `game/`; a game with shaders of its own runs `orc check`.

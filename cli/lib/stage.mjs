@@ -7,7 +7,7 @@ import { assetsOf, filesIn, ownPage, reader } from './project.mjs';
 import { stopped } from './say.mjs';
 import { shaky } from './shaders.mjs';
 
-export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.css': 'text/css', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
+export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.css': 'text/css', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
 // Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
 export const ONLY_HERE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:";
 
@@ -126,11 +126,16 @@ export class Stage {
     return [...seen.values()].map((s) => ({ where: sourceOf(this.game, s.near) ?? `a shader, line ${s.line}`, what: `${s.what}, in: ${s.near}`, fix: s.fix }));
   }
   async picture() { return this.page.screenshot({ type: 'png', timeout: PATIENCE * 1000 }); }
-  /** The same without the words and boxes on top: they would hide that there is nothing under them. */
+  /** The same without all that lies on top, the words and boxes and what a page of the game's own shows: they would hide that there is nothing under them. */
   async bare() {
-    const words = (v) => this.ask((v) => { document.querySelector('#words').style.visibility = v; }, v);
-    await words('hidden');
-    try { return await this.picture(); } finally { await words(''); }
+    await this.ask(() => {
+      const only = document.createElement('style');
+      only.id = 'orc-bare';
+      only.textContent = '*, *::before, *::after { visibility: hidden !important; transition: none !important; } canvas[data-orc-bare] { visibility: visible !important; }';
+      document.querySelector('canvas').dataset.orcBare = '';
+      document.head.append(only);
+    });
+    try { return await this.picture(); } finally { await this.ask(() => { document.querySelector('#orc-bare')?.remove(); delete document.querySelector('canvas').dataset.orcBare; }); }
   }
   /** Texts that run out of the box they begin in, or out of the picture: { says, over, box }, `over` in hundredths of the picture's shorter side.
    *  Measured where they are drawn, with the real letters. */
