@@ -1858,10 +1858,10 @@ test "things stand in rows by what lies on them and how they are drawn, each onc
     let things = [kit.Thing { shape: .Box, at: kit.Vec3 {}, covering: .Some(1) }, kit.Thing { shape: .Box, at: kit.Vec3 {}, casts: false }, kit.Thing { shape: .Box, at: kit.Vec3 {}, unseen: true, stops_sun: true }, kit.Thing { shape: .Box, at: kit.Vec3 {} }, kit.Thing { shape: .Box, at: kit.Vec3 {}, covering: .Some(1), casts: false },
         kit.Thing { shape: .Box, at: kit.Vec3 {}, covering: .Some(7) }, kit.Thing { shape: .Box, at: kit.Vec3 {}, unseen: true }, kit.Thing { shape: .Box, at: kit.Vec3 {}, covering: .Some(1) }, kit.Thing { shape: .Box, at: kit.Vec3 {} }]
     // 7 isn't there, so nothing lies on number 5; 8 is of another shape
-    let rows = in_rows(things, [0, 1, 2, 3, 4, 5, 6, 7], 2)
+    let rows = in_rows(things, [0, 1, 2, 3, 4, 5, 6, 7], 2, 0)
     let none: Vec<u64> = []
     assert rows == [[3, 5], [1], [6], [2], none.clone(), none.clone(), none.clone(), none.clone(), [0, 7], [4], none.clone(), none.clone()]
-    assert in_rows(things, [0, 3, 4], 0) == [[0, 3], [4], none.clone(), none.clone()]
+    assert in_rows(things, [0, 3, 4], 0, 0) == [[0, 3], [4], none.clone(), none.clone()]
 }
 priv fn a_covering(color: str, metres: f32) -> kit.Covering { kit.Covering { color: color.clone(), metres } }
 test "a game's surface pictures: each file once, and what can't be is told" {

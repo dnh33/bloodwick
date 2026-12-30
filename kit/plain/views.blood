@@ -1,0 +1,254 @@
+/// Small pictures that a second camera draws (`About.views`, `Picture.look_through`), and the things that show them (`Thing.screen`).
+/// A view has its own frame, things, depth and light. Of the painter it reads the lamps, their shadows and the sun's, and changes nothing,
+/// so the main picture is the same with and without it.
+namespace plain
+
+priv const VIEWS: u32 = 856
+priv const VIEW_LIGHT: u32 = 864
+priv const VIEW_DEPTH: u32 = 865
+priv const VIEW_DEPTH_GROUP: u32 = 866
+priv const VIEW_LIGHT_GROUP: u32 = 867
+priv const VIEW_THINGS: u32 = 868
+/// The shader and the pipeline of things that show a view.
+priv const SCREEN_SHADER: u32 = 869
+priv const SCREEN_LIGHT: u32 = 870
+/// What develops a view as at night.
+priv const NIGHT_SHADER: u32 = 873
+priv const NIGHT: u32 = 874
+/// What a lamp of 1 at the lens is, as a `kit.Lamp`'s `bright`.
+priv const LENS_LAMP: f32 = 0.6
+const FIGURE_VIEW_PIPELINE: u32 = 871
+const FIGURE_VIEW_GROUP: u32 = 872
+/// Its frame stands behind those of the mirror's sides and the floor.
+const VIEW_FRAME: u32 = SIDE_FRAMES + 7
+priv const VIEW_FRAME_GROUP: u32 = SIDE_FRAME_GROUPS + 7
+
+fn Painter.frames(p: Painter) -> u32 { if p.views.many > 0 { 8 } else { 7 } }
+/// Before `prepare`. On the low level, and so on phones, they are half as large.
+fn Painter.asks_views(mut p: Painter, asked: kit.Small) {
+    p.views = if p.level == 0 { kit.Small { many: asked.many, wide: asked.wide / 2, high: asked.high / 2 } } else { asked }
+}
+/// All that views need is made at the opening, so no drawing program comes later.
+fn Painter.prepare_views(mut p: Painter) {
+    let (many, wide, high) = (p.views.many, p.views.wide, p.views.high)
+    for n in 0..many {
+        p.out.texture(VIEWS + n, wide, high, 1, 1, .Rgba8, render.SAMPLED | render.TARGET)
+        // black until it is first looked through
+        p.out.pass(0, [render.ColorTarget { texture: VIEWS + n, clear: .Some([0.0, 0.0, 0.0, 1.0]) }], .None)
+        p.out.end_pass()
+        let id = p.next
+        p.next += 1
+        p.view_sets.push(p.sets.len())
+        let pictures: [u32; 4] = [WHITE, STRAIGHT, WHITE, VIEWS + n]
+        p.sets.push(PictureSet { pictures, group: id })
+        p.surface_group(id, pictures)
+    }
+    p.out.texture(VIEW_LIGHT, wide, high, 1, 1, .Rgba16Float, render.SAMPLED | render.TARGET)
+    p.out.texture(VIEW_DEPTH, wide, high, 1, 1, .Depth32, render.SAMPLED | render.TARGET)
+    p.out.group(VIEW_DEPTH_GROUP, DEPTH_LAYOUT, [(.DepthTexture, VIEW_DEPTH)])
+    // nothing glows around anything in it: a white dot stands where the glow is read, and counts for nothing
+    p.out.group(VIEW_LIGHT_GROUP, FINISH_LAYOUT, [(.Texture, VIEW_LIGHT), (.Texture, WHITE), (.Sampler, SMOOTH)])
+    let night = "${DEVELOP_WGSL.replace("@fragment fn fs(s: Spot) -> @location(0) vec4f {", "fn colours(s: Spot) -> vec4f {")}\n@fragment fn fs(s: Spot) -> @location(0) vec4f { let grey = min(colours(s).w * 1.15, 1.0); return vec4f(vec3f(grey), grey); }\n"
+    p.out.shader(NIGHT_SHADER, "$FRAME_WGSL$TONE_WGSL$night")
+    p.out.pipeline(NIGHT, render.Pipeline { shader: NIGHT_SHADER, layouts: [FRAME_LAYOUT, FINISH_LAYOUT], targets: [.Rgba8], cull: 0 })
+    p.out.shader(SCREEN_SHADER, p.lamps_in(for_level(p.own_text(with_screen(thing_text())), p.level)))
+    let before = p.seen.is_some()
+    p.out.pipeline(SCREEN_LIGHT, render.Pipeline { shader: SCREEN_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: thing_slots(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
+}
+/// The shader of things that show a view: its picture is their light, on their places in pictures. A shape without any shows it on its front, or on
+/// its top where it lies. In front of it is dark, smooth glass.
+fn with_screen(wgsl: str) -> str {
+    let call = r#"var shine_of_its_own = p.glow * shine.rgb;
+  {
+    var at = p.uv;
+    var on = 1.0;
+    if (all(p.uv == vec2f(0.0))) {
+      let flat_ = normalize(p.normal);
+      let face = vec3f(dot(flat_, p.side_x), dot(flat_, p.side_y), dot(flat_, p.side_z));
+      let span = p.within / max(p.half_size * 2.0, vec3f(0.0001));
+      at = vec2f(span.x, -span.y) + 0.5;
+      on = step(0.9, face.z);
+      if (p.kind.x == 0u && abs(face.y) > 0.9) { at = span.xz + 0.5; on = 1.0; }
+    }
+    // the view holds colours as a screen takes them: back to light
+    let shown = pow(textureSampleLevel(glow_picture, pictures, at, 0.0).rgb, vec3f(2.2)) * on;
+    shine_of_its_own = select(shine_of_its_own, shown * (p.color + p.glow), on > 0.0);
+    seen_screen = shown * (p.color + p.glow);
+    if (on > 0.0) { s.albedo = vec3f(0.01); s.roughness = 0.2; s.metallic = 0.0; }
+  }"#
+    "${wgsl.replace("var shine_of_its_own = p.glow * shine.rgb;", call)}\nvar<private> seen_screen: vec3f;\n"
+}
+/// For a game with views its own surfaces are told what the picture on them shows: `o.screen`, black where there is none.
+fn with_screen_told(wgsl: str) -> str {
+    let out = wgsl.replace("  soft: f32,\n}", "  soft: f32,\n  // the light of the small picture on it (`Thing.screen`), black without one. `glow` begins as it\n  screen: vec3f,\n}").replace("shine_of_its_own, s.soft));", "shine_of_its_own, s.soft, seen_screen));")
+    if out.contains("var<private> seen_screen") { out } else { "${out}var<private> seen_screen: vec3f;\n" }
+}
+/// What `look_through` asked for, if it can be drawn.
+fn Painter.through_of(mut p: Painter, picture: kit.Picture) -> Option<kit.Through> {
+    let .Some(t) = picture.through else { return .None }
+    if t.view >= p.views.many {
+        p.says(if p.views.many == 0 { "The picture looks through a second camera, but the game's `about` asks for no `.views(..)`." } else { "`look_through` names small picture number ${t.view}, and `about` asks for ${p.views.many}. The first is 0." })
+        return .None
+    }
+    let c = t.camera
+    if !(c.at.is_finite() && c.ahead.is_finite() && c.up.is_finite() && c.lens.is_finite() && c.near.is_finite()) { p.says("The camera of `look_through` is infinite or none at all (NaN). Something was divided by 0.") ; return .None }
+    .Some(t)
+}
+/// Draws the view: its own frame and things, the same places from the same eye, seen from the other camera. So the lamps' and the sun's
+/// shadow pictures of this moment fit it as they are.
+fn Painter.through_view<O: Others>(mut p: Painter, mut others: O, picture: kit.Picture, t: kit.Through, all_lights: [Light], chosen_main: [u64], more_main: [f32], cubes: [f32], laid: [f32], smoke: u32, sparks: u32, fires: u32) {
+    let c = picture.camera
+    let (wide, high) = (p.views.wide, p.views.high)
+    let aspect = wide.to_f32() / high.to_f32()
+    let cam = t.camera.placed(aspect)
+    let edge = (cam.lens * 0.5).tan()
+    let eye = Look { at: cam.at.minus(c.at), ahead: cam.ahead, up: cam.up, right: cam.right(), wide: edge * aspect, high: edge, reach: 1.0e6 }
+    let film = picture.film.on
+    let e = if film { EFFORTS[0] } else { EFFORTS[0].plain(0) }
+
+    // as the picture is, with the other camera and without what only a main picture has
+    let q = kit.Picture.new()
+    q.camera = cam
+    q.sun = picture.sun ; q.sun_color = picture.sun_color ; q.sky = picture.sky ; q.horizon = picture.horizon ; q.shade = picture.shade
+    q.stars = picture.stars ; q.clouds = picture.clouds ; q.nebula = picture.nebula ; q.nebula_color = picture.nebula_color
+    q.exposure = picture.exposure * if t.night { 2.0 } else { 1.0 } ; q.vivid = picture.vivid ; q.time = picture.time ; q.tells = picture.tells
+    q.room = picture.room ; q.true_shine = picture.true_shine
+    q.bloom = 0.0
+    // the film's tone curve and tints are part of how lamps are meant; its glass, grain and corners are not
+    if film { q.film = kit.Film { focus: 0.0, colour: picture.film.colour, hard: picture.film.hard, cool: picture.film.cool, cool_much: picture.film.cool_much, warm: picture.film.warm, warm_much: picture.film.warm_much } }
+
+    // the lamps that count most for this camera, told from the main eye. Those that the main picture drew shadows for keep them
+    let flames: Vec<f32> = []
+    let casts: Vec<f32> = []
+    let aims: Vec<Beam> = []
+    let chosen: Vec<u64> = []
+    let lens = t.lamp > 0.0 && t.lamp.is_finite()
+    let lamps = lamps_from(all_lights, q, if lens { e.lamps - 1 } else { e.lamps }, mut flames, mut casts, mut aims, mut chosen)
+    let more: Vec<f32> = []
+    for i in 0..chosen.len() {
+        lamps[i * 8] += eye.at.x
+        lamps[i * 8 + 1] += eye.at.y
+        lamps[i * 8 + 2] += eye.at.z
+        if chosen_main.find_index({ k => k == chosen[i] }) is .Some(j) { for n in 0..4u64 { more.push(more_main[j * 4 + n]) } }
+        else { for f in [-1.0f32, 0.0, 0.0, aims[i].quick] { more.push(f) } }
+    }
+    if lens {
+        let bright = kit.rgb(0xFFF4E8).light().times(t.lamp.min(100.0) * LENS_LAMP * LAMP_LIGHT)
+        for f in [eye.at.x, eye.at.y, eye.at.z, 6.0, bright.x, bright.y, bright.z, 0.0] { lamps.push(f) }
+        let beam = beam_of(kit.Lamp { at: cam.at, color: kit.rgb(0xFFF4E8), aim: cam.ahead, cone: cam.lens * 100.0, soft: 0.8 })
+        aims.push(beam)
+        for f in [-1.0f32, 0.0, 0.0, beam.quick] { more.push(f) }
+    }
+    // what is relative to the eye stays relative to the main one, `q.camera` only says where this one looks
+    q.camera = kit.Camera { at: c.at, ..cam }
+    let v = View { lamps, more, aims, cubes: cubes.to_vec(), closes: told([]), shades: shades_told([], 0), sun_close: [0.0; 12], moved: kit.Vec3 {}, number: 0,
+        before: cam.matrix(aspect), aspect, wide: wide.to_f32(), high: high.to_f32(), screen: (wide.to_f32(), high.to_f32()), glows: 1,
+        cube: cube_size(p.level).to_f32(), side: side_size(p.level).to_f32(), floor: .None, listed: false }
+    let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    if !(frame_bytes(mut frame, q, e, v, .View(eye, wide, high)) && put(mut frame, laid)) { p.says("The camera of `look_through` or the picture it looks at is infinite or none at all (NaN).") ; return }
+    p.out.write_buffer(VIEW_FRAME, 0, frame.view_of())
+
+    // its own row of things: what of them this camera sees
+    let sorted: Vec<Vec<u64>> = []
+    for _ in p.counts { sorted.push([]) }
+    for i in 0..picture.things.len() {
+        let s = picture.things[i]
+        if s.unseen || s.only == .Main { continue }
+        for m in p.meshes_of(s.shape) { if p.counts[m.to_u64()] > 0 { sorted[m.to_u64()].push(i) } }
+    }
+    let bytes = std.bytes.Bytes.with_capacity(picture.things.len() * THING_BYTES.to_u64())
+    let draws: Vec<Draw> = []
+    let panes: Vec<Draw> = []
+    let first: u32 = 0
+    for m in 0..sorted.len() {
+        if sorted[m].is_empty() { continue }
+        let bare = p.sets_of[m].is_none() && !p.glassy[m] && !p.thin[m]
+        let many = if bare { p.coverings.len() } else { 0 }
+        let rows_of = in_rows(picture.things, sorted[m], many, 0)
+        for cover in 0..many.to_u32() + 1 {
+            let count = 0u32
+            for kind in 0..2u64 {
+                for i in rows_of[4 * cover.to_u64() + kind] {
+                    let s = picture.things[i]
+                    let (mid, r) = p.balls[m]
+                    let big = s.size.x.abs().max(s.size.y.abs()).max(s.size.z.abs())
+                    if !eye.sees(Ball { at: s.at.minus(c.at).plus(s.turn.apply(mid.stretched(s.size))), r: r * big + tidy(s.sways).abs() * 2.0 + 0.002, casts: false, mark: 0 }) { continue }
+                    // the poses of a liquid and a ground, as in the main picture
+                    let b = s.bends
+                    if s.shape is .Liquid(_) { b = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+                    let sways = s.sways
+                    let bones = s.bones
+                    if s.shape is .Ground(k) { if p.lies[k.to_u64()].turns > 0 { b = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] ; sways = 0.0 ; bones = .None } }
+                    if thing_bytes_with(mut bytes, s, c.at, cover) is .Some(rows) {
+                        for j in 0..8u64 { b[j] = tidy(b[j]) }
+                        let (at, corners, poses) = p.poses[m]
+                        let joint: u32 = if bones is .Some(n) { if n.to_u64() < std.num.min(picture.bones.len(), MOST_BONES) { n + 1 } else { 0 } } else { 0 }
+                        let _ = put(mut bytes, [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], at.to_f32(), corners.to_f32(), (poses + 16 * joint).to_f32(), tidy(sways)])
+                        let _ = put(mut bytes, rows)
+                        count += 1
+                    }
+                }
+            }
+            if count == 0 { continue }
+            // a thing that shows a view shows nothing here: this view may be the one being drawn
+            let d = Draw { mesh: m.to_u32(), count, casting: 0, first, unseen: 0, hidden: 0, coated: false, owned: false, frosted: false, set: if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
+            if p.glassy[m] { panes.push(d) } else { draws.push(d) }
+            first += count
+        }
+    }
+    if first > p.view_room {
+        if p.view_room > 0 { p.out.free(VIEW_THINGS) }
+        p.view_room = std.num.max(first + first / 2, 64)
+        p.out.buffer(VIEW_THINGS, (p.view_room * THING_BYTES).to_u64(), render.VERTEX)
+    }
+    if first > 0 { p.out.write_buffer(VIEW_THINGS, 0, bytes.view_of()) }
+
+    let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
+    p.out.pass(2, [render.ColorTarget { texture: VIEW_LIGHT, clear: black }], .Some(render.DepthTarget { texture: VIEW_DEPTH, clear: .Some(0.0) }))
+    p.out.use_group(0, VIEW_FRAME_GROUP)
+    p.out.use_group(1, p.light.group())
+    p.out.use_group(3, OPEN_GROUPS + p.turn)
+    p.out.use_pipeline(MORE + 100 + IN_MIRROR)
+    if !draws.is_empty() || !panes.is_empty() { p.out.vertices(1, VIEW_THINGS, 0) }
+    for d in draws { p.view_draw(d) }
+    others.view(mut p)
+    p.out.use_group(0, VIEW_FRAME_GROUP)
+    p.out.use_pipeline(PIPELINES + SKY)
+    p.out.draw(3, 1, 0, 0)
+    if !panes.is_empty() {
+        p.out.use_pipeline(PIPELINES + GLASS)
+        p.out.use_group(3, OPEN_GROUPS + p.turn)
+        p.out.vertices(1, VIEW_THINGS, 0)
+        for d in panes { p.view_draw(d) }
+    }
+    p.out.end_pass()
+    if smoke + sparks + fires > 0 {
+        p.out.pass(2, [render.ColorTarget { texture: VIEW_LIGHT }], .None)
+        p.out.use_group(0, VIEW_FRAME_GROUP)
+        p.out.vertices(0, SPRITES, 0)
+        if smoke + sparks > 0 {
+            p.out.use_group(1, p.light.group())
+            p.out.use_group(2, VIEW_DEPTH_GROUP)
+            if smoke > 0 { p.out.use_pipeline(PIPELINES + SMOKE) ; p.out.draw(6, smoke, 0, 0) }
+            if sparks > 0 { p.out.use_pipeline(PIPELINES + SPARK) ; p.out.draw(6, sparks, 0, smoke) }
+        }
+        if fires > 0 {
+            p.out.use_pipeline(PIPELINES + FIRE)
+            p.out.use_group(1, VIEW_DEPTH_GROUP)
+            p.out.draw(6, fires, 0, smoke + sparks)
+        }
+        p.out.end_pass()
+    }
+    p.out.pass(2, [render.ColorTarget { texture: VIEWS + t.view, clear: black }], .None)
+    p.out.use_pipeline(if t.night { NIGHT } else { MORE + 100 + DEVELOP })
+    p.out.use_group(0, VIEW_FRAME_GROUP)
+    p.out.use_group(1, VIEW_LIGHT_GROUP)
+    p.out.draw(3, 1, 0, 0)
+    p.out.end_pass()
+}
+priv fn Painter.view_draw(mut p: Painter, d: Draw) {
+    p.out.use_group(2, if d.set is .Some(set) { p.sets[set].group } else { NO_PICTURES })
+    p.out.vertices(0, MESHES + d.mesh * 2, 0)
+    p.out.indices(MESHES + d.mesh * 2 + 1, 0)
+    p.out.draw_indexed(p.counts[d.mesh.to_u64()], d.count, 0, 0, d.first)
+}

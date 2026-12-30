@@ -5,24 +5,24 @@
 namespace plain
 
 // Our objects by number. 0 is the screen.
-priv const FRAME_LAYOUT: u32 = 1
+const FRAME_LAYOUT: u32 = 1
 priv const FRAME: u32 = 2
 priv const FRAME_GROUP: u32 = 3
-priv const SMOOTH: u32 = 4
+const SMOOTH: u32 = 4
 /// A picture and how it is read.
 priv const ONE_LAYOUT: u32 = 5
 /// Light, glow and how they are read.
-priv const FINISH_LAYOUT: u32 = 6
+const FINISH_LAYOUT: u32 = 6
 priv const THINGS: u32 = 7
 /// The pictures of a surface: colour, normal, surface, glow, and how they are read.
-priv const SURFACE_LAYOUT: u32 = 8
+const SURFACE_LAYOUT: u32 = 8
 priv const REPEAT: u32 = 9
 /// One pixel each, for whoever has no picture: white, and a normal straight out. The group for it.
-priv const WHITE: u32 = 90
-priv const STRAIGHT: u32 = 91
-priv const NO_PICTURES: u32 = 92
+const WHITE: u32 = 90
+const STRAIGHT: u32 = 91
+const NO_PICTURES: u32 = 92
 priv const SHADERS: u32 = 10
-priv const PIPELINES: u32 = 30
+const PIPELINES: u32 = 30
 // These are made anew for another size of the picture.
 priv const DEPTH: u32 = 50
 priv const LIGHT: u32 = 51
@@ -35,15 +35,15 @@ priv const NORMALS: u32 = 58
 priv const GLOW_VIEWS: u32 = 60
 priv const GLOW_GROUPS: u32 = 70
 /// Mesh n has its corners at MESHES + 2n and its indices one after.
-priv const MESHES: u32 = 1000
+const MESHES: u32 = 1000
 /// Package sun takes 32 numbers from here.
 priv const SUN: u32 = 900
 /// Package lens takes 16 from here.
 priv const LENS: u32 = 940
-priv const SPRITES: u32 = 93
-priv const DEPTH_LAYOUT: u32 = 94
+const SPRITES: u32 = 93
+const DEPTH_LAYOUT: u32 = 94
 /// How much of the sky is seen, how it is read, and what a mirror sees.
-priv const SEEN_LAYOUT: u32 = 95
+const SEEN_LAYOUT: u32 = 95
 /// The list of lamps that have no place in the frame (many.wgsl).
 const MANY: u32 = 97
 priv const AROUND: u32 = 96
@@ -54,30 +54,30 @@ priv const AROUND_GROUPS: u32 = 110
 priv fn around_size(level: u32) -> u32 { 64 << level }
 priv fn around_sizes(level: u32) -> u32 { 5 + level }
 /// Pixels of a side of a lamp's cube, and of the mirror's.
-priv fn cube_size(level: u32) -> u32 { if level == 0 { 384 } else if level == 1 { 640 } else { 1024 } }
-priv fn side_size(level: u32) -> u32 { 64 << level }
+fn cube_size(level: u32) -> u32 { if level == 0 { 384 } else if level == 1 { 640 } else { 1024 } }
+fn side_size(level: u32) -> u32 { 64 << level }
 /// Pictures of models and their groups, one after the other.
 priv const PICTURES: u32 = 100000
 
 // Shaders and pipelines, counted from SHADERS and PIPELINES.
 priv const THING: u32 = 0
-priv const SKY: u32 = 1
+const SKY: u32 = 1
 priv const BRIGHT: u32 = 2
 priv const SHRINK: u32 = 3
 priv const GROW: u32 = 4
 priv const SHADE: u32 = 7
-priv const SMOKE: u32 = 8
-priv const SPARK: u32 = 9
+const SMOKE: u32 = 8
+const SPARK: u32 = 9
 priv const FORM: u32 = 10
 priv const MIRROR: u32 = 11
-priv const GLASS: u32 = 12
+const GLASS: u32 = 12
 priv const SEA: u32 = 13
 /// Thin ribbons (thin.wgsl): how much they cover, their depth and movement, their light.
 priv const THIN_COVER: u32 = 14
 priv const THIN_FORM: u32 = 15
 priv const THIN_LIGHT: u32 = 16
 /// Flames, made when the first of them comes (fire.wgsl).
-priv const FIRE: u32 = 17
+const FIRE: u32 = 17
 /// The glow's way back up for a film (grow.wgsl).
 priv const GROW_LESS: u32 = 18
 /// Things with a clear layer, made when the first of them comes (`coat`).
@@ -89,7 +89,7 @@ priv const POSES: u32 = 121
 priv const POSE_BYTES: u64 = 75497472
 /// Its end holds the joints of this picture, three rows each, and before them those of the picture before.
 priv const BONE_BYTES: u64 = 65536
-priv const MOST_BONES: u64 = 1365
+const MOST_BONES: u64 = 1365
 /// Before those: how much of each pose the things had whose shape has changed since the picture before, two rows each, so that what moves in a face is
 /// known to move. The first two rows are for all things: the moment of the picture before. What is more counts as standing still.
 priv const OLD_BYTES: u64 = 16384
@@ -138,8 +138,8 @@ priv const SIDES: u32 = 133
 priv const SIDES_DEPTH: u32 = 134
 priv const SIDES_LAYOUT: u32 = 135
 priv const SIDES_GROUP: u32 = 136
-priv const SIDE_FRAMES: u32 = 200
-priv const SIDE_FRAME_GROUPS: u32 = 210
+const SIDE_FRAMES: u32 = 200
+const SIDE_FRAME_GROUPS: u32 = 210
 // These go by the size of the picture.
 priv const RAW: u32 = 220
 priv const CALMER: u32 = 222
@@ -155,7 +155,7 @@ priv const POLISHED_SIZES: u32 = 6
 priv const COVERED: u32 = 230
 /// Two of each, for the picture before is now in the one and now in the other.
 priv const SEEN_GROUPS: u32 = 240
-priv const OPEN_GROUPS: u32 = 242
+const OPEN_GROUPS: u32 = 242
 priv const BOUNCE_GROUPS: u32 = 244
 priv const CALM_GROUPS: u32 = 246
 priv const DUST_GROUPS: u32 = 248
@@ -181,7 +181,7 @@ priv const DUSTY_LAYOUT: u32 = 273
 priv const SETTLE_LAYOUT: u32 = 274
 priv const FILM_LAYOUT: u32 = 275
 // Shaders from here, and pipelines a hundred further on.
-priv const MORE: u32 = 300
+const MORE: u32 = 300
 priv const LAMPSHADE: u32 = 0
 priv const FOLDED: u32 = 1
 priv const BOUNCE: u32 = 2
@@ -191,9 +191,9 @@ priv const DUST: u32 = 5
 priv const DUSTY: u32 = 6
 priv const SETTLE: u32 = 7
 priv const FILM: u32 = 8
-priv const DEVELOP: u32 = 9
+const DEVELOP: u32 = 9
 priv const PRINT: u32 = 10
-priv const IN_MIRROR: u32 = 11
+const IN_MIRROR: u32 = 11
 /// The glow's first step for a film: all of the light, not only what is brighter than white.
 priv const VEIL: u32 = 12
 /// The things as a polished floor mirrors them.
@@ -202,10 +202,10 @@ priv const IN_POLISH: u32 = 13
 priv const POLISH_FRAME: u32 = SIDE_FRAMES + 6
 priv const POLISH_FRAME_GROUP: u32 = SIDE_FRAME_GROUPS + 6
 
-priv const FRAME_BYTES: u64 = 2432
+const FRAME_BYTES: u64 = 2432
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
-priv const THING_BYTES: u32 = 176
+const THING_BYTES: u32 = 176
 priv const CORNER_BYTES: u32 = 64
 priv const SPRITE_BYTES: u32 = 64
 /// More than this many sprites are left out, the last ones first.
@@ -255,6 +255,12 @@ struct Painter {
     frost_ready: bool = false
     polish_ready: bool = false
     fire_ready: bool = false
+    /// The small pictures of `About.views`: how many, wide, high. None: nothing of this is made.
+    views: kit.Small = kit.Small {}
+    /// For each its place in `sets`, for the things that show it.
+    view_sets: Vec<u64> = []
+    /// How many things the views' own buffer has room for.
+    view_room: u32 = 0
     /// The game's own text for its surfaces. Empty: it has none, and its shaders are as they are for all.
     skin: str = ""
     /// Its surface pictures: how each is laid on, and its place in `sets`.
@@ -376,7 +382,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.layout(FINISH_LAYOUT, [.Texture, .Texture, .Sampler])
     p.out.sampler(SMOOTH, true, false, .None, 1)
     p.out.buffer(FRAME, FRAME_BYTES, render.UNIFORM)
-    for i in 0..7u32 { p.out.buffer(SIDE_FRAMES + i, FRAME_BYTES, render.UNIFORM) }
+    for i in 0..p.frames() { p.out.buffer(SIDE_FRAMES + i, FRAME_BYTES, render.UNIFORM) }
     p.room_for_poses(POSE_END)
     p.out.layout(SURFACE_LAYOUT, [.Texture, .Texture, .Texture, .Texture, .Sampler])
     p.out.sampler(REPEAT, true, true, .None, if level == 0 { 2 } else { 8 })
@@ -466,10 +472,12 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.sets.push(PictureSet { pictures: [WHITE, STRAIGHT, WHITE, WHITE], group: id })
         p.surface_group(id, [WHITE, STRAIGHT, WHITE, WHITE])
     }
+    if p.views.many > 0 { p.prepare_views() }
 }
 fn thing_text() -> str { "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL" }
 /// A shader for things with all that this game brings of its own.
-fn Painter.own_text(p: Painter, wgsl: str) -> str { with_own(if p.coverings.is_empty() { wgsl.clone() } else { with_coverings(wgsl) }, p.skin, p.level) }
+fn Painter.own_text(p: Painter, wgsl: str) -> str { p.told_screens(with_own(if p.coverings.is_empty() { wgsl.clone() } else { with_coverings(wgsl) }, p.skin, p.level)) }
+fn Painter.told_screens(p: Painter, move wgsl: str) -> str { if p.views.many > 0 && !p.skin.is_empty() { with_screen_told(wgsl) } else { wgsl } }
 /// The same shader with a surface of the game's own. All others run through it as they are, but a card is quicker with a shader that hasn't got it:
 /// so what is seen directly has one for each, and only mirrors, glass and the clear layer take this one for all.
 fn with_own(wgsl: str, skin: str, level: u32) -> str {
@@ -520,7 +528,7 @@ fn above_the_floor(wgsl: str) -> str {
     "${wgsl.replace(LIT, "fn seen_above(p: Point) -> vec4f {").replace(last, "\n  if (p.place.y < frame.horizon.w - 0.002) { return vec4f(0.0); }$last")}\n$LIT let light = seen_above(p); if (p.place.y < frame.horizon.w - 0.002) { discard; } return light; }\n"
 }
 /// The numbers of a corner and those of a thing.
-priv fn thing_slots() -> Vec<render.VertexSlot> {
+fn thing_slots() -> Vec<render.VertexSlot> {
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
     let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4), (10, 80, .F32x4), (11, 96, .F32x4), (12, 112, .F32x4), (13, 128, .F32x4), (14, 144, .F32x4), (15, 160, .F32x4)] }
     [corner, thing]
@@ -531,10 +539,10 @@ priv fn Painter.room_for_poses(mut p: Painter, bytes: u64) {
     p.pose_made += 1
     p.out.buffer(POSES, bytes, render.STORAGE)
     p.out.group(FRAME_GROUP, FRAME_LAYOUT, [(.Uniform, FRAME), (.Storage, POSES)])
-    for i in 0..7u32 { p.out.group(SIDE_FRAME_GROUPS + i, FRAME_LAYOUT, [(.Uniform, SIDE_FRAMES + i), (.Storage, POSES)]) }
+    for i in 0..p.frames() { p.out.group(SIDE_FRAME_GROUPS + i, FRAME_LAYOUT, [(.Uniform, SIDE_FRAMES + i), (.Storage, POSES)]) }
 }
 priv fn Painter.free_poses(mut p: Painter) {
-    for i in 0..7u32 { p.out.free(SIDE_FRAME_GROUPS + i) }
+    for i in 0..p.frames() { p.out.free(SIDE_FRAME_GROUPS + i) }
     p.out.free(FRAME_GROUP)
     p.out.free(POSES)
 }
@@ -731,7 +739,7 @@ priv fn Painter.prepare_frost(mut p: Painter) {
     if p.frost_ready { return }
     p.frost_ready = true
     p.out.shader(FROST_LIGHT + FROST_SHADERS, p.lamps_in(for_level(p.own_text(with_frost(if p.level > 0 { coated_text() } else { thing_text() })), p.level)))
-    p.out.shader(FROST_GLASS + FROST_SHADERS, p.lamps_in(for_level(with_own(with_frost(thing_text()), p.skin, p.level), p.level)))
+    p.out.shader(FROST_GLASS + FROST_SHADERS, p.lamps_in(for_level(p.told_screens(with_own(with_frost(thing_text()), p.skin, p.level)), p.level)))
     let before = p.seen.is_some()
     let layouts: Vec<u32> = [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT]
     p.out.pipeline(FROST_LIGHT, render.Pipeline { shader: FROST_LIGHT + FROST_SHADERS, layouts: layouts.clone(), slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
@@ -777,7 +785,7 @@ priv fn Painter.prepare_fire(mut p: Painter) {
     p.out.pipeline(PIPELINES + FIRE, render.Pipeline { shader: SHADERS + FIRE, layouts: [FRAME_LAYOUT, DEPTH_LAYOUT], slots: [slot], targets: [.Rgba16Float], cull: 0, blend: 2 })
 }
 /// A shape without a surface of its own.
-priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
+fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
     let b = std.bytes.Bytes.with_capacity(m.corners.len() * CORNER_BYTES.to_u64())
     for i in 0..m.corners.len() {
         for v in m.corners[i] { b.push_u32_le(v.to_bits()) }
@@ -792,12 +800,12 @@ priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
     p.balls[n.to_u64()] = (kit.Vec3 {}, far)
     n
 }
-priv fn Painter.surface_group(mut p: Painter, id: u32, pictures: [u32; 4]) {
+fn Painter.surface_group(mut p: Painter, id: u32, pictures: [u32; 4]) {
     p.out.group(id, SURFACE_LAYOUT, [(.Texture, pictures[0]), (.Texture, pictures[1]), (.Texture, pictures[2]), (.Texture, pictures[3]), (.Sampler, REPEAT)])
 }
 /// Gives it to the card, its triangles in the order in which the card has least to do, and says which one it is. Glass keeps the
 /// order it has.
-priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32], skin: [f32], poses: [Vec<f32>], glass: bool) -> u32 {
+fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32], skin: [f32], poses: [Vec<f32>], glass: bool) -> u32 {
     let n = p.new_mesh()
     if !corners.is_empty() && !indices.is_empty() { p.fill(n, corners, indices, skin, poses, glass) }
     n
@@ -865,7 +873,7 @@ fn Ease.plain(e: Ease, level: u64) -> Ease {
     out.lamps = PLAIN_LAMPS[level]
     out
 }
-priv const EFFORTS: [Ease; 4] = [
+const EFFORTS: [Ease; 4] = [
     Ease { scale: 0.62, detail: 1.0, lamps: 6, cubes: 1, whole: 1, looks: 5, rays: 0, steps: 0, mirror: 0, air: 8, closes: 0, sides: 1, film: false },
     Ease { scale: 0.72, detail: 2.0, lamps: 8, cubes: 2, whole: 1, looks: 8, rays: 2, steps: 8, mirror: 12, air: 14, closes: 1, sides: 1, film: true },
     Ease { scale: 1.0, detail: 2.0, lamps: 12, cubes: 3, whole: 1, looks: 12, rays: 3, steps: 10, mirror: 20, air: 22, closes: 2, sides: 1, film: true },
@@ -1111,7 +1119,7 @@ fn Painter.seen_groups(mut p: Painter) {
 fn Painter.free_seen_groups(mut p: Painter) { for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS] { p.out.free(id + n) } ; if p.uses.polish { p.out.free(BARE_GROUPS + n) } ; if p.uses.thin { p.out.free(THIN_GROUPS + n) } } }
 
 /// Which meshes a shape is. Nothing: there is no such shape, or its file hasn't come yet.
-priv fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
+fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
     match s {
         .Box => [0], .Ball => [1], .Cylinder => [2], .Plane => [3]
         .Own(n) => if n < p.own { [BUILT_IN + n] } else { [] }
@@ -1249,6 +1257,8 @@ trait Others {
     fn light(o: Self, mut p: Painter)
     /// Upside down, as a polished floor mirrors them, with the frame POLISH_FRAME.
     fn mirror(mut o: Self, mut p: Painter)
+    /// All of them for a small picture, with its frame.
+    fn view(o: Self, mut p: Painter)
 }
 struct Nobody {}
 impl Others for Nobody {
@@ -1261,6 +1271,7 @@ impl Others for Nobody {
     fn form(o: Self, mut p: Painter) {}
     fn light(o: Self, mut p: Painter) {}
     fn mirror(mut o: Self, mut p: Painter) {}
+    fn view(o: Self, mut p: Painter) {}
 }
 
 /// Commands for one picture. It adds to what wasn't cleared yet.
@@ -1302,14 +1313,14 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     // all alike, or light would jump when a lamp gets one of the places or loses it
     if p.list.used > 0 { for i in 0..flames.len() { lamps[i * 8 + 3] = lamps[i * 8 + 3] * p.list.kept[chosen[i]] } }
     p.lit = Lit { all: all_lights.len(), used: lamps.len() / 8 + p.list.used, room: if p.many && picture.every_lamp { MOST_EVERY[level.to_u64()] } else { e.lamps }, reach: (p.list.least() * 100.0).round().to_u64(), casting: all_lights.count { l => l.casts > 0.0 }, cast: std.num.min([c for c in casts if c > 0.0].len(), SMALL_SLOTS[p.level.to_u64()]) }
-    let through = film && (picture.film.open > 0.0 || picture.film.shutter > 0.0) && e.film
+    let lensed = film && (picture.film.open > 0.0 || picture.film.shutter > 0.0) && e.film
     let lit = false
     for i in 0..flames.len() { if flames[i] > 0.0 && casts[i] <= 0.0 { lit = true } }
     let floor = polish_of(picture, aspect)
     let shades = shades_of(picture, c)
     let sun_close = sun_close_of(picture, c)
     let uses = p.uses.and(Uses { flames: lit, shades: !shades.is_empty(), sun_close: sun_close.is_some(), many: p.list.used > 0, lamps: casts.view_of().find_index({ k => k > 0.0 }).is_some(), closes: lit && picture.closeup.is_some() && e.closes > 0, room: picture.room.is_some(), bounce: picture.room.is_some() && e.rays > 0,
-        air: picture.air.thick > 0.0 && e.air > 0, lens: through, polish: floor.is_some(), thin: p.thin_ready })
+        air: picture.air.thick > 0.0 && e.air > 0, lens: lensed, polish: floor.is_some(), thin: p.thin_ready })
     if uses != p.uses { p.take_on(uses) }
     let whole = width != p.wide || height != p.high
     if whole || inner != p.inner {
@@ -1334,6 +1345,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         let (cube, much) = if i < small.len() && small[i].0 >= 0.0 { small[i] } else { fine[i] }
         for f in [cube, flames[i], much, aims[i].quick] { more.push(f) }
     }
+    let (chosen_main, more_main) = (chosen.clone(), more.clone())
     let cubes = p.fine.told(MOST_CUBES, c.at)
     for f in p.small.told(MOST_SMALL, c.at) { cubes.push(f) }
     let closes = closes_of(picture, lamps, aims, more, cubes, p.close_were, c, e)
@@ -1358,6 +1370,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let sorted: Vec<Vec<u64>> = []
     for _ in p.counts { sorted.push([]) }
     for i in 0..picture.things.len() {
+        if picture.things[i].only == .Views { continue }
         for m in p.meshes_of(picture.things[i].shape) { if p.counts[m.to_u64()] > 0 { sorted[m.to_u64()].push(i) } }
     }
     let bytes = std.bytes.Bytes.with_capacity(picture.things.len() * THING_BYTES.to_u64())
@@ -1374,12 +1387,15 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         // what other pictures lie on is a draw of its own. What has pictures itself, glass and ribbons keep theirs
         let bare = p.sets_of[m].is_none() && !p.glassy[m] && !p.thin[m]
         let many = if bare { p.coverings.len() } else { 0 }
-        let rows_of = in_rows(picture.things, sorted[m], many)
-        for cover in 0..many.to_u32() + 1 {
+        let screens = if p.glassy[m] || p.thin[m] { 0u64 } else { p.view_sets.len() }
+        let rows_of = in_rows(picture.things, sorted[m], many, screens)
+        for cover in 0..(many + screens).to_u32() + 1 {
             let from = 4 * cover.to_u64()
-            if many > 0 && rows_of[from].is_empty() && rows_of[from + 1].is_empty() && rows_of[from + 2].is_empty() && rows_of[from + 3].is_empty() { continue }
+            // behind the surface pictures: what shows one of the small pictures
+            let screen = cover.to_u64() > many
+            if many + screens > 0 && rows_of[from].is_empty() && rows_of[from + 1].is_empty() && rows_of[from + 2].is_empty() && rows_of[from + 3].is_empty() { continue }
             let (count, casting, unseen, hidden) = (0u32, 0u32, 0u32, 0u32)
-            let (coated, owned, frosted) = (false, cover > 0, false)
+            let (coated, owned, frosted) = (false, cover > 0 && !screen, false)
             for kind in 0..4u32 {
                 for i in rows_of[from + kind.to_u64()] {
                     let t = picture.things[i]
@@ -1388,7 +1404,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                     if pool.is_some() { t.bends = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
                     let turns: u32 = if t.shape is .Ground(k) { p.lies[k.to_u64()].turns } else { 0 }
                     if turns > 0 { t.bends = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] ; t.sways = 0.0 ; t.bones = .None }
-                    if thing_bytes_with(mut bytes, t, c.at, cover) is .Some(rows) {
+                    if thing_bytes_with(mut bytes, t, c.at, if screen { 0 } else { cover }) is .Some(rows) {
                         // where it was: the one at the same place in the row, if that can be it
                         let was = rows
                         was[3] += v.moved.x
@@ -1428,9 +1444,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                 if kind == 0 { casting = count }
             }
             if count + unseen + hidden > 0 {
-                let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, hidden, coated, owned: owned && (cover > 0 || !p.skin.is_empty()), frosted, set: if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
-                if frosted && !p.thin[m] { p.prepare_frost() }
-                if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if coated && !frosted && !p.thin[m] { p.prepare_coat() } }
+                let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, hidden, coated: coated && !screen, owned: !screen && owned && (cover > 0 || !p.skin.is_empty()), frosted: frosted && !screen, screen, set: if screen { .Some(p.view_sets[cover.to_u64() - many - 1]) } else if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
+                if d.frosted && !p.thin[m] { p.prepare_frost() }
+                if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if d.coated && !d.frosted && !p.thin[m] { p.prepare_coat() } }
             }
             first += count + unseen + hidden
         }
@@ -1439,6 +1455,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     for i in 0..picture.things.len() {
         if picture.things[i].covering is .Some(n) { if n.to_u64() >= p.coverings.len() { p.says("Thing number $i of the picture has the surface picture $n (`covering`), and `about` names ${p.coverings.len()}. The first is 0.") } }
+        if picture.things[i].screen is .Some(n) { if n >= p.views.many { p.says("Thing number $i of the picture shows small picture number $n (`screen`), and `about` asks for ${p.views.many} with `.views(..)`. The first is 0.") } }
     }
     if first > p.room {
         if p.room > 0 { p.out.free(THINGS) }
@@ -1511,7 +1528,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     if below is .Some(l) { looks.push((6, l)) }
     let standing = others.stand()
     for k in inks(picture, eye) { standing.push(k) }
-    let read = p.maps_read(throws, picture, e, aspect, eye, looks, standing)
+    // a small picture looks from elsewhere, so it needs every map
+    let through = p.through_of(picture)
+    let read = if through.is_some() { 4 } else { p.maps_read(throws, picture, e, aspect, eye, looks, standing) }
     for t in throws {
         // nothing looks into it: see `maps_read`
         if t.map >= read { continue }
@@ -1582,6 +1601,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.end_pass()
     }
 
+    // the small picture that was asked for, before the main one, which may show it. It writes only what is its own
+    if through is .Some(t) { p.through_view(mut others, picture, t, all_lights, chosen_main, more_main, v.cubes, laid, smoke, sparks, fires) }
+
     p.out.pass(1, [render.ColorTarget { texture: NORMALS, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: .Some(0.0) }))
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_pipeline(PIPELINES + FORM)
@@ -1638,7 +1660,11 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(3, if darkens { SEEN_GROUPS + turn } else if below.is_some() { BARE_GROUPS + turn } else { OPEN_GROUPS + turn })
         p.out.vertices(1, THINGS, 0)
     }
-    for d in draws { if !p.thin[d.mesh.to_u64()] && !d.coated && !d.owned && !d.frosted { p.draw_seen(d, d.count, balls, eye, true) } }
+    for d in draws { if !p.thin[d.mesh.to_u64()] && !d.coated && !d.owned && !d.frosted && !d.screen { p.draw_seen(d, d.count, balls, eye, true) } }
+    if draws.find_index({ d => d.screen }) is .Some(_) {
+        p.out.use_pipeline(SCREEN_LIGHT)
+        for d in draws { if d.screen { p.draw_seen(d, d.count, balls, eye, true) } }
+    }
     if draws.find_index({ d => d.owned && !d.coated && !d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
         p.out.use_pipeline(OWN_LIGHT)
         for d in draws { if !p.thin[d.mesh.to_u64()] && d.owned && !d.coated && !d.frosted { p.draw_seen(d, d.count, balls, eye, true) } }
@@ -1727,16 +1753,16 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
 
     p.layer(SETTLE, KEPT + turn, [FRAME_GROUP, SETTLE_GROUPS + turn], black)
-    if through { p.layer(FILM, LENSED, [FRAME_GROUP, FILM_GROUPS + turn], black) }
+    if lensed { p.layer(FILM, LENSED, [FRAME_GROUP, FILM_GROUPS + turn], black) }
 
     // without glow one empty step is enough, so that there is nothing left of the picture before
     let glows = if picture.bloom > 0.0 { p.glows_for(film) } else { 1 }
-    let bright = if through { LENSED_GROUP } else { KEPT_GROUPS + turn }
+    let bright = if lensed { LENSED_GROUP } else { KEPT_GROUPS + turn }
     if film { p.layer(VEIL, GLOW, [bright], black) } else { p.over(BRIGHT, GLOW, 0, bright, black) }
     for n in 1..glows { p.over(SHRINK, GLOW, n, GLOW_GROUPS + n - 1, black) }
     for k in 1..glows { p.over(if film { GROW_LESS } else { GROW }, GLOW, glows - 1 - k, GLOW_GROUPS + glows - k, .None) }
 
-    p.layer(DEVELOP, COLORS, [FRAME_GROUP, if through { DEVELOP_LAST } else { DEVELOP_GROUPS + turn }], black)
+    p.layer(DEVELOP, COLORS, [FRAME_GROUP, if lensed { DEVELOP_LAST } else { DEVELOP_GROUPS + turn }], black)
     p.layer(PRINT, 0, [FRAME_GROUP, COLORS_GROUP], black)
 }
 /// The floor that mirrors, unless nobody could see it: the camera is below it, or looks up over all of it.
@@ -1784,7 +1810,7 @@ priv fn Painter.floor_mirrors<O: Others>(mut p: Painter, mut others: O, picture:
     }
     for n in 1..POLISHED_SIZES { p.over(SHRINK, POLISHED, n, POLISHED_GROUPS + n - 1, .Some([0.0, 0.0, 0.0, 1.0])) }
 }
-priv fn tidy(v: f32) -> f32 { if v.is_finite() { v } else { 0.0 } }
+fn tidy(v: f32) -> f32 { if v.is_finite() { v } else { 0.0 } }
 
 /// What the shaders are told beside the picture itself.
 struct View {
@@ -1814,7 +1840,7 @@ struct View {
     listed: bool = false
 }
 /// Who sees it: the camera, one side of the mirror in the room, or the camera as a polished floor mirrors it, in a picture of this size.
-enum Eye { Camera, Side(Look), Floor(u32, u32) }
+enum Eye { Camera, Side(Look), Floor(u32, u32), View(Look, u32, u32) }
 /// Somebody who looks: from where, seen from the eye, and as wide and high as he sees one metre ahead.
 @derive(Copy)
 struct Look { at: kit.Vec3, ahead: kit.Vec3, up: kit.Vec3, right: kit.Vec3, wide: f32, high: f32, reach: f32 }
@@ -1872,7 +1898,7 @@ priv fn closes_of(p: kit.Picture, lamps: [f32], aims: [Beam], more: [f32], cubes
     out
 }
 priv fn cube_at(cubes: [f32], which: f32) -> kit.Vec3 { let i = which.to_u64() * 4 ; kit.vec3(cubes[i], cubes[i + 1], cubes[i + 2]) }
-priv fn told(closes: [Close]) -> Vec<f32> {
+fn told(closes: [Close]) -> Vec<f32> {
     let out: Vec<f32> = []
     for k in closes { for f in [k.look.ahead.x, k.look.ahead.y, k.look.ahead.z, k.cube, k.look.right.x, k.look.right.y, k.look.right.z, k.look.wide] { out.push(f) } }
     while out.len() < MOST_CLOSES * 8 { for f in [0.0f32, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0] { out.push(f) } }
@@ -1918,7 +1944,7 @@ priv fn sun_told(look: Option<Look>, layer: u32) -> [f32; 12] {
     [l.at.x, l.at.y, l.at.z, (layer + 1).to_f32(), l.ahead.x, l.ahead.y, l.ahead.z, l.wide, l.right.x, l.right.y, l.right.z, SUN_LARGE]
 }
 /// `layer`: where the first one's picture lies.
-priv fn shades_told(shades: [Thrown], layer: u32) -> Vec<f32> {
+fn shades_told(shades: [Thrown], layer: u32) -> Vec<f32> {
     let out: Vec<f32> = []
     for s in shades { let l = s.look ; for f in [l.at.x, l.at.y, l.at.z, s.deep, l.ahead.x, l.ahead.y, l.ahead.z, s.flame, l.right.x, l.right.y, l.right.z, l.wide, s.near, s.spares, (layer + (out.len() / 16).to_u32()).to_f32(), 0.0] { out.push(f) } }
     while out.len() < MOST_SHADES * 16 { out.push(0.0) }
@@ -2098,7 +2124,7 @@ priv fn marked(h: u64, floats: [f32]) -> u64 { let out = h ; for v in floats { o
 @derive(Copy)
 /// `coated`: one of them at least has a clear layer; `owned`: a surface of the game's own.
 /// `set`: its pictures, from its model or the game's own surface picture. `frosted`: frost.
-priv struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32, hidden: u32, coated: bool, owned: bool, frosted: bool, set: Option<u64> }
+struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32, hidden: u32, coated: bool, owned: bool, frosted: bool, set: Option<u64>, screen: bool = false }
 /// The first so many of a shape, but only those that somebody sees. With their pictures if `surface`.
 priv fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], look: Look, surface: bool) {
     if p.patches[d.mesh.to_u64()].len() > 1 { p.draw_patches(d, count, balls, look, surface) ; return }
@@ -2223,7 +2249,7 @@ priv fn Painter.thin_draws(mut p: Painter, pipeline: u32, draws: [Draw], balls: 
     for d in draws { if p.thin[d.mesh.to_u64()] { p.draw_seen(d, d.count, balls, eye, surface) } }
 }
 /// One step over a whole picture with one of the indoor shaders.
-priv fn Painter.layer(mut p: Painter, n: u32, to: u32, groups: [u32], clear: Option<[f32; 4]>) {
+fn Painter.layer(mut p: Painter, n: u32, to: u32, groups: [u32], clear: Option<[f32; 4]>) {
     p.out.pass(if n >= SETTLE && n <= PRINT { 3 } else { 2 }, [render.ColorTarget { texture: to, clear }], .None)
     p.out.use_pipeline(MORE + 100 + n)
     for i in 0..groups.len() { p.out.use_group(i.to_u32(), groups[i]) }
@@ -2286,7 +2312,7 @@ priv fn put_skin(mut b: std.bytes.Bytes, s: kit.Skin, heights: [f32]) {
     } }
 }
 /// Numbers for the card. False: one of them is none, and nothing was written.
-priv fn put(mut b: std.bytes.Bytes, floats: [f32]) -> bool {
+fn put(mut b: std.bytes.Bytes, floats: [f32]) -> bool {
     for v in floats { if !v.is_finite() { return false } }
     for v in floats { b.push_u32_le(v.to_bits()) }
     true
@@ -2315,7 +2341,7 @@ fn reach(p: kit.Picture) -> f32 { reach_of(p, []) }
 fn reach_of(p: kit.Picture, more: [(kit.Vec3, f32)]) -> f32 {
     let far: Vec<f32> = []
     for t in p.things {
-        if !t.casts || t.unseen { continue }
+        if !t.casts || t.unseen || t.only == .Views { continue }
         let way = t.at.minus(p.camera.at)
         let d = way.length()
         // what is in the picture, and not the big ground under everything
@@ -2351,12 +2377,13 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
     let c = p.camera
     let (detail, glows, aspect) = (e.detail, v.glows, v.aspect)
     let side: Option<Look> = if who is .Side(l) { .Some(l) } else { .None }
-    let (wide, high) = if who is .Floor(w, h) { (w.to_f32(), h.to_f32()) } else { (v.wide, v.high) }
+    let small: Option<Look> = if who is .View(l, _, _) { .Some(l) } else { .None }
+    let (wide, high) = if who is .Floor(w, h) { (w.to_f32(), h.to_f32()) } else if who is .View(_, w, h) { (w.to_f32(), h.to_f32()) } else { (v.wide, v.high) }
     // what follows would hide some of these
     if !(p.vivid.is_finite() && p.mist.is_finite() && p.mist_level.is_finite() && p.mist_high.is_finite()) { return false }
     if !(p.touch.is_finite() && c.at.is_finite() && c.lens.is_finite() && p.sun.is_finite() && p.haze.is_finite() && p.bloom.is_finite() && p.stars.is_finite() && p.time.is_finite()) { return false }
     let edge = (c.lens * 0.5).tan()
-    let (r, u, ahead) = (c.right().times(edge * aspect), c.up.times(edge), c.ahead)
+    let (r, u, ahead) = if small is .Some(l) { (l.right.times(l.wide), l.up.times(l.high), l.ahead) } else { (c.right().times(edge * aspect), c.up.times(edge), c.ahead) }
     let (sun, tint, sky, horizon, nebula) = (p.sun.unit_or(kit.UP), p.sun_color.light(), p.sky.light(), p.horizon.light(), p.nebula_color.light())
     let stars = p.stars.clamp(0.0, 1.0)
     let sea = p.sea ?? kit.Sea {}
@@ -2368,7 +2395,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
     let glow = 0.30 * p.bloom.clamp(0.0, 4.0) / glows.to_f32().max(1.0)
     let steady = c.matrix(aspect)
     // each picture is shifted by another part of a pixel
-    let (sx, sy) = if side.is_some() { (0.0f32, 0.0f32) } else { ((halton(v.number % 16 + 1, 2) - 0.5) * 2.0 / v.wide, (halton(v.number % 16 + 1, 3) - 0.5) * 2.0 / v.high) }
+    let (sx, sy) = if side.is_some() || small.is_some() { (0.0f32, 0.0f32) } else { ((halton(v.number % 16 + 1, 2) - 0.5) * 2.0 / v.wide, (halton(v.number % 16 + 1, 3) - 0.5) * 2.0 / v.high) }
     let shaken = steady
     for i in 0..4u64 {
         shaken[i * 4] += sx * steady[i * 4 + 3]
@@ -2376,6 +2403,13 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
     }
     let (eye, mirror) = if side is .Some(s) { (s.at, 1.0f32) } else { (kit.Vec3 {}, 0.0f32) }
     if side is .Some(s) { shaken = s.matrix(0.02) }
+    // a second camera: as a side of the mirror it has no picture before and no walls' light of its own
+    if small is .Some(l) {
+        shaken = Look { right: l.right.times(1.0 / l.wide), up: l.up.times(1.0 / l.high), ..l }.matrix(c.near)
+        steady = shaken
+        eye = l.at
+        mirror = 1.0
+    }
     // how high the polished floor lies above the eye, how much it mirrors, and whether that is being drawn (1) or there to be read (2)
     let (level, much, floor) = if v.floor is .Some(f) { (f.level - c.at.y, f.much, if who is .Camera { 2.0f32 } else if who is .Floor(_, _) { 1.0f32 } else { 0.0f32 }) } else { (0.0f32, 0.0f32, 0.0f32) }
     let wet = if who is .Camera && v.floor is .Some(f) { f.wet } else { 0.0 }
@@ -2474,7 +2508,7 @@ fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut 
 fn lights_in(p: kit.Picture, shines: [Vec<Shine>], more: [Light]) -> Vec<Light> {
     let all: Vec<Light> = []
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, flame: l.flame.clamp(0.0, 1.0), casts: if l.casts { if l.clear > CUBE_NEAR { l.clear.min((l.reach * 0.5).max(CUBE_NEAR)) } else { CUBE_NEAR } } else { 0.0 }, beam: beam_of(l) }) } }
-    for t in p.things { if !t.unseen { glowing(t, shines, mut all) } }
+    for t in p.things { if !t.unseen && t.only != .Views { glowing(t, shines, mut all) } }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, flame: l.flame, casts: l.casts }) }
     all
 }
@@ -2532,7 +2566,7 @@ priv fn glowing(t: kit.Thing, shines: [Vec<Shine>], mut all: Vec<Light>) {
     shine(t.at, t.color.light().times(t.glow * area * 0.5), t.size.length() * 0.3, mut all)
 }
 /// One light, unless it is too weak to be seen. It reaches as far as it adds a tenth of white.
-priv fn shine(at: kit.Vec3, light: kit.Vec3, size: f32, mut all: Vec<Light>) {
+fn shine(at: kit.Vec3, light: kit.Vec3, size: f32, mut all: Vec<Light>) {
     let strong = light.x.max(light.y).max(light.z)
     if !(strong > 0.02 && strong.is_finite() && size.is_finite() && at.is_finite()) { return }
     // brighter than this is only a larger number, and too large for the card

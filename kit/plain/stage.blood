@@ -18,6 +18,7 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     painter.own_surface(G.surface())
     painter.covers(G.about().coverings())
     painter.many = G.about().lights_all()
+    painter.asks_views(G.about().small_pictures())
     painter.prepare(G.meshes(l))
     let about = G.about()
     let cast: Vec<Cast> = []

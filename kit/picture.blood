@@ -120,6 +120,28 @@ pub struct Thing {
     pub sways: f32 = 0.0
     /// For a model with a skeleton: the first of its joints in `Picture.bones`, one for each joint of its skin. None: as it was made.
     pub bones: Option<u32> = .None
+    /// It shows one of the small pictures of `About.views`, this one, as light of its own: a monitor, a window on another room. It lies on the places in
+    /// its pictures (UVs); a box without them shows it on its front (+z), a plane or a flat shape on its top, or on +z where it stands upright. `color` tints
+    /// it and `glow` above 0 makes it brighter. Make the glass a thing of its own: all of a model shows it. Not on glass or hair-thin ribbons, and in a mirror it is dark.
+    pub screen: Option<u32> = .None
+    /// `.Main`: only the main picture has it, `.Views`: only the small ones, such as what is seen on a monitor alone. The lamps' and the sun's shadow pictures
+    /// are the main picture's: so what is `.Views` throws no shadow and gives no light, and the shadow of what is `.Main` still falls in a view.
+    pub only: Only = Only.Everywhere
+}
+
+/// Where a `Thing` is seen.
+@derive(Copy, Eq, Show)
+pub enum Only { Everywhere, Main, Views }
+
+/// A second camera for one of the small pictures of `About.views`: see `Picture.look_through`.
+@derive(Copy, Eq, Show)
+pub struct Through {
+    pub view: u32
+    pub camera: Camera
+    /// A small light at the lens that shines where it looks: 0 none, 1 lights some 4 m of a dark room. It throws no shadows.
+    pub lamp: f32 = 0.0
+    /// As a camera sees in the dark: grey, with the dark lifted.
+    pub night: bool = false
 }
 
 /// A coloured light that reaches so many metres. With a `flame` it throws shadows: that is how large the flame is, metres. The
@@ -403,7 +425,16 @@ pub struct Picture {
     pub least: f32 = 0.4
     /// Another moment or place: nothing of the picture before is kept.
     pub cut: u32 = 0
+    /// The small picture that is drawn anew with this one: `look_through`.
+    pub through: Option<Through> = .None
 }
+
+/// Draws small picture number `view` anew from this camera, with this picture. The others keep what was last drawn in them, black at first. One in a
+/// picture: a second call takes the place of the first. Take turns for several (`view: g.steps % 6`), or draw only the one that is looked at. It shows the
+/// same world as the picture, more simply: as on the low level, without bloom, mirrors, polish, haze, air, signs, the sea, frost or screens.
+/// Smoke keeps the main camera's order, so a camera that looks the other way may show far puffs over near ones.
+/// With a lamp at the lens or as at night, say all of it: `p.through = .Some(kit.Through { view: 0, camera, lamp: 1.0, night: true })`.
+pub fn Picture.look_through(mut p: Picture, view: u32, camera: Camera) { p.through = .Some(Through { view, camera }) }
 
 pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], borne: [], lamps: [], sprites: [], words: Words.new(), shades: [], bones: [] } }
 /// The sixteen that count most for what the camera sees are used, twelve on the medium level and four on low.
