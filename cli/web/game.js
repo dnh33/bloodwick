@@ -282,7 +282,7 @@ export class Game {
     return { ...own, ...Object.fromEntries(Object.entries(this.begun).map(([k, n]) => [`sound.${k}`, n])) };
   }
   problem() { return this.i.text('orc_problem', this.h); }
-  /** What the last picture says of itself, for the tools: { lights: { all, used, room, casting, cast } }, or nothing. */
+  /** What the last picture says of itself, for the tools: { lights: { all, used, room, casting, cast, and reach in newer games } }, or nothing. */
   drawn() {
     if (!this.i.has('orc_drawn')) return {};
     const text = this.i.text('orc_drawn', this.h), form = 'It is JSON, and `lights` holds the whole numbers all, used, room, casting and cast: see cli/CONTRACT.md.';

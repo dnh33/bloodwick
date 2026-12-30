@@ -97,7 +97,7 @@ pub struct Covering {
     pub grain: bool = false
 }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv coverings: Vec<Covering>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv values: Vec<Value>, priv pages: Vec<str> }
+pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv coverings: Vec<Covering>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv values: Vec<Value>, priv pages: Vec<str>, priv every: bool = false }
 /// A value that a page may set. `words` are those of a choice.
 priv struct Value { name: str, takes: Takes, first: f32, words: Vec<str> }
 
@@ -124,6 +124,10 @@ pub fn About.add_models(move a: About, files: [str]) -> About {
 ///     .covering(kit.Covering { color: "oak.jpg", relief: "oak_relief.jpg", surface: "oak_surface.jpg", metres: 1.2, grain: true })
 pub fn About.covering(move a: About, c: Covering) -> About { a.coverings.push(c.clone()) ; a }
 pub fn About.coverings(a: About) -> Vec<Covering> { a.coverings.clone() }
+/// Every lamp, flame and glowing thing lights what is near it, 256 of them on high and medium and 96 on low, not only the four to sixteen that count most
+/// for the camera. For a restaurant, a church full of candles, a street at night. `p.every_lamp = false` leaves it out of a picture.
+pub fn About.every_lamp(move a: About) -> About { a.every = true ; a }
+pub fn About.lights_all(a: About) -> bool { a.every }
 pub fn About.models(a: About) -> Vec<str> { a.models.clone() }
 /// A sound of the game's own, made from one of the kit's: `.sound("gate", kit.Tone { like: .Pass, pitch: 1.2 })`. The first is
 /// `.Own(0)`. Its name is for plays and tools: small letters, digits, _ and -, beginning with a letter.

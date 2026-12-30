@@ -1,0 +1,179 @@
+/// Every lamp of a picture, for a game whose `about` says `.every_lamp()`. The painter's own places hold those that count most, with their shadows. All
+/// others go into a list: the space that lamps reach is cut into pieces, and each piece names the lamps that reach it. So a point pays for the lamps
+/// near it and not for all, and none comes or goes when the camera turns, for many.wgsl lights by the same sums as thing.wgsl does for the others.
+namespace plain
+
+/// A shader that works out the light of lamps, now with those in the list as well. The loop is the same one, so it grows by a few calls and many.wgsl.
+fn with_many(wgsl: str) -> str {
+    let rest = "    let one = lamp_rest(i, own_lamps, name);\n"
+    // a sign looks at the cone before it reads the light, so it reads the rest there
+    let turned = "    let along = dot(n, way) / max(far, 0.001);\n"
+    let sign = wgsl.contains(turned)
+    let text = wgsl.replace("  for (var i = 0u; i < u32(frame.nebula.w); i++) {\n    let lamp = frame.lamps[i * 2u];\n",
+        "  let own_lamps = u32(frame.nebula.w);\n  let others = listed_here(place);\n  for (var i = 0u; i < own_lamps + others.y; i++) {\n    let name = lamp_named(i, own_lamps, others.x);\n    let lamp = lamp_place(i, own_lamps, name);\n")
+        .replace(turned, "    if (left <= 0.0) { continue; }\n$rest$turned")
+        .replace("    let light = frame.lamps[i * 2u + 1u];\n    let more = frame.lamp_more[i];\n", if sign { "    let light = one.light;\n    let more = one.more;\n" } else { "$rest    let light = one.light;\n    let more = one.more;\n" })
+        .replace("in_cone(i, ", "in_cone_of(one.aim, one.more.w, ")
+    "$text\n$MANY_WGSL"
+}
+/// The text for this game.
+fn Painter.lamps_in(p: Painter, move wgsl: str) -> str { if p.many { with_many(wgsl) } else { wgsl } }
+
+/// As many lamps as a picture may have on each level, those in the painter's own places among them, and as many as may reach one piece.
+const MOST_EVERY: [u64; 3] = [96, 256, 256]
+const MOST_HERE: [u64; 3] = [12, 32, 56]
+priv const MOST_PIECES: f32 = 4096.0
+/// Numbers before the lamps, and for each: as many.wgsl says.
+const LISTED_AT: u64 = 8
+const LISTED_LONG: u64 = 16
+/// Bytes of the list at its largest.
+fn listed_bytes(level: u32) -> u64 {
+    let l = level.to_u64()
+    (LISTED_AT + LISTED_LONG * MOST_EVERY[l] + 4096 + 1024 * MOST_HERE[l]) * 4
+}
+/// `head` is where the lamps are and how they shine, for the card in every picture. `names`: which of them each piece has. That is most of the work and
+/// of the bytes, so it stays as long as the same lamps are in it and none has moved more than `LOOSE`; `fresh` says that it is new.
+/// `kept`: the share of its reach that each light keeps, 1 unless too many stand in one place. `used`: lamps in the list.
+struct Listed {
+    head: Vec<u32> = [], names: Vec<u32> = [], kept: Vec<f32> = [], used: u64 = 0, fresh: bool = false
+    /// Which lights those are, and how they stood when the names were written.
+    priv some: Vec<u64> = [], priv stood: Vec<Light> = [], priv weighed: Vec<u64> = []
+    priv low: kit.Vec3 = kit.vec3(0.0, 0.0, 0.0), priv size: f32 = 1.0, priv wide: [u64; 3] = [1, 1, 1]
+}
+fn Listed.least(l: Listed) -> f32 { let out: f32 = 1.0 ; for k in l.kept { out = out.min(k) } ; out }
+/// No lamp ends earlier than at this share. If there are too many even so, a piece names those that count most.
+const LEAST_KEPT: f32 = 0.3
+/// Metres that a lamp may move, or reach further, before the names are written again. They are written for that much more.
+const LOOSE: f32 = 0.05
+
+/// Which pieces along one axis a lamp reaches.
+priv fn from_to(at: f32, reach: f32, size: f32, many: u64) -> (u64, u64) {
+    let a = ((at - reach) / size).floor().clamp(0.0, (many - 1).to_f32())
+    let b = ((at + reach) / size).floor().clamp(0.0, (many - 1).to_f32())
+    (a.to_u64(), b.to_u64())
+}
+/// Calls out every piece that a lamp reaches: the ball around it, and of that only what its cone may touch.
+priv fn pieces_of(at: kit.Vec3, reach: f32, beam: Beam, size: f32, wide: [u64; 3], mut out: Vec<u64>) {
+    out.clear()
+    let coned = beam.quick > 0.0 && beam.edge > 0.0
+    let (side, round) = ((1.0 - beam.edge * beam.edge).max(0.0).sqrt(), size * 0.8661 + LOOSE)
+    let ((x0, x1), (y0, y1), (z0, z1)) = (from_to(at.x, reach, size, wide[0]), from_to(at.y, reach, size, wide[1]), from_to(at.z, reach, size, wide[2]))
+    for z in z0..z1 + 1 {
+        let dz = at.z - at.z.clamp(z.to_f32() * size, (z + 1).to_f32() * size)
+        for y in y0..y1 + 1 {
+            let dy = at.y - at.y.clamp(y.to_f32() * size, (y + 1).to_f32() * size)
+            for x in x0..x1 + 1 {
+                let dx = at.x - at.x.clamp(x.to_f32() * size, (x + 1).to_f32() * size)
+                if dx * dx + dy * dy + dz * dz > reach * reach { continue }
+                if coned {
+                    let to = kit.vec3((x.to_f32() + 0.5) * size, (y.to_f32() + 0.5) * size, (z.to_f32() + 0.5) * size).minus(at)
+                    let along = to.dot(beam.aim)
+                    if beam.edge * (to.dot(to) - along * along).max(0.0).sqrt() - side * along > round { continue }
+                }
+                out.push(x + wide[0] * (y + wide[1] * z))
+            }
+        }
+    }
+}
+/// Whether the names still hold for these lights.
+priv fn Listed.holds(l: Listed, all: [Light], some: [u64], weighed: [u64]) -> bool {
+    if l.some.is_empty() || l.stood.len() != all.len() || l.some.view_of() != some || l.weighed.view_of() != weighed { return false }
+    for k in weighed {
+        let (a, b) = (all[k].clone(), l.stood[k].clone())
+        if a.at.minus(b.at).length() + (a.reach - b.reach).max(0.0) > LOOSE || a.beam.quick != b.beam.quick || a.beam.edge != b.beam.edge || a.beam.aim != b.beam.aim { return false }
+        // one that has become much shorter would keep places that others need
+        if a.reach < b.reach * 0.8 { return false }
+    }
+    true
+}
+/// The list of these lights, from the one of the picture before. `own`: those that have a place of the painter's already. They count for how many stand
+/// together, so that nothing changes when the camera turns and others get those places.
+fn Listed.now(mut l: Listed, all: [Light], own: [u64], c: kit.Camera, level: u32) {
+    let (most, here) = (MOST_EVERY[level.to_u64()], MOST_HERE[level.to_u64()])
+    let has: Vec<bool> = Vec.filled(all.len(), false)
+    for i in own { has[i] = true }
+    let by: Vec<(f32, u64)> = []
+    // what is further away than anybody sees would only stretch the pieces
+    for i in 0..all.len() { if all[i].at.minus(c.at).length() < 10000.0 { by.push((weight_of(all[i].at.minus(c.at), all[i].light, all[i].reach, c.ahead), i)) } }
+    by.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => by_weight(a, b) }
+    if by.len() > most { by.truncate(most) }
+    // in the order in which the game names them, or each turn of the camera would make another list
+    let weighed = [k for (_, k) in by]
+    weighed.sort()
+    let some = [k for k in weighed if !has[k]]
+    l.used = some.len()
+    l.fresh = false
+    if some.is_empty() { l.some = [] ; l.kept = Vec.filled(all.len(), 1.0f32) ; return }
+    if !l.holds(all, some, weighed) { l.write(all, [k for (_, k) in by], has, here) ; l.fresh = true ; l.some = some.clone() ; l.weighed = weighed }
+    l.head.clear()
+    let from = l.low.minus(c.at)
+    for f in [from.x, from.y, from.z, 1.0 / l.size] { l.head.push(f.to_bits()) }
+    for n in l.wide { l.head.push(n.to_u32()) }
+    l.head.push((LISTED_AT + LISTED_LONG * some.len() + l.wide[0] * l.wide[1] * l.wide[2]).to_u32())
+    for k in some {
+        let a = all[k]
+        let at = a.at.minus(c.at)
+        for f in [at.x, at.y, at.z, a.reach * l.kept[k], a.light.x, a.light.y, a.light.z, a.size, a.beam.aim.x, a.beam.aim.y, a.beam.aim.z, a.beam.edge, -1.0, a.flame, 0.0, a.beam.quick] { l.head.push(f.to_bits()) }
+    }
+}
+/// Cuts the space of these lights into pieces and writes which of them each piece has. The strongest come first.
+priv fn Listed.write(mut l: Listed, all: [Light], weighed: [u64], has: [bool], here: u64) {
+    let kept: Vec<f32> = Vec.filled(all.len(), 1.0f32)
+    let (low, high) = (all[weighed[0]].at, all[weighed[0]].at)
+    for k in weighed {
+        let (at, r) = (all[k].at, all[k].reach.min(1000.0) + LOOSE)
+        low = kit.vec3(low.x.min(at.x - r), low.y.min(at.y - r), low.z.min(at.z - r))
+        high = kit.vec3(high.x.max(at.x + r), high.y.max(at.y + r), high.z.max(at.z + r))
+    }
+    let (long, size) = (high.minus(low), 0.7f32)
+    while (long.x / size).ceil().max(1.0) * (long.y / size).ceil().max(1.0) * (long.z / size).ceil().max(1.0) > MOST_PIECES { size = size * 1.1 }
+    let wide = [(long.x / size).ceil().max(1.0).to_u64(), (long.y / size).ceil().max(1.0).to_u64(), (long.z / size).ceil().max(1.0).to_u64()]
+    let pieces = wide[0] * wide[1] * wide[2]
+    // where too many reach one piece, those that do end a little earlier: evenly, so that no edge shows, and no others
+    let touched: Vec<u64> = []
+    for _ in 0..12 {
+        let count: Vec<u32> = Vec.filled(pieces, 0u32)
+        for k in weighed {
+            pieces_of(all[k].at.minus(low), all[k].reach.min(1000.0) * kept[k] + LOOSE, all[k].beam, size, wide, mut touched)
+            for i in touched { count[i] += 1 }
+        }
+        let crowded = false
+        for n in count { if n.to_u64() > here { crowded = true } }
+        if !crowded { break }
+        for k in weighed {
+            pieces_of(all[k].at.minus(low), all[k].reach.min(1000.0) * kept[k] + LOOSE, all[k].beam, size, wide, mut touched)
+            let top: u32 = 0
+            for i in touched { top = std.num.max(top, count[i]) }
+            if top.to_u64() > here && kept[k] > LEAST_KEPT { kept[k] = (kept[k] * (here.to_f32() / top.to_f32()).sqrt().clamp(0.7, 0.96)).max(LEAST_KEPT) }
+        }
+    }
+    // which number each has among those of the list
+    let number: Vec<u32> = Vec.filled(all.len(), 0u32)
+    let n: u32 = 0
+    let there = weighed.to_vec()
+    there.sort()
+    for k in there { if !has[k] { number[k] = n ; n += 1 } }
+    let names: Vec<Vec<u32>> = []
+    for _ in 0..pieces { names.push([]) }
+    for k in weighed {
+        if has[k] { continue }
+        pieces_of(all[k].at.minus(low), all[k].reach.min(1000.0) * kept[k] + LOOSE, all[k].beam, size, wide, mut touched)
+        for i in touched { if names[i].len() < here { names[i].push(number[k]) } }
+    }
+    let words: Vec<u32> = []
+    let first: u32 = 0
+    for n in names { words.push(first * 256 + n.len().to_u32()) ; first += n.len().to_u32() }
+    let (word, k) = (0u32, 0u32)
+    for n in names { for i in n {
+        word = word + (i << (8 * k))
+        k += 1
+        if k == 4 { words.push(word) ; word = 0 ; k = 0 }
+    } }
+    if k > 0 { words.push(word) }
+    l.names = words
+    l.kept = kept
+    l.stood = all.to_vec()
+    l.low = low
+    l.size = size
+    l.wide = wide
+}

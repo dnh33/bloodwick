@@ -381,6 +381,8 @@ pub struct Picture {
     pub touch: f32 = 0.0
     /// Fine relief doesn't sparkle while one moves, and rough metal gives back all the light that it should. false: as it was.
     pub true_shine: bool = false
+    /// Only for a game whose `about` says `.every_lamp()`: whether every lamp of this picture lights, or only those that count most.
+    pub every_lamp: bool = true
     /// Eight numbers for the game's own surfaces, such as how hard the wind blows: `tells[0].x` to `tells[1].w` there.
     pub tells: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     /// Shadows of what is `unseen`. The first two count.
