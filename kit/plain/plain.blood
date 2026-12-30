@@ -476,7 +476,8 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
 }
 fn thing_text() -> str { "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL" }
 /// A shader for things with all that this game brings of its own.
-fn Painter.own_text(p: Painter, wgsl: str) -> str { with_own(if p.coverings.is_empty() { wgsl.clone() } else { with_coverings(wgsl) }, p.skin, p.level) }
+fn Painter.own_text(p: Painter, wgsl: str) -> str { p.told_screens(with_own(if p.coverings.is_empty() { wgsl.clone() } else { with_coverings(wgsl) }, p.skin, p.level)) }
+fn Painter.told_screens(p: Painter, move wgsl: str) -> str { if p.views.many > 0 && !p.skin.is_empty() { with_screen_told(wgsl) } else { wgsl } }
 /// The same shader with a surface of the game's own. All others run through it as they are, but a card is quicker with a shader that hasn't got it:
 /// so what is seen directly has one for each, and only mirrors, glass and the clear layer take this one for all.
 fn with_own(wgsl: str, skin: str, level: u32) -> str {
@@ -738,7 +739,7 @@ priv fn Painter.prepare_frost(mut p: Painter) {
     if p.frost_ready { return }
     p.frost_ready = true
     p.out.shader(FROST_LIGHT + FROST_SHADERS, p.lamps_in(for_level(p.own_text(with_frost(if p.level > 0 { coated_text() } else { thing_text() })), p.level)))
-    p.out.shader(FROST_GLASS + FROST_SHADERS, p.lamps_in(for_level(with_own(with_frost(thing_text()), p.skin, p.level), p.level)))
+    p.out.shader(FROST_GLASS + FROST_SHADERS, p.lamps_in(for_level(p.told_screens(with_own(with_frost(thing_text()), p.skin, p.level)), p.level)))
     let before = p.seen.is_some()
     let layouts: Vec<u32> = [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT]
     p.out.pipeline(FROST_LIGHT, render.Pipeline { shader: FROST_LIGHT + FROST_SHADERS, layouts: layouts.clone(), slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
@@ -1369,6 +1370,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let sorted: Vec<Vec<u64>> = []
     for _ in p.counts { sorted.push([]) }
     for i in 0..picture.things.len() {
+        if picture.things[i].only == .Views { continue }
         for m in p.meshes_of(picture.things[i].shape) { if p.counts[m.to_u64()] > 0 { sorted[m.to_u64()].push(i) } }
     }
     let bytes = std.bytes.Bytes.with_capacity(picture.things.len() * THING_BYTES.to_u64())
@@ -2338,7 +2340,7 @@ fn reach(p: kit.Picture) -> f32 { reach_of(p, []) }
 fn reach_of(p: kit.Picture, more: [(kit.Vec3, f32)]) -> f32 {
     let far: Vec<f32> = []
     for t in p.things {
-        if !t.casts || t.unseen { continue }
+        if !t.casts || t.unseen || t.only == .Views { continue }
         let way = t.at.minus(p.camera.at)
         let d = way.length()
         // what is in the picture, and not the big ground under everything
@@ -2505,7 +2507,7 @@ fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, mut 
 fn lights_in(p: kit.Picture, shines: [Vec<Shine>], more: [Light]) -> Vec<Light> {
     let all: Vec<Light> = []
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, flame: l.flame.clamp(0.0, 1.0), casts: if l.casts { if l.clear > CUBE_NEAR { l.clear.min((l.reach * 0.5).max(CUBE_NEAR)) } else { CUBE_NEAR } } else { 0.0 }, beam: beam_of(l) }) } }
-    for t in p.things { if !t.unseen { glowing(t, shines, mut all) } }
+    for t in p.things { if !t.unseen && t.only != .Views { glowing(t, shines, mut all) } }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, flame: l.flame, casts: l.casts }) }
     all
 }
