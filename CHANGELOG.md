@@ -119,6 +119,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- In a game that looks with the mouse, the view could suddenly jump round while one walked and turned, in Chrome and Edge on Windows: the browser sometimes tells of a large movement that nobody made. Now the page asks for the mouse's raw movement, which has none of that, and takes the plain one where a browser has no raw. The system's own pointer speed and acceleration no longer count in it, so the view may turn a little faster or slower than before for the same hand. Nothing to change in `game/`; a page of the game's own that calls `requestPointerLock` itself should use `resume()` or ask with `{ unadjustedMovement: true }`, too.
 - A page of the game's own can show an `.svg` picture and import an `.mjs` script in `orc play` and `orc see`: orc now names their kinds.
 - `orc see --no-words` left standing what a page of the game's own shows over the picture. Now it is the game alone.
 - `Snow` had a soft blue edge to its shade in the shaders, but nothing ever switched it on, so it was lit like chalk. Now light wanders a few centimetres in it, in the sun and, with a film, near lamps. Nothing to change in `game/`; look at a picture of a game that has snow.

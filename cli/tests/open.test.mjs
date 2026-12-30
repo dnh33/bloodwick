@@ -754,3 +754,49 @@ pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, std.bytes.of_s
     assert.equal(await page.locator('#stopped').isVisible(), false);
   } finally { await browser.close(); await o.end(); g.end(); }
 });
+
+test('the view turns as far as the mouse moved: the page asks for its raw movement, which has no false jumps, and takes the plain one where there is no raw', async () => {
+  const g = game(({ swap }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "look"');
+    swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub turned: f32 = 0.0\n');
+    swap('game/web.blood', '_look_x: f32, _look_y', 'look_x: f32, _look_y'); swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    g.turned += look_x'); swap('game/web.blood', 'place ${g.x}', 'turned ${(g.turned * 1000.0).round().to_i32()}.');
+  }), browser = await launch(), o = await start(g);
+  /** A browser as Chrome is on Windows: under a plain lock it sets the hidden pointer back to the middle now and then, and tells of
+   *  that as if the hand had done it (Chromium's issue 40547981). With raw movement it doesn't. `raw`: whether it knows how. */
+  const windows = (raw) => {
+    const at = window.mouse = { asked: [], held: null, plain: false, move(x) { dispatchEvent(new MouseEvent('mousemove', { movementX: x, movementY: 0 })); }, jumps() { if (at.plain) at.move(-1400); } };
+    Object.defineProperty(document, 'pointerLockElement', { get: () => at.held });
+    document.exitPointerLock = () => { at.held = null; document.dispatchEvent(new Event('pointerlockchange')); };
+    Element.prototype.requestPointerLock = async function lock(how) {
+      at.asked.push(how?.unadjustedMovement === true ? 'raw' : 'plain');
+      await null;
+      if (how?.unadjustedMovement && raw !== true) { document.dispatchEvent(new Event('pointerlockerror')); throw new DOMException('no', raw); }
+      at.plain = !how?.unadjustedMovement; at.held = this;
+      document.dispatchEvent(new Event('pointerlockchange'));
+    };
+  };
+  try {
+    for (const [raw, asked, has] of [[true, ['raw'], true], ['NotSupportedError', ['raw', 'plain'], true], ['SecurityError', ['raw'], false]]) {
+      const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), told = async () => Number(/turned (-?\d+)\./.exec(await wordsOf(page))?.[1] ?? NaN);
+      const turns = async (want, what) => assert.ok(await until(async () => await told() === want, 5000), `${raw}, ${what}: ${want} thousandths, and it is ${await told()}`);
+      await page.addInitScript(windows, raw);
+      await page.goto(o.url);
+      await turns(0, 'at the beginning');
+      await page.mouse.click(300, 200);
+      assert.ok(await until(() => page.evaluate((n) => window.mouse.asked.length >= n, asked.length), 5000));
+      await new Promise((done) => { setTimeout(done, 200); });
+      assert.deepEqual(await page.evaluate(() => window.mouse.asked), asked);
+      assert.equal(await page.evaluate(() => window.mouse.held !== null), has);
+      if (raw === true) {
+        await page.evaluate(() => { for (let i = 0; i < 20; i++) { window.mouse.move(5); if (i === 10) window.mouse.jumps(); } });
+        await turns(220, 'a slow turn to the right, in which a plain lock jumps back');
+      }
+      if (has) {
+        const was = await told();
+        await page.evaluate(() => { for (const x of [40, 600, 1200, 90]) window.mouse.move(x); });
+        await turns(was + 4246, 'a fast real turn arrives whole');
+      }
+      await page.close();
+    }
+  } finally { await browser.close(); await o.end(); g.end(); }
+});

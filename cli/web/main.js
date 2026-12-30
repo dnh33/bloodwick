@@ -319,6 +319,13 @@ function live({ game, host, module, build, letters, words }, cover) {
   const refused = () => { loose = !had; }, begins = (button) => actions.some((a) => a.name === 'begin' && a.keys.includes(`Mouse${button}`));
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } else for (const b of clicked) up(`Mouse${b}`); });
   document.addEventListener('pointerlockerror', refused);
+  /** Takes the mouse, as it moves by itself, without what the system makes of that. Otherwise Chrome on Windows reads a hidden
+   *  pointer that it sets back to the middle now and then, and sometimes tells of that as movement: the view jumps round in one
+   *  step (Chromium's issue 40547981). No limit could tell such a jump from a fast real turn. Where there is no raw movement, the
+   *  plain one has to do. */
+  const take = async () => {
+    try { await canvas.requestPointerLock({ unadjustedMovement: true }); } catch (e) { if (e.name !== 'NotSupportedError') throw e; await canvas.requestPointerLock(); }
+  };
   document.documentElement.addEventListener('mouseleave', () => { near = false; });      // the way outside is no turn
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
@@ -326,7 +333,7 @@ function live({ game, host, module, build, letters, words }, cover) {
     released(e);
     // A click that takes the mouse is no more than that. Only the very first one also begins a game that has this button on `begin`:
     // its title says so. Whoever comes back after Escape is in the middle of it, and there it would be a shot.
-    if (mouse === 'look' && document.pointerLockElement !== canvas) { (async () => canvas.requestPointerLock())().catch(refused); if (!loose && (had || !begins(e.button))) return; }
+    if (mouse === 'look' && document.pointerLockElement !== canvas) { take().catch(refused); if (!loose && (had || !begins(e.button))) return; }
     press(e);
   });
   addEventListener('mousemove', (e) => {
@@ -475,7 +482,7 @@ function live({ game, host, module, build, letters, words }, cover) {
     /** Back to a game for one, from its beginning. */
     end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); values.again(); },
   };
-  own?.live({ sound: sound ?? { loud() {} }, two, values, resume: () => canvas.requestPointerLock(), locked: () => document.pointerLockElement === canvas });
+  own?.live({ sound: sound ?? { loud() {} }, two, values, resume: take, locked: () => document.pointerLockElement === canvas });
   listen(values, game.pages, { told: (text) => console.warn(text), numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
