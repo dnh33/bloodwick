@@ -37,10 +37,16 @@ pub fn Camera.placed(c: Camera, aspect: f32) -> Camera {
     let across = c.aside.clamp(-0.95, 0.95) * (c.lens * 0.5).tan() * aspect
     // what stands beside the middle is further along than the middle, so its height over the horizon counts for less
     let up = (c.ahead.y * (1.0 + across * across).sqrt()).clamp(-0.999, 0.999)
-    let level = (1.0 - up * up).sqrt()
-    let turned = looking(c.at, way_of(yaw_of(c.ahead) + std.f32.atan2(across, level), std.f32.atan2(up, level)), c.lens)
-    Camera { near: c.near, ..turned }
+    let flat = (1.0 - up * up).sqrt()
+    let turned = looking(c.at, way_of(yaw_of(c.ahead) + std.f32.atan2(across, flat), std.f32.atan2(up, flat)), c.lens)
+    // a horizon that hangs hangs as far as before
+    let level = looking(c.at, c.ahead, c.lens)
+    let hangs = std.f32.atan2(c.up.dot(level.right()), c.up.dot(level.up))
+    let placed = Camera { near: c.near, ..turned }
+    if hangs.abs() < 0.00001 || !hangs.is_finite() { placed } else { placed.tipped(hangs) }
 }
+/// Leant over to its right by so many radians, looking where it looked.
+fn Camera.tipped(c: Camera, by: f32) -> Camera { Camera { up: c.up.times(by.cos()).plus(c.right().times(by.sin())), ..c } }
 
 priv fn looking(at: Vec3, way: Vec3, lens: f32) -> Camera {
     // a way that is none stays none, so that the picture can tell of it

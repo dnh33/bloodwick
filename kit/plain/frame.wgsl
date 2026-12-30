@@ -20,7 +20,8 @@ struct Frame {
   nebula: vec4f,
   // width and height of the light, which may be larger than the screen, and one divided by each
   size: vec4f,
-  // the water's colour, and how high its waves go; its height above the camera, whether there is any, how clear it is
+  // the water's colour, and how high its waves go; its height above the camera, whether there is any, how clear it is; the last: how
+  // much the film's lens is a true one
   sea: vec4f,
   sea_at: vec4f,
   // two for each lamp: its place and reach, its light and how big it is

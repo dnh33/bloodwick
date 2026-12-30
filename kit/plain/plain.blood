@@ -2435,7 +2435,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, e: Ease, v: View, who: Ey
         p.exposure.clamp(0.0, 100.0), glow, p.clouds.clamp(0.0, 1.0) * (1.0 - stars), p.nebula.clamp(0.0, 1.0),
         nebula.x, nebula.y, nebula.z, (v.lamps.len() / 8).to_f32() + if v.listed { 0.5 } else { 0.0 },
         wide, high, 1.0 / wide, 1.0 / high,
-        water.x, water.y, water.z, sea.waves.clamp(0.0, 1.0), sea.level - c.at.y, if p.sea.is_some() { 1.0 } else { 0.0 }, sea.clear.clamp(0.05, 1000.0), 0.0,
+        water.x, water.y, water.z, sea.waves.clamp(0.0, 1.0), sea.level - c.at.y, if p.sea.is_some() { 1.0 } else { 0.0 }, sea.clear.clamp(0.05, 1000.0), if film.glass.is_finite() { film.glass.clamp(0.0, 1.0) } else { 0.0 },
     ]) && put(mut b, v.lamps) && put(mut b, Vec.filled(LAMPS * 8 - v.lamps.len(), 0.0f32)) && put(mut b, v.more) && put(mut b, Vec.filled(LAMPS * 4 - v.more.len(), 0.0f32))
         && put(mut b, aims_told(v.aims))
         && put(mut b, v.cubes) && put(mut b, v.before) && put(mut b, steady) && put(mut b, [

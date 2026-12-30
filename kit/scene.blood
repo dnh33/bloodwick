@@ -18,6 +18,16 @@
 ///     p.exposure *= 1.0 - g.scene.dark(p.between)
 ///     let door = g.scene.part(6.5, 8.0, p.between)             // 0 to 1, softly: for a light, a door, a figure
 ///
+/// What a camera crew does beside pointing it stands in the shot, too, and costs a shot that doesn't ask for it nothing:
+///
+///     kit.Shot { at: 9.0, eye: .., to: g.hand, lens: kit.mm(85.0), open: 0.4, pulls: .Some(g.face), pull_at: 1.5, moves: .., eases: 0.6, hand: 0.3 }
+///     p.film = g.scene.focused(shots, p.film, p.camera, p.between)   // after p.camera; without it the film's own focus stays
+///
+/// The focus needs a film: set `p.film = kit.Film { .. }` before that line, for a picture begins without one, and then all stays sharp.
+///
+/// Two shots of one thing from nearly the same place look like a mistake: `for k in 1..shots.len() { assert !shots[k - 1].jumps(shots[k]) }`
+/// in a test of the game finds them.
+///
 /// The scene ends with a cut to what the player sees: choose the last shot so that this cut says something. Skipped, it goes there
 /// through a moment of dark. Cues that a skip jumps over don't come: after the scene put the world into the state that the game
 /// needs, whatever has been seen or not.
@@ -27,7 +37,47 @@ namespace kit
 /// `kit.camera_beside`. Over its length the camera travels by `moves`, what it looks at by `follows`, and the lens by `zooms` degrees,
 /// at an even pace; without them it stands still, and a shot that stands still is seldom wrong.
 @derive(Copy)
-pub struct Shot { pub at: f32, pub eye: Vec3, pub to: Vec3, pub lens: f32 = 50.0, pub aside: f32 = 0.0, pub moves: Vec3 = Vec3 {}, pub follows: Vec3 = Vec3 {}, pub zooms: f32 = 0.0 }
+pub struct Shot {
+    pub at: f32
+    pub eye: Vec3
+    pub to: Vec3
+    pub lens: f32 = 50.0
+    pub aside: f32 = 0.0
+    pub moves: Vec3 = Vec3 {}
+    pub follows: Vec3 = Vec3 {}
+    pub zooms: f32 = 0.0
+    /// How much of the way is spent on setting off and coming to rest: 0 an even pace, which is cut into and out of while it moves; 1 all
+    /// of it, as a heavy dolly goes.
+    pub eases: f32 = 0.0
+    /// How far it is held by hand: 0 on a stand, 0.3 somebody who breathes, 1 on the shoulder of somebody who is afraid.
+    pub hand: f32 = 0.0
+    /// The horizon hangs by so many degrees. Seldom.
+    pub leans: f32 = 0.0
+    /// How wide the lens is open, as `Film.open`: 0 all is sharp. What is sharp is what `sharp` says, or else what it looks at.
+    pub open: f32 = 0.0
+    /// How far the lens is a true one, as `Film.glass`: then what is close before it melts away, too.
+    pub glass: f32 = 0.0
+    pub sharp: Option<Vec3> = .None
+    /// The focus is pulled to there, from `pull_at` seconds after the cut on, in `pull_in` seconds.
+    pub pulls: Option<Vec3> = .None
+    pub pull_at: f32 = 0.5
+    pub pull_in: f32 = 0.8
+}
+
+/// The lens of so many millimetres, as photographers count them (on film 36 mm wide, for a picture of 16 to 9), in the degrees that a
+/// shot and `kit.camera` take: 24 a whole room, 50 as one sees, 85 a face, 135 an eye.
+pub fn mm(length: f32) -> f32 { 2.0 * std.f32.atan2(10.125, length.max(1.0)) / std.f32.PI * 180.0 }
+
+/// Whether a cut from this shot to the next would look like a mistake and not like a cut: both show the same thing at nearly the same
+/// size, from nearly the same side. Film cutters ask for 30 degrees or for another size (here by a quarter).
+pub fn Shot.jumps(a: Shot, b: Shot) -> bool {
+    // as they stand at the cut: the one at the end of its way, the other at its beginning
+    let (eye, to) = (a.eye.plus(a.moves), a.to.plus(a.follows))
+    let (far, next) = (to.minus(eye), b.to.minus(b.eye))
+    let (high, then) = (far.length() * (degrees(a.lens + a.zooms) * 0.5).tan(), next.length() * (degrees(b.lens) * 0.5).tan())
+    if to.far_from(b.to) > high.max(then) { return false }
+    far.unit_or(AHEAD).dot(next.unit_or(AHEAD)) > 0.866 && high.max(then) < 1.25 * high.min(then)
+}
 
 /// How long it takes to leave a scene that is skipped, in steps. In the middle of it is the cut.
 const LEAVES: u32 = 24
@@ -84,9 +134,55 @@ pub fn Scene.cut(s: Scene, shots: [Shot], between: f32) -> u32 { if !s.shows() |
 pub fn Scene.seen(s: Scene, shots: [Shot], live: Camera, between: f32) -> Camera {
     if !s.shows() || shots.is_empty() { return live }
     let k = s.shot(shots, between)
-    let shot = shots[k]
-    let end = if k + 1 < shots.len() { shots[k + 1].at } else { s.of.to_f32() * STEP }
-    let u = if s.calm { 0.0 } else { ((s.time(between) - shot.at) / (end - shot.at).max(0.01)).clamp(0.0, 1.0) }
-    Camera { near: live.near, ..camera_beside(shot.eye.plus(shot.moves.times(u)), shot.to.plus(shot.follows.times(u)), shot.lens + shot.zooms * u, shot.aside) }
+    let (shot, u) = (shots[k], s.along(shots, k, between))
+    let (eye, to) = (shot.eye.plus(shot.moves.times(u)), shot.to.plus(shot.follows.times(u)))
+    let c = Camera { near: live.near, ..camera_beside(eye, to, shot.lens + shot.zooms * u, shot.aside) }
+    if !s.calm && shot.hand > 0.0 { c = c.held(s.time(between) + k.to_f32() * 7.3, shot.hand) }
+    if shot.leans != 0.0 { c = c.tipped(degrees(shot.leans)) }
+    c
 }
+/// How far this shot has come on its way, 0 to 1.
+priv fn Scene.along(s: Scene, shots: [Shot], k: u64, between: f32) -> f32 {
+    if s.calm { return 0.0 }
+    let end = if k + 1 < shots.len() { shots[k + 1].at } else { s.of.to_f32() * STEP }
+    eased(((s.time(between) - shots[k].at) / (end - shots[k].at).max(0.01)).clamp(0.0, 1.0), shots[k].eases)
+}
+/// The film with its focus where the shot has it, for the camera that `seen` gave. In dioptres, as a hand turns a lens: near things take the
+/// longer way. A shot with `open: 0` leaves the film as it is.
+pub fn Scene.focused(s: Scene, shots: [Shot], film: Film, camera: Camera, between: f32) -> Film {
+    if !s.shows() || shots.is_empty() { return film }
+    let k = s.shot(shots, between)
+    let shot = shots[k]
+    if shot.open <= 0.0 { return film }
+    // the stage turns the camera for `aside`, and by how much hangs on the picture's shape, which isn't known here: 16 to 9 is meant. A picture
+    // twice as wide as high or a square one is off by a few hundredths, too little to be seen
+    let camera = camera.placed(16.0 / 9.0)
+    // what it looks at goes along with it
+    let first = camera.far_to(match shot.sharp { .Some(point) => point, .None => shot.to.plus(shot.follows.times(s.along(shots, k, between))) })
+    let focus = match shot.pulls {
+        .Some(point) => { let k = gently(((s.time(between) - shot.at - shot.pull_at) / shot.pull_in.max(0.01)).clamp(0.0, 1.0)) ; 1.0 / (1.0 / first + (1.0 / camera.far_to(point) - 1.0 / first) * k) }
+        .None => first
+    }
+    Film { focus, open: shot.open, glass: shot.glass, ..film }
+}
+/// The way of something heavy: it sets off, goes evenly and comes to rest. `much` of the time is spent on the two ends.
+priv fn eased(u: f32, much: f32) -> f32 {
+    let r = much.clamp(0.0, 1.0) * 0.5
+    if r < 0.001 { return u }
+    let top = 1.0 / (1.0 - r)
+    if u < r { top * u * u / (2.0 * r) } else if u > 1.0 - r { 1.0 - top * (1.0 - u) * (1.0 - u) / (2.0 * r) } else { top * (u - r * 0.5) }
+}
+/// A camera that somebody holds: he breathes, and his arms are never quite still. Waves that have nothing to do with each other, so it never
+/// comes round; how far it wanders grows with how wide it sees, so that a long lens doesn't throw the picture about.
+priv fn Camera.held(c: Camera, t: f32, much: f32) -> Camera {
+    let wide = much * (c.lens * 0.5).tan()
+    let (x, y) = (wide * (0.026 * wave(t, 0.9, 0.0) + 0.0035 * wave(t, 5.3, 2.0)), wide * (0.030 * wave(t, 1.3, 4.0) + 0.0035 * wave(t, 6.1, 1.0)))
+    let ahead = c.ahead.plus(c.right().times(x)).plus(c.up.times(y)).unit_or(c.ahead)
+    let right = ahead.cross(c.up).unit_or(c.right())
+    let at = c.at.plus(right.times(0.008 * much * wave(t, 0.7, 3.0))).plus(c.up.times(0.010 * much * wave(t, 1.3, 4.0)))
+    Camera { at, ahead, up: right.cross(ahead), ..c }.tipped(0.006 * much * wave(t, 0.6, 5.0))
+}
+priv fn wave(t: f32, speed: f32, first: f32) -> f32 { 0.6 * (t * speed + first).sin() + 0.4 * (t * speed * 1.618 + first * 2.7).sin() }
+/// How far along its look a point is, as a focus counts.
+priv fn Camera.far_to(c: Camera, point: Vec3) -> f32 { point.minus(c.at).dot(c.ahead).max(0.05) }
 priv fn gently(x: f32) -> f32 { x * x * (3.0 - 2.0 * x) }
