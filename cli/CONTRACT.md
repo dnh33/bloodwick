@@ -145,6 +145,8 @@ text CORNER X Y SIZE RRGGBBAA the words, to the end of the line
 
 ## A page of the game's own
 
+The loading page fills the game's logo with colour from below, as far as the loading has really got: `assets/page/logo.svg`, or `logo.webp` or `logo.png` there (the first of the three that lies there), on nearly black ground. It is shown in grey first, so give it the colours that it has in the end. Keep it below 100 KB, for it is seen before everything else, and write its letters as outlines: an SVG picture can't load a font. One that is about three times as wide as high fills the screen best. Without a logo the game's name stands there in the same way. A page of the game's own can change the ground and more from its style sheet, by `#loading`.
+
 If the game has `assets/page/page.js`, the usual page leaves the words and signs to it. It is a module whose default export is an async function. It gets `{ tool, canvas, params, phone }`: whether `orc` runs the page, the canvas, what stands in the address, and whether the first pointer is a finger (`?touch=1` and `?touch=0` say it by hand). It gives back an object:
 
 | | |
@@ -157,7 +159,7 @@ If the game has `assets/page/page.js`, the usual page leaves the words and signs
 | `wants()` | While `paused`: true asks for one step, when the page has set something |
 | `alone` | While true: keys and mouse do nothing in the game, only what the page holds counts. For a title whose menu the page draws |
 | `touch`, `turned()` | `touch: true` when the page has controls of its own for fingers; `turned()` gives `[across, up]`, how far they turned since the last step, in radians |
-| `comes(part)` | While the files come: 0 to 1 |
+| `comes(part)` | How much of the loading is done, 0 to 1: the files, then what the graphics card makes of them. 1 only when the game begins |
 
 Styles, letters and pictures for it lie beside it in `assets/page/`. `texts` come from the player's game, so set them with `textContent`. `orc see` and `orc play` use the page too. `orc publish --one-file` takes it along: what the page finds by `import` of a script beside it, by `new URL('style.css', import.meta.url)`, by `fetch` and by `url(..)` in a style is then in the file, also when it lies elsewhere in `assets/`. An address that is put together in another way isn't found there, and a script for a worker or for sound has to do without imports.
 

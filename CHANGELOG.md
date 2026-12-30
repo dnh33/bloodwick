@@ -28,6 +28,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- The loading page is the game's name, or its logo from `assets/page/logo.svg` (or `.webp`, `.png`): first without colour, and the colour rises through it with what is really loaded, the graphics card's programs and the first picture included. It never goes back (`cli/CONTRACT.md`, "A page of the game's own"). In such a page `comes(part)` counts all that, too, and is 1 only when the game begins.
 - `orc publish --one-file` takes a page of the game's own (`assets/page/page.js`) along, with its scripts, styles, letters and pictures.
 - A `kit.ground` keeps a second number for each corner, by `mark`, `mark_at`, `set_mark` and `fade`: how trodden or how wet it is. A surface of the game's own finds it as `o.mark`.
 - `frost: 0.6` on a `kit.Thing` lets ice crystals grow over glass, metal or anything else, from the first stars to white all over (`kit/README.md`, "Frost"). A game that uses it nowhere pays nothing.

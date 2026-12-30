@@ -30,6 +30,7 @@ export class Host {
     device.addEventListener('uncapturederror', ({ error }) => onProblem({ kind: 'card', text: error.message }));
     this.clock = null;      // while passes are timed: see `time`
     this.aside = null;      // while pipelines are made side by side: the promises of those that are still to come
+    this.asked = this.made = 0;      // how many were asked for that way, and how many of them are there: the loading page shows it
   }
   /** From now on the card says how long each pass took, and `told(passes)` hears it for a picture a little later: for each
    *  pass { targets: [ids of textures], depth: id or 0, layer, mip, width, height, draws, triangles, ms }, `ms` being null
@@ -253,7 +254,7 @@ export class Host {
   making(asked) {
     const o = { kind: 'pipeline', asked, pipeline: this.aside ? null : this.device.createRenderPipeline(asked) };
     // One that fails is asked for once more in the usual way, so that its fault is told like all others.
-    if (this.aside) this.aside.push(this.device.createRenderPipelineAsync(asked).then((made) => { o.pipeline ??= made; }, () => { o.pipeline ??= this.device.createRenderPipeline(asked); }));
+    if (this.aside) { this.asked += 1; this.aside.push(this.device.createRenderPipelineAsync(asked).then((made) => { o.pipeline ??= made; }, () => { o.pipeline ??= this.device.createRenderPipeline(asked); }).finally(() => { this.made += 1; })); }
     return o;
   }
   sideBySide(on) { this.aside = on ? this.aside ?? [] : null; }

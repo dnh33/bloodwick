@@ -130,7 +130,10 @@ export const assetsOf = (game) => new Map([
 ]);
 
 /** The line that names a game's own page module, if it has one. */
-export const ownPage = (names) => (names.includes('page/page.js') ? '<meta name="orc-page" content="assets/page/page.js">\n' : '');
+export const ownPage = (names) => {
+  const logo = ['svg', 'webp', 'png'].map((e) => `page/logo.${e}`).find((n) => names.includes(n));
+  return (names.includes('page/page.js') ? '<meta name="orc-page" content="assets/page/page.js">\n' : '') + (logo ? `<meta name="orc-logo" content="assets/${logo}">\n` : '');
+};
 
 /** The page of a game with its name and the size of each file that it will load: { 'game.wasm': bytes, 'assets/..': bytes }. */
 export function pageOf(page, name, sizes, more = '') {

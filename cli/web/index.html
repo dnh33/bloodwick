@@ -26,6 +26,33 @@
   /* It needs no script: when not one of them comes, it shows itself. main.js and lost.js take it away. */
   #late { position: fixed; inset: 0; display: grid; place-content: center; padding: 16px; text-align: center; line-height: 1.5; visibility: hidden; animation: late 0s 12s forwards; }
   noscript div { z-index: 1; background: #000; }
+  /* The loading page (curtain in main.js). .rise is a window whose upper edge is a wave: it goes up, and what it shows goes down by as much, so the
+     picture stands still. .edge is the same with the wave alone. Up and down is `transform`, the drift of the wave is `translate`. */
+  #loading { --part: 0; position: fixed; inset: 0; display: grid; place-items: center; overflow: hidden; background: #07080c; user-select: none; }
+  #loading .mark { position: relative; display: block; max-width: 86vw; text-align: center; text-wrap: balance; white-space: pre-wrap; font: 600 clamp(30px, calc(150vw / var(--letters, 12)), min(132px, 24vh))/1.2 Letters, system-ui, sans-serif; letter-spacing: 0.01em; }
+  #loading .mark.drawn { width: min(76vw, 1000px, calc(46vh * var(--ratio))); aspect-ratio: var(--ratio); }
+  #loading img { display: block; width: 100%; height: 100%; }
+  #loading .mark::before { content: ""; position: absolute; inset: -60% -20%; background: radial-gradient(closest-side, #ff8a2a30, #ff8a2a00); opacity: calc(var(--part) * 0.8); transition: opacity 0.6s; }
+  #loading .grey { position: relative; display: block; height: 100%; color: #353840; }
+  #loading .drawn .grey { filter: grayscale(1) brightness(0.75) contrast(0.7); opacity: 0.5; }
+  #loading :is(.rise, .edge) { position: absolute; inset: 0 -200px -24px -20px; overflow: hidden; pointer-events: none; }
+  #loading .rise { mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='24' preserveAspectRatio='none'%3E%3Cpath d='M0 12Q20 2 40 12T80 12T120 12T160 12V24H0z'/%3E%3C/svg%3E") 0 0 / 160px 24px repeat-x, linear-gradient(#000 0 0) 0 23.5px / 100% 100% no-repeat; }
+  #loading .edge { mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='24'%3E%3Cg fill='none' stroke='%23000'%3E%3Cpath d='M-40 12Q-20 22 0 12T40 12T80 12T120 12T160 12T200 12' stroke-width='14' opacity='.3'/%3E%3Cpath d='M-40 12Q-20 22 0 12T40 12T80 12T120 12T160 12T200 12' stroke-width='5'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 160px 24px repeat-x; opacity: 0; transition: opacity 0.6s; }
+  #loading .mark[aria-valuenow]:not([aria-valuenow="0"]) .edge { opacity: 1; }
+  #loading.full .mark .edge { opacity: 0; }
+  #loading :is(.rise, .edge) > span { position: absolute; inset: 0 200px 24px 20px; }
+  #loading .rise > span[data-name]::before { content: attr(data-name); color: transparent; background: linear-gradient(#ffe2a0, #ffab40 45%, #c2371a 92%); background-clip: text; }
+  #loading .edge > span[data-name]::before { content: attr(data-name); color: #fff3cf; text-shadow: 0 0 0.12em #ffb648; }
+  #loading .edge img { filter: brightness(1.9) drop-shadow(0 0 8px #ffb648); }
+  #loading :is(.rise, .edge) { transform: translateY(calc((1 - var(--part)) * 100% - 24px)); }
+  #loading :is(.rise, .edge) > span { transform: translateY(calc((1 - var(--part)) * (-100% - 24px) + 24px)); }
+  #loading :is(.rise, .edge, .rise > span, .edge > span) { transition: transform 0.6s cubic-bezier(0.3, 0.6, 0.4, 1), opacity 0.6s; animation: drift 5s linear infinite; }
+  #loading :is(.rise, .edge) > span { animation-name: drift-back; }
+  #loading.gone { pointer-events: none; animation: gone 0.4s forwards; }
+  @keyframes drift { to { translate: -160px 0; } }
+  @keyframes drift-back { to { translate: 160px 0; } }
+  @keyframes gone { to { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #loading :is(.rise, .edge, .rise > span, .edge > span) { animation: none; } }
   #late a { display: block; padding: 12px; color: inherit; }
   @keyframes late { to { visibility: visible; } }
   #stop button { justify-self: center; margin-top: 12px; min-height: 44px; padding: 8px 24px; border: 1px solid #eee8; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }

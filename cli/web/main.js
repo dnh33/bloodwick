@@ -97,6 +97,7 @@ async function open() {
     own = await page.default({ tool, canvas, params, phone });
   }
   const host = new Host(device, canvas, note);
+  coming.host = host;
   game.flush = (stream) => host.run(stream);
   // The card begins with the drawing programs while the files are still on their way.
   if (!tool) { host.sideBySide(true); game.sendAhead(); }
@@ -108,14 +109,18 @@ async function open() {
 const coming = {
   sizes: JSON.parse(document.querySelector('#orc-files')?.textContent || 'null'),
   got: new Map(), done: new Set(), wanted: null, news: performance.now(), most: 0,
+  // what is made of the files, asked for and there: pictures unpacked by the workers, drawing programs by the card
+  asked: 0, made: 0, host: null,
   heard(name, bytes = 0) { this.news = performance.now(); this.got.set(name, (this.got.get(name) ?? 0) + bytes); },
-  /** 0 to 1, and never back. Before the game says what it wants, everything in the folder counts. */
+  /** 0 to 0.9, and never back. Before the game says what it wants, everything in the folder counts. */
   part() {
     const all = this.wanted ? ['game.wasm', ...this.wanted] : this.sizes ? Object.keys(this.sizes).filter((n) => !n.startsWith('assets/engine/')) : ['game.wasm'], known = (n) => this.sizes?.[n] > 0;
     let there = 0, whole = 0;
     // One that isn't in the folder, or is empty, weighs next to nothing and takes nothing from the others.
     for (const n of all) { const size = known(n) ? this.sizes[n] : 1; whole += size; there += this.done.has(n) ? size : known(n) ? Math.min(this.got.get(n) ?? 0, size * 0.99) : 0; }
-    return (this.most = Math.max(this.most, (this.wanted || this.sizes ? 1 : 0.1) * there / whole));
+    const asked = this.asked + (this.host?.asked ?? 0), made = this.made + (this.host?.made ?? 0);
+    // Files are half of it. In a browser that is new to the game the card's programs may take as long again: two fifths. The rest is the first picture.
+    return (this.most = Math.max(this.most, (this.wanted || this.sizes ? 1 : 0.1) * there / whole * (0.5 + 0.4 * (asked ? made / asked : 1))));
   },
 };
 /** The bytes of an answer, told piece by piece as they arrive. Null when it breaks off. */
@@ -219,17 +224,44 @@ function sounds({ game, module }) {
 
 const AWAY = 2;      // pictures that may wait for the card: one it works on, and the next
 const PAUSE = 1500;      // milliseconds between two pictures
-/** A quiet page over everything while the game's files come: its name, and a line for how many are there. */
+/** The page over everything while the game comes: its logo (assets/page/logo.svg, .webp or .png) or else its name, first without colour, and the
+ *  colour rises through it. It moves by transforms and opacity alone, so it goes on while shaders keep this script busy (index.html, #loading). */
 function curtain(name) {
-  const page = document.createElement('div'), title = page.appendChild(document.createElement('div')), track = page.appendChild(document.createElement('div')), line = track.appendChild(document.createElement('div'));
+  const page = document.createElement('div'), mark = page.appendChild(document.createElement('span')), logo = document.querySelector('meta[name="orc-logo"]')?.content, from = performance.now();
   page.id = 'loading';
   page.setAttribute('role', 'status');
-  title.textContent = name;
-  page.style.cssText = 'position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;padding:16px;text-align:center;background:#07080c;color:#c9ced8;font-size:22px;letter-spacing:.06em';
-  track.style.cssText = 'width:min(240px,60vw);height:2px;background:#ffffff1c';
-  line.style.cssText = 'height:100%;width:0;background:#c9ced8';
+  mark.className = 'mark';
+  mark.setAttribute('role', 'progressbar');
+  // three times the same: grey, in colour, and glowing where the colour has got to
+  const copies = ['grey', 'rise', 'edge'].map((c) => { const e = mark.appendChild(document.createElement('span')); e.className = c; if (c !== 'grey') e.setAttribute('aria-hidden', 'true'); return c === 'grey' ? e : e.appendChild(document.createElement('span')); });
+  const write = (text) => {
+    mark.setAttribute('aria-label', text);
+    if (mark.classList.contains('drawn')) return;
+    mark.style.setProperty('--letters', Math.max(8, text.length));
+    copies.forEach((e, i) => { if (i) e.dataset.name = text; else e.textContent = text; });
+  };
+  const draw = async () => {
+    const shape = async (src) => { const i = new Image(); i.alt = ''; i.src = src; await i.decode(); return i; };
+    let src = logo;
+    if (globalThis.orcInside) { const kind = logo.endsWith('.svg') ? 'svg+xml' : logo.split('.').pop(); src = URL.createObjectURL(new Blob([await (await get(logo)).arrayBuffer()], { type: `image/${kind}` })); }
+    const first = await shape(src);
+    // one without a size of its own gives none, and is taken for a wide one
+    mark.style.setProperty('--ratio', first.naturalWidth && first.naturalHeight ? first.naturalWidth / first.naturalHeight : 3);
+    mark.classList.add('drawn');
+    copies.forEach((e, i) => e.replaceChildren(i ? first.cloneNode() : first));
+  };
+  mark.setAttribute('aria-label', name);
+  if (logo) draw().catch(() => { note({ kind: 'file', text: `${logo} can't be shown as a picture` }); write(mark.getAttribute('aria-label')); }); else write(name);
   stopped.before(page);      // whatever stops the game has to be seen over it
-  return { name: (text) => { title.textContent = text; }, show: (part) => { line.style.width = `${Math.round(part * 100)}%`; }, end: () => page.remove() };
+  const show = (part) => { mark.style.setProperty('--part', part.toFixed(4)); mark.setAttribute('aria-valuenow', Math.round(part * 100)); };
+  show(0);
+  return {
+    name: write, show,
+    /** All of it in colour. Whoever has waited sees that for a moment; who hasn't is not held up. */
+    async full() { show(1); page.classList.add('full'); if (performance.now() - from > 1000 && !document.hidden) await new Promise((done) => { setTimeout(done, 600); }); },
+    /** The game goes on beneath while it fades. */
+    end() { page.classList.add('gone'); setTimeout(() => page.remove(), 400); },
+  };
 }
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
@@ -291,7 +323,7 @@ function live({ game, host, module, build, letters, words }, cover) {
     const w = worker('worker');
     w.postMessage({ module });
     w.busy = 0;
-    w.onmessage = ({ data }) => { w.busy -= 1; coming.news = performance.now(); if (data.error) wrong(Error(data.error)); else if (running) try { game.jobDone(data.result); } catch (e) { wrong(e); } };
+    w.onmessage = ({ data }) => { w.busy -= 1; coming.made += 1; coming.news = performance.now(); if (data.error) wrong(Error(data.error)); else if (running) try { game.jobDone(data.result); } catch (e) { wrong(e); } };
     w.onerror = (e) => (e.message || begun ? wrong(Error(e.message || 'a background worker failed')) : lost('worker.js didn\'t come'));
     return w;
   });
@@ -315,6 +347,7 @@ function live({ game, host, module, build, letters, words }, cover) {
       if (!job) return jobs > 0 || asked > before;
       jobs += 1;
       free.busy += 1;
+      coming.asked += 1;
       free.postMessage({ job }, [job.buffer]);
     }
   };
@@ -506,6 +539,9 @@ function live({ game, host, module, build, letters, words }, cover) {
     }
     if (!running) return;
     host.sideBySide(false);
+    coming.most = 1;
+    await cover.full();
+    if (!running) return;
     cover.end();
     // The pictures are read. A fresh one stands by for any that are wanted later, and the memory of the others is free again.
     if (phone && workers.every((w) => !w.busy)) { for (const w of workers) w.terminate(); workers = workers.length ? hire(1) : []; }

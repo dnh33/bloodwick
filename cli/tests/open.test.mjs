@@ -432,6 +432,58 @@ test('a page of the game\'s own shows the words, holds actions and pauses', asyn
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+test('the loading page fills the game\'s logo with colour, never back, until the first picture is there', async () => {
+  const svg = (colour) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" width="400" height="100"><rect width="400" height="100" fill="${colour}"/></svg>`;
+  const g = game(({ write }) => { write('assets/page/logo.svg', svg('#e01010')); write('assets/page/logo.png', 'a second one is left alone'); }), browser = await launch(), o = await start(g);
+  // every value that it shows, and whether the page was still there with the whole of it
+  const watch = () => addEventListener('DOMContentLoaded', () => { window.parts = []; window.states = []; new MutationObserver(() => { const m = document.querySelector('#loading .mark'); if (!m) return; const v = Number(m.getAttribute('aria-valuenow')); if (window.parts.at(-1) !== v) window.parts.push(v); window.states.push(m.parentNode.className); }).observe(document.body, { childList: true, subtree: true, attributes: true }); });
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    let go;
+    await page.addInitScript(watch);
+    await page.addInitScript(slowCard);
+    await page.route('**/assets/colours.txt', async (r) => { await new Promise((done) => { go = done; }); await r.continue(); });
+    await page.goto(o.url);
+    assert.ok(await until(() => page.locator('#loading .drawn .grey img').isVisible().catch(() => false)), 'the logo stands there');
+    assert.equal(await page.locator('#loading img').count(), 3);
+    assert.equal(await page.locator('#loading .mark').getAttribute('aria-label'), 'Test square');
+    // Half of it, looked at: colour below, none above, and what is coloured stands where the grey one does.
+    assert.ok(await until(() => go));
+    const red = async (part) => {
+      await page.evaluate((p) => { document.querySelector('#loading .mark').style.setProperty('--part', p); }, part);
+      await page.addStyleTag({ content: '#loading * { transition: none !important; }' });
+      const box = await page.locator('#loading .grey').boundingBox(), shot = (await page.screenshot({ type: 'png' })).toString('base64');
+      return page.evaluate(async ([at, b]) => { const i = new Image(); i.src = `data:image/png;base64,${at}`; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return [0.1, 0.9].map((y) => { const [r, green] = c.getImageData(b.x + b.width / 2, b.y + b.height * y, 1, 1).data; return r - green > 100; }); }, [shot, box]);
+    };
+    await page.evaluate(() => { for (let i = 1; i < 99999; i++) clearInterval(i); });      // it says no more by itself
+    assert.deepEqual([await red(0), await red(0.5), await red(1)], [[false, false], [false, true], [true, true]]);
+    go();
+    await page.close();
+
+    const whole = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    await whole.addInitScript(watch);
+    await whole.addInitScript(slowCard);
+    await whole.goto(o.url);
+    assert.ok(await until(async () => await whole.evaluate(() => window.parts?.length).catch(() => 0) && await whole.locator('#loading').count() === 0));
+    const parts = await whole.evaluate(() => window.parts), states = await whole.evaluate(() => window.states);
+    assert.deepEqual(parts, [...parts].sort((a, b) => a - b), 'never back');
+    assert.equal(parts.at(-1), 100);
+    assert.ok(parts.at(-2) <= 90, `the first picture is a part of it: ${parts}`);
+    assert.ok(states.indexOf('full') >= 0 && states.indexOf('full') < states.indexOf('full gone'), 'whole first, and then it goes');
+    await whole.close();
+
+    // A logo that is no picture stops nothing: the name stands there instead.
+    fs.writeFileSync(g.file('assets/page/logo.svg'), 'no picture');
+    const broken = await browser.newPage({ viewport: { width: 640, height: 360 } }), said = [];
+    broken.on('console', (m) => said.push(m.text()));
+    await broken.route('**/assets/colours.txt', () => {});
+    await broken.goto(o.url);
+    assert.ok(await until(async () => (await broken.locator('#loading').innerText().catch(() => '')).trim() === 'Test square'));
+    assert.ok(said.some((s) => s.includes("assets/page/logo.svg can't be shown as a picture")), said.join('\n'));
+    await broken.close();
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
 const JOBS = `@export("orc_job")
 pub fn c_job(h: u64, mut out: [u8]) -> u32 {
     let g = std.hot.box_take<Game>(h)
@@ -516,10 +568,10 @@ test('the game begins when its files are there and what is made of them, and wha
         await new Promise((done) => { setTimeout(done, 150); });
         await p.clock.runFor(15000);
         assert.equal(await p.evaluate(() => window.first ?? null), null, `still waiting after ${widths.length + 1} pieces`);
-        widths.push(await p.evaluate(() => parseFloat(document.querySelector('#loading div div').style.width)));
+        widths.push(await p.evaluate(() => 100 * parseFloat(document.querySelector('#loading .mark').style.getPropertyValue('--part'))));
       }
       line.end();
-      for (const [i, w] of widths.entries()) assert.ok(Math.abs(w - 100 * (code + Math.min((i + 1) * 20000, 59400)) / (code + 60000)) <= 1.5, `the line follows the bytes: ${widths}`);
+      for (const [i, w] of widths.entries()) assert.ok(Math.abs(w - 90 * (code + Math.min((i + 1) * 20000, 59400)) / (code + 60000)) <= 1.5, `the colour follows the bytes: ${widths}`);
       await new Promise((done) => { setTimeout(done, 150); });
       await p.clock.runFor(1000);
       assert.match(await first(p) ?? '', /files 1 jobs 2 steps 0/);

@@ -221,7 +221,8 @@ export default async () => {
     write('assets/page/parts/more.css', '#mine { color: rgb(1, 2, 3); border-image: url("../dot.svg") 1; }\n');
     write('assets/shared.ttf', narrow()); write('assets/shared dot.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="6" height="6"/>'); write('assets/page/work.js', "postMessage('work');\n"); write('assets/page/tone.mjs', "registerProcessor('tone', class extends AudioWorkletProcessor { process() { return false; } });\n");
     write('assets/page/mine.ttf', narrow()); write('assets/page/dot.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>');
-    write('CREDITS.md', '- assets/shared.ttf: Jo Doe, OFL\n- assets/shared dot.svg: Jo Doe, CC0\n- assets/page/mine.ttf: Jo Doe, OFL\n- assets/page/dot.svg: Jo Doe, CC0\n');
+    write('assets/page/logo.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"/>');
+    write('CREDITS.md', '- assets/page/logo.svg: Jo Doe, CC0\n- assets/shared.ttf: Jo Doe, OFL\n- assets/shared dot.svg: Jo Doe, CC0\n- assets/page/mine.ttf: Jo Doe, OFL\n- assets/page/dot.svg: Jo Doe, CC0\n');
   });
   let browser = null;
   try {
@@ -231,9 +232,12 @@ export default async () => {
     const page = await browser.newPage({ viewport: { width: 400, height: 260 } }), asked = [], faults = [];
     page.on('request', (q) => { if (!/^(?:data|blob):/.test(q.url())) asked.push(q.url()); }); page.on('pageerror', (e) => faults.push(e.message));
     const file = pathToFileURL(g.file('publish.html')).href;
+    // the logo on the loading page comes from inside as well
+    await page.addInitScript(() => { const id = setInterval(() => { const i = document.querySelector('#loading .drawn .grey img'); if (i) { window.logo = [i.naturalWidth, i.src.slice(0, 5)]; clearInterval(id); } }, 5); });
     await page.goto(file);
     await page.waitForFunction(() => window.mine && (!document.querySelector('#loading') || !document.querySelector('#stop').hidden), null, { timeout: 60000 });
     assert.deepEqual(await page.evaluate(() => window.mine), { wide: 6, said: 'work', far: { a: '</script> 1' }, near: { a: '</script> 1' }, other: 'round', late: 'late', away: 'https://example.com/x' });
+    assert.deepEqual(await page.evaluate(() => window.logo), [300, 'blob:']);
     await page.waitForFunction(() => getComputedStyle(document.querySelector('#mine')).backgroundColor === 'rgb(9, 8, 7)');
     assert.deepEqual(await page.evaluate(async () => { await document.fonts.load('16px Mine'); await document.fonts.load('16px Shared'); const s = getComputedStyle(document.querySelector('#mine')); return [s.color, /^url\("blob:/.test(s.borderImageSource), ['Mine', 'Shared'].every((n) => [...document.fonts].some((f) => f.family.includes(n) && f.status === 'loaded'))]; }), ['rgb(1, 2, 3)', true, true]);
     assert.deepEqual([asked, faults], [[file], []]);

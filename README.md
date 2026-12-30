@@ -117,6 +117,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `.cut` | Many short sounds in one file, such as the steps of one real walk |
 | `orc see --film --sound` | A film with everything the game asks to be heard, rooms and walls included |
 | `.preload` | A sound that has to be there in the first second comes with the loading page |
+| A logo that fills | While a game loads, colour rises through its name or its own logo, as far as it has really got |
 
 **Teaching the player**
 
