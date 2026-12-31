@@ -33,6 +33,14 @@ test('a surface of the game\'s own draws everywhere, and a mistake in it is told
     assert.equal(checked.verdict, 'pass', JSON.stringify(checked.problems));
     assert.equal(checked.hints, undefined, JSON.stringify(checked.hints));
     const see = (...more) => JSON.parse(orc(to, 'see', '--at', '5', '--size', '320x200', '--json', ...more).stdout);
+    // the light runs along the ribbon by the numbers that its corners were given: without them it looks another way
+    const [by_uv, by_none] = [text, text.replace('fract(o.uv.x', 'fract(0.0')].map((t, i) => {
+      fs.writeFileSync(GAME, t);
+      const seen = see('--out', `uv-${i}.png`);
+      assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
+      return fs.readFileSync(path.join(to, `uv-${i}.png`));
+    });
+    assert.ok(!by_uv.equals(by_none), 'a surface of the game is not told `uv`');
     const last = '        p.of(.Wood)\n';
     assert.ok(text.includes(last));
     fs.writeFileSync(GAME, text.replace(last, last + EVERYWHERE));

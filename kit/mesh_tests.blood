@@ -60,3 +60,11 @@ test "a triangle without area is left out" {
     m.triangle(Vec3 {}, UP, UP.times(2.0))
     assert m.triangles() == 0 && m.corners.len() == 0
 }
+test "a corner has the two numbers it was given, and those before it 0" {
+    let m = Mesh.new()
+    let _ = m.corner(Vec3 {}, UP)
+    let b = m.corner(RIGHT, UP)
+    assert m.uvs.is_empty()
+    m.uv(b, 1.5, 0.25)
+    assert m.uvs == [[0.0f32, 0.0], [1.5, 0.25]]
+}
