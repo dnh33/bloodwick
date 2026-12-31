@@ -17,6 +17,9 @@ const BOX = "from kit import *\nbox('block', (.1, .1, .1), (0, 0, .05), material
 const g = game(({ write }) => {
   write('models/lantern.py', shown('python'));
   write('models/warden.py', shown('python figure'));
+  write('models/bunker.py', shown('python surface'));
+  write('models/mine.py', shown('python surface'));
+  write('assets/mine_relief.jpg', 'somebody\'s own');
   write('models/icon.py', `from kit import *\n${/```python\n(def saint[^]*?)```/.exec(GUIDE)[1]}`);
   write('models/wrong.py', "from kit import *\nprint('before it')\ndef build():\n    iron = material('iron', '#333333', 'iron')\n    box('block', (.1, .1, .1), (0, 0, 0), iron)\n    box('other', (.1, .1, .1), (0, 0, 0), None, colour=3)\n");
   write('models/taken.py', BOX);
@@ -26,7 +29,7 @@ const g = game(({ write }) => {
 after(() => g.end());
 
 test('wrong names and numbers are told before anything is made', async () => {
-  for (const [args, what] of [[[], /needs the name/], [['Urn'], /no name for a model/], [['../urn'], /no name for a model/], [['urn'], /there is no models\/urn\.py/], [['lantern', '--size', '9'], /--size is a whole number/], [['lantern', '--triangles', 'many'], /--triangles is a whole number/], [['taken'], /orc make didn't make it/]]) {
+  for (const [args, what] of [[[], /needs the name/], [['Urn'], /no name for a model/], [['../urn'], /no name for a model/], [['urn'], /there is no models\/urn\.py/], [['lantern', '--size', '9'], /--size is a whole number/], [['lantern', '--triangles', 'many'], /--triangles is a whole number/], [['taken'], /orc make didn't make it/], [['mine'], /mine_relief\.jpg is there already/], [['bunker', '--triangles', '900'], /has no triangles/], [['bunker', '--size', '600'], /256, 512, 1024 or 2048/]]) {
     const { code, json } = await g.orc('make', ...args, '--json');
     assert.equal(code, 2, args.join(' '));
     assert.match(JSON.stringify(json), what);
@@ -57,6 +60,25 @@ test('the guide\'s joints and clips become a figure', async () => {
   assert.ok(file.meshes[0].primitives.every((p) => p.attributes.JOINTS_0 !== undefined && p.attributes.WEIGHTS_0 !== undefined));
 });
 
+test('the guide\'s surface becomes three pictures and a look at a wall of them', async () => {
+  const { code, json } = await g.orc('make', 'bunker', '--draft', '--json'), told = JSON.stringify(json);
+  assert.equal(code, 0, told);
+  assert.deepEqual(json.files, ['assets/bunker.jpg', 'assets/bunker_relief.jpg', 'assets/bunker_surface.jpg']);
+  assert.equal(json.covering, '.covering(kit.Covering { color: "bunker.jpg", relief: "bunker_relief.jpg", surface: "bunker_surface.jpg", metres: 2.4 })');
+  assert.ok(fs.existsSync(g.file(json.sheet)));
+  assert.equal((await g.orc('make', 'bunker', '--size', '256', '--json')).code, 0, 'it writes over its own');
+});
+
+test('a surface goes on over its edges, and one that doesn\'t is told, as is a spot that comes back', async () => {
+  const make = (body) => makeModel(`from kit import *\ndef surface():\n    ${body}\n`, { name: 'x', size: 256 });
+  const [concrete, boards, stone, steel, seam, spot, thing] = await Promise.all(['return concrete(2.4)', 'return concrete(2.4, boards=.15, age=1)', 'return stone(1.2, moss=.5)', "return metal(2., paint='#4E6152')",
+    's = concrete(2.4); return s.tint(s.X*.2)', 's = sheet(1.); return s.tint(step(np.hypot(s.X-.5, s.Y-.5), .12, .06)*.5)', "box('a', (1, 1, 1), (0, 0, 0), material('a', '#888888'))"].map(make));
+  assert.deepEqual([concrete, boards, stone, steel].map((s) => s.sheet?.seams), [[], [], [], []]);
+  assert.deepEqual(seam.sheet.seams, ['left and right']);
+  assert.ok(spot.sheet.jumps.much > 0.3 && Math.abs(spot.sheet.jumps.x - 0.5) < 0.06 && Math.abs(spot.sheet.jumps.y - 0.5) < 0.06, JSON.stringify(spot.sheet));
+  assert.match(thing.wrong[0].text, /surface\(\) has to give back a sheet/);
+});
+
 test('a mistake in a script is told with its line, and no file is left', async () => {
   const { code, json } = await g.orc('make', 'wrong', '--json');
   assert.equal(code, 1);
@@ -84,6 +106,8 @@ test('the guide\'s painted icon has its paint in the picture of its colours', as
 test('the same script gives the same file, to the byte', async () => {
   const [a, b] = await Promise.all([1, 2].map(() => makeModel(BOX, { name: 'x', size: 256, draft: true })));
   assert.ok(a.bytes.equals(b.bytes));
+  const [c, d] = await Promise.all([1, 2].map(() => makeModel('from kit import *\ndef surface(): return metal(2.)\n', { name: 'x', size: 256 })));
+  for (const k of ['color', 'relief', 'surface']) assert.ok(c.pictures[k].equals(d.pictures[k]), k);
 });
 
 test('a script gets no file, no network and no JavaScript, and none runs for ever', async () => {

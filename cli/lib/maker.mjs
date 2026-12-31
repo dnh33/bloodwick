@@ -48,11 +48,11 @@ export function fileOf(address) {
   const f = address.replace(/^\/+/, '') || 'index.html';
   if (Object.hasOwn(FILES, f)) return path.join(folder(FILES[f][0]), FILES[f][1]);
   if (f === 'index.html') return path.join(MAKER, f);
-  if (f === 'py/kit.txt') return path.join(MAKER, 'kit.py');
+  if (f === 'py/kit.txt' || f === 'py/sheets.txt') return path.join(MAKER, f.slice(3, -4) + '.py');
   return /^js\/[a-z]+\.js$/.test(f) ? path.join(MAKER, f.slice(3)) : null;
 }
 
-/** code: a script for the kit. Gives { bytes, ... } or { wrong: [{ text, line, inside, held }] }, every mistake that could be found at once. */
+/** code: a script for the kit. Gives { bytes, ... }, { pictures: { color, relief, surface }, sheet } for a surface that repeats, or { wrong: [{ text, line, inside, held }] }, every mistake that could be found at once. */
 export async function makeModel(code, { name, size, triangles = 0, draft = false, patience = 10 * 60000 }) {
   await bringMaker();
   let made = null; const rules = rulesOf(path.join(MAKER, 'index.html'));
@@ -77,6 +77,11 @@ export async function makeModel(code, { name, size, triangles = 0, draft = false
       new Promise((_, no) => { late = setTimeout(() => no(stopped(`it was not finished after ${patience / 60000} minutes`, 'Use fewer parts, a larger res, or --draft while you look for the shape.', 'maker')), patience); }),
     ]);
     if (said.wrong) return said;
+    if (said.sheet) {
+      let at = 0; const pictures = Object.fromEntries(Object.entries(said.sizes).map(([k, n]) => [k, made?.subarray(at, at += n)]));
+      if (made?.length !== at || Object.values(pictures).some((b) => b.readUInt16BE(0) !== 0xffd8)) throw stopped('what came out are no pictures', 'Please report it with the script.', 'maker');
+      return { said: said.said, sheet: said.sheet, pictures };
+    }
     // the script could have sent something else in its place
     if (!made || made.length < 20 || made.toString('latin1', 0, 4) !== 'glTF' || made.readUInt32LE(8) !== made.length) throw stopped('what came out is no .glb file', 'Please report it with the script.', 'maker');
     return { ...said, bytes: made };

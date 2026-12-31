@@ -353,7 +353,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Surfaces** of a thing without a file: `rough` (0 a mirror, 1 chalk), `metal`, and `glow` (1 is as bright as white in the sun, from 3 on it spills over). In a model `glow` is for its glowing parts: 0 as made, 1 twice as bright, -1 off. `casts: false` for what throws no shadow, such as a flame. `shaded: false` for what no shadow of others falls on: clouds made as a shape, for with sharp shadows on it a sea of clouds looks like snow. A coloured glow keeps its colour up to about 2; then it gets paler, as a real light does, and with 6 red is pink. 0.5 to 1 for a sign or a stone that shines, 1.4 to 2 for embers and lamps, 3 and more for what is to dazzle.
 
-**Pictures of your own:** photographed wood, tiles or cloth on boxes, cylinders and your own shapes. Name them in `about`, and give a thing the number:
+**Pictures of your own:** photographed wood, tiles or cloth, or concrete, stone and metal by `orc make` (`docs/models.md`, "Surfaces that repeat"), on boxes, cylinders and your own shapes. Name them in `about`, and give a thing the number:
 ```
 .covering(kit.Covering { color: "oak.jpg", relief: "oak_relief.jpg", surface: "oak_surface.jpg", metres: 1.2, grain: true })
 p.add(kit.Thing { shape: .Box, at, size: kit.vec3(2.2, 0.04, 0.64), covering: .Some(0) })
