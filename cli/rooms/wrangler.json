@@ -1,0 +1,12 @@
+{
+  "name": "rooms",
+  "main": "rooms.mjs",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": { "bindings": [{ "name": "HALL", "class_name": "Hall" }, { "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hall", "Room"] }],
+  "ratelimits": [
+    { "name": "KNOCKS", "namespace_id": "8101", "simple": { "limit": 30, "period": 60 } },
+    { "name": "LOOKS", "namespace_id": "8102", "simple": { "limit": 60, "period": 60 } }
+  ],
+  "vars": { "SITES": "", "SEATS": "4", "MOST_ROOMS": "50", "ROOMS_EACH": "3", "HOURS": "12" }
+}
