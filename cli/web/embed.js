@@ -50,7 +50,7 @@ function mine() {
 export class Scene extends (globalThis.HTMLElement ?? class {}) {
   static observedAttributes = ['src', 'label', 'quiet'];
   #frame = null; #site = ''; #asked = 0; #open = new Map(); #free = null; #watch = null; #timer = 0; #from = 0;
-  #near = false; #seen = false; #paused = false; #rests = false; #wants = null; #given = {}; #busy = false; #state = 'waiting'; #last = -1;
+  #near = false; #seen = false; #paused = false; #rests = false; #wants = null; #given = {}; #sent = null; #busy = false; #since = null; #turns = 0; #mute = false; #state = 'waiting'; #last = -1;
 
   constructor() {
     super();
@@ -108,6 +108,8 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
     this.#free = free;
     this.#from = performance.now();
     frame.src = at.href;
+    // each time it loads, also when the game does so by itself
+    frame.onload = () => { clearTimeout(this.#timer); this.#look(frame); };
     this.shadowRoot.append(frame);
     this.#look(frame);
   }
@@ -119,13 +121,17 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
     this.#free = null;
     // Whoever moves the scene to another place in the page gets a new game there, as it was set.
     this.#anew();
+    this.#since = null;
+    this.#mute = false;
     this.removeAttribute('bare');
     this.removeAttribute('asks');
     for (const done of [...this.#open.values()]) done(null);
   }
   /** The next game that begins here knows nothing yet: it is set as this one was. */
   #anew() {
-    if (Object.keys(this.#given).length) this.#wants = { all: { ...this.#given, ...this.#wants?.all }, done: this.#wants?.done ?? [] };
+    // the newest counts: what waits, before that what is on its way, before that what it had taken
+    const all = { ...this.#given, ...this.#sent, ...this.#wants?.all };
+    if (Object.keys(all).length) this.#wants = { all, done: this.#wants?.done ?? [] };
     this.#rests = false;
     this.#last = -1;
   }
@@ -145,11 +151,15 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
 
   /** Asks how far the game is, until it plays and now and then afterwards: the graphics card may be lost. */
   async #look(frame) {
-    const said = await this.#ask({ ask: 'state' }, this.#state === 'playing' ? ANSWERS : 1000);
-    if (this.#frame !== frame) return;
+    const turn = ++this.#turns, said = await this.#ask({ ask: 'state' }, this.#state === 'playing' ? ANSWERS : 1000);
+    if (this.#frame !== frame || turn !== this.#turns) return;
     const is = said?.state;
-    // somebody clicked its button to go on, and it loads itself anew
-    if (is && is.is !== 'failed' && this.#state === 'failed') { this.#anew(); this.#is('loading'); }
+    if (is) {
+      // Another page than before: somebody clicked its button to go on, or it loaded itself anew, as it does to go back to earlier progress.
+      if (this.#since !== null && is.since !== this.#since) { this.#anew(); this.#is('loading'); }
+      this.#since = is.since;
+      this.#mute = false;
+    }
     this.#send();
     if (is) {
       if (is.is === 'failed') { this.#fails(is.why); if (!is.asks) return; }
@@ -169,6 +179,7 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
     } else if (this.#state === 'loading' && performance.now() - this.#from > SILENT) {
       // A game that doesn't listen to this site, or an older one. It is shown as it is, with its own page for the wait.
       this.setAttribute('bare', '');
+      this.#mute = true;
       this.#free?.();
       this.#free = null;
     }
@@ -216,11 +227,15 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
       if (this.#state === 'failed') { for (const [, done] of this.#wants.done) done([{ name: '', why: 'the scene has failed' }]); this.#wants = null; break; }
       const { all, done } = this.#wants;
       this.#wants = null;
+      this.#sent = all;
       const refused = (await this.#ask({ set: all }, 1000))?.refused;
+      this.#sent = null;
       if (refused) { const out = new Set(refused.map((r) => r.name)); for (const [k, v] of Object.entries(all)) if (!out.has(k)) this.#given[k] = v; for (const [names, d] of done) d(refused.filter((r) => !r.name || names.includes(r.name))); continue; }
       this.#wants = { all: { ...all, ...this.#wants?.all }, done: [...done, ...(this.#wants?.done ?? [])] };
+      // Nobody waits for a game that says nothing. It still gets the values if it does answer one day.
+      if (this.#mute) for (const [, d] of this.#wants.done.splice(0)) d([{ name: '', why: 'the game does not answer: maybe it does not listen to this site' }]);
       if (!this.#frame?.isConnected && this.#state !== 'failed') break;
-      await new Promise((d) => { setTimeout(d, 50); });
+      await new Promise((d) => { setTimeout(d, this.#mute ? LOOKS : 50); });
     }
     this.#busy = false;
   }

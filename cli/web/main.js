@@ -37,7 +37,7 @@ const shown = { values: null,
   pages: document.querySelector('meta[name="orc-listens"]')?.content.split(' ') ?? null, numbers: () => null, rests: false, why: '', asks: false, hush() {} };
 if (!tool) listen(() => shown.values, () => shown.pages, { told: (text) => console.warn(text), numbers: () => shown.numbers(),
   // One that lost a part on the way may be about to load itself anew (lost.js): it has failed once it says so.
-  state: () => (running || stopped.hidden ? { is: begun ? 'playing' : 'loading', part: begun ? 1 : coming.part(), rests: shown.rests, ...(!begun && !stopped.hidden && { asks: true }) } : { is: 'failed', part: 0, rests: false, why: shown.why, ...(shown.asks && { asks: true }) }), rest: (on) => { shown.rests = on; shown.hush(); } });
+  state: () => (running || stopped.hidden ? { is: begun ? 'playing' : 'loading', part: begun ? 1 : coming.part(), rests: shown.rests, since: performance.timeOrigin, ...(!begun && !stopped.hidden && { asks: true }) } : { is: 'failed', part: 0, rests: false, since: performance.timeOrigin, why: shown.why, ...(shown.asks && { asks: true }) }), rest: (on) => { shown.rests = on; shown.hush(); } });
 
 /** What doesn't come is asked for again a little later: a line drops for a moment, and a site may just be renewed. `ask` gets the number of
  *  the try and gives null for nothing. Null at last. */
@@ -67,6 +67,7 @@ function lost(text) {
   for (const w of workers) w.terminate();
   maker?.terminate();
   sound?.close();
+  shown.asks = true;      // its button to try again
   globalThis.orcLost();
 }
 let begun = false;
@@ -407,7 +408,8 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   /** Ctrl, Alt or the system's key is down, and the game doesn't have it itself: the browser's own shortcut. */
   const browsers = (e) => [['ctrlKey', 'Control'], ['altKey', 'Alt'], ['metaKey', 'Meta']].some(([is, key]) => e[is] && !keys.known.has(`${key}Left`) && !keys.known.has(`${key}Right`));
   addEventListener('keydown', (e) => {
-    if (halted() || browsers(e) || !keys.known.has(e.code)) return;
+    // one that rests leaves them to the page around it, which scrolls by some
+    if (halted() || resting() || browsers(e) || !keys.known.has(e.code)) return;
     touch?.use(false);
     e.preventDefault();
     if (!e.repeat) down(e.code);
@@ -635,7 +637,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
       return { stats, pair, receive: (bytes) => safely(() => { p.receive(bytes); if (p === pair && running && performance.now() - went > 90) goes(); }) };
     },
     /** The friend is gone: whoever is left goes on alone in the same night. */
-    left() { pair?.close(); pair = null; last = null; owed = 0; },
+    left() { pair?.close(); pair = null; last = null; owed = 0; shown.hush(); },
     /** Back to a game for one, from its beginning. */
     end() { two.left(); crowd = 0; if (solo) return; solo = true; seat = 0; once.ends(); game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); safely(() => { if (keeper) keeper.again(game); else if (guest !== null) game.load(guest); }); values.again(); if (progress) follow(); },
   };

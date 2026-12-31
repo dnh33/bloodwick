@@ -178,8 +178,8 @@ test('a scene whose game stopped with a button to go on shows it, and sets the n
   // no game but a page that answers like one: what it is, how often it began, and what it was set to
   const game = `<!doctype html><button onclick="is = { is: 'failed', why: 'gone on elsewhere', asks: true }">stop</button><a href="" onclick="location.reload(); return false">go on</a><script>
     let is = { is: 'loading', part: 0.5 }; window.given = {}; setTimeout(() => { is = { is: 'playing', part: 1 }; }, 2500);
-    onmessage = ({ data: { id, set }, source, origin }) => { if (set) Object.assign(given, set); source.postMessage({ orc: 1, id, state: is, ...(set && { refused: [] }) }, origin); };</script>`;
-  const kinds = { '/': ['<!doctype html><script type="module" src="embed.js"></script><orc-scene><b>cover</b></orc-scene>', 'text/html'], '/game': [game, 'text/html'], '/embed.js': [fs.readFileSync(path.join(REPO, 'cli/web/embed.js')), 'text/javascript'] };
+    onmessage = ({ data: { id, set }, source, origin }) => { if (set) Object.assign(given, set); source.postMessage({ orc: 1, id, state: { ...is, since: performance.timeOrigin }, ...(set && { refused: [] }) }, origin); };</script>`;
+  const kinds = { '/': ['<!doctype html><script type="module" src="embed.js"></script><orc-scene><b>cover</b></orc-scene><p></p>', 'text/html'], '/mute': ['nothing here hears', 'text/html'], '/game': [game, 'text/html'], '/embed.js': [fs.readFileSync(path.join(REPO, 'cli/web/embed.js')), 'text/javascript'] };
   const s = http.createServer((ask, a) => { const f = kinds[new URL(ask.url, 'http://x').pathname]; a.writeHead(f ? 200 : 404, { 'content-type': f?.[1] ?? 'text/plain' }); a.end(f?.[0]); });
   await new Promise((done) => { s.listen(0, '127.0.0.1', done); });
   const browser = await launch();
@@ -202,6 +202,17 @@ test('a scene whose game stopped with a button to go on shows it, and sets the n
     await is('playing');
     await inside().waitForFunction(() => given.floor === 'tile', null, { timeout: 5000 });
     assert.equal(await page.evaluate(() => document.querySelector('orc-scene').hasAttribute('asks')), false);
+    // one that loads itself anew while it plays, as to go back to earlier progress
+    await inside().getByText('go on').click();
+    await is('loading');
+    await is('playing');
+    await inside().waitForFunction(() => given.floor === 'tile', null, { timeout: 5000 });
+    // moved in the page while a value is on its way: the newest counts
+    assert.deepEqual(await page.evaluate(() => { const s = document.querySelector('orc-scene'), said = s.set({ floor: 'wood' }); document.querySelector('p').append(s); return said; }), []);
+    assert.equal(await inside().evaluate(() => given.floor), 'wood');
+    // a game that never answers is shown as it is, and nobody waits for it for ever
+    const said = await page.evaluate((src) => { const s = document.querySelector('orc-scene'); s.src = src; return Promise.race([s.set({ floor: 'tile' }), new Promise((d) => { setTimeout(d, 15000, 'nothing'); })]); }, `http://localhost:${port}/mute`);
+    assert.match(said[0]?.why ?? said, /does not answer/);
   } finally { await browser.close(); s.close(); }
 });
 

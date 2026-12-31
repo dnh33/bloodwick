@@ -630,15 +630,20 @@ test('a real page: two scenes of one game in a page: the one that stops shows it
     const page = await (await browser.newContext({ viewport: { width: 420, height: 520 } })).newPage(), events = [];
     await page.exposeFunction('tells', (x) => { events.push(x); });
     const scene = (id) => `<orc-scene id="${id}" src="./"><b>${id} cover</b></orc-scene>`;
-    await page.route(`${o.url}blog`, (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><script>for (const what of ['ready', 'failed']) addEventListener(what, (e) => tells(e.target.id + ' ' + what), true);</script><script type="module" src="embed.js"></script>${scene('a')}${scene('b')}` }));
+    await page.route(`${o.url}blog`, (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><script>for (const what of ['ready', 'failed']) addEventListener(what, (e) => tells(e.target.id + ' ' + what), true);</script><script type="module" src="embed.js"></script>${scene('a')}` }));
     await page.goto(`${o.url}blog`);
     const state = (id) => page.evaluate((i) => document.getElementById(i).state, id), frame = async (id) => (await page.locator(`#${id} iframe`).elementHandle()).contentFrame();
-    for (const id of ['a', 'b']) assert.ok(await until(async () => await state(id) === 'playing', 60000), id);
-    const [a, b] = [await frame('a'), await frame('b')], [inA, inB] = ['a', 'b'].map((id) => page.locator(`#${id}`));
-    const plays = async (where, f, to) => { await where.click(); await page.keyboard.down('ArrowRight'); assert.ok(await until(async () => await mark(f) >= to), 'it goes on'); return f; };
+    const inA = page.locator('#a'), inB = page.locator('#b'), plays = async (where, f, to) => { await where.click(); await page.keyboard.down('ArrowRight'); assert.ok(await until(async () => await mark(f) >= to), 'it goes on'); };
+    assert.ok(await until(async () => await state('a') === 'playing', 60000), await state('a'));
+    const a = await frame('a');
     await plays(inA, a, 3);
     await page.keyboard.up('ArrowRight');
-    await plays(inB, b, 9);
+    assert.ok(await until(async () => (await stored(a))[KEY] === `mark=${await mark(a)}`));
+    // the second one comes when the first has kept its progress, and goes on from there
+    await page.evaluate((html) => { document.body.insertAdjacentHTML('beforeend', html); }, scene('b'));
+    assert.ok(await until(async () => await state('b') === 'playing', 60000), await state('b'));
+    const b = await frame('b');
+    await plays(inB, b, await mark(a) + 9);
     assert.ok(await until(async () => await state('a') === 'failed', 10000), await state('a'));
     const was = await mark(b);
     assert.ok(await until(async () => await mark(b) > was), 'the key that is held still goes to the one that is played');
@@ -647,15 +652,27 @@ test('a real page: two scenes of one game in a page: the one that stops shows it
     assert.equal(await page.locator('#a iframe').evaluate((f) => getComputedStyle(f).opacity), '1', 'and that is seen');
     assert.ok(await until(async () => !await page.getByText('a cover').isVisible()));
     const last = await mark(b);
-    await new Promise((r) => { setTimeout(r, 1200); });
+    assert.ok(await until(async () => (await stored(b))[KEY] === `mark=${last}`));
     await a.getByText('Go on here').click({ timeout: 5000 });
     assert.ok(await until(async () => await state('a') === 'playing', 60000), await state('a'));
     const again = await frame('a');
-    assert.equal(await mark(again), last, 'with everything');
+    assert.ok(await until(async () => await mark(again) === last), `with everything: ${last}, not ${await mark(again)}`);
     await plays(inA, again, last + 3);
     await page.keyboard.up('ArrowRight');
     assert.ok(await until(async () => await state('b') === 'failed', 10000));
     assert.deepEqual(events.toSorted(), ['a failed', 'a ready', 'a ready', 'b failed', 'b ready']);
+    // one that rests leaves the keys to the page around it, which scrolls by them
+    const taken = () => again.evaluate(() => !dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight', cancelable: true })));
+    assert.equal(await taken(), true);
+    await inA.evaluate((s) => s.pause());
+    assert.ok(await until(async () => !await taken()));
+    // a part that doesn't come: its button to try again is seen, and the scene is right once it was pressed
+    await page.route(`${o.url}game.wasm`, (r) => r.fulfill({ status: 503 }));
+    await page.reload();
+    assert.ok(await until(async () => await state('a') === 'failed', 60000), await state('a'));
+    await page.unroute(`${o.url}game.wasm`);
+    await (await frame('a')).getByRole('button', { name: 'Try again' }).click({ timeout: 5000 });
+    assert.ok(await until(async () => await state('a') === 'playing', 60000), await state('a'));
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 test('one export without the other, a save without exports and an odd name are each told', async () => {
