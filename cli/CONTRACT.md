@@ -44,6 +44,7 @@ Blood drops the `@export`s of a fetched package, so they stand in a small entry 
 - Up to 24 actions. Bit `i` of `held` is on while action `i` is held. A tap shorter than a step is held for one step. What is newly pressed the game finds out itself, from the step before.
 - `keys` are the browser's `KeyboardEvent.code`, or `Mouse0`, `Mouse1`, `Mouse2` for the mouse's buttons. The page uses the keys, written plays use the names.
 - `mouse`: `none`; `look`, then the page takes the mouse and `look_x`, `look_y` are the radians it turned in this step, right and up; `point`, then `point_x`, `point_y` are where it is, -1 to 1, right and up.
+- `"even": true` beside `point`: `point_x` has the same measure as `point_y`, halves of the picture's height, so in a window 16 to 9 it goes from -1.78 to 1.78. A finger that points is counted the same way. Without the entry nothing changes.
 - `"places": ["cellar", ..]`: places to get ready. Behind the loading page the page asks `orc_draw` for each (see there), twice: first only so that the card makes their drawing programs side by side, then for real. Afterwards `window.orcLate` lists every program that was still made, `{ pipeline, shader, characters }`, and the console says each. Without the entry nothing changes.
 - `"font": "NAME.ttf"`: the letters for the texts of `orc_words`, a .ttf below `assets/`, named as `orc_want` names files. The page has it before the first picture, or begins with its own letters when it doesn't come. Its own also stand in for signs that the file hasn't. Without the entry nothing changes.
 - `wheel` is in notches, up is positive.
@@ -159,7 +160,7 @@ Where each action lies follows from its keys:
 | An action called `restart`, `again`, `new`, `pause`, `menu`, `options`, `settings`, `help` or `quit` | Behind the pause sign, at the upper right |
 | All others | Up to seven smaller buttons round the large one; what finds no room goes behind the pause sign |
 
-- With `mouse: look` a finger on the right side turns the view, also one that holds a button there. With `mouse: point` the finger on the picture is the mouse, and its button is held for as long as it lies there. With neither, the whole right side is the large button.
+- With `mouse: look` a finger on the right side turns the view, also one that holds a button there. With `mouse: point` the finger on the picture is the mouse, and its button is held for as long as it lies there; if an action has `Mouse0`, the stick begins only left of the middle 50 hundredths of the height, so that a keypad there can be tapped, but always where it is drawn. With neither, the whole right side is the large button.
 - While `state` isn't `playing`, stick and buttons are gone, and a tap anywhere is the action `begin`, or `Mouse0`'s, or the large button's.
 - Where that guess isn't the best one, `about` says it: `"thumbs": [{"action": "go", "place": "main", "says": "Boost"}]`. `place` is `main`, `side`, `menu`, `left`, `right`, `ahead`, `back` or `nowhere`; `says` is the word on the button, the action's name without it. In the kit that is `.thumb("go", .Main, "Boost")`.
 - Behind the pause sign the game stands still. There is "Go on", what lies in the menu, and the sound.
