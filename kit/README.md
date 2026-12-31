@@ -42,6 +42,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `smoke.blood` | Smoke that curls and fog that lies, lit by flames | `p.smoke(g.seed, "wick", wick, kit.Smoke { age })`, `p.fog(g.seed, "floor", at, size, kit.Fog {})` |
 | `ease.blood` | Curves for a movement, and the short way from one turn to another | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `crouch.blood` | Crouching, low ceilings, and eyes that go down with the head | `g.crouch.step(mut g.hero, i.pressed(CROUCH), i.holds(CROUCH), g.level)`, `g.crouch.pace(g.hero)`, `g.crouch.eyes(p.between)` |
+| `first_person.blood` | Looking out of the hero's eyes: steps, landing, crouching, low ceilings | `g.eyes.step(g.hero, i.now.look_x, i.now.look_y, g.level)`, `p.camera = g.eyes.seen(p.between, p.calm)`, `g.eyes.ray()` |
 | `breath.blood` | Running until one is out of breath, and getting it back | `kit.breath(10.0)`, `g.breath.step(wants_to_run)`, `g.breath.share()` |
 | `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
@@ -185,6 +186,8 @@ g.hero.step(want.times(g.crouch.pace(g.hero)), i.pressed(JUMP), i.holds(JUMP), g
 - `kit.Crouch` gives the hero a height: 1.75 m standing, 1.05 m crouching (`tall`, `low`). So it bumps its head in a jump, a low ceiling or a beam stops it, and it goes on below that when it crouches. Without `kit.Crouch` a walker stays the ball that it was. Look through the level once when you switch it on: doors need 1.8 m now.
 - **Nobody stands up into a ceiling.** Who lets go of the key below something low stays down until there is room; `g.crouch.kept` is true meanwhile, for a word to the player.
 - Eyes of your own stand at `g.hero.at.y + g.crouch.eyes(p.between)`. They go down with the head and are never in a ceiling.
+- **Ready eyes:** `kit.FirstPerson` is the camera for all of this. It goes down with whoever crouches, dips after a fall (`landed` says how fast it was, `stepped` that a foot came down, for the sounds), glides up steps instead of jerking, and moves a little with the walking, which `p.calm` leaves out. `g.eyes.ray()` is what one aims at, without any of that. `g.eyes.hand(..)` holds a thing before the eyes. In `start`: `kit.first_person(hero, level)`.
+- A whole one, with a pit, a duct, steps and a ledge: [The Low Way](https://github.com/dnh33/bloodwick/blob/main/docs/examples/low-way.blood).
 - `g.crouch.toggles = true`: one press goes down, the next up again. Put that into the game's own options, for whoever can't hold a key.
 - **Not Ctrl.** A browser closes the page for Ctrl and W, which is crouching and going ahead, and no page can stop that. Leave Space to the jump, and give talking, using and shooting other keys.
 - Up onto a ledge goes whoever jumps high enough, 1.3 m (`hero.steer.jump_high`). Nobody pulls himself up by the hands.
