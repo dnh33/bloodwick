@@ -47,6 +47,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- **Feet stay where they came down.** `Actor.stride` plays a walk by the way covered, `Actor.stands` keeps the feet while it stands and lets them step after when it turns, and with `Actor.ground` the soles lie on steps and slopes. The rules find the same feet with `bones.joint`, after `orc bones` has run once more. An actor without them is drawn and played as before. (kit/README.md, "Feet that stay where they came down"; `docs/examples/standing-feet.blood`)
 - An eye answers a light: `pupil: kit.pupil(0.3)` on a thing says how wide its pupil is, and the iris is drawn together or apart around it. `kit.pupil_shines` lets light come back out of it as from a beast's in the dark, `kit.pupil_thread` lets a pale thread swim across. Only for a material named `eyeball`; without a `pupil` it stays as it was painted.
 - Skin and eyes seen from less than half a metre away: the edge of a shade is softer and less red, and of the flames only a near one stands in the eye; the sun always does. From farther away nothing is different.
 - **`orc judge`** sets a model beside a photo of a real one and the best model there is, in the game's own light, at 0.5, 1.5 and 4 m, and lets a second Claude name its three weakest things. They are mended before it passes, and the verdict holds for that very file. (`docs/models.md`, "Beside the real thing")

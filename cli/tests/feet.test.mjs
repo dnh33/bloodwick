@@ -1,0 +1,72 @@
+// Feet that stay where they came down (docs/examples/standing-feet.blood), up and down steps, on a ramp and turning round: how far they slide, how
+// deep they go and how much they jump, in numbers and without a browser. The figure is made here, and its walk is even by how it is made.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { throwAway } from '../lib/cache.mjs';
+import { outdated } from '../lib/bones.mjs';
+import { build } from '../lib/project.mjs';
+import { Game } from '../web/game.js';
+
+const REPO = path.join(import.meta.dirname, '../..'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-feet-')), game = path.join(at, 'game'), STEPS = 1500;
+const node = (cwd, ...args) => { const r = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' }); assert.equal(r.status, 0, r.stdout + r.stderr); };
+const code = path.join(game, 'game/game.blood'), bones = path.join(game, 'game/walker_bones.blood');
+let module;
+before(async () => {
+  node(at, path.join(REPO, 'cli/orc.mjs'), 'new', 'game', '--from', 'space');
+  for (const d of ['game', 'plays', 'assets']) for (const f of fs.readdirSync(path.join(game, d))) if (!['web.blood', 'package.blood'].includes(f)) fs.rmSync(path.join(game, d, f), { recursive: true });
+  node(at, path.join(REPO, 'figure/files/make.mjs'), path.join(game, 'assets/walker.glb'), '--walks');
+  fs.copyFileSync(path.join(REPO, 'docs/examples/standing-feet.blood'), code);
+  node(game, path.join(REPO, 'cli/orc.mjs'), 'bones', 'assets/walker.glb');
+  const built = await build(game);
+  assert.deepEqual(built.problems, []);
+  module = built.module;
+});
+after(() => throwAway(at));
+
+/** What lies under a place of the example: its steps, the landing, the ramp. */
+const ground = (x) => (x >= -0.6 && x <= 1.4 ? 0.68 : x > 1.4 && x < 4 ? 0.68 * (4 - x) / 2.6 : x >= -1.68 && x < -0.6 ? 0.17 * (Math.floor((x + 1.68) / 0.36) + 1) : 0);
+function walk(held, module, each = () => {}) {
+  const g = new Game(module, { seed: 1, level: 0 }), rows = [];
+  for (let k = 0; k < STEPS; k++) { each(g, k); g.step({ held: held || k ? 0 : 1, look: [0, 0], point: [0, 0], wheel: 0 }); rows.push(Object.fromEntries(g.numbersText().trim().split('\n').map((l) => l.split(' ')).map(([a, b]) => [a, Number(b)]))); }
+  assert.equal(g.problem(), '');
+  let slides = 0, deep = 0, hips = 0, feet = 0;
+  for (let k = 2; k < rows.length; k++) {
+    const [p, a, b] = [rows[k - 2], rows[k - 1], rows[k]], far = (f, ...c) => Math.hypot(...c.map((x) => b[f + x] - a[f + x]));
+    slides += Math.min(far('left', '.x', '.z'), far('right', '.x', '.z'));
+    hips = Math.max(hips, Math.abs(b.hips - 2 * a.hips + p.hips));
+    for (const f of ['left', 'right']) { if (ground(b[f + '.x']) - b[f + '.y'] > 0.02) deep++; feet = Math.max(feet, Math.hypot(...['.x', '.y', '.z'].map((c) => b[f + c] - 2 * a[f + c] + p[f + c]))); }
+  }
+  return { rows, slides, deep, hips, feet, way: rows.slice(1).reduce((s, r, k) => s + Math.abs(r.x - rows[k].x), 0) };
+}
+
+test('up steps, down a ramp, round and back: no foot slides, none goes through a step, and nothing jumps', () => {
+  const free = walk(false, module), held = walk(true, module);
+  assert.ok(held.way > 15 && held.way === free.way, `it walked ${held.way} metres`);
+  assert.ok(free.deep > 100 && held.deep < 8, `steps with a sole two centimetres in the ground: ${free.deep} without, ${held.deep} with`);
+  assert.ok(held.slides < 0.9, `the foot that stands moves ${held.slides} metres on a way of ${held.way}; without ${free.slides}`);
+  assert.ok(held.hips < 0.045 && held.feet < 0.13, `the most in one step: hips ${held.hips}, feet ${held.feet}`);
+});
+
+test('the rules have the same feet whatever is drawn', () => {
+  const bare = walk(true, module).rows, glb = fs.readFileSync(path.join(game, 'assets/walker.glb'));
+  const drawn = walk(true, module, (g, k) => { if (k === 50) for (const { i, path: name } of g.wants()) g.give(i, name === 'walker.glb' ? new Uint8Array(glb) : null); if (k % 5 === 0) for (const between of [0.3, 1]) g.draw(320, 180, between); }).rows;
+  assert.deepEqual(drawn, bare);
+});
+
+test('bones from before there were feet: still good for a game that asks for none, and orc check tells one that does', async () => {
+  const text = fs.readFileSync(bones, 'utf8'), old = text.replace('form 2', 'form 1').replace(/= "(.*)"/, (_, b) => { const raw = Buffer.from(b, 'base64'); assert.equal(raw[0], 2); raw[0] = 1; return `= "${raw.toString('base64')}"`; });
+  assert.deepEqual(outdated(game).problems, []);
+  fs.writeFileSync(bones, old);
+  assert.match(outdated(game).problems[0].what, /before figures had feet/);
+  const play = fs.readFileSync(code, 'utf8').replace(/if g\.feet \{ g\.man\.ground\(g\.level\) \}/, '').replace(/if going && g\.feet \{ g\.man\.stride\(.*?\) \} else (\{.*\})\n/, '$1\n').replace(/if !going && g\.feet \{ g\.man\.stands\(\) \}/, '');
+  assert.doesNotMatch(play.replace(/\/\/.*$/gm, ''), /\.(stride|stands|ground)\(/);
+  fs.writeFileSync(code, play);
+  assert.deepEqual(outdated(game).problems, []);
+  const built = await build(game);
+  assert.deepEqual(built.problems, []);
+  assert.deepEqual(walk(true, built.module).rows, walk(false, module).rows);
+});
