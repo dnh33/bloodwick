@@ -2,7 +2,7 @@
 // into one picture before the light, which looks into it once for each pixel, so many marks cost no more there than one. That picture has two halves,
 // one below the other or side by side (marked.wgsl): colour and how much it covers; how rough, how high and what the corners see of the sky.
 // The light has no place for another picture, so this one stands in the place of the sky's and brings it along.
-// Behind frame.wgsl, lens' NORMAL_WGSL and stain.wgsl. After a change: node kit/plain/make-shader.mjs
+// Behind frame.wgsl, lens' NORMAL_WGSL, as_far.wgsl and stain.wgsl. After a change: node kit/plain/make-shader.mjs
 
 @group(1) @binding(0) var depth_seen: texture_depth_2d;
 @group(1) @binding(1) var normals: texture_2d<f32>;
@@ -146,4 +146,4 @@ fn runs_of(p: vec2f, letter: vec4f, long: f32, seed: u32) -> f32 {
 }
 fn any_below(at: vec2i) -> bool { return at.x < 0 || at.y < 0; }
 // Without a film the lowest level has no such picture.
-fn sky_at(uv: vec2f) -> f32 { return select(1.0, textureSampleLevel(sky, soft_, uv, 0.0).r, frame.up.w > 0.5 || frame.right.w > 0.0); }
+fn sky_at(uv: vec2f) -> f32 { return select(1.0, as_far(sky, uv).r, frame.up.w > 0.5 || frame.right.w > 0.0); }

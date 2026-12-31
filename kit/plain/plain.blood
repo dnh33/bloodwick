@@ -491,7 +491,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     }
     if p.views.many > 0 { p.prepare_views() }
 }
-fn thing_text() -> str { "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL" }
+fn thing_text() -> str { "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$AS_FAR_WGSL$THING_WGSL" }
 /// A shader for things with all that this game brings of its own.
 fn Painter.own_text(p: Painter, wgsl: str) -> str { p.told_screens(with_own(if p.coverings.is_empty() { wgsl.clone() } else { with_coverings(wgsl) }, p.skin, p.level)) }
 fn Painter.told_screens(p: Painter, move wgsl: str) -> str { if p.views.many > 0 && !p.skin.is_empty() { with_screen_told(wgsl) } else { wgsl } }
