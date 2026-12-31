@@ -9,7 +9,7 @@ priv fn sitting(over: Vec3, level: [Solid]) -> Jumper {
     j
 }
 /// Steps until something comes to pass, 400 at most.
-priv fn till(mut j: Jumper, seats: [Seat], level: [Solid]) -> Did {
+priv fn till(mut j: Jumper, seats: [Seat], level: [Solid]) -> Jumped {
     for _ in 0..400u32 { let d = j.step(seats, level) ; if d != .Nothing { return d } }
     .Nothing
 }
@@ -109,7 +109,7 @@ test "jumper: whoever steps aside late is missed, and it never misses when it fo
         let all = seats(level)
         all.push(seat(man, 0.0))
         assert j.jump(Perch { seat: 1, at: vec3(0.0, 1.4, 0.2), out: vec3(0.0, 0.0, 1.0) }, all)
-        let last: Did = .Nothing
+        let last: Jumped = .Nothing
         for _ in 0..200u32 {
             if j.lands() is .Some(l) && l.left < 12 { man = man.plus(RIGHT.times(6.0 * STEP)) }
             all[1] = seat(man, 0.0)

@@ -65,7 +65,7 @@ pub enum Doing {
 }
 /// What came to pass in a step.
 @derive(Copy, Eq, Show)
-pub enum Did {
+pub enum Jumped {
     Nothing
     Leapt
     /// On its goal, on what stood in the way, or on what ran into it: `on()` tells. A limp one has come to rest.
@@ -200,7 +200,7 @@ pub fn Jumper.can_reach(j: Jumper, goal: Perch, seats: [Seat], solids: [Solid]) 
 }
 
 /// One step. `seats`: as they are now, the level's first and in its order.
-pub fn Jumper.step(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Did {
+pub fn Jumper.step(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Jumped {
     j.was = Seat { at: j.at, turn: j.turn }
     match j.does {
         .Sits | .Lies => { let on = j.perch ; j.ride(on, seats, solids) }
@@ -226,7 +226,7 @@ pub fn Jumper.step(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Did {
     }
 }
 /// Goes along with its seat, until that is gone or something else runs into it and takes it along.
-priv fn Jumper.ride(mut j: Jumper, on: Perch, seats: [Seat], solids: [Solid]) -> Did {
+priv fn Jumper.ride(mut j: Jumper, on: Perch, seats: [Seat], solids: [Solid]) -> Jumped {
     if on.seat >= seats.len() { j.does = .Falls ; return .Slipped }
     let s = seats[on.seat]
     j.at = s.point(on.at).plus(s.turn.apply(on.out).times(j.radius))
@@ -256,7 +256,7 @@ priv fn Jumper.go(mut j: Jumper, go: Vec3, solids: [Solid]) -> Option<Hit> {
     j.at = j.at.plus(go)
     j.run_into(solids, .None)
 }
-priv fn Jumper.fly(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Did {
+priv fn Jumper.fly(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Jumped {
     j.gone += 1
     let k = j.gone.to_f32() / j.steps.to_f32()
     if k <= j.follows { j.aim(seats) }
@@ -274,7 +274,7 @@ priv fn Jumper.fly(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Did {
     j.settle(on, seats)
     .Landed
 }
-priv fn Jumper.fall(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Did {
+priv fn Jumper.fall(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Jumped {
     let v = j.velocity.minus(UP.times(j.gravity * STEP)).at_most(40.0)
     if j.limp { j.turn = j.turn.then(turn_about(UP.cross(v).unit_or(RIGHT), v.length() * STEP * 2.0)).tidy() }
     let .Some(h) = j.go(v.times(STEP), solids) else { return .Nothing }
