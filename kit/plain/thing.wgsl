@@ -130,19 +130,49 @@ const EYE = 19u;
   return out;
 }
 
+// Whether the surface that a point lies on ends there, `past` metres beyond the edge that lies `to_edge` metres away along `way`: 1 there is air, 0
+// something goes on in the same plane or stands in the way, such as the floor below a wall. Seen in the depth of the picture, so only the
+// camera's own picture knows; in mirrors and small pictures every edge counts as free.
+fn free_edge(place: vec3f, n: vec3f, way: vec3f, to_edge: f32) -> f32 {
+  if (frame.shake.y == 0.0 || frame.room_mid.w > 0.5) { return 1.0; }
+  let ahead = length(place - frame.eye.xyz);
+  let along = dot(way, (place - frame.eye.xyz) / ahead);
+  // far enough to be another dot of the depth, also where one looks along it
+  let past = max(0.003, 1.6 * ahead * 2.0 * length(frame.up.xyz) * frame.size.w / max(sqrt(max(1.0 - along * along, 0.0)), 0.1));
+  let c = frame.matrix * vec4f(place + way * (to_edge + past), 1.0);
+  // outside of the picture nobody knows, and no edge is seen less than a wrong one
+  if (c.w < frame.matrix[3].z) { return 0.0; }
+  let dot_ = floor((c.xy / c.w * vec2f(0.5, -0.5) + 0.5) * frame.size.xy) + 0.5;
+  if (any(dot_ < vec2f(0.0)) || any(dot_ > frame.size.xy)) { return 0.0; }
+  // the same plane, exactly where that dot looks
+  let p = dot_ * frame.size.zw * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
+  let toward = dot(n, frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y);
+  let plane = dot(n, place) / select(toward, -1e-4, abs(toward) < 1e-4);
+  let deeper = far_at(dot_ * frame.size.zw) - plane;
+  // what stands far before it only hides the edge
+  return max(smoothstep(0.25 * past, 0.6 * past, deeper), 1.0 - step(-max(20.0 * past, 0.1), deeper));
+}
 // Nothing real has an edge like a knife. Near the edges of a box and of a cylinder's lids the normal turns towards the
-// next side, so that the edge catches the light. It costs no triangles.
+// next side, so that the edge catches the light. It costs no triangles. Where it meets something there is no edge: a wall that stands on the
+// floor would have a line along its foot, and one made of two boxes a line where they meet.
 fn worn(p: Point, n: vec3f) -> vec3f {
   let h = p.half_size;
   var own: vec3f;
   if (p.kind.x == BOX) {
     let r = min(0.035, 0.25 * min(h.x, min(h.y, h.z)));
-    own = sign(p.within) * clamp((abs(p.within) - h + r) / r, vec3f(0.0), vec3f(1.0));
+    let sides = sign(p.within);
+    own = sides * clamp((abs(p.within) - h + r) / r, vec3f(0.0), vec3f(1.0));
+    // not for the side one looks at itself
+    let facing = abs(vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z)));
+    if (own.x != 0.0 && facing.x < 0.7) { own.x *= free_edge(p.place, n, p.side_x * sides.x, h.x - abs(p.within.x)); }
+    if (own.y != 0.0 && facing.y < 0.7) { own.y *= free_edge(p.place, n, p.side_y * sides.y, h.y - abs(p.within.y)); }
+    if (own.z != 0.0 && facing.z < 0.7) { own.z *= free_edge(p.place, n, p.side_z * sides.z, h.z - abs(p.within.z)); }
   } else {
     let r = min(0.03, 0.25 * min(h.x, h.y));
     let out = length(p.within.xz);
     let round = p.within.xz / max(out, 0.0001) * clamp((out - h.x + r) / r, 0.0, 1.0);
     own = vec3f(round.x, sign(p.within.y) * clamp((abs(p.within.y) - h.y + r) / r, 0.0, 1.0), round.y);
+    if (own.y != 0.0 && abs(dot(n, p.side_y)) < 0.7) { own.y *= free_edge(p.place, n, p.side_y * sign(p.within.y), h.y - abs(p.within.y)); }
   }
   let turned = p.side_x * own.x + p.side_y * own.y + p.side_z * own.z;
   let size = length(turned);
@@ -191,9 +221,7 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   let bright = dot(frame.sky.rgb, vec3f(0.3, 0.5, 0.2));
   let cool = min(mix(vec3f(1.0), frame.sky.rgb / max(bright, 0.004), 0.62), vec3f(1.9));
   let r = reflect(-view, s.normal);
-  var q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
-  if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
-  var there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb;
+  var there = around_in(r, s.roughness * (f32(textureNumLevels(around)) - 1.5));
   let stands = from_floor(s, m, view, place);
   there = mix(there, stands.rgb, stands.a);
   let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
@@ -212,8 +240,9 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
 
 // What kind of light goes into it, its normal without any relief, the way its strands run, and where in the picture it is.
 // `lids`: only for an eye, how much of the light its lids and lashes let through to here.
-// `coat`: how much of a clear layer lies on it, and how rough that is. `whole`: what light that goes to and fro in rough metal adds.
-struct Into { kind: u32, even: vec3f, along: vec3f, at: vec2f, unshaded: bool, lids: f32, coat: vec2f, whole: vec3f }
+// `coat`: how much of a clear layer lies on it, and how rough that is. `whole`: what light that goes to and fro in rough metal adds. `side`: the way its side looks, also where its edge is
+// drawn round.
+struct Into { kind: u32, even: vec3f, along: vec3f, at: vec2f, unshaded: bool, lids: f32, coat: vec2f, whole: vec3f, side: vec3f }
 
 // Eyes. The picture is laid over the ball from the front: its middle is the pupil, `CORNEA` the edge of the iris.
 const CORNEA = 0.155;
@@ -344,14 +373,21 @@ fn mirror_share(f0: vec3f, rough: f32, nv: f32) -> vec3f {
   let a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
   return f0 * (a * -1.04 + r.z) + vec3f(a * 1.04 + r.w);
 }
+// How much of the sky this dot sees, or how much of it the thin ribbons cover. In a picture with marks it stands elsewhere (with_marks).
+fn sky_at(at: vec2f, n: vec3f) -> f32 {
+  if (THIN) { return textureSampleLevel(sky_seen, soft_, at * frame.size.zw, 0.0).r; }
+  if (CLEAR || frame.room_mid.w > 0.5) { return 1.0; }
+  return as_far(sky_seen, at * frame.size.zw, n).r;
+}
 // The light that the room gives back: from the walls to paint, and what is mirrored, seen in the picture itself where it is there.
 fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   let own = frame.room_mid.w > 0.5;
   var given: vec3f;
   if (own || frame.work.y < 0.5) { given = room_shade(place, s.normal); } else {
-    given = textureSampleLevel(bounced, soft_, m.at * frame.size.zw, 0.0).rgb;
-    // the relief sees a little more of one side than of the other
-    given *= clamp(1.0 + 0.55 * (dot(s.normal, normalize(m.even + vec3f(0.0, 0.35, 0.0))) - dot(m.even, normalize(m.even + vec3f(0.0, 0.35, 0.0)))), 0.5, 1.4);
+    given = as_far(bounced, m.at * frame.size.zw, m.side).rgb;
+    // the relief, and an edge that is drawn round, see a little more of one side than of the other
+    let open_ = normalize(m.side + vec3f(0.0, 0.35, 0.0));
+    given *= clamp(1.0 + 0.55 * (dot(s.normal, open_) - dot(m.side, open_)), 0.5, 1.4);
   }
   let ao = vec3f(s.occlusion);
   let many = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
@@ -644,7 +680,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   s.normal = n;
   // only snow lets light wander in it (one_light, and direct_light of package sun)
   s.soft = select(0.0, 1.0, kind == SNOW);
-  let there = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
+  let there = sky_at(p.at.xy, normalize(p.normal));
   let seen = select(there, 1.0, THIN || CLEAR || frame.room_mid.w > 0.5);
   // how much of the pixel is covered by what this lies in front of, itself included
   let cover = select(1.0, there, THIN);
@@ -697,7 +733,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     s.roughness = sqrt(sqrt(saturate(r2 * r2 + min(0.5 * uneven * relief * relief, 0.18))));
     whole = made_whole(s, view);
   }
-  let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole);
+  let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole, normalize(p.normal));
   // Glass is lit twice, as paint and as a mirror alone, all else once. `lit` stands in one place only, in a loop: a card's compiler copies a function to
   // each place that calls it, and this one is most of the shader. Three places took it twice as long.
   let pane = p.surface.y < 0.0;
