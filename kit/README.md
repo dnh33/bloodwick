@@ -19,6 +19,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
+| `ways.blood` | One way round tables, up stairs and ramps, through doors, for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `g.ways.far(at)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `limb.blood` | The parts of a body that can be hit, and which of them a blow meets first, and where along it | `kit.first_limb(arm, was, now, 0.01)` |
@@ -392,6 +393,23 @@ if g.tracks.seen_by(g.eyes, g.guard, g.guard_yaw, g.level) is .Some(print) { g.m
 ```
 
 Draw `g.tracks.marks()`, the oldest first. `strength` fades with age and with the coat. `clear()` wipes all.
+
+## Finding a way
+Whatever walks finds its way with one `kit.Ways`, a map of where one can stand. In `start`, make it from the fixed solids and the radius of who walks, in metres. Then in each step:
+
+```blood
+// in `start`: ways: kit.ways(level, 0.4)
+g.ways.lead_to(g.hero.at)
+g.wolf.step(g.ways.from(g.wolf.at), false, false, g.level)
+```
+
+- The way is counted once, outwards from the goal, and any number of walkers read it. It is counted again only when the goal comes to another place, so call `lead_to` in every step. Walkers with goals of their own need a map each.
+- The first `lead_to` looks at all the ground within reach, which takes a moment in a large level. Call it once in `start`, too, so that it belongs to the loading.
+- `from(at)` is which way to go, 1 long and level, or `kit.Vec3 {}` at the goal and where there is no way. `far(at)` is how many metres it is on foot, about, or `.None`: ask it before a creature sets out, and let it do something else when there is no way.
+- `g.ways.reach = 80.0` counts further than the 40 metres it does by itself, up to 1000.
+- **Another size:** `kit.ways_for(level, 0.3, 0.6)` for one that crawls under tables, `kit.ways_for(level, 0.6, 2.4)` for a giant. `kit.ways` takes somebody of 1.75 m.
+- It takes steps of up to half the radius and slopes of up to about 45 degrees, as the walker does, and nothing jumps or climbs. It looks at the ground every half metre, every quarter for narrow walkers, so a ledge finer than that can escape it. Leave a gap that they are to get through a hand wider than they are.
+- It only says which way: the walker still collides with everything, also with what the map doesn't know.
 
 ## Not in it
 Things that stack, and ground made of triangles to walk on (`kit.ground` is only drawn).

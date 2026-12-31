@@ -1,0 +1,356 @@
+namespace kit
+
+priv fn floor_of(wide: f32) -> Solid { block(vec3(0.0, -0.5, 0.0), vec3(wide, 1.0, wide)) }
+/// Walks by the ways with the kit's own walker, and says after how many steps it is there: none if never.
+priv fn walks(mut w: Ways, from: Vec3, goal: Vec3, level: [Solid], most: u32) -> Option<u32> {
+    let me = walker(from)
+    me.radius = w.radius
+    for k in 0..most {
+        w.lead_to(goal)
+        if me.at.minus(goal).length() < 0.35 { return .Some(k) }
+        me.step(w.from(me.at), false, false, level)
+        if me.at.y < -5.0 { return .None }
+    }
+    .None
+}
+
+test "over open ground the way is straight, and nothing leads from beyond the edge" {
+    let level = [floor_of(20.0)]
+    let w = ways(level, 0.4)
+    w.lead_to(vec3(6.0, 0.0, 3.0))
+    let at = vec3(-5.0, 0.0, -4.0)
+    assert w.from(at).minus(vec3(11.0, 0.0, 7.0).unit()).length() < 0.001
+    let far = w.far(at) ?? 0.0
+    assert far > 13.0 && far < 14.5
+    assert w.from(vec3(40.0, 0.0, 0.0)) == Vec3 {} && w.far(vec3(40.0, 0.0, 0.0)).is_none()
+    assert w.from(vec3(6.0, 0.0, 3.0)).length() < 0.001
+}
+
+test "round a wall, out of a trap that is open behind, and to the goal" {
+    let level = [floor_of(24.0), block(vec3(0.0, 1.0, 0.0), vec3(8.0, 2.0, 0.4)), block(vec3(-4.0, 1.0, 2.0), vec3(0.4, 2.0, 4.0)), block(vec3(4.0, 1.0, 2.0), vec3(0.4, 2.0, 4.0))]
+    let w = ways(level, 0.4)
+    assert walks(mut w, vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, -4.0), level, 600).is_some()
+    let far = w.far(vec3(0.0, 0.0, 1.0)) ?? 0.0
+    assert far > 12.0
+}
+
+test "a door a metre wide is open wherever it stands, one narrower than the walker is shut" {
+    for k in 0..12u32 {
+        let x = -1.0 + k.to_f32() * 0.17
+        for (wide, passes) in [(1.0f32, true), (0.7, false)] {
+            let level = [floor_of(16.0), block(vec3(x - wide * 0.5 - 6.0, 1.0, 0.1), vec3(12.0, 2.0, 0.3)), block(vec3(x + wide * 0.5 + 6.0, 1.0, 0.1), vec3(12.0, 2.0, 0.3))]
+            let w = ways(level, 0.4)
+            w.lead_to(vec3(3.0, 0.0, 4.0))
+            assert w.far(vec3(-3.0, 0.0, -4.0)).is_some() == passes
+            if passes { assert walks(mut w, vec3(-3.0, 0.0, -4.0), vec3(3.0, 0.0, 4.0), level, 400).is_some() }
+        }
+    }
+}
+
+test "up stairs and over a bridge, and under it as well" {
+    // nine steps of 0.2 m up to a deck at 1.8 m and down again on the other side
+    let level: Vec<Solid> = [floor_of(30.0)]
+    for k in 0..9u32 {
+        let high = 0.2 * (k + 1).to_f32()
+        for side in [-1.0f32, 1.0] { level.push(block(vec3(side * (7.0 - 0.5 * k.to_f32()), high * 0.5, 0.0), vec3(0.5, high, 2.0))) }
+    }
+    level.push(block(vec3(0.0, 1.78, 0.0), vec3(5.6, 0.04, 2.0)))
+    let w = ways(level, 0.4)
+    let top = vec3(0.0, 1.8, 0.0)
+    assert walks(mut w, vec3(-12.0, 0.0, 3.0), top, level, 900).is_some()
+    // below the same place
+    let below = vec3(0.0, 0.0, 0.0)
+    assert walks(mut w, vec3(1.0, 0.0, 6.0), below, level, 600).is_some()
+    w.lead_to(below)
+    let (up, down) = (w.far(top) ?? 0.0, w.far(vec3(0.0, 0.0, 3.0)) ?? 0.0)
+    assert up > 10.0 && down < 4.0
+}
+
+test "a room with a roof has a floor, a ceiling that is too low shuts it" {
+    for (high, passes) in [(2.4f32, true), (1.2, false)] {
+        let level = [floor_of(20.0), block(vec3(0.0, high + 0.1, 0.0), vec3(6.0, 0.2, 6.0)), block(vec3(-2.9, high * 0.5, 0.0), vec3(0.2, high, 6.0))]
+        let w = ways(level, 0.4)
+        w.lead_to(vec3(0.0, 0.0, 0.0))
+        assert w.far(vec3(8.0, 0.0, 0.0)).is_some() == passes
+    }
+}
+
+test "nobody is led over an edge, up a step that is too high, or past a corner" {
+    // two floors with a gap, joined by a plank
+    let level = [block(vec3(-6.0, -0.5, 0.0), vec3(8.0, 1.0, 16.0)), block(vec3(6.0, -0.5, 0.0), vec3(8.0, 1.0, 16.0)), block(vec3(0.0, -0.1, 7.0), vec3(6.0, 0.2, 1.6))]
+    let w = ways(level, 0.4)
+    assert walks(mut w, vec3(-6.0, 0.0, -6.0), vec3(6.0, 0.0, -6.0), level, 900).is_some()
+    assert (w.far(vec3(-6.0, 0.0, -6.0)) ?? 0.0) > 25.0
+    // a table is no way up
+    let table = [floor_of(16.0), block(vec3(0.0, 0.4, 0.0), vec3(3.0, 0.8, 3.0))]
+    let t = ways(table, 0.4)
+    t.lead_to(vec3(0.0, 0.8, 0.0))
+    assert t.far(vec3(5.0, 0.0, 0.0)).is_none()
+    t.lead_to(vec3(5.0, 0.0, 0.3))
+    assert t.far(vec3(-5.0, 0.0, 0.3)).is_some()
+    assert t.far(vec3(0.0, 0.8, 0.0)).is_none()
+}
+
+test "a goal in the air counts where it comes down, one in a wall beside it" {
+    let level = [floor_of(16.0), block(vec3(4.0, 1.0, 0.0), vec3(0.3, 2.0, 3.0))]
+    let w = ways(level, 0.4)
+    w.lead_to(vec3(2.0, 1.3, 0.0))
+    assert w.far(vec3(-5.0, 0.0, 0.0)).is_some()
+    w.lead_to(vec3(4.0, 0.0, 0.0))
+    assert w.far(vec3(-5.0, 0.0, 0.0)).is_some()
+    w.lead_to(vec3(2.0, 0.0, std.f32.NAN))
+    assert w.far(vec3(-5.0, 0.0, 0.0)).is_none() && w.from(vec3(-5.0, 0.0, 0.0)) == Vec3 {}
+}
+
+test "two goals one after the other are both right at once, and `reach` is kept" {
+    let level = [floor_of(80.0)]
+    let w = ways(level, 0.4)
+    w.lead_to(vec3(-30.0, 0.0, 0.0))
+    assert w.far(vec3(-25.0, 0.0, 0.0)).is_some() && w.far(vec3(30.0, 0.0, 0.0)).is_none()
+    w.lead_to(vec3(30.0, 0.0, 0.0))
+    assert w.far(vec3(25.0, 0.0, 0.0)).is_some() && w.far(vec3(-30.0, 0.0, 0.0)).is_none()
+    w.reach = 70.0
+    w.lead_to(vec3(30.0, 0.0, 0.0))
+    assert w.far(vec3(-30.0, 0.0, 0.0)).is_some()
+}
+
+test "no solids, one that is no number, a world of ten kilometres: nothing stops" {
+    let none = ways([], 0.4)
+    none.lead_to(Vec3 {})
+    assert none.from(Vec3 {}) == Vec3 {}
+    let odd = ways([floor_of(10.0), block(vec3(std.f32.NAN, 0.0, 0.0), vec3(1.0, 1.0, 1.0)), ball(vec3(0.0, std.f32.INFINITY, 0.0), 1.0)], std.f32.NAN)
+    odd.lead_to(vec3(2.0, 0.0, 0.0))
+    assert odd.from(vec3(-2.0, 0.0, 0.0)).x > 0.99
+    let large = ways([floor_of(10000.0)], 0.4)
+    large.lead_to(vec3(10.0, 0.0, 0.0))
+    assert large.from(vec3(-5.0, 0.0, 0.0)).x > 0.99
+}
+
+/// A yard with posts and walls by seed.
+priv fn posts_and_walls(seed: u64) -> Vec<Solid> {
+    let r = dice(seed, "yard")
+    let out: Vec<Solid> = [floor_of(18.0)]
+    for _ in 0..16u32 { out.push(cylinder(vec3(r.range_f32(-8.0, 8.0), 1.0, r.range_f32(-8.0, 8.0)), r.range_f32(0.2, 1.0), 2.0)) }
+    for _ in 0..9u32 { out.push(block(vec3(r.range_f32(-8.0, 8.0), 1.0, r.range_f32(-8.0, 8.0)), vec3(r.range_f32(0.2, 5.0), 2.0, 0.3)).facing(r.range_f32(0.0, 3.1))) }
+    out
+}
+test "in any yard whoever has a way gets there on foot, and the same way twice" {
+    let (ways_there, none): (u32, u32) = (0, 0)
+    for seed in 0..24u64 {
+        let level = posts_and_walls(seed)
+        let w = ways(level, 0.4)
+        let r = dice(seed, "from")
+        for _ in 0..2u32 {
+            let (from, goal) = (vec3(r.range_f32(-7.5, 7.5), 0.0, r.range_f32(-7.5, 7.5)), vec3(r.range_f32(-7.5, 7.5), 0.0, r.range_f32(-7.5, 7.5)))
+            // only from and to where there is room
+            let free = true
+            for p in [from, goal] { for s in level { if s.nearest(p.plus(UP.times(0.6))).far < 0.42 { free = false } } }
+            if !free { continue }
+            w.lead_to(goal)
+            let again = ways(level, 0.4)
+            again.lead_to(goal)
+            assert again.from(from) == w.from(from)
+            if w.far(from).is_none() { none += 1 ; continue }
+            ways_there += 1
+            assert walks(mut w, from, goal, level, 1200).is_some()
+        }
+    }
+    assert ways_there > 15
+}
+
+test "a limit stops exactly at the last counted cell, and a bad height forgets the goal" {
+    let w = ways([floor_of(10.0)], 0.4)
+    w.reach = 1.0
+    w.lead_to(vec3(0.25, 0.0, 0.25))
+    assert w.far(vec3(1.25, 0.0, 0.25)) == .Some(1.0)
+    assert w.far(vec3(1.75, 0.0, 0.25)).is_none()
+    w.lead_to(vec3(0.25, std.f32.NAN, 0.25))
+    assert w.far(vec3(0.25, 0.0, 0.25)).is_none()
+}
+
+test "walls touching at a corner leave no diagonal passage" {
+    let level = [floor_of(8.0), block(vec3(-2.0, 1.0, 2.0), vec3(4.0, 2.0, 4.0)), block(vec3(2.0, 1.0, -2.0), vec3(4.0, 2.0, 4.0))]
+    let w = ways(level, 0.4)
+    w.lead_to(vec3(-2.0, 0.0, -2.0))
+    assert w.far(vec3(2.0, 0.0, 2.0)).is_none()
+}
+
+/// Count again without a queue. On a board of tiles with pieces missing we know exactly which steps are possible.
+priv fn tile_at(n: u64) -> Vec3 { vec3((n % 6).to_f32() * 0.5 - 1.25, 0.0, (n / 6).to_f32() * 0.5 - 1.25) }
+
+test "on two hundred boards the distances match a search that tries every step until nothing changes" {
+    for seed in 0..200u64 {
+        let r = dice(seed, "tiles")
+        let floor: Vec<bool> = []
+        let level: Vec<Solid> = []
+        let best: Vec<u32> = []
+        for n in 0..36u64 {
+            floor.push(n == 0 || n == 35 || r.range_f32(0.0, 1.0) > 0.32)
+            best.push(if n == 0 { 0 } else { 10000 })
+            if floor[n] { level.push(block(tile_at(n).minus(UP.times(0.5)), vec3(0.5, 1.0, 0.5))) }
+        }
+        let changed = true
+        while changed {
+            changed = false
+            for n in 0..36u64 {
+                if !floor[n] { continue }
+                let (x, z) = (n % 6, n / 6)
+                for m in 0..36u64 {
+                    if !floor[m] { continue }
+                    let (u, v) = (m % 6, m / 6)
+                    if u > x + 1 || x > u + 1 || v > z + 1 || z > v + 1 { continue }
+                    if !floor[z * 6 + u] || !floor[v * 6 + x] { continue }
+                    let cost = best[m] + (if x == u || z == v { 10u32 } else { 14 })
+                    if cost < best[n] { best[n] = cost ; changed = true }
+                }
+            }
+        }
+        let w = ways(level, 0.4)
+        w.lead_to(tile_at(0))
+        for n in 0..36u64 {
+            if !floor[n] { continue }
+            let far = w.far(tile_at(n))
+            if best[n] == 10000 { assert far.is_none() }
+            else { assert ((far ?? -1.0) - best[n].to_f32() * 0.05).abs() < 0.0001 }
+        }
+    }
+}
+
+test "a million steps in one cell keep the map and follow the moving goal" {
+    let w = ways([floor_of(4.0)], 0.4)
+    for k in 0..1000000u32 {
+        w.lead_to(vec3(0.1 + (k % 3).to_f32() * 0.1, 0.0, 0.25))
+    }
+    assert w.spots.len() == 64 && w.counted.len() == 64
+    assert w.from(vec3(0.2, 0.0, 0.25)).x < -0.99
+}
+
+test "the shortcut between two neighbouring cells cannot cross a thin wall" {
+    let level = [floor_of(16.0), block(vec3(0.0, 1.0, 0.0), vec3(8.0, 2.0, 0.16))]
+    let (here, goal) = (vec3(0.25, 0.0, -0.49), vec3(0.25, 0.0, 0.49))
+    let w = ways(level, 0.4)
+    w.lead_to(goal)
+    assert w.from(here).x.abs() > 0.7
+    assert walks(mut w, here, goal, level, 500).is_some()
+}
+
+test "a narrow door between clear centres still blocks the route" {
+    let level = [floor_of(16.0), block(vec3(-5.55, 1.0, 0.0), vec3(10.9, 2.0, 0.1)), block(vec3(5.8, 1.0, 0.0), vec3(10.4, 2.0, 0.1))]
+    let w = ways(level, 0.4)
+    w.lead_to(vec3(0.25, 0.0, 2.0))
+    assert w.far(vec3(0.25, 0.0, -2.0)).is_none()
+}
+
+test "a post cannot push a spot onto the next cell's edge" {
+    let level = [floor_of(16.0), block(vec3(0.049, 1.0, 0.0), vec3(0.098, 2.0, 4.0))]
+    let w = ways(level, 0.4)
+    w.lead_to(vec3(0.49, 0.0, 0.25))
+    for f in w.fields {
+        if !f.laid { continue }
+        for k in 0..256u64 {
+            for n in f.first[k]..f.first[k + 1] {
+                let p = w.spots[n.to_u64()].at
+                let x = ((p.x - w.from_x) / w.cell).floor().to_u64()
+                let z = ((p.z - w.from_z) / w.cell).floor().to_u64()
+                assert x % 16 == k % 16 && z % 16 == k / 16
+            }
+        }
+    }
+}
+
+test "a narrow walker also needs room for its middle" {
+    let level = [floor_of(8.0), block(vec3(0.0, 0.8, 0.0), vec3(8.0, 0.08, 1.0))]
+    let w = ways(level, 0.2)
+    w.lead_to(vec3(0.0, 0.0, 2.0))
+    assert w.far(vec3(0.0, 0.0, -2.0)).is_none()
+}
+
+test "come down five stairs built on the room floor" {
+    let level = room(16.0, 16.0, 2.4, 0.6)
+    for k in 0..5u32 {
+        let high = 0.18 * (k + 1).to_f32()
+        level.push(block(vec3(0.0, high * 0.5, -3.25 - k.to_f32() * 0.5), vec3(6.0, high, 0.5)))
+    }
+    level.push(block(vec3(0.0, 0.45, -6.75), vec3(6.0, 0.9, 2.5)))
+    let w = ways(level, 0.4)
+    let top = vec3(-0.75, 0.9, -6.2)
+    let goal = vec3(0.0, 0.0, 3.5)
+    w.lead_to(goal)
+    // As the feet pass over the last tread they still rest on the edge of the next one up.
+    assert w.far(vec3(-0.49, 0.36, -3.48)).is_some()
+    assert w.far(vec3(-0.49, 0.18, -3.25)).is_some()
+    assert walks(mut w, top, goal, level, 360).is_some()
+    assert walks(mut w, goal, top, level, 360).is_some()
+}
+
+/// A ramp up to a deck at 1.8 m, turned and moved as a whole: the level, a place on its floor, and one on the deck.
+priv fn deck(slope: f32, wide: f32, yaw: f32, by: Vec3) -> (Vec<Solid>, Vec3, Vec3) {
+    let long = 1.8 / degrees(slope).tan()
+    let level: Vec<Solid> = [floor_of(30.0)]
+    for s in [ramp(vec3(0.0, 0.0, 3.0), vec3(0.0, 1.8, 3.0 - long), wide, 0.2), block(vec3(0.0, 1.7, 1.5 - long), vec3(4.0, 0.2, 3.0))] {
+        level.push(s.moved_to(s.middle.turned(yaw).plus(by)).facing(yaw))
+    }
+    (level, vec3(4.0, 0.0, 0.0).turned(yaw).plus(by), vec3(0.0, 1.8, 0.5 - long).turned(yaw).plus(by))
+}
+test "up a ramp to a deck and down again, wherever it stands, and not up a slope that is too steep" {
+    for slope in [8.0f32, 20.0, 35.0, 42.0] {
+        for k in 0..12u32 {
+            let (level, from, top) = deck(slope, 1.6, k.to_f32() * 0.27, vec3(k.to_f32() * 0.07, 0.0, k.to_f32() * -0.11))
+            let w = ways(level, 0.4)
+            assert walks(mut w, from, top, level, 900).is_some()
+            assert walks(mut w, top, from, level, 900).is_some()
+        }
+    }
+    let (level, from, top) = deck(50.0, 1.6, 0.0, Vec3 {})
+    let w = ways(level, 0.4)
+    w.lead_to(top)
+    assert w.far(from).is_none()
+}
+
+test "a gap a finger narrower than the walker is shut, a finger wider it gets through" {
+    for k in 0..12u32 {
+        let x = k.to_f32() * 0.09
+        for (wide, passes) in [(0.78f32, false), (0.83, true)] {
+            // a wall with two round posts at its opening
+            let level: Vec<Solid> = [floor_of(16.0)]
+            for side in [-1.0f32, 1.0] {
+                level.push(cylinder(vec3(x + side * (wide * 0.5 + 0.3), 1.0, 0.1), 0.3, 2.0))
+                level.push(block(vec3(x + side * (wide * 0.5 + 5.3), 1.0, 0.1), vec3(10.0, 2.0, 0.2)))
+            }
+            let w = ways(level, 0.4)
+            let (from, goal) = (vec3(-2.0, 0.0, -3.0), vec3(2.0, 0.0, 3.0))
+            w.lead_to(goal)
+            assert w.far(from).is_some() == passes
+            if passes { assert walks(mut w, from, goal, level, 400).is_some() }
+        }
+    }
+}
+
+test "from beside a ramp or stairs one goes round to the foot, and never stays at the side where it is too high" {
+    for k in 0..14u32 {
+        let by = vec3(k.to_f32() * 0.037, 0.0, k.to_f32() * 0.061)
+        let stairs: Vec<Solid> = [floor_of(30.0)]
+        for n in 0..9u32 { stairs.push(block(vec3(0.0, 0.1 * (n + 1).to_f32(), 2.8 - n.to_f32() * 0.4).plus(by), vec3(1.6, 0.2 * (n + 1).to_f32(), 0.4))) }
+        stairs.push(block(vec3(0.0, 0.9, -2.1).plus(by), vec3(4.0, 1.8, 3.0)))
+        let top = vec3(0.0, 1.8, -2.0).plus(by)
+        for (level, goal) in [(deck(15.0 + k.to_f32() * 2.0, 1.6, 0.0, by).0, deck(15.0 + k.to_f32() * 2.0, 1.6, 0.0, by).2), (stairs, top)] {
+            let w = ways(level, 0.4)
+            for (x, z) in [(2.0f32, 2.6f32), (2.0, 1.4), (-2.0, 2.2), (1.3, 2.4), (-1.3, 1.9)] { assert walks(mut w, vec3(x, 0.0, z).plus(by), goal, level, 900).is_some() }
+        }
+    }
+}
+
+test "who crawls gets under a table, a person goes round it, and a giant isn't let through a door" {
+    let table = [floor_of(12.0), block(vec3(0.0, 0.75, 0.0), vec3(8.0, 0.06, 1.0))]
+    let (from, goal) = (vec3(0.0, 0.0, 2.0), vec3(0.0, 0.0, -2.0))
+    let (small, person) = (ways_for(table, 0.3, 0.6), ways(table, 0.4))
+    small.lead_to(goal)
+    person.lead_to(goal)
+    assert (small.far(from) ?? 99.0) < 4.5 && (person.far(from) ?? 0.0) > 8.0
+    assert walks(mut small, from, goal, table, 200).is_some()
+    let door = [floor_of(12.0), block(vec3(-3.5, 1.5, 0.0), vec3(6.0, 3.0, 0.2)), block(vec3(3.5, 1.5, 0.0), vec3(6.0, 3.0, 0.2)), block(vec3(0.0, 2.5, 0.0), vec3(1.0, 1.0, 0.2))]
+    let (one, giant) = (ways(door, 0.4), ways_for(door, 0.4, 2.4))
+    one.lead_to(goal)
+    giant.lead_to(goal)
+    assert one.far(from).is_some() && giant.far(from).is_none()
+}
