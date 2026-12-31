@@ -489,6 +489,8 @@ test('a real page: a second tab that plays on stops the first, and one click goe
     assert.ok(await until(() => a.locator('#stop').isVisible()));
     assert.match(await a.locator('#stop').innerText(), /goes on in another tab/);
     assert.ok(await until(async () => (await stored(b))[KEY] === `mark=${second}`));
+    // letters may be so large that the button lies below the window: then it can be reached
+    await a.evaluate(() => { document.querySelector('#stop').style.fontSize = '24px'; });
     await a.getByText('Go on here').click();
     assert.ok(await until(async () => await mark(a) === second), String(await mark(a)));
     await press(a, second + 3);
