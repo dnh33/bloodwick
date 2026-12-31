@@ -106,7 +106,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     }[why] ?? { what: `the game says that something is wrong with it in step ${step}: ${why}`, fix: 'Look for that word in the code that writes orc_heard.' }) });
     if (checking && !problems.length) {
       const text = written(two);
-      if (same(one.numbersText())) look = await proveSave(text, () => newGame(module, play), load);
+      if (same(one.numbersText())) look = await proveSave(text, () => newGame(module, play), load, (save) => { Atomics.store(beat, 1, 0); Atomics.add(beat, 2, 1); parentPort.postMessage({ save }); });
     }
     const judged = player.judged;
     for (const j of judged) if (!j.ok) problems.push({ where: at(j.line), what: `${j.said}: it is ${j.got} after ${j.step} steps (${clock(j.step)})`, fix: j.said.startsWith('until') ? 'Watch the numbers on the way with --watch, or look with: orc see. What comes after this line was not played.' : 'Either the game is wrong or the play expects the wrong thing. Look with: orc see' });
@@ -128,25 +128,26 @@ const LOADING = Math.max(60, PATIENCE);
 
 /** The same in a thread. { verdict, problems, judged, steps, numbers, watched, inputs, memory } */
 export function runPlay(game, module, play, { patience = PATIENCE, loading = LOADING, ...options }) {
-  // Which step it is, and whether files are being loaded for it.
-  const beat = new Int32Array(new SharedArrayBuffer(8)), asked = new Set();
-  let at = '';
+  // Which step it is, whether files are being loaded for it, and which part of trying the save.
+  const beat = new Int32Array(new SharedArrayBuffer(12)), asked = new Set();
+  let at = '', trying = '';
   const worker = new Worker(new URL(import.meta.url), { workerData: { game, module, play, options, beat }, stdout: false });
   return new Promise((done, fail) => {
     let last = '', still = 0;
     const watch = setInterval(() => {
-      const step = Atomics.load(beat, 0), loads = Atomics.load(beat, 1) === 1, now = `${step} ${loads}`;
+      const step = Atomics.load(beat, 0), loads = Atomics.load(beat, 1) === 1, now = `${step} ${loads} ${Atomics.load(beat, 2)}`;
       still = now === last ? still + 1 : 0;
       last = now;
       if (still < (loads ? loading : patience)) return;
       worker.terminate();
       const problem = loads
         ? { what: `the game's files were not loaded within ${loading} seconds: it was at assets/${at}, and had asked for ${asked.size} so far`, fix: 'The computer may be busy with something else: try again when it is quiet. If it stays so, make the largest files in assets/ smaller, or look at what the game does with a file that has come.' }
+        : trying ? { what: `${trying}: the game did not take it and play on within ${patience} seconds`, fix: 'Look for a loop in load, or in the first steps after it, that never ends with such a value. In load, check every value and refuse a save the game cannot use.' }
         : { what: `step ${step} did not end within ${patience} seconds`, fix: 'Look for a loop that never ends in what the game does then.' };
       done({ verdict: 'fail', steps: Math.max(0, step - 1), judged: [], watched: [], inputs: [], numbers: null, problems: [{ where: options.name, ...problem }] });
     }, 1000);
-    worker.on('message', ({ file, result, stop }) => {
-      if (file) { at = file; asked.add(file); } else if (stop) fail(stopped(stop.what, stop.fix)); else done(result);
+    worker.on('message', ({ file, save, result, stop }) => {
+      if (save) trying = save; else if (file) { at = file; asked.add(file); } else if (stop) fail(stopped(stop.what, stop.fix)); else done(result);
     });
     worker.on('error', fail);
     worker.on('exit', () => clearInterval(watch));
