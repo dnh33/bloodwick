@@ -147,7 +147,7 @@ test('a sheet with one side: from behind nothing is to be seen, and that is said
 
 test('a broken engine is not the model\'s fault and no pass either', () => {
   const root = path.join(import.meta.dirname, '../..'), engine = path.join(at, 'engine');
-  for (const f of ['packages', 'kit', 'figure', 'bones', 'echo', 'workspace.blood', 'docs', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'package.lock', 'cli/CONTRACT.md', 'starters/art/sculpt.mjs', 'starters/art/jpeg.mjs', 'starters/art/milestone.mjs', 'starters/art/creases.mjs']) fs.cpSync(path.join(root, f), path.join(engine, f), { recursive: true });
+  for (const f of ['packages', 'kit', 'figure', 'bones', 'echo', 'workspace.blood', 'docs', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'package.lock', 'cli/CONTRACT.md', 'starters/art/sculpt.mjs', 'starters/art/jpeg.mjs', 'starters/art/milestone.mjs', 'starters/art/creases.mjs', 'starters/art/surfaces.mjs']) fs.cpSync(path.join(root, f), path.join(engine, f), { recursive: true });
   fs.appendFileSync(path.join(engine, 'kit/plain/plain.blood'), '\npub fn broken( {\n');
   fs.writeFileSync(path.join(at, 'good.glb'), meant);
   fs.writeFileSync(path.join(at, 'inside.glb'), glb([{ ...good, triangles: good.triangles.map(([a, b, c]) => [a, c, b]) }]));

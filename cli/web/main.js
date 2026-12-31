@@ -5,6 +5,7 @@ import { Host } from './host.js';
 import { Bench } from './bench.js';
 import { Comfort } from './comfort.js';
 import { Keys } from './keys.js';
+import { Once } from './once.js';
 import { Pads, TURN } from './pad.js';
 import { LEVELS, Player } from './play.js';
 import { Pair } from './pair.js';
@@ -373,7 +374,8 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     },
   };
   const has = CHANNELS.filter((c) => game.sounds.some((s) => !s.echo && (s.channel ?? 'effects') === c)), louder = () => sound?.chosen(comfort.loudIn(has));
-  const settings = new Settings(keys, pads, comfort, { progress, kinds: has, sounds: louder, calms: game.i.has('orc_calm'), looks: mouse === 'look', own: !!own?.turned, fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
+  const once = new Once(actions, (kind) => comfort.once(kind)), state = () => /^state (\w+)/.exec(game.numbersText())?.[1];
+  const settings = new Settings(keys, pads, comfort, { progress, once: once.has, kinds: has, sounds: louder, calms: game.i.has('orc_calm'), looks: mouse === 'look', own: !!own?.turned, fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
   const halted = () => !!(own?.paused || settings.open);
   /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
   const padded = () => {
@@ -565,9 +567,10 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
       if (far) leans.push([k, far]);
       if (mine.some((c) => pressed.has(c) || taps.has(c))) held |= 1 << k;
     });
+    held = once.held(held, leans.some(([k]) => once.ways >> k & 1));
     if (!deaf) sticks(1);
     if (!deaf && mouse === 'point') pads.look.forEach((x, i) => { const end = even && !i ? innerWidth / innerHeight : 1; if (x) point[i] = Math.max(-end, Math.min(end, point[i] + x * 1.5 / STEPS)); });
-    const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] }, now = { held, ...bound, wheel, leans };
+    const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] }, now = { held, ...bound, wheel, leans: leans.filter(([k]) => !(once.all >> k & 1)) };
     taps.clear();
     look.fill(0);
     wheel = 0;
@@ -592,6 +595,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     pair.advance(first ? 0 : (now - went) / 1000);
     went = now;
     if (game.steps === was && !first) return;
+    once.after(state);
     sound?.hear([...plays, ...game.heard.split('\n').filter((l) => l && !l.startsWith('play '))].join('\n'), game.steps, () => game.camera());
     plays = [];
   };
@@ -605,7 +609,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     begin({ seed, seat: mine, send, say }) {
       two.end();
       keepNow();
-      seat = mine; solo = false; went = 0; begun_at.clear();
+      seat = mine; solo = false; went = 0; begun_at.clear(); once.ends();
       game.two(seed, seat);
       pair = new Pair({ seat, send, say, read: () => { const { held, look: [x, y] } = presses(); return [held, x, y]; },
         game: { keep: () => game.keep(), back: (n) => game.back(n), mark: (n) => game.mark(n), drop: (n) => game.drop(n), step(a, b, k, fresh) { game.other(...b); game.step(moves(a)); hears(k, fresh); } } });
@@ -615,7 +619,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     /** The friend is gone: whoever is left goes on alone in the same night. */
     left() { pair?.close(); pair = null; last = null; owed = 0; },
     /** Back to a game for one, from its beginning. */
-    end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); safely(() => { if (keeper) keeper.again(game); else if (guest !== null) game.load(guest); }); values.again(); if (progress) follow(); },
+    end() { two.left(); if (solo) return; solo = true; seat = 0; once.ends(); game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); safely(() => { if (keeper) keeper.again(game); else if (guest !== null) game.load(guest); }); values.again(); if (progress) follow(); },
   };
   /** For the game's own page: a screen of its own for the keys, or ours. */
   const chooses = { list: () => keys.list(), change: (name, code) => keys.change(name, code), set: (name, codes) => keys.set(name, codes), shared: (name, code) => keys.shared(name, code), reset: () => keys.reset(), next: () => settings.next(), label: (name) => keys.label(name), get pad() { return keys.pad; } };
@@ -658,6 +662,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
         const now = presses(), other = { held: GONE, look: [0, 0], point: [0, 0], wheel: 0 };
         if (!solo) game.other(...(seat ? [now.held, ...now.look] : [GONE, 0, 0]));
         game.step(seat ? other : now);
+        once.after(state);
         sound?.hear(game.heard, game.steps, () => game.camera());
         owed -= 1;
         // The game's own menu wants the settings. Once: a game that goes on wanting them doesn't lock anybody in.

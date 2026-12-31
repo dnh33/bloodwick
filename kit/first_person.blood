@@ -41,6 +41,9 @@ pub struct FirstPerson {
     pub much: f32 = 0.72
     /// The same for the up and down of the steps alone.
     pub bob: f32 = 1.0
+    /// Where the head wants to be: -1 leans to the left, 1 to the right, 0 stands straight. It glides there and stops before a wall. `ray` begins at the
+    /// leaned eyes, for one shoots from there, too. The feet stay where they are.
+    pub leans: f32 = 0.0
     /// The speed at which all of that is full, metres a second.
     pub fast: f32 = 7.9
     /// Metres between footfalls. Set to 0.92 for a sprint.
@@ -75,6 +78,9 @@ pub struct FirstPerson {
     priv lean: f32 = 0.0
     priv lean_was: f32 = 0.0
     priv wider: f32 = 0.0
+    /// How far it leans, as `leans` has it, a step ago and now.
+    priv aside_was: f32 = 0.0
+    priv aside: f32 = 0.0
     /// Where it really looks from.
     priv from: Vec3 = Vec3 {}
     priv hold: Hold = Hold {}
@@ -115,6 +121,9 @@ pub fn FirstPerson.jump_to(mut e: FirstPerson, hero: Walker, solids: [Solid]) {
     e.lean = 0.0
     e.lean_was = 0.0
     e.wider = 0.0
+    e.leans = 0.0
+    e.aside_was = 0.0
+    e.aside = 0.0
     e.stepped = false
     e.landed = 0.0
     e.hold = Hold {}
@@ -128,6 +137,13 @@ pub fn FirstPerson.jump_to(mut e: FirstPerson, hero: Walker, solids: [Solid]) {
 priv const RISE: f32 = 0.25
 /// Slower than this, metres a second, nobody lands: that is only setting down.
 priv const SOFTLY: f32 = 1.0
+/// Leaning all the way: so far to the side and down, metres, tipped over by so much, radians, and so near it comes to a wall.
+priv const ASIDE: f32 = 0.38
+priv const LOWER: f32 = 0.045
+priv const TIPS: f32 = 0.115
+priv const CHEEK: f32 = 0.19
+/// Leaning tips the picture over all the way, however little it moves with the steps, but not at all for who wants it still.
+priv fn tips(much: f32) -> f32 { if much > 0.0 { TIPS } else { 0.0 } }
 /// The fraction of a gap closed in one step by exponential damping.
 priv fn closes_in(rate: f32) -> f32 { 1.0 - (-rate * STEP).exp() }
 
@@ -173,6 +189,10 @@ pub fn FirstPerson.step(mut e: FirstPerson, hero: Walker, look_x: f32, look_y: f
     let widen = if hero.steer.speed >= fast { 3.2f32 } else { 0.8f32 }
     e.wider += (e.walks * widen - e.wider) * closes_in(7.5)
     e.tall += (e.goal(hero) - e.tall) * closes_in(16.0)
+    e.aside_was = e.aside
+    let gap = e.leans.clamp(-1.0, 1.0) - e.aside
+    // the last hair at once, or he would never stand quite straight again
+    e.aside = if gap.abs() < 0.002 { e.leans.clamp(-1.0, 1.0) } else { e.aside + gap * closes_in(11.0) }
 
     // the hands come after the view, and swing with the feet
     let h = e.hold
@@ -205,7 +225,11 @@ priv fn FirstPerson.place(mut e: FirstPerson, hero: Walker, solids: [Solid]) {
     let feet = hero.at
     // the body has room here, so the way up begins free
     let low = feet.plus(UP.times(long(hero.radius).min(long(e.tall))))
-    e.from = moved(low, feet.plus(UP.times(e.tall)), solids)
+    let straight = moved(low, feet.plus(UP.times(e.tall)), solids)
+    // Only as far as there is room. It comes back at once when a wall comes nearer, and glides out again.
+    let far = e.off().length()
+    if far > 0.0 { if ray_to(straight, straight.plus(e.off())).first_ball(CHEEK, solids, far) is .Some(h) { e.aside *= (h.far / far).clamp(0.0, 1.0) } }
+    e.from = straight.plus(e.off())
     let (now, short) = e.view(feet, low, e.much.clamp(0.0, 1.0), e.short, solids)
     let (calm_now, calm_short) = e.view(feet, low, 0.0, e.calm_short, solids)
     e.now = now
@@ -213,6 +237,8 @@ priv fn FirstPerson.place(mut e: FirstPerson, hero: Walker, solids: [Solid]) {
     e.calm_now = calm_now
     e.calm_short = calm_short
 }
+/// How far the eyes are from where they would be without leaning.
+priv fn FirstPerson.off(e: FirstPerson) -> Vec3 { RIGHT.turned(e.yaw).times(e.aside * ASIDE).minus(UP.times(e.aside.abs() * LOWER)) }
 /// The picture with so `much` of what moves it, and how much lower it is for something above. It was `last` lower before.
 priv fn FirstPerson.view(e: FirstPerson, feet: Vec3, low: Vec3, much: f32, last: f32, solids: [Solid]) -> (Camera, f32) {
     let steps = e.walks * much * e.bob.clamp(0.0, 1.0)
@@ -224,9 +250,9 @@ priv fn FirstPerson.view(e: FirstPerson, feet: Vec3, low: Vec3, much: f32, last:
     let now = if way.first_ball(EYE, solids, far) is .Some(h) { far - h.far } else { 0.0 }
     // down at once, up again softly
     let short = if now > last { now } else { last + (now - last) * closes_in(10.0) }
-    let at = if far > 0.0 { way.point(long(far - short)) } else { to }
+    let at = (if far > 0.0 { way.point(long(far - short)) } else { to }).plus(e.off())
     let c = looking(at, way_of(e.yaw, e.tilt), degrees(e.lens + e.wider * much))
-    (Camera { up: turn_about(c.ahead, -e.lean * much).apply(c.up), ..c }, short)
+    (Camera { up: turn_about(c.ahead, e.aside * tips(much) - e.lean * much).apply(c.up), ..c }, short)
 }
 
 /// For the picture. `calm` is `p.calm`: for a player who wants less motion it doesn't move with the walking.
@@ -242,7 +268,8 @@ pub fn FirstPerson.seen_now(e: FirstPerson, between: f32, calm: bool, turned: (f
     let tilt = (e.tilt + turned.1).clamp(e.lowest, e.highest)
     let new = looking(c.at, way_of(e.yaw - turned.0, tilt), 1.0)
     let much = if calm { 0.0 } else { e.much.clamp(0.0, 1.0) }
-    let lean = (e.lean_was + (e.lean - e.lean_was) * between.clamp(0.0, 1.0)) * much
+    let k = between.clamp(0.0, 1.0)
+    let lean = (e.lean_was + (e.lean - e.lean_was) * k) * much - (e.aside_was + (e.aside - e.aside_was) * k) * tips(much)
     Camera { ahead: new.ahead, up: turn_about(new.ahead, -lean).apply(new.up), ..c }
 }
 /// Where it looks from and where to, for the rules of the game: shots, and what one can touch. Nothing that only moves the
