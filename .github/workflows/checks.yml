@@ -1,6 +1,7 @@
 # Runs every test of this repo for each pull request, and then Claude reviews it: it reads the change, writes small scripts that would show
 # what it suspects, a computer without the key runs them, and only then it says what it found, at the lines where it stands.
 # After every push the tests run again, and Claude looks again at what is new and at whether its earlier findings are mended.
+# A branch called claude/... gets the tests without a pull request, and no review. With one open they run twice, once for each.
 #
 # REVIEW.md says what it flags and how heavily, always as it stands on the branch that the pull request goes into.
 #
@@ -20,13 +21,13 @@ on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
 
 permissions: {}
 
-# A newer push ends what still runs for the one before.
+# A newer push ends what still runs for the one before. On main each commit keeps its own run.
 concurrency:
-  group: checks-${{ github.event.pull_request.number || github.sha }}
+  group: checks-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
   cancel-in-progress: true
 
 env:
