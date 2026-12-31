@@ -1821,6 +1821,11 @@ test "orc_sounds writes preload only when asked, and reports an unknown preload"
     let pre = sounds_json(kit.about("t").sound_file("radio", "radio.mp3").preload("radio").preload("missing"))
     assert pre.contains("\"file\":\"radio.mp3\",\"preload\":true") && pre.contains("{\"name\":\"missing\",\"wrong\":\"preload\"}")
 }
+test "orc_sounds names a channel only where there is one, and how far it sinks under speech" {
+    let all = sounds_json(kit.about("t").sound_file("radio", "radio.mp3").sound_file("theme", "theme.mp3").channel("radio", .Speech).channel("theme", .Music).under_speech(0.5))
+    assert all.contains("\"file\":\"radio.mp3\",\"channel\":\"speech\"}") && all.contains("\"file\":\"theme.mp3\",\"channel\":\"music\",\"under\":0.5}")
+    assert !sounds_json(kit.about("t").sound_file("radio", "radio.mp3")).contains("channel")
+}
 test "the painter tells how many lights found room, and which of them throw shadows" {
     let p = ready([])
     let q = a_picture()

@@ -1,6 +1,6 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { Game, STEPS, pointed } from './game.js';
+import { CHANNELS, Game, STEPS, pointed } from './game.js';
 import { Host } from './host.js';
 import { Bench } from './bench.js';
 import { Comfort } from './comfort.js';
@@ -339,7 +339,8 @@ function live({ game, host, module, keeper, build, letters, words }, cover) {
   /** Whether a pad was used last: the words say so then, and what lay there for fingers goes. */
   const used = (pad) => { if (keys.pad === pad) return; keys.pad = pad; if (pad) touch?.use(false); game.hands(pad ? 2 : touch?.on ? 1 : 0); };
   let locked = false;      // the mouse was held when the settings came
-  const settings = new Settings(keys, pads, comfort, { calms: game.i.has('orc_calm'), fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
+  const has = CHANNELS.filter((c) => game.sounds.some((s) => !s.echo && (s.channel ?? 'effects') === c)), louder = () => { sound?.loud(comfort.loud('all')); for (const c of has) sound?.loud(comfort.loud(c), c); };
+  const settings = new Settings(keys, pads, comfort, { kinds: has, sounds: louder, calms: game.i.has('orc_calm'), fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
   const halted = () => !!(own?.paused || settings.open);
   /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
   const padded = () => {
@@ -405,6 +406,7 @@ function live({ game, host, module, keeper, build, letters, words }, cover) {
   addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
   sound = sounds({ game, module });
+  louder();
   if (touch) Object.assign(touch, { sound, settings: () => settings.shows(true) });
   const wrong = (e) => { if (running) keeper?.stopped(beside || !solo ? Infinity : game.steps); console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
   // A game for two is another game. The player's own waits meanwhile, and is there again after it.
@@ -567,7 +569,7 @@ function live({ game, host, module, keeper, build, letters, words }, cover) {
   };
   /** For the game's own page: a screen of its own for the keys, or ours. */
   const chooses = { list: () => keys.list(), change: (name, code) => keys.change(name, code), set: (name, codes) => keys.set(name, codes), shared: (name, code) => keys.shared(name, code), reset: () => keys.reset(), next: () => settings.next(), label: (name) => keys.label(name), get pad() { return keys.pad; } };
-  own?.live({ sound: sound ?? { loud() {} }, two, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; } }, resume: take, locked: () => document.pointerLockElement === canvas });
+  own?.live({ sound: sound ?? { loud() {} }, two, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; }, loud: (kind) => comfort.loud(kind) }, resume: take, locked: () => document.pointerLockElement === canvas });
   listen(values, game.pages, { told: (text) => console.warn(text), numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
