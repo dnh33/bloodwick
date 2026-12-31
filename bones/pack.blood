@@ -1,0 +1,102 @@
+/// A figure's bones as bytes, and back: its joints at rest and its clips as the loader made them, number for number, and nothing of what one sees.
+/// `orc bones` lets `pack` run once and writes the bytes into the game as text.
+namespace bones
+
+/// Another number for another form of the bytes. cli/lib/bones.mjs asks for the same.
+pub const FORM: u32 = 1
+
+pub fn pack(b: figure.Body) -> std.bytes.Bytes {
+    let (out, rest) = (std.bytes.Bytes.new(), b.at_rest())
+    out.push_u32_le(FORM)
+    floats(mut out, [rest.lo.y, rest.hi.y - rest.lo.y])
+    number(mut out, b.model.nodes.len())
+    for n in b.model.nodes {
+        text(mut out, n.name)
+        number(mut out, if n.parent is .Some(p) { p + 1 } else { 0 })
+        let r = n.rest
+        floats(mut out, [r.move_by.x, r.move_by.y, r.move_by.z, r.turn.x, r.turn.y, r.turn.z, r.turn.w, r.scale.x, r.scale.y, r.scale.z])
+    }
+    number(mut out, b.model.clips.len())
+    for c in b.model.clips {
+        text(mut out, c.name)
+        let long = c.length.to_bits()
+        out.push_u32_le((long & 4294967295).to_u32())
+        out.push_u32_le((long >> 32).to_u32())
+        // a face that changes moves no joint; what is left of the clip is laid anew, close together
+        let (times, values, tracks): (Vec<f32>, Vec<f32>, Vec<model.Track>) = ([], [], [])
+        let laid: Vec<(u64, u64, u64)> = []
+        for t in c.tracks {
+            let wide: u64 = match t.path { .Move => 3, .Turn => 4, .Scale => 3, .Morph(_) => 0 }
+            if wide == 0 { continue }
+            let k = t
+            // many tracks go by the same times
+            if laid.view_of().find_index({ l => l.0 == t.first_key && l.1 == t.keys }) is .Some(i) { k.first_key = laid[i].2 } else {
+                k.first_key = times.len()
+                laid.push((t.first_key, t.keys, k.first_key))
+                for x in c.times[t.first_key..t.first_key + t.keys] { times.push(x) }
+            }
+            k.first_value = values.len()
+            for x in c.values[t.first_value..t.first_value + t.keys * wide] { values.push(x) }
+            tracks.push(k)
+        }
+        number(mut out, times.len())
+        floats(mut out, times)
+        number(mut out, values.len())
+        floats(mut out, values)
+        number(mut out, tracks.len())
+        for t in tracks {
+            let path: u64 = match t.path { .Move => 0, .Turn => 1, .Scale => 2, .Morph(_) => 3 }
+            for x in [t.node, path, if t.step { 1u64 } else { 0 }, t.first_key, t.keys, t.first_value] { number(mut out, x) }
+        }
+    }
+    out
+}
+priv fn number(mut out: std.bytes.Bytes, x: u64) { out.push_u32_le(x.to_u32()) }
+priv fn floats(mut out: std.bytes.Bytes, all: [f32]) { for x in all { out.push_u32_le(x.to_bits()) } }
+priv fn text(mut out: std.bytes.Bytes, s: str) { number(mut out, s.len()) ; out.push_str(s) }
+
+/// The bones that `orc bones` wrote into the game, as Base64. `file`: the actor's.
+pub fn from_text(file: str, text: str) -> Bones {
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) catch { _ => { assert false ; Vec.new<u8>() } }
+    from_bytes(file, bytes)
+}
+pub fn from_bytes(file: str, bytes: [u8]) -> Bones {
+    let r = std.bytes.Reader.new(bytes)
+    // made for another engine: `orc check` says so, and what to do
+    assert whole(mut r) == FORM.to_u64()
+    let (low, tall) = (float(mut r), float(mut r))
+    let nodes: Vec<model.Node> = []
+    for _ in 0..whole(mut r) {
+        let name = word(mut r)
+        let up = whole(mut r)
+        let move_by = three(mut r)
+        let turn = model.Quat { x: float(mut r), y: float(mut r), z: float(mut r), w: float(mut r) }
+        nodes.push(model.Node { name, parent: if up > 0 { .Some(up - 1) } else { .None }, rest: model.Trs { move_by, turn, scale: three(mut r) }, mesh: .None, skin: .None, first_morph: 0, extras: "" })
+    }
+    let clips: Vec<model.Clip> = []
+    for _ in 0..whole(mut r) {
+        let name = word(mut r)
+        let (lower, upper) = (whole(mut r), whole(mut r))
+        let times = [float(mut r) for _ in 0..whole(mut r)]
+        let values = [float(mut r) for _ in 0..whole(mut r)]
+        let tracks: Vec<model.Track> = []
+        for _ in 0..whole(mut r) {
+            let node = whole(mut r)
+            let path = [model.Path.Move, model.Path.Turn, model.Path.Scale][whole(mut r)]
+            tracks.push(model.Track { node, path, step: whole(mut r) == 1, first_key: whole(mut r), keys: whole(mut r), first_value: whole(mut r) })
+        }
+        clips.push(model.Clip { name, length: std.f64.from_bits(upper << 32 | lower), loops: true, times, values, tracks, bounds: model.Box3 {} })
+    }
+    let body = figure.bare(move nodes, move clips)
+    let f = figure.Figure.new(body)
+    Bones { file: file.clone(), figure: move f, body: move body, low, tall }
+}
+// what `orc bones` didn't write stops the game
+priv fn whole(mut r: std.bytes.Reader) -> u64 { let .Some(x) = r.u32_le() else { assert false ; return 0 } ; x.to_u64() }
+priv fn float(mut r: std.bytes.Reader) -> f32 { std.f32.from_bits(whole(mut r).to_u32()) }
+priv fn three(mut r: std.bytes.Reader) -> model.Vec3 { model.Vec3 { x: float(mut r), y: float(mut r), z: float(mut r) } }
+priv fn word(mut r: std.bytes.Reader) -> str {
+    let long = whole(mut r)
+    let .Some(bytes) = r.take(long) else { assert false ; return "" }
+    std.bytes.to_str(bytes) catch { _ => { assert false ; "" } }
+}

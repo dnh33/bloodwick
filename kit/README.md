@@ -21,6 +21,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
+| `limb.blood` | The parts of a body that can be hit, and which of them a blow meets first, and where along it | `kit.first_limb(arm, was, now, 0.01)` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
 | `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)` |
 | `spring.blood` | Numbers and places that follow a goal with weight, never with a jump | `g.lean.follow(goal, 0.06)` |
@@ -115,7 +116,7 @@ p.held(g.man, "hand.R", kit.Thing { shape: .Model(0), at: kit.vec3(0.0, -0.1, 0.
 p.hangs(g.man, "hand.L", kit.Thing { shape: .Model(1), at: kit.vec3(0.0, -0.2, 0.0) })   // a lantern: it stays upright
 p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.rgb(0xFFB040), reach: 7.0, bright: 2.0 })   // and its light
 ```
-- **At a barrel's end:** a muzzle flash, a tracer and a laser have to stay at the gun while the arm swings, and the rules never know where a joint is. `p.sprite_on(g.man, "hand.R", kit.Sprite { look: .Spark, at: kit.vec3(0.0, 0.05, -0.6), tail: kit.vec3(0.0, 0.05, -0.45), size: 0.15, color: kit.rgb(0xFFD080), bright: 6.0 })` is a flash 60 cm ahead of the hand, by the axes of `p.held`. `p.line_on(g.man, "hand.R", barrel, g.hit, 0.02, kit.rgb(0xFF3020), 4.0)` is a line of light from there to a place in the world; where a shot hits is worked out in `step` as always, from the game's own numbers, so the barrel and that place may be a few centimetres apart. `p.tether(from, to, width, color, bright)` joins two ends, each `kit.End { at }` in the world or `kit.at_joint(g.man, "belt", at)`. `p.lamp_held` is `p.lamp_on` for a light that turns with the hand, on a gun. All of them show once the figure's file is there.
+- **At a barrel's end:** a muzzle flash, a tracer and a laser have to stay at the gun while the arm swings, and the rules mostly don't know where a joint is. `p.sprite_on(g.man, "hand.R", kit.Sprite { look: .Spark, at: kit.vec3(0.0, 0.05, -0.6), tail: kit.vec3(0.0, 0.05, -0.45), size: 0.15, color: kit.rgb(0xFFD080), bright: 6.0 })` is a flash 60 cm ahead of the hand, by the axes of `p.held`. `p.line_on(g.man, "hand.R", barrel, g.hit, 0.02, kit.rgb(0xFF3020), 4.0)` is a line of light from there to a place in the world; where a shot hits is worked out in `step` as always, from the game's own numbers, so the barrel and that place may be a few centimetres apart. `p.tether(from, to, width, color, bright)` joins two ends, each `kit.End { at }` in the world or `kit.at_joint(g.man, "belt", at)`. `p.lamp_held` is `p.lamp_on` for a light that turns with the hand, on a gun. All of them show once the figure's file is there.
 - **`orc model assets/fox.glb` first:** it draws the figure, and on a second sheet each clip at 12 moments with the second under each (`--clip Walk` one clip larger), and tells the names of its clips and joints. Look at both sheets. A name that isn't in the file stops the game at the next picture, with those that are: so draw every actor with `p.actor`, also one that lives for a moment, and run `orc play`. `orc check` finds it before that, where the name stands as plain text in the call. **Every figure needs its line in CREDITS.md**, as every model, picture, font and sound: `- assets/fox.glb: WHO MADE IT, WHERE FROM, LICENCE`.
 - **Tell it once in `start` as well,** `play` and `step` with a way: until its first step an actor stands as the file has it at rest, often with its arms out, and looks ahead. A game that begins again with `g = Play.start(..)` shows that for a picture, too.
 - `play` goes on where a clip was while that is still fading out, and else begins at its start.
@@ -126,11 +127,30 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - **Only an arm, over what the rest does:** `play_on("shoulder.R", "Carry")` until `stop_on("shoulder.R")`. `play_on_once("shoulder.R", "Wave")` goes by itself, and one call is enough. It is that joint and all that hangs on it: take one that the clip moves, for the left arm stands still in a wave of the right. `orc model` tells the uppermost joints that a clip moves; what hangs on them goes along, and may move by itself, too.
 - **What is held** is any thing; `.Model(0)` is the first `.model(..)` of `about`, for figures have a list of their own. It has its place in metres from the joint, by the figure's axes: ahead is -z, its right +x, up +y. With `p.held` these turn with the joint from how it is at rest, so in a figure that rests with its arms out they lean when the arms hang down. With `p.hangs` they turn only as the figure does.
 - Somewhere else at once, after a fall or at the start of a round: `g.fox.jump_to(place)`. If the very next `step` has a way, it looks there at once, too; else it turns round as ever when it goes.
-- **How long a jump or a blow lasts is the game's own rule,** a number of steps, never the file's: the game doesn't know the file, and goes the same way before it has come. Nor does it know where a hand is. Let shots start from places of its own, and touch things with a `Walker` or a solid of its own, which the figure only follows.
+- **How long a jump or a blow lasts is the game's own rule,** a number of steps, never the file's: the game doesn't know the file, and goes the same way before it has come. Nor does it know where a hand is, unless you give it the bones: see "Where a joint is" below. Without them let shots start from places of its own, and touch things with a `Walker` or a solid of its own, which the figure only follows.
 - No shadows from lamps, and a room's mirror doesn't see them.
 - **Faces.** `g.man.shape("smile", 0.8)` brings a shape key (morph target) of the file, 0 none of it and 1 all. It goes there softly and stays until another call, `0.0` lets it go, and it comes on top of what the clip does. `orc model` lists the names. A mouth that follows a voice needs to be faster: `g.man.shape_in("jaw", loud, 0.02)`, the last number being about the seconds to halfway. `g.man.blinks(["blink"])` once in `start`, or `["blink.L", "blink.R"]`, and it blinks by itself, each actor at its own times. All meshes with a shape of that name change together, so teeth and brows go along with the face. At most eight shapes of a mesh show at once, the strongest. As with clips, a name that isn't in the file stops the game with those that are.
 - Eyes that are joints of their own follow somebody with `look`, as a neck does: `g.man.look("eye.L", place)`, the same for the right one, and `look("neck", place)`.
 - Not in it: an arm that points.
+
+### Where a joint is, for the rules
+Which limb does a blow meet, where is the blade in that hand? `orc bones assets/fox.glb` writes the figure's joints and clips, without its shape and pictures, into `fox_bones.blood` in the game's own `game/`, a part of its code. So the rules have them from the first step on, and answer the same in every replay, on both computers of a game for two, and whether anything is drawn or not. It is the joint of the picture at the end of the step, to the bit, with all that clips, fades, `play_on` and `look` do to it.
+```blood
+// in the struct `bones: bones.Bones`, and in `start`: what can be hit, from joint to joint, and how thick it is all round
+bones: fox_bones().limb("shoulder.R", "elbow.R", 0.06).limb("elbow.R", "hand.R", 0.045),
+
+// in `step`, after `g.fox.step(..)`
+let hand = g.bones.joint(g.fox, "hand.R")                             // hand.at in the world; hand.turn.apply(kit.AHEAD) is ahead for what it holds
+if g.bones.first(g.fox, tip_was, tip, 0.01) is .Some(met) {           // a blade's tip, a centimetre thick, on its way in this step
+    // met.limb 1 is the second `limb` above; met.along 0.8 is near the wrist; met.at on its skin, met.out away from it; met.way: when, 0 to 1
+}
+```
+- **A blade** is more than its tip: ask for three or four points along the edge, each from where it was in the step before to where it is now, and take the one with the least `way`. With both places the same it is asked what is there.
+- **One actor after the other:** the first question about an actor after its step poses it, and all others about it cost next to nothing. A pose is 0.004 ms for 16 joints and 0.02 ms for 65 in our measurement, so 32 bodies of 65 joints are half a millisecond. Ask only those that a blow can reach.
+- One `Bones` serves all actors that show the same file, and stops the game when it is asked about another one, or for a joint that isn't there. `orc check` finds such a name before that, where it stands as plain text.
+- **After every change of the file run `orc bones` again;** `orc check` says so when it was forgotten.
+- It adds about 65 KB to the game for a clip of 1.5 seconds with 65 joints, and nothing to one that has none. A game for two puts all of it by with every step, so leave clips that nobody plays out of the file.
+- A body whose joints the game sets itself (`p.bones`) has its places already: give them to `kit.first_limb`.
 
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:
