@@ -48,3 +48,13 @@ pub fn Gaze.follow(mut g: Gaze, to: Vec3) {
 }
 /// Between the step before (0) and this one (1), for `draw`.
 pub fn Gaze.mix(a: Gaze, b: Gaze, k: f32) -> Gaze { Gaze { way: a.way.mix(b.way, k).unit_or(b.way), from: b.from, age: b.age, long: b.long } }
+
+// ---- the pupil. A model's part named `eyeball` is drawn with the pupil of its picture; a thing's `pupil` can give it another one, so
+// that an eye answers a light:
+//     p.add(kit.Thing { shape: .Model(EYES), at, pupil: kit.pupil(0.3) })
+/// A pupil that reaches so far to the edge of the iris, 0.12 to 0.92. The iris is drawn together or apart around it.
+pub fn pupil(wide: f32) -> f32 { wide.clamp(0.12, 0.92) }
+/// The same, and light comes back out of it as from a beast's in the dark.
+pub fn pupil_shines(wide: f32) -> f32 { 1.0 + pupil(wide) }
+/// The same, and a pale thread swims across the eye: so far on its way, 0 to 1.
+pub fn pupil_thread(wide: f32, way: f32) -> f32 { 2.0 + (way.clamp(0.0, 1.0) * 63.0).floor() + pupil(wide) }
