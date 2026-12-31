@@ -101,7 +101,7 @@ else friends.href = `${location.origin}${location.pathname}#${code}`;      // be
 const line = new WebSocket(`${rooms.replace('http', 'ws')}/in?code=${code}`);
 ```
 
-**A room is over** one minute after the last one left, and its code leads nowhere then. Nothing of a game is kept, so it is also over when the server restarts, as it does with each new version of it. Whoever loads the page again within that minute has their seat back.
+**A room is over** one minute after the last one left, and its code leads nowhere then. Nothing of a game is kept, so it is also over when the server restarts, as it does with each new version of it. A seat that somebody left is kept for a minute for the same `who`, so whoever loads the page again has it back.
 
 **Try it on your computer.** It needs Node and no account:
 ```sh
@@ -118,7 +118,7 @@ npx wrangler@4.177.0 dev --var SITES:http://127.0.0.1:8080      # the address th
 | `HOURS` 12 | Then a room ends, whoever is in it |
 | `KNOCKS` 30, `LOOKS` 60 | How often one address may open, join or change a room in a minute, and how often ask for the list. Cloudflare counts this in each of its places by itself, and not to the last one |
 
-**What it keeps out.** Pages of other sites; whoever guesses codes (there are a million million, and a few tries a minute); messages that are too long, too many or nonsense; whoever only holds a line open (ten seconds without a seat, thirty without a sign of life, five minutes without playing, as in a hidden tab). An address is kept as long as its room and no longer. A program that is no browser can say it comes from your site, so `SITES` keeps out other pages and not everybody. And whoever has a room's code may play in it: there is no way yet to send somebody away.
+**What it keeps out.** Pages of other sites; whoever guesses codes (there are a million million, and a few tries a minute); messages that are too long, too many or nonsense; whoever takes up the door or comes again and again, from all and from one address; whoever only holds a line open (ten seconds without a seat, thirty without a sign of life, five minutes without playing, as in a hidden tab). The address of whoever opened a room is kept until it is over, or a few minutes longer when it broke off. A program that is no browser can say it comes from your site, so `SITES` keeps out other pages and not everybody. And whoever has a room's code may play in it: there is no way yet to send somebody away. At the worst they can end it for all, by flooding it: then the room closes, so that it costs no more. So show to everybody only what may be spoiled, and give `build` when you open a room, or the first one who comes says which game it is.
 
 **What it costs**, from [Cloudflare's](https://developers.cloudflare.com/durable-objects/platform/pricing/) [own pages](https://developers.cloudflare.com/workers/platform/pricing/) on 31 December 2026; look again before you rely on it. A room with somebody in it takes 461 GB-seconds an hour, however many are in it. Somebody who plays sends 21 messages a second, twenty of which count as one request: 3,780 an hour. An empty room takes nothing.
 
@@ -128,9 +128,9 @@ npx wrangler@4.177.0 dev --var SITES:http://127.0.0.1:8080      # the address th
 | Requests | 100,000 a day: 26 hours of players, so four friends for six and a half hours | 1 million a month: 264 hours of players. Then $0.15 for each million: about a twentieth of a cent an hour for each player |
 | When it is used up | Nothing works until midnight UTC, and nothing is charged | It goes on and is charged, each begun million whole, up to a [spending limit](https://developers.cloudflare.com/durable-objects/platform/spend-management/) if you set one |
 
-Whether twenty messages count as one for the free plan's daily limit too, Cloudflare's page doesn't say outright. If not, the requests of a day are used up after 79 minutes of one player. On the paid plan 50 rooms of four, full day and night, would come to about $300 a month: set a spending limit, and `MOST_ROOMS` as low as you need.
+Whether twenty messages count as one for the free plan's daily limit too, Cloudflare's page doesn't say outright. If not, the requests of a day are used up after 79 minutes of one player. And who wants to spoil it can use up a free day from one computer: what is refused was a request, too. On the paid plan 50 rooms of four, full day and night, would come to about $300 a month: set a spending limit, and `MOST_ROOMS` as low as you need.
 
-**What it can't do.** A room has 128 MB of memory at most, and the list of what was pressed grows in it: after an hour and a half or so of busy play it is full, and the room ends. The house can't say anything to the game there (`tells`) without a change to `rooms.mjs`.
+**What it can't do.** A room has 128 MB of memory at most, and the list of what was pressed grows in it. A game that gives itself whole (`fn whole`, above) begins that list anew every half minute. For one that doesn't, nobody new gets in after about an hour of busy play with four, and after an hour and a half or so the room is full and ends. The house can't say anything to the game there (`tells`) without a change to `rooms.mjs`.
 
 ## A server of another kind
 `cli/lib/timekeeper.mjs` has no clock and no connection in it, so any server can run it: call `comes` for each connection, `receive` for each message, `advance` with the seconds that went by, some sixty times a second, and `tells`. `cli/lib/room.mjs` is that for this computer, `cli/rooms/rooms.mjs` for the internet, and both show what a server has to refuse.
