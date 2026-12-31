@@ -24,7 +24,10 @@ let server, base, long;
 function config(port, vars, disk) {
   const how = JSON.parse(read('cli/rooms/wrangler.json')), q = JSON.stringify;
   const files = { 'cli/rooms/rooms.mjs': read('cli/rooms/rooms.mjs'), 'cli/lib/timekeeper.mjs': read('cli/lib/timekeeper.mjs'), 'cli/web/turns.js': read('cli/web/turns.js') };
-  for (const [is, becomes] of [['const EMPTY = MINUTE;', 'const EMPTY = 2 * SECOND;'], ['HELLO_IN = 10 * SECOND, DEAD = 30 * SECOND, AWAY = 5 * MINUTE;', 'HELLO_IN = 2 * SECOND, DEAD = 3 * SECOND, AWAY = 5 * SECOND;']]) {
+  const at = 'cli/lib/timekeeper.mjs', sat = 'const SAT = 600;';
+  assert.ok(files[at].includes(sat));
+  files[at] = files[at].replace(sat, 'const SAT = 60;');
+  for (const [is, becomes] of [['const LOADS = 2 * MINUTE;', 'const LOADS = 4 * SECOND;'], ['const EMPTY = MINUTE;', 'const EMPTY = 2 * SECOND;'], ['HELLO_IN = 10 * SECOND, DEAD = 30 * SECOND, AWAY = 5 * MINUTE;', 'HELLO_IN = 2 * SECOND, DEAD = 3 * SECOND, AWAY = 5 * SECOND;']]) {
     assert.ok(files['cli/rooms/rooms.mjs'].includes(is), is);
     files['cli/rooms/rooms.mjs'] = files['cli/rooms/rooms.mjs'].replace(is, becomes);
   }
@@ -128,6 +131,7 @@ test('friends open a room, come in by its code and play one game; whoever comes 
   assert.equal(await player(code, 'd').l.over, 'all seats are taken');
   assert.ok([a, again, c].every((p) => p.said.length === 1), JSON.stringify([a, again, c].map((p) => p.said)));
   // a seat that somebody just left is kept for them, whoever else has the code
+  await wait(1500);
   again.leaves(); await again.l.over;
   assert.equal(await player(code, 'd').l.over, 'all seats are taken');
   const back = player(code, 'b'); await until(() => back.said.length, 'the seat was kept');
@@ -191,8 +195,8 @@ test('who sends rubbish, too much or nothing at all is sent away, and the others
   const hidden = player(code, 'hidden');
   await until(() => hidden.said.length, 'in'); clearInterval(hidden.clock);
   assert.equal(await hidden.l.over, 'you were away for too long');
-  // from one address three may stand at the door, and from all eight
-  const one = somebody(), own = Array.from({ length: 5 }, () => line(code, { who: one })), others = Array.from({ length: 7 }, () => line(code)), ends = (l) => Promise.all(l.map((x) => x.over));
+  // from one address one more may stand at the door than there are seats, and from all eight more
+  const one = somebody(), own = Array.from({ length: 5 }, () => line(code, { who: one })), others = Array.from({ length: 9 }, () => line(code)), ends = (l) => Promise.all(l.map((x) => x.over));
   const door = (l) => l.filter((why) => why === 'too many are at the door').length;
   const [mine, theirs] = await Promise.all([ends(own), ends(others)]);
   assert.ok(door(mine) >= 2, `${mine}`); assert.equal(door([...mine, ...theirs]), 4);
@@ -234,4 +238,19 @@ test('whoever comes later begins with the whole game that the others gave', { sk
   assert.ok(late.from >= 1800 && late.from % 1800 === 0, `from step ${late.from}`);
   await wait(2500);
   for (const p of [...long.players, late]) { assert.deepEqual(p.said, [['ready', p.seat]]); p.leaves(); }
+});
+test('a house full of friends comes in at once, an empty room lets others in, and only who plays keeps one open', { skip }, async () => {
+  const { code } = await opens({ many: 4 }), house = somebody(), lines = Array.from({ length: 4 }, () => line(code, { who: house }));
+  await Promise.all(lines.map((l) => l.open)); await wait(200);
+  lines.forEach((l, k) => l.ws.send(new Writer(HELLO).u8(VERSION).text('toy').text(`friend ${k}`).done()));
+  await wait(1500);
+  assert.deepEqual(lines.map((l) => [l.no, l.got.length > 0]), Array(4).fill([null, true]));
+  for (const l of lines) l.ws.close();
+  await Promise.all(lines.map((l) => l.over));
+  const other = player(code, 'somebody else'); await until(() => other.said.length, 'in');
+  assert.equal(other.said[0][0], 'ready');
+  other.leaves(); await other.l.over;
+  let why = null;
+  for (const from = Date.now(); !why && Date.now() - from < 6000; await wait(200)) { const l = line(code); await l.open; await wait(50); l.ws.close(); why = await l.over; }
+  assert.equal(why, 'there is no such room, or it has ended');
 });
