@@ -121,6 +121,9 @@ test('a written play pushes a stick only so far, and a game that can\'t be told 
   while (p.next());
   assert.deepEqual(got, [...Array(4).fill([0, [[1, 0.25]]]), ...Array(2).fill([2, [[1, 0.75]]]), [2, undefined]]);
   assert.throws(() => new Player({ ...one, leans: false }, play), /how far a stick is pushed/);
+  // the tools write orders themselves and say nothing of a stick: any game can take those
+  const bare = new Player({ ...one, leans: false }, { orders: [{ kind: 'hold', held: ['right'], look: [0, 0], point: [0, 0], wheel: 0, steps: 1 }] });
+  got.length = 0; while (bare.next()); assert.deepEqual(got, [[2, undefined]]);
 });
 
 /** The test game in a browser, with a pad that the test holds. It says in its words what it was told. */

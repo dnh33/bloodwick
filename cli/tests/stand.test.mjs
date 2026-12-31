@@ -7,7 +7,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { flatten, pictureSize, readGlb } from '../lib/glb.mjs';
-import { standing } from '../lib/stand.mjs';
+import { mixed, standing } from '../lib/stand.mjs';
+import { Instance } from '../web/game.js';
 import { block, glb } from './glb.mjs';
 
 const repo = path.join(import.meta.dirname, '../..'), home = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-stand-')), at = path.join(home, 'g');
@@ -24,6 +25,14 @@ test('a figure and a stiff model in the light of the space starter, during a pla
   fs.writeFileSync(path.join(at, 'mine/extra/package.blood'), 'Package { name: "extra", caps: [] }\n'); fs.writeFileSync(path.join(at, 'mine/extra/extra.blood'), 'namespace extra\n\npub const MORE: u32 = 1\n');
   const swap = (f, a, b) => { const t = fs.readFileSync(path.join(at, f), 'utf8'); assert.ok(t.includes(a), f); fs.writeFileSync(path.join(at, f), t.replace(a, b)); };
   swap('workspace.blood', '"game"', '"game", "mine/extra"'); fs.writeFileSync(path.join(at, 'game/order.blood'), 'namespace game\n\nconst ORDER: u32 = 3\nstruct Stand { n: u32 = 0 }\n');
+  // and a helper of its own between the page and the painter, in another file than web.blood; what it keeps of itself stays its own type
+  swap('game/web.blood', 'plain.commands<Play>(h, mut out)', 'commands_through(h, mut out)');
+  fs.writeFileSync(path.join(at, 'game/through.blood'), 'namespace game\n\nfn commands_through(h: u64, mut out: [u8]) -> u32 { if out.len() == 0 { return plain.commands<Play>(h, mut out) } ; game.deep.commands_on(h, mut out) }\nfn plays(n: u64) -> Vec<Play> { let all = Vec.new<Play>() ; for i in 0..n { all.push(Play.start(i, 1)) } ; all }\n');
+  // a namespace below the game's own calls it by its whole name
+  fs.mkdirSync(path.join(at, 'game/deep')); fs.writeFileSync(path.join(at, 'game/deep/deep.blood'), 'namespace game.deep\n\npub fn commands_on(h: u64, mut out: [u8]) -> u32 { plain.commands<game.Play>(h, mut out) }\n');
+  // its web.blood is from before games were told how far a stick is pushed
+  const web = fs.readFileSync(path.join(at, 'game/web.blood'), 'utf8'), older = web.replace(/@export\("orc_lean"\)\n.*\n/, '');
+  assert.ok(older !== web && !older.includes('orc_lean')); fs.writeFileSync(path.join(at, 'game/web.blood'), older);
   const { code, json } = orc(at, 'judge', 'strider', 'win', '--at', '2s', '--best', 'assets/shale.glb', '--tall', '1.9');
   assert.equal(code, 2, JSON.stringify(json));
   assert.match(json.problems[0].what, /nobody has judged it yet/);
@@ -45,4 +54,10 @@ test('whatever a model\'s own zero is, its lowest point stands on the floor', as
     assert.deepEqual([m.lo[1], m.hi[1], m.under], [0, 3, low]);
     assert.equal(flatten(readGlb(m.bytes)).box.lo[1], 0);
   }
+});
+
+test('two types mixed up: orc judge says what it did, and leaves every other problem as it is', () => {
+  const what = Instance.prototype.trap.call({ e: { __blood_last_trap_ptr: () => 16, memory: { buffer: new Uint32Array([0, 0, 0, 0, 5]).buffer } } });
+  const [a, b] = mixed([{ kind: 'trap', what, fix: 'Look.' }, { kind: 'trap', what: 'a division by zero', fix: 'Look.' }]);
+  assert.match(a.fix, /^Look\. .*orc judge.*plain\.commands<Play>/); assert.equal(b.fix, 'Look.');
 });
