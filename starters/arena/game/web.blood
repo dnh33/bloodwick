@@ -70,3 +70,5 @@ pub fn orc_back(h: u64, kept: u64) { plain.back<Play>(h, kept) }
 pub fn orc_mark(kept: u64) -> u32 { plain.mark<Play>(kept) }
 @export("orc_drop")
 pub fn orc_drop(kept: u64) { plain.drop<Play>(kept) }
+@export("orc_hands")
+pub fn orc_hands(h: u64, which: u32) { plain.hands<Play>(h, which) }

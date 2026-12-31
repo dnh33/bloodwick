@@ -1,0 +1,95 @@
+// Marks that stay (`p.mark`, a kit.Mark): blood lies on a wall and on cloth, over the edge between them too, on every level; what stands beside it stays
+// as it was; it is there on a surface of the game's own; and the example builds, plays and draws.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import zlib from 'node:zlib';
+import { throwAway } from '../lib/cache.mjs';
+
+const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs');
+// The dots of a picture that `orc see` wrote: 8 bits for each of 3 or 4 numbers.
+function dots(file) {
+  const all = fs.readFileSync(file), parts = [];
+  for (let at = 8; at < all.length; at += all.readUInt32BE(at) + 12) if (all.toString('latin1', at + 4, at + 8) === 'IDAT') parts.push(all.subarray(at + 8, at + 8 + all.readUInt32BE(at)));
+  const width = all.readUInt32BE(16), height = all.readUInt32BE(20), each = all[25] === 6 ? 4 : 3, row = width * each, raw = zlib.inflateSync(Buffer.concat(parts)), out = Buffer.alloc(row * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < row; x++) {
+    const left = x < each ? 0 : out[y * row + x - each], up = y ? out[(y - 1) * row + x] : 0, corner = y && x >= each ? out[(y - 1) * row + x - each] : 0;
+    const p = left + up - corner, [a, b, c] = [left, up, corner].map((v) => Math.abs(p - v)), how = raw[y * (row + 1)];
+    out[y * row + x] = raw[y * (row + 1) + 1 + x] + [0, left, up, (left + up) >> 1, a <= b && a <= c ? left : b <= c ? up : corner][how];
+  }
+  return { width, height, each, pixels: out };
+}
+// A pale wall with a chest under a cloth before it. The marks come from MARKS.
+const GAME = `namespace game
+pub struct Play { steps: u64 }
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("Marks") }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { steps: 0 } }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { g.steps += 1 }
+    fn draw(_g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(0.0, 1.0, 3.0), kit.vec3(0.0, 1.0, 0.0), 45.0)
+        p.sun = kit.vec3(0.3, 0.6, 0.8)
+        p.solid(kit.block(kit.vec3(0.0, 1.0, -0.1), kit.vec3(8.0, 4.0, 0.2)), kit.rgb(0xB0A898)) ; p.of(.Stone)
+        p.solid(kit.block(kit.vec3(0.6, 0.4, 0.2), kit.vec3(0.8, 0.8, 0.4)), kit.rgb(0xC9BFAA)) ; p.of(.Cloth)
+        // MARKS
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(_g: Self, mut _n: kit.Numbers) {}
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+`;
+const marked = (...marks) => GAME.replace('// MARKS', marks.map((m) => `p.mark(kit.Mark { ${m} })`).join('\n        '));
+
+test('blood lies on wall and cloth, on every level, and changes nothing beside it', () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-marks-')), from = path.join(at, 'from'), to = path.join(at, 'marks');
+  const orc = (cwd, ...args) => spawnSync(process.execPath, [ORC, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ORC_WARM: '2' } });
+  try {
+    assert.equal(orc(at, 'new', from, '--from', 'space').status, 0);
+    for (const f of ['engine', 'workspace.blood', 'package.lock', 'AGENTS.md', 'CREDITS.md', 'game/package.blood', 'game/web.blood']) if (fs.existsSync(path.join(from, f))) fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true });
+    for (const d of ['assets', 'plays']) fs.mkdirSync(path.join(to, d));
+    const see = (text, level) => {
+      fs.writeFileSync(path.join(to, 'game/game.blood'), text);
+      const seen = JSON.parse(orc(to, 'see', '--level', level, '--size', '320x200', '--no-words', '--json', '--out', 'seen.png').stdout);
+      assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
+      return dots(path.join(to, 'seen.png'));
+    };
+    // how bright the green is in a part of the picture, 0 to 255: blood has next to none
+    const green = ({ width, height, each, pixels }, a, b, c, d) => {
+      let sum = 0, count = 0;
+      for (let y = Math.round(height * c); y < height * d; y++) for (let x = Math.round(width * a); x < width * b; x++) { sum += pixels[(y * width + x) * each + 1]; count++; }
+      return sum / count;
+    };
+    const wall = [0.29, 0.34, 0.42, 0.47], cloth = [0.64, 0.70, 0.70, 0.76];
+    const blood = ['at: kit.vec3(-0.75, 1.0, 0.0), wide: 0.8, high: 0.8, seed: 4', 'at: kit.vec3(0.6, 0.4, 0.4), wide: 0.7, high: 0.7, seed: 8, wet: 1.0'];
+    for (const level of ['low', 'high']) {
+      const bare = see(GAME, level), on = see(marked(...blood), level);
+      for (const [name, spot] of [['wall', wall], ['cloth', cloth]]) assert.ok(green(on, ...spot) < green(bare, ...spot) * 0.5, `${level}, ${name}: ${green(bare, ...spot)} without and ${green(on, ...spot)} with blood`);
+      // one that hangs in the air touches nothing. The sky that corners see is then kept as another kind of number, so a few dots may be rounded otherwise
+      const air = see(marked('at: kit.vec3(0.0, 1.0, 1.0)'), level).pixels;
+      let most = 0;
+      for (let i = 0; i < air.length; i++) most = Math.max(most, Math.abs(air[i] - bare.pixels[i]));
+      assert.ok(most <= 6, `${level}: a mark that lies on nothing changed a dot by ${most} of 255`);
+    }
+    const own = marked(...blood).replace('.of(.Stone)', '.of(.Stone) ; p.things[0].own = .Some(0)').replace('    fn meshes', '    fn surface() -> str { "fn surface(o: Own) -> Own { var c = o; c.color = vec3f(0.6, 0.6, 0.5); return c; }" }\n    fn meshes');
+    assert.ok(green(see(own, 'high'), ...wall) < 60, 'the mark is not on a surface of the game\'s own');
+    // the first mark comes in the middle of a game. A place with nothing but one that isn't seen has what it needs ready before
+    const later = GAME.replace('// MARKS', 'if _g.steps >= 6 { p.mark(kit.Mark { at: kit.vec3(-0.75, 1.0, 0.0), wide: 0.8, high: 0.8, seed: 4 }) }');
+    const named = later.replace('kit.about("Marks")', 'kit.about("Marks").place("blow")').replace('    fn state', '    fn draw_place(_g: Self, _name: str, mut p: kit.Picture) { p.mark(kit.Mark { at: kit.vec3(0.0, 1.0, 0.0), much: 0.0 }) }\n    fn state');
+    for (const [text, ready] of [[later, false], [named, true]]) {
+      fs.writeFileSync(path.join(to, 'game/game.blood'), text);
+      const seen = JSON.parse(orc(to, 'see', '--at', '0.2s', '--size', '320x200', '--no-words', '--json', '--out', 'seen.png', ...(ready ? ['--late'] : [])).stdout);
+      assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
+      assert.ok(green(dots(path.join(to, 'seen.png')), ...wall) < 80, 'the late mark is not there');
+      if (ready) assert.deepEqual(seen.late, []);
+    }
+    fs.copyFileSync(path.join(REPO, 'docs/examples/marks.blood'), path.join(to, 'game/game.blood'));
+    const play = '# Two throws more, then all gone.\nseed 1\nwait 10\ntap throw\nwait 5\ntap throw\nwait 2\nexpect marks = 7\ntap clean\nwait 2\nexpect marks = 0\n';
+    fs.writeFileSync(path.join(to, 'plays/throw.play'), play);
+    const played = orc(to, 'play', 'throw', '--json');
+    assert.equal(played.status, 0, played.stdout + played.stderr);
+  } finally { throwAway(at); }
+});

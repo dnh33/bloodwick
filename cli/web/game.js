@@ -5,8 +5,10 @@ import { fromWord, judge, readValues } from './values.js';
 
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
+/** Where an action may lie on a phone (touch.js). */
+const PLACES = ['main', 'side', 'menu', 'left', 'right', 'ahead', 'back', 'nowhere'];
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set', 'orc_hands'];
 const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
@@ -155,14 +157,14 @@ const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 /** So many bytes for the card may wait in a game while it loads. */
 export const WAITING = 24e6;
 
-/** What a game says of itself in orc_about, without the values that a page may set: { name, mouse, actions, font? }. */
+/** What a game says of itself in orc_about, without the values that a page may set: { name, mouse, actions, even?, font? }. */
 export function readAbout(instance) {
   const text = instance.text('orc_about');
   let a;
   try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
   const good = a && typeof a === 'object' && typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse)
-    && Array.isArray(a.actions) && a.actions.every((x) => typeof x?.name === 'string' && Array.isArray(x.keys));
-  if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys.');
+    && [undefined, true, false].includes(a.even) && Array.isArray(a.actions) && a.actions.every((x) => typeof x?.name === 'string' && Array.isArray(x.keys));
+  if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, if it is there, is true or false.');
   if (a.actions.length > 24) {
     const more = a.actions.length - 25;
     throw new GameError(`the game has ${a.actions.length} actions, and at most 24 are allowed; action #25 is ${JSON.stringify(a.actions[24].name)}${more ? ` (and ${more} more)` : ''}`, 'Keep at most 24 actions in about(): share one action between keys, or remove the extra ones.');
@@ -173,9 +175,15 @@ export function readAbout(instance) {
     if (seen.has(name)) throw new GameError(`two actions are called ${JSON.stringify(name)}`, 'Give each action in about() a name of its own.');
     seen.add(name);
   }
+  if (a.thumbs !== undefined) {
+    if (!Array.isArray(a.thumbs) || !a.thumbs.every((t) => typeof t?.action === 'string' && PLACES.includes(t.place) && ['string', 'undefined'].includes(typeof t.says))) throw new GameError('the `thumbs` in orc_about don\'t have the form of the contract', `Each has an action, a place (${PLACES.join(', ')}) and perhaps \`says\`.`);
+    for (const { action } of a.thumbs) if (!seen.has(action)) throw new GameError(`about() says where the action ${JSON.stringify(action)} lies on a phone, and there is no such action`, `Name one of these in .thumb(..): ${[...seen].join(', ') || 'none'}.`);
+  }
   if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
   return a;
 }
+/** Where the arrow or a finger is, as orc_step takes it: right and up, -1 to 1. `even`: both in halves of the height. */
+export const pointed = (x, y, width, height, even) => [even ? (x * 2 - width) / height : x / width * 2 - 1, 1 - y / height * 2];
 /** A running game. */
 export class Game {
   constructor(module, { seed = 1n, level = 1 } = {}) {
@@ -238,7 +246,7 @@ export class Game {
   /** Whether two can play it: it has the functions for it. */
   get pairs() { return this.i.has('orc_two'); }
   /** Begins anew as a game for two, seen from this seat, 0 or 1; with 2 as one for one again. */
-  two(seed, seat) { this.i.call('orc_two', this.h, BigInt.asUintN(64, BigInt(seed)), seat); this.steps = 0; this.heard = ''; this.holding = new Map(); }
+  two(seed, seat) { this.i.call('orc_two', this.h, BigInt.asUintN(64, BigInt(seed)), seat); this.steps = 0; this.heard = ''; this.holding = new Map(); if (this.inHand) this.hands(this.inHand); }      // the new run knows nothing of the hands
   other(held, look_x, look_y) { this.i.call('orc_other', this.h, held, look_x, look_y); }
   /** Puts the game by, and gives a number for it. Whoever keeps one gives it to `drop` in the end, or the memory fills. */
   keep() { return this.i.call('orc_keep', this.h); }
@@ -291,6 +299,8 @@ export class Game {
     if (!['all', 'used', 'room', 'casting', 'cast'].every((k) => Number.isInteger(d?.lights?.[k]) && d.lights[k] >= 0)) throw new GameError('orc_drawn does not have the form of the contract', form);
     return { lights: d.lights };
   }
+  /** What somebody plays with now, for the words: 0 keys, 1 touch, 2 a gamepad. A game from before doesn't ask. */
+  hands(which) { this.inHand = which; if (this.i.has('orc_hands')) this.i.call('orc_hands', this.h, which); }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
   camera() {
     const v = this.i.floats('orc_camera', 11, this.h);

@@ -1,0 +1,72 @@
+/// Candle Smoke: one candle goes out and smokes, the other burns on and lights the smoke from its side, and fog lies on the floor. An example,
+/// not a game.
+///
+/// To see it: `orc new smoke --from space`, put this file in place of all files in `smoke/game/` but `package.blood` and `web.blood`, delete the
+/// plays in `smoke/plays/`, then `orc open smoke`. Space lights the candle and puts it out, the left and right arrows walk round the table.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const PUT_OUT: u32 = 2
+
+pub struct Play {
+    seed: u64
+    /// Whether the left candle burns, and how many steps ago that changed.
+    lit: bool
+    since: u32
+    round: f32
+    steps: u64
+}
+
+const TABLE: kit.Vec3 = kit.Vec3 { x: 0.0, y: 0.78, z: 0.0 }
+const SMOKES: kit.Vec3 = kit.Vec3 { x: -0.16, y: 0.95, z: 0.0 }
+const BURNS: kit.Vec3 = kit.Vec3 { x: 0.17, y: 1.02, z: -0.10 }
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("Candle Smoke").action("left", ["ArrowLeft"]).action("right", ["ArrowRight"]).action("out", ["Space"]) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, _detail: u32) -> Self { Play { seed, lit: true, since: 0, round: 0.0, steps: 0 } }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        g.steps += 1
+        g.since += 1
+        g.round += i.axis(LEFT, RIGHT) * 0.8 * kit.STEP
+        // by itself it goes out once, after a second
+        if i.pressed(PUT_OUT) || g.steps == 60 { g.lit = !g.lit ; g.since = 0 }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        p.camera = kit.camera(TABLE.plus(kit.vec3(g.round.sin() * 1.55, 0.42, g.round.cos() * 1.55)), TABLE.plus(kit.vec3(0.0, 0.36, 0.0)), 46.0)
+        p.room = .Some(kit.Room { low: kit.vec3(-2.2, 0.0, -2.2), high: kit.vec3(2.2, 2.6, 2.2), middle: kit.vec3(0.0, 1.5, 0.6) })
+        p.film = kit.Film { grain: 0.02 }
+        p.sun_color = kit.rgb(0x000000)
+        p.shade = 0.03
+        p.exposure = 1.0
+        let plaster = kit.rgb(0x5A5148)
+        p.box(kit.vec3(0.0, -0.1, 0.0), kit.vec3(4.8, 0.2, 4.8), kit.rgb(0x3A2C22)) ; p.of(.Wood)
+        p.box(kit.vec3(0.0, 2.7, 0.0), kit.vec3(4.8, 0.2, 4.8), kit.rgb(0x2C241E)) ; p.of(.Wood)
+        for x in [-2.3f32, 2.3] { p.box(kit.vec3(x, 1.3, 0.0), kit.vec3(0.2, 2.6, 4.8), plaster) ; p.of(.Stone) }
+        for z in [-2.3f32, 2.3] { p.box(kit.vec3(0.0, 1.3, z), kit.vec3(4.8, 2.6, 0.2), plaster) ; p.of(.Stone) }
+        p.box(TABLE.minus(kit.vec3(0.0, 0.03, 0.0)), kit.vec3(1.1, 0.06, 0.7), kit.rgb(0x5B3F2A)) ; p.of(.Wood)
+        for x in [-0.48f32, 0.48] { for z in [-0.28f32, 0.28] { p.box(kit.vec3(x, 0.375, z), kit.vec3(0.06, 0.75, 0.06), kit.rgb(0x4A3322)) ; p.of(.Wood) } }
+
+        for (wick, burns) in [(SMOKES, g.lit), (BURNS, true)] {
+            let high = wick.y - 0.012 - TABLE.y
+            p.cylinder(kit.vec3(wick.x, TABLE.y + high * 0.5, wick.z), 0.018, high, kit.rgb(0xEFE4C8))
+            p.cylinder(wick.minus(kit.UP.times(0.006)), 0.0012, 0.014, kit.rgb(0x15110E))
+            if !burns { continue }
+            p.fire(g.seed, "candle", wick.minus(kit.UP.times(0.002)), kit.Fire { wide: 0.013, deep: 0.013, high: 0.045, wild: 0.0, bright: 5.0 })
+            p.flame(wick.plus(kit.UP.times(0.025)), kit.rgb(0xFFB060), 7.0, 1.0, 0.011)
+        }
+        // it smokes for as long as the wick glows
+        let gone = g.since.to_f32() * kit.STEP
+        if !g.lit { p.smoke(g.seed, "wick", SMOKES, kit.Smoke { age: gone, strength: (1.0 - (gone - 14.0) / 6.0).clamp(0.0, 1.0) }) }
+        p.fog(g.seed, "floor", kit.vec3(0.0, 0.0, 0.0), kit.vec3(4.4, 0.5, 4.4), kit.Fog {})
+        p.words.text(.BottomLeft, 3.0, 3.0, 3.0, kit.rgb(0xCFC6B4), "Space: the candle    Left, right: round the table")
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.flag("lit", g.lit)
+        n.number("round", g.round)
+    }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}

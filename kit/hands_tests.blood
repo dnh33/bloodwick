@@ -1,0 +1,15 @@
+namespace kit
+
+test "a thumb's place and words go to the page, and none without them" {
+    let plain = about("A").action("go", ["Space"])
+    assert !plain.json().contains("thumbs")
+    let told = about("A").action("go", ["Space"]).action("map", ["KeyM"]).thumb("go", .Main, "Boost").thumb("map", .Nowhere, "").json()
+    assert told.contains("\"thumbs\":[{\"action\":\"go\",\"place\":\"main\",\"says\":\"Boost\"},{\"action\":\"map\",\"place\":\"nowhere\"}]")
+}
+
+test "words are written for keys until somebody says otherwise" {
+    assert Words.new().hands == Hands.Keys
+    assert hands_of(1) == Hands.Touch
+    assert hands_of(2) == Hands.Pad
+    assert hands_of(7) == Hands.Keys
+}

@@ -1,0 +1,106 @@
+/// The Marked Room: blood, soot, scratches and writing that stay on whatever they fall on (`p.mark`). An example, not a game.
+///
+/// To see it: `orc new marked --from space`, put this file in place of all files in `marked/game/` but `package.blood` and `web.blood`, delete the
+/// plays in `marked/plays/`, then `orc open marked`. Space throws blood where the eye looks, the arrows turn it, C takes all of it away.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const UP: u32 = 2
+const DOWN: u32 = 3
+const THROW: u32 = 4
+const CLEAN: u32 = 5
+
+const PLASTER: u32 = 0x9A8C74
+const OAK: u32 = 0x5A3D22
+const LINEN: u32 = 0xC9BFAA
+/// The oldest go first once there are this many.
+const MOST: u64 = 200
+
+pub struct Play {
+    marks: Vec<kit.Mark>
+    yaw: f32
+    tilt: f32
+    thrown: u32
+}
+
+const EYE: kit.Vec3 = kit.Vec3 { x: 0.25, y: 1.5, z: 1.7 }
+
+/// What was there before anybody came.
+fn before() -> Vec<kit.Mark> {
+    let out = kit.vec3(0.0, 0.0, 1.0)
+    [
+        // over the candle on the shelf
+        kit.Mark { stain: .Soot, at: kit.vec3(-1.02, 1.74, -1.5), wide: 0.55, high: 1.05, seed: 3 }
+        kit.Mark { at: kit.vec3(0.02, 1.50, -1.5), wide: 0.95, high: 0.40, text: "NOT\nALONE", seed: 5, wet: 0.5, runs: 0.7 }
+        kit.Mark { stain: .Scratches, at: kit.vec3(1.18, 1.22, -1.44), turn: kit.turn_about(out, 0.22), wide: 0.24, high: 0.62, color: .Some(kit.rgb(0xA88254)), seed: 2 }
+        // over the edge of the chest and down its front
+        kit.Mark { at: kit.vec3(0.12, 0.58, -0.70), turn: kit.facing(kit.vec3(0.0, 1.0, 1.0)), wide: 0.62, high: 0.62, deep: 0.25, seed: 8, wet: 0.8 }
+        kit.Mark { at: kit.vec3(0.95, 0.0, -0.15), turn: kit.facing(kit.UP), wide: 0.75, high: 0.75, seed: 12, wet: 1.0 }
+    ]
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The Marked Room")
+            .action("left", ["ArrowLeft"]).action("right", ["ArrowRight"]).action("up", ["ArrowUp"]).action("down", ["ArrowDown"])
+            .action("throw", ["Space"]).action("clean", ["KeyC"])
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { marks: before(), yaw: 0.02, tilt: -0.20, thrown: 0 } }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        g.yaw += i.axis(RIGHT, LEFT) * 0.02
+        g.tilt = (g.tilt + i.axis(DOWN, UP) * 0.02).clamp(-1.2, 1.2)
+        if i.pressed(CLEAN) { g.marks.clear() }
+        if i.pressed(THROW) {
+            if kit.ray(EYE, kit.way_of(g.yaw, g.tilt)).first(solids(), 10.0) is .Some(hit) {
+                g.thrown += 1
+                let size = 0.35 + 0.05 * (g.thrown * 7 % 9).to_f32()
+                if g.marks.len() >= MOST { g.marks = g.marks[1..].to_vec() }
+                g.marks.push(kit.Mark { at: hit.at, turn: kit.facing(hit.normal), wide: size, high: size, seed: g.thrown, wet: 1.0 })
+            }
+        }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(EYE, EYE.plus(kit.way_of(g.yaw, g.tilt)), 62.0)
+        // no sun: only the two candles
+        p.sun = kit.vec3(0.0, -1.0, 0.0)
+        p.sky = kit.rgb(0x020202)
+        p.horizon = kit.rgb(0x020202)
+        p.shade = 0.05
+        p.film = kit.Film { corners: 0.5, grain: 0.02 }
+        p.exposure = 0.75
+        p.touch = 1.0
+        p.true_shine = true
+        p.room = .Some(kit.Room { low: kit.vec3(-2.0, 0.0, -1.5), high: kit.vec3(2.0, 2.6, 2.5), middle: kit.vec3(0.2, 1.5, 0.8) })
+        let flicker = 1.0 + 0.04 * (p.time * 9.0).sin()
+        for (at, bright) in [(kit.vec3(-1.02, 1.30, -1.36), 0.5f32), (kit.vec3(0.95, 1.05, 0.45), 1.7f32)] {
+            p.flame(at.plus(kit.UP.times(0.05)), kit.rgb(0xFFC88A), 8.0, bright * flicker, 0.012)
+            p.fire(1, "candle", at.plus(kit.UP.times(0.012)), kit.Fire { wide: 0.018, deep: 0.018, high: 0.055, wild: 0.0 })
+            p.cylinder(at.minus(kit.UP.times(0.06)), 0.014, 0.13, kit.rgb(0xE8DCC0))
+        }
+        p.box(kit.vec3(-1.02, 1.165, -1.40), kit.vec3(0.36, 0.03, 0.20), kit.rgb(OAK)) ; p.of(.Wood)
+        p.cylinder(kit.vec3(0.95, 0.46, 0.45), 0.02, 0.92, kit.rgb(0x40382E)) ; p.of(.Metal)
+        let all = solids()
+        for i in 0..all.len() {
+            // the floor first, the chest under a cloth last
+            p.solid(all[i], kit.rgb(if i == 0 { 0x6E6250 } else if i + 1 == all.len() { LINEN } else { PLASTER }))
+            if i == 0 { p.of(.Stone) } else if i + 1 == all.len() { p.of(.Cloth) }
+        }
+        for i in 0..5 { p.box(kit.vec3(0.90 + 0.14 * i.to_f32(), 1.05, -1.475), kit.vec3(0.136, 2.1, 0.07), kit.rgb(OAK)) ; p.of(.Wood) }
+        for m in g.marks { p.mark(m) }
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.count("marks", g.marks.len().to_i64()) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+
+fn solids() -> Vec<kit.Solid> {
+    [
+        kit.block(kit.vec3(0.0, -0.1, 0.5), kit.vec3(4.4, 0.2, 4.4))
+        kit.block(kit.vec3(0.0, 1.3, -1.6), kit.vec3(4.4, 2.8, 0.2))
+        kit.block(kit.vec3(-2.1, 1.3, 0.5), kit.vec3(0.2, 2.8, 4.4))
+        kit.block(kit.vec3(2.1, 1.3, 0.5), kit.vec3(0.2, 2.8, 4.4))
+        kit.block(kit.vec3(0.05, 0.31, -0.95), kit.vec3(1.0, 0.62, 0.55))
+    ]
+}

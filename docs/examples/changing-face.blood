@@ -1,0 +1,59 @@
+/// A sleeper's face by candlelight that dreams: it smiles, one side a little late, and the smile stays when the dream has turned. Its skin creases
+/// where the shapes press it together, and blood comes into it and leaves.
+///
+///     orc new my-face --from space
+///     node docs/examples/changing-face.mjs my-face/assets          the head, out of formulas
+///     node my-face/engine/art/creases.mjs my-face/assets/face.glb  its picture of creases, out of its own shapes
+///     cp docs/examples/changing-face.blood my-face/game/game.blood
+namespace game
+
+const SMILE: u64 = 0
+const SNARL: u64 = 1
+const FEAR: u64 = 2
+
+pub struct Play { ticks: u32 = 0, face: kit.Face, face_was: kit.Face }
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("A dream").model("face.glb") }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self {
+        let face = kit.face(1.0)
+        face.late = 0.09
+        face.stays[SMILE] = 1.6
+        Play { face, face_was: face }
+    }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {
+        g.ticks += 1
+        // eight seconds: nothing, a good dream, a bad one, rage, and nothing again
+        let t = (g.ticks % 480).to_f32() * kit.STEP
+        let shapes: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        let flush: f32 = 0.0
+        if t > 1.0 && t < 3.0 { shapes[SMILE] = 1.0 ; flush = 0.4 }
+        if t > 3.0 && t < 5.0 { shapes[FEAR] = 1.0 ; flush = -1.0 }
+        if t > 5.0 && t < 7.0 { shapes[SNARL] = 1.0 ; flush = 1.0 }
+        g.face_was = g.face
+        g.face.follow(shapes, flush)
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        let head = kit.vec3(0.0, 1.2, 0.0)
+        p.camera = kit.camera(head.plus(kit.vec3(0.10, 0.0, 0.62)), head.plus(kit.vec3(0.0, -0.01, 0.0)), 30.0)
+        p.sun_color = kit.rgb(0x000000)
+        p.sky = kit.rgb(0x030302)
+        p.horizon = kit.rgb(0x030302)
+        p.shade = 0.35
+        p.stars = 0.0
+        p.clouds = 0.0
+        p.box(kit.vec3(0.0, 1.2, -0.9), kit.vec3(4.0, 3.0, 0.1), kit.rgb(0x3A2E24))
+        p.flame(head.plus(kit.vec3(-0.26, 0.10, 0.32)), kit.rgb(0xFFB060), 4.0, 0.055, 0.012)
+        p.closeup = .Some(kit.Closeup { at: head, radius: 0.2 })
+        p.add(g.face_was.mix(g.face, p.between).on(kit.Thing { shape: .Model(0), at: head }))
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        let (right, left, blood) = g.face.shows()
+        n.number("right", right[SMILE])
+        n.number("left", left[SMILE])
+        n.number("blood", blood)
+    }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}

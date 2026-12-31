@@ -1,0 +1,187 @@
+/// Paints bodies of smoke and fog (kit.Body, smoke.wgsl): half the size of the light, into a picture of their own, which is then laid over the
+/// light as the air is. A game without any makes none of it.
+namespace plain
+
+priv const SMOKE_BYTES: u32 = 80
+/// The nearest count. More would cost more than they show.
+const MOST_BODIES: u64 = 24
+const SMOKES: u32 = 231
+const SMOKY_GROUP: u32 = 268
+const BODIES: u32 = 690
+const BODY_LIGHT: u32 = 691
+const BODY_LAID: u32 = 692
+/// Their shaders have numbers two higher.
+const BODY_SHADERS: u32 = 2
+
+/// The sprites of a picture with smoke or fog, handed over once more: what of each lies behind those, and what before them. A sprite within a fog
+/// is in both, so that nothing jumps when it moves. `first`: where these begin.
+struct Parted { first: u32, behind: (u32, u32, u32), before: (u32, u32, u32) }
+
+/// How far the eye is from where a box begins: 0 within it.
+priv fn away(b: Box3) -> f32 { kit.vec3((b.at.x.abs() - b.half.x).max(0.0), (b.at.y.abs() - b.half.y).max(0.0), (b.at.z.abs() - b.half.z).max(0.0)).length() }
+/// Whether `a` can hide something of `b`: not if a plane between them has the eye on b's side. A millimetre is nothing.
+priv fn can_hide(a: Box3, b: Box3) -> bool {
+    for (pa, ha, pb, hb) in [(a.at.x, a.half.x, b.at.x, b.half.x), (a.at.y, a.half.y, b.at.y, b.half.y), (a.at.z, a.half.z, b.at.z, b.half.z)] {
+        if pa + ha <= pb - hb + 0.001 && pb - hb <= 0.001 { return false }
+        if pa - ha >= pb + hb - 0.001 && pb + hb >= -0.001 { return false }
+    }
+    true
+}
+/// Whether the smoke `s` stands in the fog `f`.
+priv fn hangs_in(s: kit.Body, f: kit.Body) -> bool {
+    let d = s.at.minus(f.at)
+    !s.lies && f.lies && d.x.abs() < f.first && d.z.abs() < f.second && d.y > -0.02 && d.y < f.high
+}
+/// Whether `a` is drawn after `b`, whatever is nearer. Smoke in a fog is, always: from which side of its middle one looks must not matter.
+priv fn is_over(a: kit.Body, b: kit.Body, eye: kit.Vec3) -> bool {
+    if hangs_in(a, b) { return true }
+    if hangs_in(b, a) { return false }
+    let (x, y) = (body_box(a, eye), body_box(b, eye))
+    can_hide(x, y) && !can_hide(y, x)
+}
+/// What a picture has of them, the farthest first, as smoke.wgsl reads them.
+fn Painter.bodies(mut p: Painter, picture: kit.Picture) -> u32 {
+    let eye = picture.camera.at
+    let all: Vec<(f32, u64)> = []
+    for i in 0..picture.bodies.len() {
+        let s = picture.bodies[i]
+        if !(s.at.is_finite() && s.leans.is_finite() && s.first.is_finite() && s.second.is_finite() && s.high.is_finite() && s.speed.is_finite() && s.curls.is_finite() && s.thick.is_finite() && s.come.is_finite()) {
+            p.says("Smoke or fog number $i of the picture has a place, size or age that is infinite or none at all (NaN). Something was divided by 0.")
+            continue
+        }
+        if there(s) { all.push((away(body_box(s, eye)), i)) }
+    }
+    all.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
+    let left: Vec<u64> = []
+    for k in all.len() - std.num.min(all.len(), MOST_BODIES)..all.len() { left.push(all[k].1) }
+    let count = left.len().to_u32()
+    // what isn't drawn dims nothing either
+    p.kept = [picture.bodies[i] for i in left]
+    let b = std.bytes.Bytes.with_capacity(MOST_BODIES * SMOKE_BYTES.to_u64())
+    while !left.is_empty() {
+        // the farthest that nothing else has to come before; if they stand in a ring, the farthest
+        let next = 0u64
+        for k in 0..left.len() {
+            let free = true
+            for o in left { if o != left[k] && is_over(picture.bodies[left[k]], picture.bodies[o], eye) { free = false ; break } }
+            if free { next = k ; break }
+        }
+        let which = left[next]
+        left.retain { o => o != which }
+        let s = picture.bodies[which]
+        let (at, c) = (s.at.minus(eye), s.color.light())
+        // what of it the fog it stands in lets through, at its foot and at its top
+        let (foot, top) = (0.0f32, 0.0f32)
+        for f in p.kept { if hangs_in(s, f) { foot += along(f, eye, at, 0.0).0 ; top += along(f, eye, at.plus(s.leans.level()).plus(kit.UP.times(s.high)), 0.0).0 } }
+        let _ = put(mut b, [at.x, at.y, at.z, if s.lies { 1.0 } else { 0.0 }, s.first, s.second, s.high, s.speed, s.leans.x, s.leans.y, s.leans.z, s.curls.clamp(0.0, 3.0),
+            c.x, c.y, c.z, s.thick.min(1000.0), s.kind * 64.0, s.come, (-foot).exp(), (-top).exp()])
+    }
+    if count > 0 { p.prepare_bodies() ; p.out.write_buffer(BODIES, 0, b.view_of()) }
+    count
+}
+/// Whether there is anything of it to draw.
+priv fn there(s: kit.Body) -> bool { s.thick > 0.0 && s.first > 0.0 && s.second > 0.0 && s.high > 0.0 && s.come > 0.0 }
+/// How much of it a look from the eye to `to` and on goes through: before `to`, and behind it. Its swells and folds are left out, so it is
+/// about right and changes smoothly. `round`: how large what stands at `to` is.
+priv fn along(b: kit.Body, eye: kit.Vec3, to: kit.Vec3, round: f32) -> (f32, f32) {
+    let far = to.length()
+    if far < 0.0001 { return (0.0, 0.0) }
+    let (box, way) = (body_box(b, eye), to.times(1.0 / far))
+    let (near, end) = (0.0f32, 1.0e6f32)
+    for (w, at, half) in [(way.x, box.at.x, box.half.x + round), (way.y, box.at.y, box.half.y + round), (way.z, box.at.z, box.half.z + round)] {
+        if w.abs() < 0.000001 { if at.abs() > half { return (0.0, 0.0) } ; continue }
+        let (one, two) = ((at - half) / w, (at + half) / w)
+        near = near.max(one.min(two))
+        end = end.min(one.max(two))
+    }
+    if end <= near { return (0.0, 0.0) }
+    let mid = far.clamp(near, end)
+    (part_of(b, box, way, near, mid), part_of(b, box, way, mid, end))
+}
+priv fn part_of(b: kit.Body, box: Box3, way: kit.Vec3, from: f32, to: f32) -> f32 {
+    if to <= from { return 0.0 }
+    // a thread in a wide box: about a third of the way is in it, and most of that between its folds
+    if !b.lies { return (to - from) * b.thick * (b.first / b.second).sqrt() * 0.015 }
+    let sum = 0.0f32
+    for k in 0..4u32 {
+        let d = way.times(from + (to - from) * (k.to_f32() + 0.5) * 0.25).minus(box.at)
+        let (up, side) = ((d.y / box.half.y * 0.5 + 0.5).max(0.0), (d.x.abs() / box.half.x).max(d.z.abs() / box.half.z))
+        // as `lies` in smoke.wgsl, with chance in its middle
+        sum += soft(1.05 - up * 1.7) * (1.0 - soft((side - 0.6) * 2.5))
+    }
+    // never nothing, for what is behind a thin rim is still behind it
+    (to - from) * b.thick * (sum * 0.25).max(0.001)
+}
+priv fn soft(x: f32) -> f32 { let k = x.clamp(0.0, 1.0) ; k * k * (3.0 - 2.0 * k) }
+/// How much of a sprite is drawn behind all smoke and fog, and how much over it.
+fn parts_of(s: kit.Sprite, bodies: [kit.Body], eye: kit.Vec3) -> (f32, f32) {
+    let (before, after) = (0.0f32, 0.0f32)
+    // a shot begins at the hand and ends far away
+    let spots: Vec<kit.Vec3> = if s.at == s.tail { [s.at] } else { [s.at, s.at.plus(s.tail).times(0.5), s.tail] }
+    let share = 1.0 / spots.len().to_f32()
+    for b in bodies { for at in spots { let (x, y) = along(b, eye, at.minus(eye), s.size * 0.5) ; before += x * share ; after += y * share } }
+    if before <= 0.0 { return (0.0, 1.0) }
+    let behind = before / (before + after)
+    // what lies before it takes from the part that is drawn over it, too
+    (behind, (1.0 - behind) * (-before).exp())
+}
+/// Hands the sprites over once more, parted by the smoke and fog. `kinds`: smoke, sparks and flames, in the order they are drawn in.
+fn part_sprites(mut b: std.bytes.Bytes, first: u32, picture: kit.Picture, bodies: [kit.Body], kinds: [Vec<u64>]) -> Option<Parted> {
+    let eye = picture.camera.at
+    let shares: Vec<Vec<(f32, f32)>> = []
+    let any = false
+    for kind in kinds {
+        let of_kind = [parts_of(picture.sprites[i], bodies, eye) for i in kind]
+        for s in of_kind { if s.0 > 0.002 { any = true } }
+        shares.push(of_kind)
+    }
+    if !any { return .None }
+    let many: [u32; 6] = [0, 0, 0, 0, 0, 0]
+    for side in 0..2u64 { for k in 0..3u64 { for n in 0..kinds[k].len() {
+        let s = picture.sprites[kinds[k][n]]
+        s.fade = s.fade.min(1.0) * if side == 0 { shares[k][n].0 } else { shares[k][n].1 }
+        if s.fade > 0.002 && sprite_bytes(mut b, s, eye) { many[side * 3 + k] += 1 }
+    } } }
+    .Some(Parted { first, behind: (many[0], many[1], many[2]), before: (many[3], many[4], many[5]) })
+}
+/// All that one may cover, seen from the eye: smoke.wgsl walks through no more than this.
+fn body_box(b: kit.Body, eye: kit.Vec3) -> Box3 {
+    let up = kit.UP.times(b.high * 0.5)
+    if b.lies { return Box3 { at: b.at.plus(up).minus(eye), half: kit.vec3(b.first, b.high * 0.5, b.second) } }
+    let round = b.second * (1.0 + 2.4 * b.curls.clamp(0.0, 3.0))
+    Box3 { at: b.at.plus(up).plus(b.leans.level().times(0.5)).minus(eye), half: kit.vec3(round + b.leans.x.abs() * 0.5, b.high * 0.5, round + b.leans.z.abs() * 0.5) }
+}
+/// A game without any never compiles it.
+fn Painter.prepare_bodies(mut p: Painter) {
+    if p.bodies_ready { return }
+    p.bodies_ready = true
+    p.out.buffer(BODIES, MOST_BODIES * SMOKE_BYTES.to_u64(), render.VERTEX)
+    let slot = render.VertexSlot { stride: SMOKE_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4), (4, 64, .F32x4)] }
+    p.out.shader(BODY_LIGHT + BODY_SHADERS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$CUBE_WGSL$ROOM_WGSL$KNOWN_WGSL$SMOKE_WGSL")
+    // only the box's far sides: they are there also for an eye within it
+    p.out.pipeline(BODY_LIGHT, render.Pipeline { shader: BODY_LIGHT + BODY_SHADERS, layouts: [FRAME_LAYOUT, p.light.layout(), DUST_LAYOUT], slots: [slot], targets: [.Rgba16Float], clockwise: true, blend: 1 })
+    p.out.shader(BODY_LAID + BODY_SHADERS, "$FRAME_WGSL${laid_smoke()}")
+    p.out.pipeline(BODY_LAID, render.Pipeline { shader: BODY_LAID + BODY_SHADERS, layouts: [FRAME_LAYOUT, DUSTY_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 1 })
+}
+/// The air's picture says how much is left of what lies behind, this one how much is covered.
+/// It is smooth by itself, so fewer points are mixed than of the air, and thin threads stay thin.
+fn laid_smoke() -> str { DUSTY_WGSL.replace("max(1.0 - c.a, 0.0005)", "max(c.a, 0.0005)").replace("(o - f) * 0.5", "(o - f) * 0.7") }
+fn Painter.make_smokes(mut p: Painter, wide: u32, high: u32) { p.out.texture(SMOKES, wide, high, 1, 1, .Rgba16Float, render.SAMPLED | render.TARGET) }
+/// Lights them, into their own picture.
+fn Painter.light_bodies(mut p: Painter, count: u32, turn: u32) {
+    p.out.pass(2, [render.ColorTarget { texture: SMOKES, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
+    p.out.use_pipeline(BODY_LIGHT)
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_group(1, p.light.group())
+    p.out.use_group(2, DUST_GROUPS + turn)
+    p.out.vertices(0, BODIES, 0)
+    p.out.draw(36, count, 0, 0)
+    p.out.end_pass()
+}
+/// Lays that over the light, in the pass that goes on there.
+fn Painter.lay_bodies(mut p: Painter) {
+    p.out.use_pipeline(BODY_LAID)
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_group(1, SMOKY_GROUP)
+    p.out.draw(3, 1, 0, 0)
+}

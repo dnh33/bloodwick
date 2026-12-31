@@ -1,11 +1,12 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { Game, STEPS } from './game.js';
+import { Game, STEPS, pointed } from './game.js';
 import { Host } from './host.js';
 import { Bench } from './bench.js';
 import { LEVELS, Player } from './play.js';
 import { Pair } from './pair.js';
 import { Sounds, decoded, SoundLog, mixed, opus, readHeard } from './sound.js';
+import { Touch, layout, playable } from './touch.js';
 import { Values, listen } from './values.js';
 import { Words, readWords } from './words.js';
 
@@ -15,7 +16,7 @@ const params = new URLSearchParams(location.search), tool = params.has('tool');
 const problems = [];
 /** A phone or a tablet: its first pointer is a finger. ?touch=1 and ?touch=0 say it by hand. */
 const phone = !tool && (params.has('touch') ? params.get('touch') !== '0' : matchMedia('(pointer: coarse)').matches);
-let running = true, workers = [], sound = null, maker = null, own = null;
+let running = true, workers = [], sound = null, maker = null, own = null, touch = null;
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
 
@@ -173,11 +174,24 @@ async function ownLetters(font) {
   try { document.fonts.add(await new FontFace('Own', bytes, { weight: '600' }).load()); } catch { note({ kind: 'file', text: `assets/${font} can't be read as a font` }); }
 }
 
+/** Controls for fingers, wherever some may come. A page of the game's own that says anything of `touch` is left alone with it: it has its own, or wants none. */
+function thumbs(game) {
+  const lay = layout(game.about);
+  if ((own && own.touch !== undefined) || !playable(lay) || !(tool ? params.has('phone') : phone || matchMedia('(any-pointer: coarse)').matches)) return null;
+  return new Touch(game.about.name, lay, { on: phone || tool, changed: (on) => { if (!tool) game.hands(on ? 1 : 0); } });
+}
+/** What lies over the picture, after each one: the words, by the game's own page if it has one, and what the thumbs have. */
+function writes(game, words, now) {
+  const width = innerWidth, height = innerHeight;
+  if (touch) { touch.show(/^state (\w+)/.exec(game.numbersText())?.[1], !!(own?.paused || own?.alone)); words.room = touch.room; }
+  if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now, width, height }); else words.show(game.words(), width, height);
+}
+
 /** A phone or a tablet without a mouse has most likely no keys either. It says so before the game begins and runs its
  *  battery down. Whoever has a keyboard all the same presses a key, and a tap goes on to look. */
 async function keyboard({ actions }) {
   const byKeys = actions.some((a) => a.keys.length && !a.keys.some((k) => k.startsWith('Mouse')));
-  if (own?.touch || !byKeys || !matchMedia('(any-pointer: coarse)').matches || matchMedia('(any-pointer: fine)').matches) return;
+  if (own?.touch || touch || !byKeys || !matchMedia('(any-pointer: coarse)').matches || matchMedia('(any-pointer: fine)').matches) return;
   stopped.hidden = false;
   stopped.querySelector('h1').textContent = 'This game needs a keyboard';
   stopped.querySelector('p').textContent = 'Open the same address on a computer to play it. If you have a keyboard here, press any key. To look at it without playing, tap the screen.';
@@ -288,13 +302,14 @@ const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; th
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
 function live({ game, host, module, build, letters, words }, cover) {
-  const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
+  const keys = new Set(), taps = new Set(), { actions, mouse, even } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
   const look = [0, 0], point = [0, 0];
   let wheel = 0;
   const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); };
   addEventListener('keydown', (e) => {
     if (own?.paused || e.ctrlKey || e.metaKey || e.altKey || !known.has(e.code)) return;
+    touch?.use(false);
     e.preventDefault();
     if (!e.repeat) down(e.code);
   });
@@ -329,7 +344,7 @@ function live({ game, host, module, build, letters, words }, cover) {
   document.documentElement.addEventListener('mouseleave', () => { near = false; });      // the way outside is no turn
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
-    if (own?.touch && e.pointerType === 'touch') return;      // the page has controls of its own for fingers
+    if ((own?.touch || touch) && e.pointerType === 'touch') return;      // there are controls for fingers, the page's own or ours
     released(e);
     // A click that takes the mouse is no more than that. Only the very first one also begins a game that has this button on `begin`:
     // its title says so. Whoever comes back after Escape is in the middle of it, and there it would be a shot.
@@ -339,12 +354,12 @@ function live({ game, host, module, build, letters, words }, cover) {
   addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022 * (own?.look.x ?? 1); look[1] -= e.movementY * 0.0022 * (own?.look.y ?? 1); }
     near = true;
-    point[0] = e.clientX / innerWidth * 2 - 1;
-    point[1] = 1 - e.clientY / innerHeight * 2;
+    [point[0], point[1]] = pointed(e.clientX, e.clientY, innerWidth, innerHeight, even);
   });
   addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
   sound = sounds({ game, module });
+  if (touch) touch.sound = sound;
   const wrong = (e) => { console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
   // Each keeps the memory that its largest picture took, and a phone has little: there they are few.
   const hire = (most) => Array.from({ length: Math.min(most, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
@@ -428,8 +443,14 @@ function live({ game, host, module, build, letters, words }, cover) {
   };
   /** What is pressed and turned here since the last step: it counts once. */
   const presses = () => {
-    if (own?.paused || own?.alone) { none(); look.fill(0); wheel = 0; }
+    if (own?.paused || own?.alone || touch?.paused) { none(); look.fill(0); wheel = 0; if (touch?.on) touch.none(); }
     let held = own ? game.held(own.held()) : 0;
+    if (touch?.on) {
+      held |= game.held(touch.held());
+      const [x, y] = touch.turned(), { at } = touch;
+      look[0] += x * (own?.look.x ?? 1); look[1] += y * (own?.look.y ?? 1);
+      if (at) [point[0], point[1]] = pointed(at.x, at.y, innerWidth, innerHeight, even);
+    }
     actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
     const turned = own?.turned?.();      // what a finger has turned since the last step
     if (turned) { look[0] += turned[0]; look[1] += turned[1]; }
@@ -490,24 +511,25 @@ function live({ game, host, module, build, letters, words }, cover) {
   let drawn = null;
   const paint = (between) => {
     drawn = host.run(game.draw(...fit(), between));
-    if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now: performance.now(), width: innerWidth, height: innerHeight }); else words.show(game.words(), innerWidth, innerHeight);
+    writes(game, words, performance.now());
   };
   const frame = (now) => {
     if (!running) return;
     // A card that can't keep up gets no third picture. A browser lets them pile up, and then the view follows the mouse three
     // pictures late. What the mouse does meanwhile counts for the next one.
     if (away >= AWAY) { requestAnimationFrame(frame); return; }
+    touch?.upright();      // some browsers tell of a turn too early or not at all
     try {
-      if (own) sound?.rest(!!own.still);
+      if (own || touch) sound?.rest(!!(own?.still || touch?.paused));
       // A page that covers the whole picture spares a phone the drawing. What was asked for meanwhile still comes.
       if (pair) goes();
-      if (own?.dark) { last = null; none(); look.fill(0); wheel = 0; pauses += 1; work = 0; paused = true; background(); requestAnimationFrame(frame); return; }
+      if (own?.dark || touch?.stands) { last = null; none(); look.fill(0); wheel = 0; pauses += 1; work = 0; paused = true; background(); requestAnimationFrame(frame); return; }
       // After a pause the game goes on where it was, it doesn't run after the clock.
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;
       last = now;
       if (pair) owed = pair.stuck ? 1 : Math.min(1, pair.clock);      // nothing stands still here for one of two
-      else if (own?.paused) { owed = own.wants?.() ? 1 : 0; none(); look.fill(0); wheel = 0; }      // one step, when it has set something
+      else if (own?.paused || touch?.paused) { owed = own?.wants?.() ? 1 : 0; none(); look.fill(0); wheel = 0; }      // one step, when it has set something
       const from = performance.now();
       values.apply();
       while (!pair && owed >= 1) {
@@ -604,6 +626,8 @@ function live({ game, host, module, build, letters, words }, cover) {
 /** For the tools: everything happens when it is asked for, and nothing by the clock. */
 function driven({ game, host, words, module, letters, card }) {
   const settle = async () => { await letters; return game.settle(file); };
+  touch = thumbs(game);      // `orc see --phone` shows them; nobody touches them
+  if (touch) game.hands(1);
   return {
     about: game.about,
     problems,
@@ -619,6 +643,7 @@ function driven({ game, host, words, module, letters, card }) {
       words.clear();
       if (play.fresh) problems.length = 0;
       game = new Game(module, play);
+      if (touch) game.hands(1);      // the new game knows nothing of it
       game.flush = flush;
       this.player = play.orders ? new Player(game, play) : null;
     },
@@ -654,7 +679,7 @@ function driven({ game, host, words, module, letters, card }) {
         if (why) throw Error(why);
         const begun = performance.now();
         host.run(game.draw(width, height, 1));
-        if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now: game.steps / STEPS * 1000, width, height }); else words.show(game.words(), width, height);
+        writes(game, words, game.steps / STEPS * 1000);
         work.push(performance.now() - begun);
         // two pictures may be on their way to the card, as in a browser that somebody plays in; the third waits
         waits.push(host.done());
@@ -706,7 +731,7 @@ function driven({ game, host, words, module, letters, card }) {
         if (params.has('moving') && !(this.player && this.player.next())) game.step();
         drawn = host.run(game.draw(width, height, 1)); await host.done();
       }
-      if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now: game.steps / STEPS * 1000, width, height }); else words.show(game.words(), width, height);
+      writes(game, words, game.steps / STEPS * 1000);
       await document.fonts.ready;      // a font comes only once a word uses it
       await host.done();
       return { step: game.steps, camera: game.camera(), drawn: { ...drawn, ...game.drawn(), words: own ? readWords(game.words()).length : words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
@@ -722,7 +747,7 @@ if (tool) {
 } else if (!globalThis.orcGone) {      // unpack.js runs before this one: without it the page is about to load anew, and nothing may begin beneath
   // The name stands in the page's title before the game itself is there.
   const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) { cover.show(coming.part()); own?.comes?.(Math.min(0.99, coming.part())); } else clearInterval(moves); }, 50);
-  open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch((e) => { if (e.lost) return lost(e.message); note(plain(e)); stop('This game can’t start here', e.message); });
+  open().then(async (o) => { cover.name(o.game.about.name); touch = thumbs(o.game); await keyboard(o.game.about); if (running) live(o, cover); }).catch((e) => { if (e.lost) return lost(e.message); note(plain(e)); stop('This game can’t start here', e.message); });
   const done = cover.end;
   cover.end = () => { begun = true; try { sessionStorage.removeItem('orc-again'); } catch { /* nothing was kept */ } clearInterval(moves); own?.comes?.(1); done(); };
 }

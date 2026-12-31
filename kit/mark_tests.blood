@@ -1,0 +1,13 @@
+namespace kit
+
+test "a mark lies on any surface with its face to the way out and its top up" {
+    let out = vec3(0.0, 0.0, 1.0)
+    for way in [out, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -3.0), vec3(-0.6, 0.0, 0.8), vec3(0.3, 0.7, -0.5), UP, vec3(0.0, -2.0, 0.0)] {
+        let t = facing(way)
+        assert t.apply(out).minus(way.times(1.0 / way.length())).length() < 0.00001
+        // right stays level, so what runs down runs down
+        assert t.apply(RIGHT).y.abs() < 0.00001 && t.apply(UP).y > -0.00001
+    }
+    assert facing(UP).apply(UP).minus(vec3(0.0, 0.0, -1.0)).length() < 0.00001
+    assert facing(Vec3 {}) == Turn {} && facing(vec3(0.0f32 / 0.0, 0.0, 0.0)) == Turn {}
+}

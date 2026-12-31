@@ -12,7 +12,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 
 | File | What | In short |
 |---|---|---|
-| `vec.blood` | Places, directions, turns | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)` |
+| `vec.blood` | Places, directions, turns, a soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)` |
 | `solid.blood` | Ball, block and cylinder; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
@@ -24,15 +24,29 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `limb.blood` | The parts of a body that can be hit, and which of them a blow meets first, and where along it | `kit.first_limb(arm, was, now, 0.01)` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
 | `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)` |
+| `face.blood` | A face with one side late and a smile that stays, whose skin creases and flushes | `g.face.follow(shapes, flush)`, `g.face.on(thing)` |
 | `spring.blood` | Numbers and places that follow a goal with weight, never with a jump | `g.lean.follow(goal, 0.06)` |
 | `ground.blood` | Ground that keeps footprints and digging | `g.snow.press(x, z, 0.14, -0.08)`, `g.snow.height(x, z)`, `p.ground(g.snow, thing)` |
 | `liquid.blood` | A surface that ripples and gives way: a basin, a dark wall | `g.pool.push(x, z, 0.1, 1.2)`, `g.pool.step()`, `p.liquid(g.pool, thing)` |
 | `scene.blood` | A short scene told in shots, like a film: cuts, lenses, a pulled focus, a camera held by hand, cues on time, and a skip | `g.scene.step(i.pressed(SKIP))`, `p.camera = g.scene.seen(shots, p.camera, p.between)`, `p.cut = g.scene.cut(shots, p.between)` |
 | `lessons.blood` | A quick tutorial: each thing done once, in the game itself, with progress, skipping and help for whoever is stuck | `g.lessons.step(done, i.pressed(SKIP))`, `g.lessons.show(mut p.words, "Jump the gap", "Space", "Enter skips")` |
+| `hands.blood` | Where the actions lie under two thumbs on a phone, and what somebody plays with, for the words | `.thumb("go", .Main, "Boost")`, `p.words.hands == .Touch` |
 | `values.blood` | What a page around the game may set while it runs: sliders, choices, colours | `.number("door_width", 0.6, 1.8, 0.78)` in `about`, `g.door = v.number(DOOR)` in `set_from` |
 | `sound.blood`, `tone.blood` | What is heard: once, or for as long as a step says it | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
+| `smoke.blood` | Smoke that curls and fog that lies, lit by flames | `p.smoke(g.seed, "wick", wick, kit.Smoke { age })`, `p.fog(g.seed, "floor", at, size, kit.Fog {})` |
+| `ease.blood` | Curves for a movement, and the short way from one turn to another | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
+| `breath.blood` | Running until one is out of breath, and getting it back | `kit.breath(10.0)`, `g.breath.step(wants_to_run)`, `g.breath.share()` |
+| `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
+| `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
+| `cues.blood` | What happens when, counted in steps: once or going round | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
+| `lock.blood` | A keypad, the dial of a safe, a lockpick | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "cellar door", 0.5, 3)`, `g.pad.step(..)`, `g.pad.draw(mut p.words)` |
+| `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
+| `save.blood` | What will be there again at the next visit, as text. No game is asked for it yet | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
+| `pack_grid.blood` | A bag with a grid, and things that turn in it | `kit.pack_grid(8, 5)`, `bag.auto_place(kind, 3, 2, 1)`, `bag.at(col, row)`, `bag.move_item(id, col, row, turned)` |
+| `status.blood` | Effects that last a while: cold, poison, haste | `g.fx.apply(kit.Effect { tag: COLD, left: 90 })`, `g.fx.strength(COLD)`, `g.fx.step()` |
+| `trail.blood` | Footprints and wheel tracks | `kit.trail(64, 720)`, `g.tracks.stamp(at, way, tag, left)`, `g.tracks.marks()`, `g.tracks.seen_by(eyes, at, yaw, level)` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -93,8 +107,141 @@ One is drawn a picture, the others keep what they showed; before the first time 
 - **A lamp at the lens, night:** `p.through = .Some(kit.Through { view: 0, camera, lamp: 1.0, night: true })`. `night` is grey with the dark lifted.
 - **Snow, lines, a dead channel:** give the screen thing a surface of the game's own (`own`). There `o.screen` is the light of its picture, black on a thing without one, and `o.glow` begins as that: `out.glow = o.screen * (0.8 + 0.2 * sin(o.within.y * 900.0 + o.time * 20.0));`. Mix in noise of your own where a channel opens.
 
+## On a phone
+Every game can be played by touch, on a phone held sideways, without a line for it. Actions on W A S D or the arrows are a stick under the left thumb, the one on `Mouse0`, `Space` or `Enter` is the large button under the right one, the others are smaller buttons beside it, `restart` lies behind the pause sign, and a tap on the title begins. Three things are left to the game:
+
+- **The words.** `p.words.hands` is `.Touch` on a phone, `.Keys` elsewhere and later `.Pad`: `if p.words.hands == .Touch { "Tap to begin" } else { "Space to begin" }`. Ask for it in `draw` alone. No rule can see it, so the same presses still give the same game.
+- **A better place or word** than the page's guess, in `about`: `.thumb("go", .Main, "Boost")`, `.thumb("map", .Menu, "")`, `.thumb("cheat", .Nowhere, "")`. An empty text means the action's name. Six letters fit well.
+- **Room.** Corners move inwards past the thumbs by themselves. A wide box at the lower edge doesn't: keep it below 110 wide, or higher up.
+
+Look at it with `orc see --phone`. How the page guesses in full stands in `cli/CONTRACT.md` of the engine, "Touch"; there is also how a game with a page of its own keeps, replaces or refuses the controls.
+
+## A map, and where a blow came from
+
+`rotate: false` keeps north at the top, `round: false` makes the map square. What `project` gives counts right and down, in the hundredths of `p.words`; from `.TopRight` the first number counts left. Beyond the range `clamped` is set, also when you pass `false` and it isn't held at the edge.
+
+```blood
+let radar = kit.Radar { origin: at, yaw, range: 50.0, radius: 10.0 }
+let b = radar.project(goal, true)
+if b.valid { p.words.box(.TopRight, 13.5 - b.dx, 13.5 + b.dy, 1.0, 1.0, 0.5, ink) }
+let (x, y) = kit.damage_offset(at, yaw, attacker, 15.0)
+p.words.box(.Middle, x, y, 2.0, 2.0, 1.0, ink)
+```
+
+`kit.damage_angle` is the same direction in radians, positive to the right of ahead.
+
+## Seeing and hearing
+
+`kit.Eyes` looks for somebody within a view and not through walls, a `kit.Noise` is heard half as far behind a wall, and a `kit.Memory`, begun with `kit.memory()`, grows surer while it sees and forgets with time. For sight in the dark ask in `step` how much light there is, with the lamps that still burn. Only lamps with `casts: true` are stopped by walls, and one with an `aim` lights only its cone. Give the night a little `ambient` if somebody should still be seen from near.
+
+```blood
+let light = kit.lit_at(hero.at.plus(kit.UP), 0.15, lamps, level)
+let seen = eyes.sees(at, yaw, kit.Prey { at: hero.at, seen_scale: light }, level)
+g.memory.step(if seen { .Some(hero.at) } else { .None })
+if (kit.Noise { at: stone, loud: 8.0 }).reaches(at, level) { g.memory.told(stone, .Sound) }
+```
+
+`seen_scale` is taken times both distances of the eyes. It is 1 by itself, 2 at most, and 0 hides completely.
+
+## A shot that follows
+
+Keep a `kit.LockOn {}` in the game, and the targets in the same order from step to step. It stays on a target for as long as that is in view, though another may stand nearer the middle. A new one starts the time anew, and with none in view it runs back, twice as fast as it came. In `step`:
+
+```blood
+let locked = g.lock.step(aim, targets, level)          // aim: a kit.ray
+if fire && locked is .Some(id) { g.shots.push(kit.missile(muzzle, aim.way, 24.0, 2.0, id)) }
+for shot in mut g.shots {
+    let goal: Option<kit.Vec3> = if shot.target < targets.len() { .Some(targets[shot.target]) } else { .None }
+    if shot.step(goal, level, 0.1) is .Some(hit) { g.blast = .Some(hit.at) }
+    // only what is solid stops it: whether it got its target is yours to ask
+    if goal is .Some(place) && shot.meets(place, 0.6) { g.blast = .Some(place) ; shot.active = false }
+}
+```
+
+With `.None` it flies straight on. Take out shots that are no longer `active`. In `draw`: `seen_at`, `seen_turn` and `p.trail(shot.trail, 0.1, ink, 1.0)`.
+
+## Locks
+
+`kit.keypad`, `kit.dial_lock` and `kit.pin_lock` are a keypad, the dial of a safe and a lockpick. They need no actions beyond the directions, use and back. Step one and draw it only while it is open.
+
+```blood
+if i.pressed(BACK) && g.pad.entered.is_empty() { g.pad_open = false }          // back takes a digit away, and then closes it
+let outcome = g.pad.step(i.pressed(LEFT), i.pressed(RIGHT), i.pressed(UP), i.pressed(DOWN), i.pressed(USE), i.pressed(BACK), i.now)
+match outcome {
+    .Opened => { g.pad_open = false ; s.play(.Win, kit.How {}) }
+    .Wrong => s.play(.Hit, kit.How { pitch: 0.6 })
+    _ => {}
+}
+// the dial of a safe, `kit.dial_lock(40, [8, 32, 4])`: right to 8, left to 32, right to 4, with use at each
+let outcome = g.dial.step(i.axis(LEFT, RIGHT), i.pressed(USE))
+// a lockpick, `kit.pin_lock(seed, "cellar door", 0.5, 3)`: steer the pick, then hold use
+let outcome = g.pin.step(i.axis(LEFT, RIGHT), i.holds(USE))
+// in `draw`:
+if g.pad_open { g.pad.draw(mut p.words) }
+```
+
+- **Mouse and finger** need `.mouse(.Point).even()` in `about()` and a window that isn't higher than wide. For the keypad it is enough to put `"Mouse0"` among the keys of `USE`. A game that looks with the mouse has no arrow: there all three go by keys, and by the thumbs' stick and button on a phone. `reset()` begins one anew. For the lockpick that brings back every broken pick, so a game that only closes the panel leaves it out.
+- The dial and the lockpick know no pointer. Give `Mouse0` an action of its own, `CLICK`, and make a direction and a press out of it. The keypad then takes `i.pressed(USE) || i.pressed(CLICK)`:
+
+```blood
+// the dial: hold beside the number to turn that way, tap the number to take it
+let on_number = kit.over(i.now, 0.0, -0.5, 14.0, 12.0)
+let turn = if i.holds(CLICK) && !on_number { if i.now.point_x < 0.0 { -1.0f32 } else { 1.0 } } else { i.axis(LEFT, RIGHT) }
+let outcome = g.dial.step(turn, i.pressed(USE) || (i.pressed(CLICK) && on_number))
+// the lockpick: drag along its track, hold below it to turn the lock
+let on_track = kit.over(i.now, 0.0, -5.5, 46.0, 12.0)
+let steer = if i.holds(CLICK) && on_track { (i.now.point_x / 0.33 - g.pin.pick) * 20.0 } else { i.axis(LEFT, RIGHT) }
+let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
+```
+
+- What counts is the last turn, and it has to be the right way: whoever turned past a number goes back a little before it and on to it again, or round once more. A slower dial, `i.axis(LEFT, RIGHT) * 0.5`, is easier to stop.
+- `dial.closeness` says how far the next number is, for a click or a tremble that lets a player feel it. The drawing shows neither that nor where the lockpick would open the lock. `pin.picks_left` is 0 when all are broken.
+- Only digits count in a code: "O451" with a letter is 451. A code without digits and a dial without numbers open at the first try.
+- **Boxes of your own:** `kit.over(i.now, x, y, w, h)` says whether the arrow or the finger is on a box that stands at `.Middle` with the same numbers, `kit.over_at` does it for `.Top` and `.Bottom`, too. Both need `.even()`.
+
+## A bag with a grid
+
+`kit.pack_grid(8, 5)` has 1 to 16 cells a side and holds up to 128 things. The first cell, (0, 0), is at the top left.
+
+```blood
+let id = bag.auto_place(kind, 3, 2, 1)          // the first place it fits, row by row, then turned; .None: full
+if bag.at(col, row) is .Some(item) {
+    let moved = bag.move_item(item.id, item.col, item.row, !item.rotated)
+}
+```
+
+What doesn't fit leaves the bag as it was. `bag.save` and `bag.load` wait for saves in `kit.Game`.
+
+## Effects that last a while
+
+Keep `fx: kit.Statuses` in the game, begun with `kit.statuses()`. In every step:
+
+```blood
+if chilled { g.fx.apply(kit.Effect { tag: COLD, left: 90, strength: 0.4 }) }          // left: steps
+g.hero.steer.speed = speed * (1.0 - g.fx.strength(COLD))
+if g.fx.step().contains(COLD) { g.warm = true }                                        // what ended in this step
+```
+
+The same tag again: `.Refresh` keeps the longer time and the greater strength, `.Stack` adds both up to `max_steps` and `max_strength`, `.Ignore` leaves the first one alone. Up to 64 tags at once. `fx.save` and `fx.load` wait for saves in `kit.Game`.
+
+## Footprints
+
+`kit.trail(64, 720)` keeps up to 64 prints for 720 steps each. In `step`:
+
+```blood
+g.tracks.step()
+if in_mud { g.tracks.coat(MUD, 4) }                     // the next four prints are of mud, each a little fainter
+if g.hero.on_ground() && g.hero.at.far_from(g.last) > 0.7 {
+    if g.tracks.stamp(g.hero.at, g.hero.steer.velocity, 0, g.left) { g.left = !g.left }
+    g.last = g.hero.at
+}
+if g.tracks.seen_by(g.eyes, g.guard, g.guard_yaw, g.level) is .Some(print) { g.memory.told(print.at, .Sight) }
+```
+
+Draw `g.tracks.marks()`, the oldest first. `strength` fades with age and with the coat. `clear()` wipes all.
+
 ## Not in it
-Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch.
+Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
@@ -262,6 +409,16 @@ p.add(kit.Thing { shape: .Box, at, size: kit.vec3(2.2, 0.04, 0.64), covering: .S
 
 **Frost:** `frost: 0.6` on a Thing lets ice crystals grow over it, for a cold window, a pipe, a handle: 0.3 is the first stars, 0.6 most of them grown together with gaps to look through, 1 white all over. The number may rise and fall while the game runs, and the same crystals grow and melt. On glass the ice hides what is behind it and glows when the sun stands behind the pane. The crystals are a hand wide, in metres as the thing stands in the world, so one looks closely at a window and from afar sees only white stars. Give things that are alike another `seed` each, or they have the same crystals. Things without frost cost little more beside frosted ones of their shape, and a game without any pays nothing. On `low` only the large stars are drawn. Mirrors show the thing without it, and it does nothing on ribbons as thin as hair or on the figures of `p.actor`.
 
+**A face that creases and flushes:** `bends` alone moves a face like rubber. `creases: 1.0` on its Thing lets the skin fold where the shapes press it together, a snarl over the nose and a fright across the brow, and go pale where it is stretched; the engine works out of the shapes where that is, so nobody has to say when. `flush: 1.0` brings blood into it, 1 blushing or raging, -1 drained. The folds themselves are a picture that the model brings, and one command draws it out of the model's own shapes: `node engine/art/creases.mjs assets/head.glb` (`docs/looks.md`, part 2). `flush` works without it, then everywhere alike.
+- `left: .Some(kit.side([..]))` gives the half of the model with x above 0 numbers of its own: half a smile, a lid that hangs.
+- `kit.Face` does it over time: `kit.face(1.0)`, each step `g.face.follow(shapes, flush)`, in `draw` `p.add(g.face_was.mix(g.face, p.between).on(kit.Thing { shape: .Model(HEAD), at }))`. `late: 0.09` lets one side come that much later: from 0.06 on people feel that something is wrong. `stays[SMILE] = 1.6` keeps a shape where it was that long when less of it is asked for. Blood comes in half a second and takes several to leave.
+- It is for a model whose material begins with `skin`, on every level. A shader of its own is made when the first such face comes, so show it in `draw_place`; a game without one pays nothing. Frost hides creases and blood, on that thing and on every other head of the same model in the picture, for they are drawn together: a frosted one among living ones is a model of its own. Mirrors and small views show the face without them, and it does nothing on the figures of `p.actor`.
+- A whole one, with a script that makes its head: [A Changing Face](https://github.com/dnh33/bloodwick/blob/main/docs/examples/changing-face.blood).
+
+**Marks that stay:** `p.mark(kit.Mark { at, turn: kit.facing(out), wide: 0.5, high: 0.5, seed })` lays blood, soot (`stain: .Soot`) or scratches (`.Scratches`) on whatever is solid inside its box: a wall, a chest and the cloth over it, the edge between them. `kit.facing` takes the way that the surface looks, such as the `normal` of a hit. On what stands upright blood runs down (`runs`) and soot is drawn upwards; `wet` blood shines and stands out a little, dry blood is dull and brown. With `text` it is writing in that stain: with a finger in blood, with coal, or cut in. The kit keeps no marks: hold them in the game, lay them on in every `draw`, and let the oldest go. `deep` is how far before and behind the surface it takes, so keep it small where somebody may walk through and larger over folds.
+
+For the light their number hardly matters: each pixel looks once, not once for each mark. Drawing them costs by how much of the picture they cover, and marks piled on one another each cost anew, so don't throw a hundred at one spot. The first one brings a step of its own. 4,000 in view are the most, and each letter counts. A game without marks is drawn as before. If a mark comes only later, give the first picture or a `place` one with `much: 0.0`, and its shaders are made behind the loading page. **Limits:** a mark lies in the world, so a thing that moves slides out from under it. The figures of `p.actor`, glass, ribbons as thin as hair, screens, small pictures and all mirrors don't show marks, nor does a picture whose shorter side is over 4,096 dots (an 8K screen on `high`). A whole one: [The Marked Room](https://github.com/dnh33/bloodwick/blob/main/docs/examples/marks.blood).
+
 **Perfectly even:** everything that is `.Plain` gets a little unevenness, spots and wear by itself, because no paint is quite even. `smooth: true` on a Thing takes that away: for a product, moulded plastic, lacquer, a wall in a clean studio. In a model it is for the materials whose names say no stuff, and for those with a picture of their own, whatever their name: they then show only that. A material called wood that has no picture stays wood. The soft edges of boxes and cylinders stay.
 
 **Truer metal:** `p.true_shine = true` lets rough metal give back all of its light, which makes brass and gold warmer and brighter, and turns relief that is finer than a dot into roughness, so that it doesn't sparkle while one moves. It changes a whole picture a little: look at it before you keep it.
@@ -297,6 +454,8 @@ Both together, as a whole small game: [The Still Room](https://github.com/dnh33/
 **Writing in the world:** `p.sign(kit.Sign { at, turn, wide: 0.6, high: 0.2, color: kit.rgb(0xE6F5FF), back: .Some(kit.rgb(0x0B1520)), glow: 1.2, text: "101.3 kPa" })` shines by itself, for gauges and screens. With `lit: true` it is ink, paint or carving: it takes the light of the place, shadows of lamps included, so `color: kit.rgb(0x140A06), lit: true` is writing on a wall that only the candle shows. At rest (`Turn {}`) it stands upright facing `+z`, with right along `+x`; set `at` a few millimetres in front of its wall. What stands before it hides it. Every letter is equally wide, so numbers that change don't jitter. `size: 0.0` fits the text inside `wide` and `high`. Printable ASCII (32..126), newlines and `°` are drawn; any other letter shows as `?`. It isn't in the font of `about`. More than 16,000 letters and panels in one picture are too many and stop the game. A sign below the sea's surface is drawn over the water without its colour, and polished floors don't mirror signs.
 
 **Smoke and dust:** `p.air = kit.Air { thick: 0.02 }` is air that light shows in, around lamps and as shafts of the sun. `thick` is the share of light that a metre takes: 0.02 a clean room, 0.1 smoke. Light shows in it up to 9 m from the eye. In a nave or a long hall set `reach` to its length, such as 32.0, and the shafts of the far windows are there, too; near light gets a little coarser, and where the sun shines further maps of its shadows may have to be drawn, which costs time. `ahead`, `uneven` and `shafts` are in `picture.blood`.
+
+**Smoke that curls, fog that lies:** `p.smoke(g.seed, "wick", wick, kit.Smoke { age: seconds })` rises from `wick` as a still thread, then folds and rolls. As it stands it is the smoke of a candle that has just gone out: let `strength` sink to 0 when the wick is cold. A damp fire is `kit.Smoke { wide: 0.25, spreads: 0.9, high: 2.2, thick: 5.0, rises: 0.5 }`. `p.fog(g.seed, "floor", at, kit.vec3(4.0, 0.5, 4.0), kit.Fog { thick: 1.5 })` fills a box that stands on `at`, thickest at the ground and torn at the top and the sides. The lamps and flames that count most in the picture (four to sixteen, also with `.every_lamp()`) light them from where they stand, brightest when one looks through them towards it, and shadows cut into them; in the dark nobody sees them. The nearest 24 of a picture count. Fire, sparks and puffs behind them or within them are dimmed as they should be, reckoned for each one as a whole. In a closed place set `p.room`, or the sun shines into fog that is farther away than its shadows reach. What a large one costs goes by how much of the screen it covers, so one fog for the whole floor and not ten. They don't show in mirrors, polished floors and the small pictures of `.views`, and they throw no shadow. Small puffs that fly by the hundred are `p.burst` and `p.stream`. As a small scene: [Candle Smoke](https://github.com/dnh33/bloodwick/blob/main/docs/examples/candle-smoke.blood).
 
 **Film:** a picture begins without one. `p.film = kit.Film { focus: 1.5, open: 0.3, grain: 0.3 }` develops it as film: the tone curve AgX in place of the kit's own, a little of every light strays in the glass, and lamps fall off as real ones do, so `exposure` and the lamps want setting anew. `focus` is where it is sharp, in metres (0: what is in the middle of the picture), `open` how much else is soft, `shutter` how much what moves is drawn out, both from `effort` 1 on. What is nearer than `focus` stays readable, as a player needs his hands; for a scene `glass: 1.0` makes it a true lens, before which near things melt away, too. As a small scene with a focus that is pulled: [The Short Film](https://github.com/dnh33/bloodwick/blob/main/docs/examples/short-film.blood). `corners`, `fringe`, `grain`, `colour`, `hard` and the two tints are in `picture.blood`.
 

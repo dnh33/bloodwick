@@ -65,6 +65,18 @@ pub const BEND_WGSL: str = r#"// Shapes that move: up to eight poses are added t
 // two for each corner of each pose: how far it goes, how its normal turns
 @group(0) @binding(1) var<storage, read> poses: array<vec4f>;
 
+// How many corners each pose has. Below 0: the thing's left side has numbers of its own.
+fn corners_of(how: vec4f) -> u32 { return u32(abs(how.y)); }
+// How much of a pose comes to a corner. With two sides both numbers lie in one, and in the middle, a centimetre to each side, one goes over into the
+// other (`both_sides` in face.blood).
+fn weight_of(k: u32, corner: vec3f, much: vec4f, more: vec4f, how: vec4f) -> f32 {
+  let w = select(more[k & 3u], much[k & 3u], k < 4u);
+  if (how.y >= 0.0) { return w; }
+  let both = vec2f(f32(u32(w) & 4095u), f32(u32(w) >> 12u)) - 1024.0;
+  let left = smoothstep(-0.01, 0.01, corner.x);
+  return (both.x * (1.0 - left) + both.y * left) / 1024.0;
+}
+
 struct Bent { place: vec3f, normal: vec3f }
 
 // Ground that keeps its heights (lay in plain.blood): how.z ends in 15, how.y has the corners along each side, 1024 times those along z and those
@@ -113,9 +125,9 @@ fn bent_by(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: 
   if ((u32(how.z) & 15u) == GROUND) { return on_ground(v, corner, how); }
   var out = Bent(corner, normal);
   let first = u32(how.x);
-  let corners = u32(how.y);
+  let corners = corners_of(how);
   for (var k = 0u; k < (u32(how.z) & 15u); k++) {
-    let w = select(more[k & 3u], much[k & 3u], k < 4u);
+    let w = weight_of(k, corner, much, more, how);
     if (w == 0.0) { continue; }
     let i = first + (k * corners + v) * 2u;
     out.place += poses[i].xyz * w;
@@ -143,13 +155,13 @@ fn bent_by(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: 
 }
 // Where the side of a thin ribbon points (thin.wgsl) once its poses have turned it, before its joints do. `side`: from the ribbon's
 // middle to this corner without a pose; it stays as long.
-fn posed_side(v: u32, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f {
+fn posed_side(v: u32, corner: vec3f, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f {
   let size = length(side);
   var out = side / max(size, 1e-9);
   let own = out;
   for (var k = 0u; k < (u32(how.z) & 15u); k++) {
-    let w = select(more[k & 3u], much[k & 3u], k < 4u);
-    let code = u32(poses[u32(how.x) + (k * u32(how.y) + v) * 2u + 1u].w);
+    let w = weight_of(k, corner, much, more, how);
+    let code = u32(poses[u32(how.x) + (k * corners_of(how) + v) * 2u + 1u].w);
     if (w == 0.0 || code == 0u) { continue; }
     out += (vec3f(f32(code & 255u), f32((code >> 8u) & 255u), f32(code >> 16u)) / 127.0 - 1.0 - own) * w;
   }
@@ -670,16 +682,6 @@ fn onward(c: f32) -> f32 {
   let d = max(1.0 + g * g - 2.0 * g * c, 0.01);
   return ((1.0 - g * g) / (d * sqrt(d)) * 0.7 + 0.3) / (4.0 * PI);
 }
-// Whether a map of the sun's shadows holds this place. Beyond the last one `sun_shadow_by` says all is lit, which would fill a closed nave with sun.
-fn sun_known(rel: vec3f) -> bool {
-  let count = u32(sun.maps.x);
-  for (var c = 0u; c < count; c++) {
-    let k = sun.cascades[c];
-    let q = abs(vec2f(dot(rel, k.right.xyz) + k.right.w, dot(rel, k.up.xyz) + k.up.w));
-    if (dot(rel, k.depth.xyz) + k.depth.w < 0.999 && max(q.x, q.y) < 0.87) { return true; }
-  }
-  return count == 0u;
-}
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   let z = far_at(s.uv);
   let p = s.uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
@@ -843,6 +845,64 @@ fn bright(uv: vec2f) -> f32 { return textureSampleLevel(picture, smooth_, uv, 0.
 }
 "#
 
+pub const FACE_WGSL: str = r#"// Skin that creases where it is pressed together and that blood comes into and leaves (`creases` and `flush` of kit.Thing). Only in the shader of
+// what has any of it, behind thing.wgsl (face.blood). After a change: node kit/plain/make-shader.mjs
+
+// How far a crease goes in where its picture is black, metres.
+const CREASE_DEEP = 0.0016;
+// A picture says nothing with this: neither in nor out.
+const LEVEL_SKIN = vec2f(128.0 / 255.0);
+
+// How much the skin is pressed together at this corner, by all its poses: along its picture's height, which folds it across, and along its width.
+// Below 0 it is stretched. Both of a pose lie in one number, as `pressed` in face.blood puts them.
+fn pressed_at(v: u32, corner: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec2f {
+  var out = vec2f(0.0);
+  for (var k = 0u; k < (u32(how.z) & 15u); k++) {
+    let w = weight_of(k, corner, much, more, how);
+    if (w == 0.0) { continue; }
+    let both = u32(poses[u32(how.x) + (k * corners_of(how) + v) * 2u].w);
+    if (both > 0u) { out += (vec2f(f32(both & 4095u), f32(both >> 12u)) - 2048.0) / 2047.0 * w; }
+  }
+  return out;
+}
+
+struct Creased {
+  // how the skin leans, along the picture's right and its top
+  lean: vec2f,
+  // how deep in a crease it is, 0 to 1
+  deep: f32,
+  // more blood than at rest, or less
+  blood: f32,
+}
+// `right`, `down`: how the place in the picture changes from pixel to pixel; `long`: metres that the whole picture is wide and high here.
+fn creased(uv: vec2f, right: vec2f, down: vec2f, long: vec2f, pressed: vec2f, creases: f32, flush: f32) -> Creased {
+  let size = vec2f(textureDimensions(glow_picture));
+  // without a picture there are no creases, and blood comes everywhere alike
+  let drawn = size.x > 1.0;
+  let here = select(vec3f(LEVEL_SKIN, 1.0), textureSampleGrad(glow_picture, pictures, uv, right, down).rgb, drawn);
+  let folds = smoothstep(vec2f(0.03), vec2f(0.30), pressed) * creases;
+  var out = Creased(vec2f(0.0), 0.0, 0.0);
+  if (drawn && folds.x + folds.y > 0.001) {
+    // no finer than a pixel, or it would sparkle
+    let step_ = max(1.0 / size, 0.5 * (abs(right) + abs(down)));
+    let high = dot(here.rg - LEVEL_SKIN, folds);
+    let beside = dot(textureSampleGrad(glow_picture, pictures, uv + vec2f(step_.x, 0.0), right, down).rg - LEVEL_SKIN, folds);
+    let above = dot(textureSampleGrad(glow_picture, pictures, uv - vec2f(0.0, step_.y), right, down).rg - LEVEL_SKIN, folds);
+    out.lean = clamp(vec2f(beside - high, above - high) * 2.0 * CREASE_DEEP / max(step_ * long, vec2f(1e-6)), vec2f(-1.6), vec2f(1.6));
+    out.deep = saturate(-high * 2.2);
+  }
+  // skin that is stretched tight goes pale, and where it is pressed together the blood stands
+  let tight = saturate(-min(pressed.x, pressed.y) * 1.6) * creases;
+  out.blood = flush * here.b - 0.30 * tight * select(0.0, 1.0, drawn) + 0.22 * max(folds.x, folds.y) * select(0.0, 1.0, drawn);
+  return out;
+}
+// What blood does to the colour of skin: it takes the green and the blue. Without it skin is dull and a little cold.
+fn with_blood(albedo: vec3f, blood: f32) -> vec3f {
+  let pale = vec3f(0.86, 1.02, 1.06);
+  return albedo * select(mix(vec3f(1.0), pale, saturate(-blood)), exp(-vec3f(0.10, 0.80, 0.66) * blood), blood > 0.0);
+}
+"#
+
 pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same surface as a thing's, on joints. Behind frame.wgsl, the sun's functions, air.wgsl,
 // stuff.wgsl, thing.wgsl (its `vs` under another name) and package figure's POSED_WGSL. After a change: node kit/plain/make-shader.mjs
 
@@ -853,7 +913,7 @@ pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same sur
 // A figure is moved by its joints, not by poses: thing.wgsl's and form.wgsl's own corners stay as they are, and these
 // stand in for bend.wgsl, whose storage would take the place of the joints'.
 struct Bent { place: vec3f, normal: vec3f }
-fn posed_side(v: u32, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f { return side; }
+fn posed_side(v: u32, corner: vec3f, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f { return side; }
 fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> Bent { return Bent(corner, normal); }
 
 @vertex fn vs(
@@ -896,7 +956,7 @@ pub const FIGURE_FORM_WGSL: str = r#"// A figure before the light: depth and nor
 // A figure is moved by its joints, not by poses: thing.wgsl's and form.wgsl's own corners stay as they are, and these
 // stand in for bend.wgsl, whose storage would take the place of the joints'.
 struct Bent { place: vec3f, normal: vec3f }
-fn posed_side(v: u32, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f { return side; }
+fn posed_side(v: u32, corner: vec3f, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f { return side; }
 fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> Bent { return Bent(corner, normal); }
 fn bent_before(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> vec3f { return corner; }
 
@@ -1358,7 +1418,7 @@ const COVER = false;
   out.across = vec2f(0.0);
   out.half_ = 1000.0;
   if (THIN && ribbon) {
-    base = corner - posed_side(vertex, shine.gba, much, more, how);
+    base = corner - posed_side(vertex, corner, shine.gba, much, more, how);
     c = vec4f(bent(vertex, base, normal / long_normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
     let mid = vec3f(dot(x, c), dot(y, c), dot(z, c));
     let t = thinned(mid, place - mid, out.normal, long_normal - 2.0);
@@ -1749,6 +1809,20 @@ fn heavens(way: vec3f, with_stars: bool) -> vec3f {
 }
 "#
 
+pub const KNOWN_WGSL: str = r#"// Behind frame.wgsl and the sun's functions. After a change: node kit/plain/make-shader.mjs
+
+// Whether a map of the sun's shadows holds this place. Beyond the last one `sun_shadow_by` says all is lit, which would fill a closed nave with sun.
+fn sun_known(rel: vec3f) -> bool {
+  let count = u32(sun.maps.x);
+  for (var c = 0u; c < count; c++) {
+    let k = sun.cascades[c];
+    let q = abs(vec2f(dot(rel, k.right.xyz) + k.right.w, dot(rel, k.up.xyz) + k.up.w));
+    if (dot(rel, k.depth.xyz) + k.depth.w < 0.999 && max(q.x, q.y) < 0.87) { return true; }
+  }
+  return count == 0u;
+}
+"#
+
 pub const LAID_WGSL: str = r#"// Surfaces from pictures, for whatever has no pictures of its own: they tile, and they are laid on from three sides, in metres
 // of the thing itself, so that a wall and a ball need no places in a picture. Behind stuff.wgsl. After a change:
 // node kit/plain/make-shader.mjs
@@ -1886,6 +1960,317 @@ fn lamp_rest(i: u32, own: u32, k: u32) -> OneLamp {
   if (i < own) { return OneLamp(frame.lamps[k * 2u + 1u], frame.lamp_aims[k], frame.lamp_more[k]); }
   return OneLamp(bitcast<vec4f>(many[k + 1u]), bitcast<vec4f>(many[k + 2u]), bitcast<vec4f>(many[k + 3u]));
 }
+"#
+
+pub const MARKED_WGSL: str = r#"// What thing.wgsl reads of the marks (marks.wgsl), whose picture stands in the place of `sky_seen`: colour and how much it covers in the first half;
+// how rough, how high in millimetres, and the sky in the second. Each number is already as much as it covers. Only in the shaders that light a
+// picture with marks (with_marks in marks.blood). After a change: node kit/plain/make-shader.mjs
+
+fn marks_beside(at: vec2f) -> vec2i { return vec2i(at) + select(vec2i(0, i32(frame.size.y)), vec2i(i32(frame.size.x), 0), frame.size.x < frame.size.y); }
+"#
+
+pub const MARKS_WGSL: str = r#"// Marks (kit.Mark): each is a box, and what is solid inside it gets the mark, from the depth and the normals of the picture. All of them are drawn
+// into one picture before the light, which looks into it once for each pixel, so many marks cost no more there than one. That picture has two halves,
+// one below the other or side by side (marked.wgsl): colour and how much it covers; how rough, how high and what the corners see of the sky.
+// The light has no place for another picture, so this one stands in the place of the sky's and brings it along.
+// Behind frame.wgsl and lens' NORMAL_WGSL. After a change: node kit/plain/make-shader.mjs
+
+@group(1) @binding(0) var depth_seen: texture_depth_2d;
+@group(1) @binding(1) var normals: texture_2d<f32>;
+@group(1) @binding(2) var sky: texture_2d<f32>;
+@group(1) @binding(3) var letters: texture_2d<f32>;
+@group(1) @binding(4) var soft_: sampler;
+
+const BLOOD = 0u;
+const SOOT = 1u;
+const SCRATCHES = 2u;
+// The first of all is no mark: it lays the sky over the second half.
+const SKY = 9u;
+
+struct Spot {
+  @builtin(position) at: vec4f,
+  // 1 in the second half
+  @location(0) @interpolate(flat) second: u32,
+  // its middle, and which stain it is
+  @location(1) @interpolate(flat) mid: vec4f,
+  // half of it to the right and up, metres, and how wet and how much
+  @location(2) @interpolate(flat) right: vec4f,
+  @location(3) @interpolate(flat) up: vec4f,
+  // half its depth, and how far it runs
+  @location(4) @interpolate(flat) out_: vec4f,
+  @location(5) @interpolate(flat) color: vec4f,
+  // a letter: its place among all, and how wide and high it is, metres. Width 0: none
+  @location(6) @interpolate(flat) letter: vec4f,
+}
+
+fn beside() -> bool { return frame.size.x < frame.size.y; }
+// From the whole picture into one of its halves.
+fn into_half(c: vec4f, second: bool) -> vec4f {
+  if (beside()) { return vec4f((c.x + select(-c.w, c.w, second)) * 0.5, c.yzw); }
+  return vec4f(c.x, (c.y + select(c.w, -c.w, second)) * 0.5, c.zw);
+}
+
+@vertex fn vs(@builtin(vertex_index) vertex: u32, @location(0) mid: vec4f, @location(1) right: vec4f, @location(2) up: vec4f, @location(3) out_: vec4f, @location(4) color: vec4f, @location(5) letter: vec4f) -> Spot {
+  if (u32(mid.w) == SKY) {
+    let corner = vec2f(select(-1.0, 1.0, vertex == 2u || vertex == 4u || vertex == 5u), select(-1.0, 1.0, vertex == 1u || vertex == 2u || vertex == 4u));
+    return Spot(into_half(vec4f(select(vec2f(0.0), corner, vertex < 6u), 0.5, 1.0), true), 1u, mid, right, up, out_, color, letter);
+  }
+  // six sides, and all of it again for the second half
+  let i = vertex % 36u;
+  let side = i / 6u;
+  let k = i % 6u;
+  let a = select(-1.0, 1.0, k == 1u || k == 2u || k == 4u);
+  let b = select(-1.0, 1.0, k == 2u || k == 4u || k == 5u);
+  let s = select(-1.0, 1.0, side >= 3u);
+  // turned so that each side is seen against the clock from outside
+  var c = vec3f(a * s, b, s);
+  if (side % 3u == 1u) { c = c.zxy; } else if (side % 3u == 2u) { c = c.yzx; }
+  let place = mid.xyz + right.xyz * c.x + up.xyz * c.y + out_.xyz * c.z;
+  return Spot(into_half(frame.matrix * vec4f(place, 1.0), vertex >= 36u), select(0u, 1u, vertex >= 36u), mid, right, up, out_, color, letter);
+}
+
+fn mixed(v: u32) -> u32 {
+  let s = v * 747796405u + 2891336453u;
+  let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+fn luck(c: vec2i, seed: u32) -> f32 { return f32(mixed(bitcast<u32>(c.x) + mixed(bitcast<u32>(c.y) + mixed(seed))) >> 8u) / 16777215.0; }
+fn cloud(p: vec2f, seed: u32) -> f32 {
+  let c = vec2i(floor(p));
+  let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(luck(c, seed), luck(c + vec2i(1, 0), seed), u.x), mix(luck(c + vec2i(0, 1), seed), luck(c + vec2i(1, 1), seed), u.x), u.y);
+}
+// Two shapes that flow into one another. Both say how far inside a place is, metres, below 0 outside.
+fn joined(a: f32, b: f32, soft: f32) -> f32 {
+  let h = saturate(0.5 + 0.5 * (a - b) / soft);
+  return mix(b, a, h) + soft * h * (1.0 - h);
+}
+
+// Drops around a splash, thinner and longer the farther out. `r`: how large the splash is.
+fn drops(p: vec2f, r: f32, wide: f32, seed: u32) -> f32 {
+  let c = vec2i(floor(p / wide));
+  let mid = (vec2f(c) + 0.3 + 0.4 * vec2f(luck(c, seed + 1u), luck(c, seed + 2u))) * wide;
+  let far = length(mid) / r;
+  if (luck(c, seed + 3u) > 0.85 * exp(-1.3 * max(far - 0.8, 0.0))) { return -1.0; }
+  let way = mid / max(length(mid), 1e-5);
+  let k = luck(c, seed + 4u);
+  let size = wide * (0.05 + 0.21 * k * k);
+  let to = p - mid;
+  // drawn out along the way it flew
+  let along = dot(to, way) / (1.0 + 0.9 * smoothstep(1.0, 2.4, far));
+  return size - length(vec2f(along, dot(to, vec2f(-way.y, way.x))));
+}
+// What runs down from places as wide as `r` around the middle: `v` metres down, `u` to the side.
+fn runs_from(u: f32, v: f32, r: f32, wide: f32, long: f32, seed: u32) -> f32 {
+  var most = -1.0;
+  let c = i32(floor(u / wide));
+  for (var i = c - 1; i <= c + 1; i++) {
+    let k = luck(vec2i(i, 0), seed + 11u);
+    let mid = (f32(i) + 0.2 + 0.6 * luck(vec2i(i, 1), seed + 11u)) * wide;
+    if (abs(mid) > r * 0.92 || luck(vec2i(i, 2), seed + 11u) < 0.25) { continue; }
+    let from_ = sqrt(max(r * r - mid * mid, 0.0)) * 0.55;
+    let len = long * (0.18 + 0.82 * k);
+    let t = (v - from_) / max(len, 1e-4);
+    let thick = 0.0024 + 0.0040 * luck(vec2i(i, 3), seed + 11u);
+    let bent_ = (cloud(vec2f(v * 24.0, f32(i) * 7.3), seed + 12u) - 0.5) * 0.007;
+    let line = thick * (1.0 - 0.45 * saturate(t)) + thick * 1.6 * exp(-max(v - from_, 0.0) / 0.014) - abs(u - mid - bent_);
+    // it stops in a drop
+    let end = vec2f(u - mid - bent_, (v - from_ - len) * 0.6);
+    most = max(most, max(select(line, -1.0, t < 0.0 || t > 1.0), thick * 1.45 - length(end)));
+  }
+  return most;
+}
+fn splash(p: vec2f, size: f32, down: vec2f, long: f32, seed: u32) -> f32 {
+  let r = size * 0.36;
+  let off = vec2f(cloud(p / r * 1.7, seed), cloud(p / r * 1.7, seed + 5u)) - 0.5;
+  let fine = vec2f(cloud(p / r * 5.5, seed + 6u), cloud(p / r * 5.5, seed + 7u)) - 0.5;
+  let q = p + off * r * 0.75 + fine * r * 0.20;
+  var d = r * 0.80 - length(q);
+  // fingers that shot out of it
+  let many = 17.0;
+  let turn = atan2(p.y, p.x + 1e-7) / 6.2831853 * many;
+  for (var i = -1; i <= 1; i++) {
+    let n = i32(floor(turn)) + i;
+    let own = vec2i((n + 34) % 17, 0);
+    let k = luck(own, seed + 8u);
+    let a = (f32(n) + 0.25 + 0.5 * luck(own, seed + 9u)) / many * 6.2831853;
+    let way = vec2f(cos(a), sin(a));
+    let along = dot(p, way);
+    let side = dot(p, vec2f(-way.y, way.x)) + (cloud(vec2f(along / r * 4.0, f32(n)), seed + 10u) - 0.5) * r * 0.10;
+    let len = r * (0.62 + 1.25 * k * k * k * k);
+    let thick = r * (0.022 + 0.050 * luck(own, seed + 13u));
+    let line = thick * (1.25 - 0.95 * saturate(along / len)) - abs(side);
+    d = joined(d, max(select(line, -1.0, along < 0.0 || along > len), thick * 0.75 - length(vec2f(along - len, side))), r * 0.05);
+  }
+  d = max(d, max(drops(p, r, size * 0.13, seed + 20u), drops(p + 7.7, r, size * 0.055, seed + 40u)));
+  if (long > 0.0) {
+    let u = dot(p, vec2f(-down.y, down.x));
+    let v = dot(p, down);
+    d = joined(d, runs_from(u, v, r, max(size * 0.07, 0.012), long, seed + 60u), 0.0025);
+  }
+  return d;
+}
+// How far inside a letter's strokes, metres. It is written by hand: nothing in it is quite straight or quite as wide as elsewhere.
+fn letter_at(p: vec2f, letter: vec4f) -> f32 {
+  let uv = vec2f(p.x / letter.z + 0.5, 0.5 - p.y / letter.w);
+  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) { return -letter.w * 0.09; }
+  let there = textureSampleLevel(letters, soft_, letter.xy + uv * vec2f(23.0 / 384.0, 35.0 / 216.0), 0.0).r;
+  // the atlas knows 0.56 of a third of its height from end to end
+  return (there - 0.5) * 0.56 * letter.w / 3.0;
+}
+fn written(p: vec2f, letter: vec4f, seed: u32) -> f32 {
+  let h = letter.w;
+  let slow = vec2f(cloud(p / h * 3.0, seed), cloud(p / h * 3.0, seed + 1u)) - 0.5;
+  let quick = vec2f(cloud(p / h * 17.0, seed + 2u), cloud(p / h * 17.0, seed + 3u)) - 0.5;
+  return letter_at(p + slow * h * 0.13 + quick * h * 0.022, letter) + (cloud(p / h * 5.0, seed + 4u) - 0.15) * h * 0.034;
+}
+// What runs out of a letter, from the lowest stroke at two places of it.
+fn runs_of(p: vec2f, letter: vec4f, long: f32, seed: u32) -> f32 {
+  var most = -1.0;
+  for (var i = 0; i < 2; i++) {
+    let x = letter.z * (f32(i) * 0.36 - 0.18 + (luck(vec2i(i, 1), seed) - 0.5) * 0.26);
+    if (luck(vec2i(i, 2), seed) < 0.3) { continue; }
+    for (var j = 0; j < 7; j++) {
+      let y = letter.w * (-0.30 + 0.085 * f32(j));
+      if (written(vec2f(x, y), letter, seed) < letter.w * 0.004) { continue; }
+      let len = long * (0.15 + 0.85 * luck(vec2i(i, 3), seed));
+      let t = (y - p.y) / max(len, 1e-4);
+      let thick = letter.w * (0.014 + 0.014 * luck(vec2i(i, 4), seed));
+      let side = p.x - x - (cloud(vec2f(p.y * 24.0, f32(i) * 7.3), seed + 5u) - 0.5) * 0.006;
+      let line = thick * (1.0 - 0.4 * saturate(t)) - abs(side);
+      most = max(most, max(select(line, -1.0, t < 0.0 || t > 1.0), thick * 1.4 - length(vec2f(side, (y - p.y - len) * 0.6))));
+      break;
+    }
+  }
+  return most;
+}
+// Grooves side by side, each begun and ended by itself.
+fn grooves(p: vec2f, half_: vec2f, seed: u32) -> f32 {
+  var most = -1.0;
+  let many = 4 + i32(luck(vec2i(0, 0), seed) * 1.99);
+  let gap = 1.7 * half_.x / f32(many);
+  for (var i = 0; i < many; i++) {
+    let k = vec2f(luck(vec2i(i, 1), seed), luck(vec2i(i, 2), seed));
+    let lean = (cloud(vec2f(p.y / half_.y * 1.3, 0.5), seed + 3u) - 0.5) * half_.x * 0.7;
+    let own = (cloud(vec2f(p.y / half_.y * 9.0, f32(i) * 5.7), seed + 4u) - 0.5) * gap * 0.13;
+    let x = (f32(i) + 0.5) * gap - 0.85 * half_.x + (k.x - 0.5) * gap * 0.35 + lean + own;
+    let top = half_.y * (0.95 - 0.35 * k.x);
+    let end = -half_.y * (0.95 - 0.50 * k.y);
+    let t = (top - p.y) / max(top - end, 1e-4);
+    if (t < 0.0 || t > 1.0) { continue; }
+    // pressed in at once, let go slowly
+    let press = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.35, 1.0, t)) * (0.7 + 0.6 * cloud(vec2f(p.y * 90.0, f32(i)), seed + 5u));
+    most = max(most, clamp(half_.x * 0.045, 0.0008, 0.0060) * press - abs(p.x - x) - 0.0001);
+  }
+  return most;
+}
+
+struct Lies { color: vec3f, cover: f32, rough: f32, high: f32 }
+
+@fragment fn fs(s: Spot) -> @location(0) vec4f {
+  let size = vec2i(frame.size.xy);
+  var at = vec2i(s.at.xy);
+  if (s.second == 1u) { at -= select(vec2i(0, size.y), vec2i(size.x, 0), beside()); }
+  // what reaches over into the other half
+  if (any_below(at) || at.x >= size.x || at.y >= size.y) { return vec4f(0.0); }
+  let uv = (vec2f(at) + 0.5) * frame.size.zw;
+  if (u32(s.mid.w) == SKY) { return vec4f(0.0, 0.0, sky_at(uv), 1.0); }
+  let z = textureLoad(depth_seen, at, 0);
+  if (z <= 0.0) { return vec4f(0.0); }
+  let far = frame.matrix[3].z / z;
+  let ndc = uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
+  let place = (frame.ahead.xyz + frame.right.xyz * ndc.x + frame.up.xyz * ndc.y) * far;
+  let to = place - s.mid.xyz;
+  let half_ = vec3f(length(s.right.xyz), length(s.up.xyz), length(s.out_.xyz));
+  let right = s.right.xyz / half_.x;
+  let up = s.up.xyz / half_.y;
+  let out_ = s.out_.xyz / half_.z;
+  let p = vec2f(dot(to, right), dot(to, up));
+  let off = abs(dot(to, out_)) / half_.z;
+  if (abs(p.x) >= half_.x || abs(p.y) >= half_.y || off >= 1.0) { return vec4f(0.0); }
+  let n = unpack_normal(textureLoad(normals, at, 0).zw);
+  // not on what turns its side to it
+  let faces = smoothstep(0.10, 0.40, dot(n, out_)) * (1.0 - smoothstep(0.75, 1.0, off));
+  if (faces <= 0.0) { return vec4f(0.0); }
+
+  let which = u32(s.mid.w);
+  let seed = u32(s.color.w) * 97u;
+  let wet = s.right.w;
+  // metres that a pixel covers here
+  let spot = far * 2.0 * length(frame.up.xyz) * frame.size.w / max(abs(dot(n, normalize(place))), 0.25);
+  // which way is down on it, and how steep it is
+  let fall = vec2f(-right.y, -up.y);
+  let steep = length(fall);
+  let down = select(vec2f(0.0, -1.0), fall / max(steep, 1e-4), steep > 0.05);
+  let small = min(half_.x, half_.y);
+  let is_letter = s.letter.z > 0.0;
+  let runs = select(0.0, s.out_.w, which == BLOOD) * smoothstep(0.25, 0.7, steep);
+  // a letter stands at the top of its box, and what runs out of it below
+  let on = vec2f(p.x, p.y - (half_.y - s.letter.w * 0.5));
+  // so far it is to the edge of the box: nothing is cut off there
+  let edge = min(half_.x - abs(p.x), half_.y - abs(p.y));
+
+  var lies: Lies;
+  if (which == SOOT && !is_letter) {
+    // denser towards where the flame was, and drawn upwards on a wall
+    var q = p / vec2f(half_.x, half_.y);
+    let high = -dot(p, down) / max(abs(down.x) * half_.x + abs(down.y) * half_.y, 1e-4);
+    let turned = vec2f(cloud(p / small * 1.6, seed), cloud(p / small * 1.6, seed + 1u)) - 0.5;
+    q += turned * 0.45;
+    let around = mix(length(q), length(vec2f(q.x * (1.05 + 0.45 * high), max(-high - 0.35 + turned.y * 0.2, 0.0) * 1.7 + max(high + 0.2, 0.0) * 0.80)), smoothstep(0.25, 0.7, steep));
+    let wisps = 0.55 * cloud(p / small * vec2f(4.5, 2.6), seed + 2u) + 0.30 * cloud(p / small * vec2f(11.0, 6.0), seed + 3u) + 0.15 * cloud(p / small * 27.0, seed + 4u);
+    let dense = saturate(1.15 - around) * (0.45 + 1.1 * wisps);
+    let grain = mix(cloud(p * 900.0, seed + 5u), 0.5, smoothstep(0.0004, 0.0016, spot));
+    lies = Lies(s.color.rgb * (0.8 + 0.4 * wisps), 0.97 * smoothstep(0.0, 1.05, dense * (0.9 + 0.2 * grain)) * saturate(edge / (small * 0.12)), 0.95, 0.0);
+  } else {
+    var d = -1.0;
+    if (which == SCRATCHES && !is_letter) { d = grooves(p, half_.xy, seed); }
+    else if (is_letter) {
+      d = written(on, s.letter, seed);
+      let long = (half_.y * 2.0 - s.letter.w) * 0.95 * runs;
+      if (long > 0.0) { d = joined(d, runs_of(on, s.letter, long, seed + 50u), s.letter.w * 0.012); }
+    } else {
+      // with runs it begins higher, so that there is room for them
+      let lift = runs * 0.55;
+      let long = (abs(down.x) * half_.x + abs(down.y) * half_.y) * (1.0 + lift) * runs * 0.95;
+      d = splash(p + down * small * lift, small * 2.0 * (1.0 - 0.3 * runs), down, long, seed) + (cloud(p * 170.0, seed + 14u) - 0.5) * 0.0025;
+    }
+    d = min(d, edge - 0.001);
+    let soft = max(spot * 0.7, 0.00012);
+    let cover = smoothstep(-soft, soft, d);
+    if (cover <= 0.0) { return vec4f(0.0); }
+    let inside = max(d, 0.0);
+    if (which == SCRATCHES) {
+      lies = Lies(s.color.rgb * (0.75 + 0.5 * cloud(p * 400.0, seed + 6u)), 0.88 * cover, 0.85, -0.9 * saturate(inside / 0.0015));
+    } else if (which == SOOT) {
+      // coal takes only on the grain of what it is drawn on
+      let grain = mix(cloud(p * 700.0, seed + 5u), 0.55, smoothstep(0.0005, 0.0020, spot));
+      lies = Lies(s.color.rgb, cover * smoothstep(0.15, 0.55, grain + saturate(inside / 0.006) * 0.35), 0.92, 0.0);
+    } else {
+      // thin and light towards the edge, thick and dark where it gathered: in a large splash over a hand's width, in a line over some millimetres
+      let gathers = 0.6 * cloud(p / small * 3.1, seed + 8u) + 0.4 * cloud(p / small * 8.0, seed + 9u);
+      let body = select(saturate(inside / (small * 0.34)) * (0.35 + 1.1 * gathers), 1.0, is_letter);
+      let thick = smoothstep(0.0, 0.007, inside) * mix(0.30, 1.0, saturate(body));
+      let pools = cloud(p * 38.0, seed + 6u);
+      // it dries where it is thin first, turns brown and dull there, and leaves a dark rim. What is still wet lies in pools with an edge
+      let still = smoothstep(1.15 - wet, 1.30 - wet, 0.15 + 0.60 * thick * (0.55 + 0.45 * pools) + 0.40 * pools * wet);
+      let rim = (1.0 - smoothstep(0.0006, 0.0030, inside)) * (1.0 - still);
+      var color = s.color.rgb * mix(2.1, 0.50, thick * (0.70 + 0.30 * pools));
+      color = mix(color * vec3f(0.62, 0.95, 1.15), color, still) * (1.0 - 0.45 * rim);
+      let crust = mix(cloud(p * 260.0, seed + 7u), 0.5, smoothstep(0.0010, 0.0040, spot));
+      // thin places let what is below through
+      let deep = cover * mix(0.62, 0.985, saturate(1.5 * thick + 0.25 * pools));
+      lies = Lies(color, deep, mix(0.72 + 0.20 * crust, 0.11, still), mix(0.10 * crust + 0.12 * rim, 0.45 * sqrt(saturate(inside / 0.008)) + 0.12 * pools, still));
+    }
+  }
+  let cover = lies.cover * faces * s.up.w;
+  if (s.second == 0u) { return vec4f(lies.color, cover); }
+  return vec4f(lies.rough, lies.high, sky_at(uv), cover);
+}
+fn any_below(at: vec2i) -> bool { return at.x < 0 || at.y < 0; }
+// Without a film the lowest level has no such picture.
+fn sky_at(uv: vec2f) -> f32 { return select(1.0, textureSampleLevel(sky, soft_, uv, 0.0).r, frame.up.w > 0.5 || frame.right.w > 0.0); }
 "#
 
 pub const OWN_WGSL: str = r#"// What a game's own surface is told and what it may change (kit.Game's `surface`). Only in the shaders of a game that has one, right before the
@@ -2488,6 +2873,216 @@ struct Sky {
 }
 
 @fragment fn fs(p: Sky) -> @location(0) vec4f { return vec4f(heavens(normalize(p.way), true), 1.0); }
+"#
+
+pub const SMOKE_WGSL: str = r#"// Bodies of smoke and fog (kit.Body): each ray walks through them, so they have depth, curl as they rise, and are lit where they are by the
+// flames, whose shadows cut into them. Half the size of the light, into a picture of their own. Behind frame.wgsl, the sun's functions,
+// air.wgsl, cube.wgsl, room.wgsl and known.wgsl. After a change: node kit/plain/make-shader.mjs
+
+@group(2) @binding(0) var depth_seen: texture_depth_2d;
+@group(2) @binding(1) var lamp_depths: texture_depth_2d_array;
+@group(2) @binding(2) var lamp_sampler: sampler_comparison;
+@group(2) @binding(3) var around: texture_2d<f32>;
+@group(2) @binding(4) var light_before: texture_2d<f32>;
+@group(2) @binding(5) var soft_: sampler;
+@group(2) @binding(6) var small_depths: texture_depth_2d_array;
+
+struct Body {
+  @builtin(position) at: vec4f,
+  @location(0) place: vec3f,
+  // the middle of its foot, and what it is: 0 rises, 1 lies
+  @location(1) @interpolate(flat) foot: vec4f,
+  // what rises: half as wide as at its foot and at its top; what lies: half as wide and as deep. Then how high, and metres a second
+  @location(2) @interpolate(flat) size: vec4f,
+  // where its top is carried, and how much it curls
+  @location(3) @interpolate(flat) leans: vec4f,
+  // its colour, and the share of light that a metre of it takes
+  @location(4) @interpolate(flat) color: vec4f,
+  // which one it is, how far it has come, and how much of it the fog it stands in lets through at its foot and at its top
+  @location(5) @interpolate(flat) more: vec4f,
+}
+
+// The box around it, from its foot.
+fn low_of(size: vec4f, leans: vec4f, lies: bool) -> vec3f {
+  if (lies) { return vec3f(-size.x, 0.0, -size.y); }
+  let round = size.y * (1.0 + 2.4 * leans.w);
+  return vec3f(min(leans.x, 0.0) - round, 0.0, min(leans.z, 0.0) - round);
+}
+fn high_of(size: vec4f, leans: vec4f, lies: bool) -> vec3f {
+  if (lies) { return vec3f(size.x, size.z, size.y); }
+  let round = size.y * (1.0 + 2.4 * leans.w);
+  return vec3f(max(leans.x, 0.0) + round, size.z, max(leans.z, 0.0) + round);
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) foot: vec4f, @location(1) size: vec4f, @location(2) leans: vec4f, @location(3) color: vec4f, @location(4) more: vec4f) -> Body {
+  // the box's far sides, so that it is there also for an eye within it: two triangles for each of six sides
+  let side = i / 6u;
+  let k = i % 6u;
+  let a = select(0.0, 1.0, k == 1u || k == 2u || k == 4u);
+  let b = select(0.0, 1.0, k == 2u || k == 4u || k == 5u);
+  let c = f32(side & 1u);
+  let turned = select(vec2f(a, b), vec2f(b, a), c == 0.0);
+  var corner = vec3f(c, turned);
+  if (side / 2u == 1u) { corner = vec3f(turned.y, c, turned.x); }
+  if (side / 2u == 2u) { corner = vec3f(turned, c); }
+  let lies = foot.w == 1.0;
+  let place = foot.xyz + mix(low_of(size, leans, lies), high_of(size, leans, lies), corner);
+  return Body(frame.matrix * vec4f(place, 1.0), place, foot, size, leans, color, more);
+}
+
+fn chance(c: vec3i) -> f32 {
+  var h = u32(c.x) * 0xc4d1e96bu + u32(c.y) * 0x8f27b5d3u + u32(c.z) * 0xe5a90c17u;
+  h = (h ^ (h >> 15u)) * 0x9d3c6f2bu;
+  h ^= h >> 14u;
+  return f32(h >> 8u) / 16777216.0;
+}
+// Soft chance in space, 0 to 1.
+fn cloud(p: vec3f) -> f32 {
+  let c = vec3i(floor(p));
+  let f = fract(p);
+  let k = f * f * (3.0 - 2.0 * f);
+  let a = mix(mix(chance(c), chance(c + vec3i(1, 0, 0)), k.x), mix(chance(c + vec3i(0, 1, 0)), chance(c + vec3i(1, 1, 0)), k.x), k.y);
+  let b = mix(mix(chance(c + vec3i(0, 0, 1)), chance(c + vec3i(1, 0, 1)), k.x), mix(chance(c + vec3i(0, 1, 1)), chance(c + vec3i(1, 1, 1)), k.x), k.y);
+  return mix(a, b, k.z);
+}
+
+// Half as wide as what rises is, so high up.
+fn wide_at(p: Body, s: f32) -> f32 { return mix(p.size.x, p.size.y, pow(clamp(s, 0.0, 1.0), 1.35)); }
+// Where its middle is, so high up: a still thread first, then it sways, and what sways climbs with it.
+fn middle_at(p: Body, y: f32) -> vec2f {
+  let s = clamp(y / p.size.z, 0.0, 1.0);
+  let climbs = (y - p.size.w * frame.more.w) / (p.size.y * 3.2);
+  let sway = vec2f(cloud(vec3f(climbs, p.more.x, 0.5)), cloud(vec3f(climbs, p.more.x, 7.5))) - 0.5;
+  return p.leans.xz * s * sqrt(s) + sway * p.size.y * 3.0 * p.leans.w * smoothstep(0.02, 0.55, s);
+}
+// How much is at a place, from its foot, 0 to 1 and a little more.
+fn rises(p: Body, at: vec3f) -> f32 {
+  let s = at.y / p.size.z;
+  if (s <= 0.0 || s >= 1.0) { return 0.0; }
+  let r = wide_at(p, s);
+  var q = at.xz - middle_at(p, at.y);
+  if (dot(q, q) > r * r * 4.0) { return 0.0; }
+  // it rolls in on itself: moved by chance, and what comes out moved again
+  let big = 1.0 / (p.size.y * 1.15);
+  let up = at.y - p.size.w * frame.more.w;
+  let loose = p.leans.w * smoothstep(0.03, 0.40, s);
+  let v = vec3f(q.x, up * 0.8, q.y) * big + p.more.x;
+  let first = vec2f(cloud(v), cloud(v + 19.3)) - 0.5;
+  let w = v + vec3f(first.x, 0.35 * first.y, first.y) * 2.2;
+  let second = vec2f(cloud(w * 1.9 + 5.1), cloud(w * 1.9 + 37.7)) - 0.5;
+  q += (first * 1.1 + second * 0.7) * r * loose;
+  let off = dot(q, q) / (r * r);
+  if (off >= 1.0) { return 0.0; }
+  // thin sheets, folded: dense where the chance crosses its middle
+  let sheet = 1.0 - abs(cloud(w * 1.5 + vec3f(first.x, second.x, second.y) * 1.6 + 11.0) * 2.0 - 1.0);
+  let folds = mix(1.0, 0.05 + 2.2 * pow(sheet, 8.0), smoothstep(0.04, 0.35, s) * min(p.leans.w, 1.0));
+  // the same smoke over more and more air
+  let thin = pow(p.size.x / r, 0.5);
+  let come = 1.0 - smoothstep(p.more.y * 0.75, p.more.y, at.y);
+  return (1.0 - off) * (1.0 - off) * folds * thin * come * smoothstep(0.0, 0.012, s) * (1.0 - smoothstep(0.55, 1.0, s));
+}
+fn lies(p: Body, at: vec3f) -> f32 {
+  let s = at.y / p.size.z;
+  if (s < 0.0 || s >= 1.0) { return 0.0; }
+  let side = abs(at.xz) / p.size.xy;
+  let edge = max(side.x, side.y);
+  if (edge >= 1.0) { return 0.0; }
+  let big = 1.0 / clamp(p.size.z * 0.75, 0.12, 2.0);
+  let t = frame.more.w * p.size.w;
+  let v = vec3f(at.x + t, at.y * 1.7 - t * 0.25, at.z + t * 0.6) * big + p.more.x;
+  let first = vec2f(cloud(v * 0.7), cloud(v * 0.7 + 19.3)) - 0.5;
+  let n = cloud(v + vec3f(first.x, 0.4 * first.y, first.y) * 2.4 * p.leans.w) * 0.68 + cloud(v * 2.7 + vec3f(first.y, first.x, -first.x) * 3.0 * p.leans.w + 5.0) * 0.32;
+  // its top is no plane: it swells up where there is much, and is torn at the sides
+  let rim = smoothstep(0.55, 1.0, edge);
+  return smoothstep(0.0, 0.5, n * 1.45 - s * 0.85 - rim * 0.95 - 0.20) * (1.0 - smoothstep(0.7, 1.0, s)) * (1.0 - smoothstep(0.8, 1.0, edge));
+}
+fn much(p: Body, at: vec3f) -> f32 {
+  if (p.foot.w == 1.0) { return lies(p, at); }
+  return rises(p, at);
+}
+// How much goes on in nearly the same way, and a part to all sides: smoke before a flame glows.
+fn onward(c: f32) -> f32 {
+  let d = 1.3025 - 1.1 * c;
+  return (0.6975 / (d * sqrt(d)) * 0.6 + 0.4) / (4.0 * PI);
+}
+
+// Beyond the last map of its shadows the sun counts as shining. Within a room that is wrong.
+fn indoors(at: vec3f) -> bool { return frame.room_low.w > 0.5 && all(at > frame.room_low.xyz) && all(at < frame.room_high.xyz); }
+
+@fragment fn fs(p: Body) -> @location(0) vec4f {
+  let way = normalize(p.place - frame.eye.xyz);
+  let o = frame.eye.xyz - p.foot.xyz;
+  let lying = p.foot.w == 1.0;
+  let e = select(way, vec3f(1e-6), abs(way) < vec3f(1e-6));
+  let t1 = (low_of(p.size, p.leans, lying) - o) / e;
+  let t2 = (high_of(p.size, p.leans, lying) - o) / e;
+  var near = max(max(max(min(t1.x, t2.x), min(t1.y, t2.y)), min(t1.z, t2.z)), 0.02);
+  let uv = p.at.xy * 2.0 * frame.size.zw;
+  let there = far_at(uv) / max(dot(way, frame.ahead.xyz), 1e-4);
+  var far = min(min(min(max(t1.x, t2.x), max(t1.y, t2.y)), max(t1.z, t2.z)), there);
+  if (!lying) {
+    // only where the thread can be: around the point in which the ray passes its middle
+    let flat_ = max(dot(way.xz, way.xz), 1e-6);
+    var mid = clamp(-dot(o.xz, way.xz) / flat_, near, max(far, near));
+    for (var i = 0; i < 2; i++) { mid = clamp(dot(middle_at(p, o.y + way.y * mid) - o.xz, way.xz) / flat_, near, max(far, near)); }
+    let y = o.y + way.y * mid;
+    let r = wide_at(p, y / p.size.z) * (1.0 + 0.95 * p.leans.w * smoothstep(0.03, 0.40, y / p.size.z)) + p.size.x * 0.5;
+    let half_ = r / sqrt(flat_);
+    near = max(near, mid - half_);
+    far = min(far, mid + half_);
+  }
+  if (far <= near) { return vec4f(0.0); }
+  let steps = 10 + i32(frame.right.w) * 5;
+  let step_ = (far - near) / f32(steps);
+  let turn = grain_at(p.at.xy);
+  // what comes from all sides is the same nearly everywhere
+  var all = ambient_from(vec3f(0.0, 1.0, 0.0)) * 0.5 + ambient_from(-way) * 0.5;
+  if (frame.room_low.w > 0.5) { all = (room_light(vec3f(0.0), vec3f(0.0, 1.0, 0.0), 1.0) * 0.5 + room_light(vec3f(0.0), way, 1.0) * 0.5) * 0.25; }
+  let day = dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0;
+  var left = 1.0;
+  var sum = vec3f(0.0);
+  // where most of what is seen of it hangs
+  var place = vec3f(0.0);
+  for (var i = 0; i < steps; i++) {
+    let t = near + (f32(i) + turn) * step_;
+    let q = o + way * t;
+    // nothing hangs right on the eye
+    let dense = much(p, q) * smoothstep(0.03, 0.35, t);
+    if (dense <= 0.001) { continue; }
+    let at = q + p.foot.xyz;
+    var light = all;
+    var most = vec3f(0.0);
+    var to_most = vec3f(0.0);
+    for (var j = 0u; j < u32(frame.nebula.w); j++) {
+      let lamp = frame.lamps[j * 2u];
+      let to = lamp.xyz - at;
+      let d = length(to);
+      let reach = clamp(1.0 - pow(d / lamp.w, 4.0), 0.0, 1.0);
+      let beam = in_cone(j, -to / max(d, 0.001));
+      if (reach * beam <= 0.0) { continue; }
+      let more = frame.lamp_more[j];
+      var open = 1.0;
+      if (more.x >= 0.0) { open = mix(1.0, lamp_open(u32(more.x), at), more.z); }
+      let its = frame.lamps[j * 2u + 1u].rgb * (beam * reach * reach / (d * d + 0.02) * open * onward(dot(way, to / max(d, 0.001))));
+      if (dot(its, vec3f(1.0)) > dot(most, vec3f(1.0))) { light += most; most = its; to_most = to / max(d, 0.001); } else { light += its; }
+    }
+    // the side that is turned to the strongest light is brighter than what lies behind it
+    let deep = select(wide_at(p, q.y / p.size.z), p.size.z * 0.5, lying) * 0.55;
+    light += most * exp(-much(p, q + to_most * deep) * p.color.w * deep * 1.6);
+    if (day && !(indoors(at) && !sun_known(at))) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), p.at.xy, 1) * onward(dot(way, sun.to_sun.xyz))); }
+    let gone = exp(-dense * p.color.w * step_);
+    sum += light * (left * (1.0 - gone));
+    place += at * (left * (1.0 - gone));
+    left *= gone;
+    if (left < 0.01) { break; }
+  }
+  let cover = 1.0 - left;
+  if (cover < 0.0005) { return vec4f(0.0); }
+  // light goes to and fro within it before it comes out: nearly twice what one bounce gives
+  let seen = in_haze(p.color.rgb * sum * 1.9 / cover, place / cover - frame.eye.xyz);
+  let through = mix(p.more.z, p.more.w, clamp((place.y / cover - p.foot.y) / p.size.z, 0.0, 1.0));
+  return vec4f(min(seen, vec3f(60.0)), cover * through);
+}
 "#
 
 pub const SPRITE_WGSL: str = r#"// Sparks, dust and smoke: small pictures that face the camera. Behind frame.wgsl and the sun's functions. What
@@ -3116,7 +3711,7 @@ const EYE = 19u;
   // everywhere else, in mirrors, a ribbon is as it was made
   if (THIN && ribbon) {
     // the middle of the ribbon goes the way of this corner, joints and all
-    let m = vec4f(bent(vertex, corner - posed_side(vertex, shine.gba, much, more, how), normal / long_normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
+    let m = vec4f(bent(vertex, corner - posed_side(vertex, corner, shine.gba, much, more, how), normal / long_normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
     let mid = vec3f(dot(x, m), dot(y, m), dot(z, m));
     let t = thinned(mid, place - mid, out.normal, long_normal - 2.0);
     out.normal = thin_normal(out.normal, place - mid, frame.eye.xyz - mid, t.half_);
@@ -3214,14 +3809,18 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   var there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb;
   let stands = from_floor(s, m, view, place);
   there = mix(there, stands.rgb, stands.a);
-  let known = select(sun.ambient_down.rgb, sky_color(r), r.y > 0.0);
   let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
   let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
-  // the package mixes its mirror with the light around by the roughness; ours stays sharper for longer
+  // The mirror brings the sky's colour with it, so only the light that goes into the paint is made cooler. The package mixes its mirror
+  // with the light around by the roughness; ours stays sharper for longer.
   let rough = s.roughness;
-  let better = there * (1.0 - rough * rough) - known * (1.0 - rough) + ambient_from(s.normal) * (rough * rough - rough);
-  let more = there * (m.whole - 1.0);
-  return max(ambient_light(s, view) * cool + (better + more) * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
+  let given = ambient_from(s.normal);
+  let mirror = mix(there, given, rough * rough) + there * (m.whole - 1.0);
+  // light goes on between bright surfaces, so their hollows are less dark: as in the package's ambient_light
+  let ao = vec3f(s.occlusion);
+  let many = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
+  let paint = (1.0 - f) * (1.0 - s.metallic) * s.albedo * given * many * cool;
+  return max(paint + mirror * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
 // What kind of light goes into it, its normal without any relief, the way its strands run, and where in the picture it is.
@@ -3612,7 +4211,9 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // what it is made of. Whatever brings normals of its own has said that already
   let painted_on = covering > 0u || textureDimensions(normal_picture).x > 1u;
   // places in a picture may be below 0 too, and then they say nothing about what it is made of
-  let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), textureDimensions(glow_picture).x) > 1u);
+  // (skin that doesn't glow has the picture of its creases there, and stays skin)
+  let creases = p.kind.y == SKIN && dot(p.glow, vec3f(1.0)) == 0.0;
+  let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), select(textureDimensions(glow_picture).x, 1u, creases)) > 1u);
   let side = vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z));
   let pixel = length(size_of_pixel);
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
@@ -3701,6 +4302,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   var ice = 0.0;
   // FROST
   // OWN
+  // MARKS
   var whole = vec3f(1.0);
   if (FINER && frame.finer.y > 0.5 && p.kind.y != EYE) {
     // relief finer than a pixel is roughness and no sparkle (Tokuyoshi and Kaplanyan)
