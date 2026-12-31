@@ -1,0 +1,60 @@
+namespace kit
+
+priv const SMILE: [f32; 8] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+priv fn steps(mut f: Face, shapes: [f32; 8], flush: f32, many: u32) { for _ in 0..many { f.follow(shapes, flush) } }
+
+test "both sides of an even face do the same, and the late one comes later and gets there" {
+    let even = face(1.0)
+    steps(mut even, SMILE, 0.0, 6)
+    let (r, _, _) = even.shows()
+    assert(r[3] > 0.3)
+    let wrong = Face { late: 0.1 }
+    steps(mut wrong, SMILE, 0.0, 5)
+    let (early, late, _) = wrong.shows()
+    assert(early[3] > 0.3)
+    assert(late[3] == 0.0)
+    steps(mut wrong, SMILE, 0.0, 60)
+    let (there, too, _) = wrong.shows()
+    assert((there[3] - 1.0).abs() < 0.01 && (too[3] - 1.0).abs() < 0.01)
+    assert(even.on(Thing { shape: .Model(0), at: Vec3 {} }).left is .None)
+    // the other way round
+    let other = Face { late: -0.1 }
+    steps(mut other, SMILE, 0.0, 5)
+    let (a, b, _) = other.shows()
+    assert(a[3] == 0.0 && b[3] > 0.3)
+}
+test "an even face is one for both sides and a late one says what its left does" {
+    let f = face(0.7)
+    steps(mut f, SMILE, 0.5, 9)
+    let t = f.on(Thing { shape: .Model(4), at: Vec3 {}, seed: 7 })
+    assert(t.left is .None)
+    assert(t.seed == 7)
+    assert(t.creases == 0.7)
+    f.late = 0.2
+    steps(mut f, [0.0; 8], 0.5, 4)
+    assert(f.on(Thing { shape: .Model(4), at: Vec3 {} }).left is .Some(_))
+}
+test "a smile that stays is there when the rest of the face has gone" {
+    let f = face(1.0)
+    f.stays[3] = 1.0
+    steps(mut f, [0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0], 0.0, 60)
+    steps(mut f, [0.0; 8], 0.0, 50)
+    let (r, _, _) = f.shows()
+    assert(r[2] < 0.01)
+    assert(r[3] > 0.95)
+    steps(mut f, [0.0; 8], 0.0, 240)
+    let (later, _, _) = f.shows()
+    assert(later[3] < 0.05)
+}
+test "blood comes slowly, goes more slowly, and leaves at once in fright" {
+    let f = face(1.0)
+    steps(mut f, [0.0; 8], 1.0, 60)
+    let (_, _, flushed) = f.shows()
+    assert(flushed > 0.5 && flushed < 1.0)
+    steps(mut f, [0.0; 8], 0.0, 60)
+    let (_, _, still) = f.shows()
+    assert(still > flushed * 0.6)
+    steps(mut f, [0.0; 8], -1.0, 60)
+    let (_, _, pale) = f.shows()
+    assert(pale < -0.4)
+}

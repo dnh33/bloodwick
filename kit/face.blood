@@ -1,0 +1,85 @@
+/// A face that is never quite even: its shapes come and go as flesh does, one side a little late if you like, and one of them may stay when the rest
+/// has gone. Its skin creases by itself where the shapes press it together, and blood comes into it slowly and leaves more slowly still.
+///
+///     face: kit.face(1.0)                                         // creases as the model's picture says
+///     g.face.late = 0.09                                          // its left side comes that much later
+///     g.face.stays[GRIN] = 1.6                                    // the smile is still there when the eyes have stopped
+///
+///     g.face_was = g.face
+///     g.face.follow([0.0, 0.0, 0.0, joy, 0.0, 0.0, 0.0, 0.0], shame)      // in `step`: how much of each shape, and how flushed
+///     p.add(g.face_was.mix(g.face, p.between).on(kit.Thing { shape: .Model(HEAD), at: g.at }))        // in `draw`
+///
+/// The rules of a game read what they ask for, never what the face shows. Only + - * /: every computer sees the same face.
+namespace kit
+
+/// Half the way, seconds: a shape comes, the late side, one that has stayed and goes.
+priv const COMES: f32 = 0.055
+priv const FOLLOWS: f32 = 0.085
+priv const GOES: f32 = 0.38
+/// Blood comes, blood goes, and it leaves a face in fright.
+priv const FLUSHES: f32 = 0.6
+priv const COOLS: f32 = 2.4
+priv const DRAINS: f32 = 0.3
+/// Less than that apart is the same.
+priv const SAME: f32 = 0.02
+
+@derive(Copy, Eq, Show)
+pub struct Face {
+    /// So many seconds its left side comes after its right; below 0 the right one is late. A person is even within 0.02; from 0.06 on something is wrong.
+    pub late: f32 = 0.0
+    /// How long each shape stays when nobody asks for it any more, seconds.
+    pub stays: [f32; 8] = [0.0; 8]
+    /// How deep its skin creases: 0 not at all, 1 as the model's picture says, 2 as in great age.
+    pub creases: f32 = 1.0
+    /// What it shows now, right and left, and its blood.
+    priv right: [Spring; 8] = [Spring {}; 8]
+    priv left: [Spring; 8] = [Spring {}; 8]
+    priv blood: Spring = Spring {}
+    /// What the early side goes for, what the late one still goes for, and for how long that has been another thing.
+    priv wants: [f32; 8] = [0.0; 8]
+    priv behind: [f32; 8] = [0.0; 8]
+    priv waits: [f32; 8] = [0.0; 8]
+    /// For how long each shape hasn't been asked for.
+    priv idle: [f32; 8] = [0.0; 8]
+}
+pub fn face(creases: f32) -> Face { Face { creases } }
+
+/// One step. `shapes`: how much of each it goes for, as `Thing.bends`. `flush`: 1 blushing or raging, 0 at rest, -1 drained of blood.
+pub fn Face.follow(mut f: Face, shapes: [f32; 8], flush: f32) {
+    let late = f.late.abs()
+    for k in 0..8u64 {
+        let less = shapes[k].abs() < f.wants[k].abs() - SAME
+        f.idle[k] = if less { f.idle[k] + STEP } else { 0.0 }
+        let stays = f.stays[k] > 0.0 && less
+        if !(stays && f.idle[k] < f.stays[k]) { f.wants[k] = if stays { f.wants[k] + (shapes[k] - f.wants[k]) * fading(GOES) } else { shapes[k] } }
+        // the late side goes on with what it did until its time has come, and then keeps up until both rest
+        let apart = (f.wants[k] - f.behind[k]).abs() > SAME
+        f.waits[k] = if apart { f.waits[k] + STEP } else { 0.0 }
+        if !apart || f.waits[k] >= late { f.behind[k] = f.wants[k] ; f.waits[k] = if apart { late } else { 0.0 } }
+        let (r, l) = if f.late < 0.0 { (f.behind[k], f.wants[k]) } else { (f.wants[k], f.behind[k]) }
+        f.right[k].follow(r, if f.late < 0.0 { FOLLOWS } else { COMES })
+        f.left[k].follow(l, if f.late > 0.0 { FOLLOWS } else { COMES })
+    }
+    let goal = flush.clamp(-1.0, 1.0)
+    f.blood.follow(goal, if goal < f.blood.at { if goal < 0.0 { DRAINS } else { COOLS } } else { FLUSHES })
+}
+/// The part of a way that is done in one step when half of it takes so many seconds.
+priv fn fading(half: f32) -> f32 { 1.0 - fades(0.6931472 * STEP / half) }
+/// Between the step before (0) and this one (1), for `draw`.
+pub fn Face.mix(a: Face, b: Face, k: f32) -> Face {
+    let out = b
+    for i in 0..8u64 { out.right[i] = a.right[i].mix(b.right[i], k) ; out.left[i] = a.left[i].mix(b.left[i], k) }
+    out.blood = a.blood.mix(b.blood, k)
+    out
+}
+/// What it shows: its right side, its left, and its blood.
+pub fn Face.shows(f: Face) -> ([f32; 8], [f32; 8], f32) {
+    let (r, l): ([f32; 8], [f32; 8]) = ([0.0; 8], [0.0; 8])
+    for i in 0..8u64 { r[i] = f.right[i].at ; l[i] = f.left[i].at }
+    (r, l, f.blood.at)
+}
+/// This thing with the face on it. Its lids may blink by themselves: change `bends` and `left` of what comes back.
+pub fn Face.on(f: Face, t: Thing) -> Thing {
+    let (right, left, flush) = f.shows()
+    Thing { bends: right, left: if right == left { .None } else { .Some(left) }, creases: f.creases, flush, ..t }
+}
