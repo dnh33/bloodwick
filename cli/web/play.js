@@ -147,7 +147,7 @@ export class Player {
     this.gone = 0;       // steps of this order that are done
     this.stopped = false;
     for (const o of play.orders) {
-      if (o.lean !== null && !game.leans) throw Object.assign(new GameError('this game can\'t be told how far a stick is pushed', 'Export orc_lean in game/web.blood: `orc upgrade` brings it.', 'play'), { line: o.line });
+      if (o.lean != null && !game.leans) throw Object.assign(new GameError('this game can\'t be told how far a stick is pushed', 'Export orc_lean in game/web.blood: `orc upgrade` brings it.', 'play'), { line: o.line });
       try { game.held(o.held); if (o.kind === 'set') o.put = game.value(o.name, o.value); } catch (e) { e.line = o.line; throw e; }
     }
     const first = this.known.get(0) ?? this.till(0);
@@ -193,8 +193,8 @@ export class Player {
       const held = o.kind === 'tap' && !first ? 0 : this.game.held(o.held);
       return {
         // as the page does it: from half its way on a stick is held like a key, too
-        held: o.lean !== null && o.lean < 0.5 ? 0 : held,
-        ...(o.lean !== null && { leans: this.game.about.actions.flatMap((_, k) => (held >> k & 1 ? [[k, o.lean]] : [])) }),
+        held: o.lean != null && o.lean < 0.5 ? 0 : held,
+        ...(o.lean != null && { leans: this.game.about.actions.flatMap((_, k) => (held >> k & 1 ? [[k, o.lean]] : [])) }),
         look: [o.look[0] * rad / o.steps, o.look[1] * rad / o.steps],
         point: this.point,
         wheel: first ? o.wheel : 0,

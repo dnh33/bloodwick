@@ -210,6 +210,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc judge` stopped with "the game stopped inside orc_commands: trap code 5" in a game whose `game/web.blood` calls the painter through a function in another file, and with "this game can't be told how far a stick is pushed" in one whose `game/web.blood` has no `orc_lean`. Now both get their sheet. Nothing to change in `game/`.
 - A game that stops because a function got what its `requires` refuses, gave what its `ensures` forbids, or was asked for as another type is told so in words, no longer as "trap code 5" or 6.
 - `orc make` wrote normals of length 0 for a few corners of plain boxes, and `orc model` then failed what it had made. Now a face that lost its area to the thinning looks where the face beside it does. `engine/art/sculpt.mjs` leaves such faces out, and one whose corners look the other way gets corners of its own.
 - A thing with `bones` was looked for where it lies at rest. So eyes, hair or a hat could vanish, and their shadow and their picture on a monitor too, when a figure bent down and the camera was close or its lens long. Now it is looked for where its joints have taken it. Nothing to change in `game/`.

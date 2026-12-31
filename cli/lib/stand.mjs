@@ -42,6 +42,10 @@ async function prepare(game) {
   const own = (s) => s.replace(/\bPlay\b/g, play);
   fs.writeFileSync(path.join(at, 'game/orc_stand.blood'), own(fs.readFileSync(path.join(CLI, 'viewer/stand/stand.blood'), 'utf8')));
   fs.writeFileSync(path.join(at, 'game/web.blood'), web.replaceAll(`<${play}>`, '<OrcStand>'));
+  // a game may put a helper of its own between, in any file: whoever asks the painter for the game has to ask for the same type, or the game stops with
+  // "taken out of its place as another type". Only the painter's calls: a kit.run<Play> of the game's own means its own type.
+  const calls = new RegExp(`(\\bplain\\s*\\.\\s*\\w+\\s*<\\s*(?:game\\s*\\.\\s*)?)${play}(?=\\s*>)`, 'g');
+  for (const f of filesIn(path.join(at, 'game'))) if (f.endsWith('.blood')) { const to = path.join(at, 'game', f), was = fs.readFileSync(to, 'utf8'), now = was.replace(calls, '$1OrcStand'); if (now !== was) fs.writeFileSync(to, now); }
   return at;
 }
 
@@ -66,6 +70,9 @@ export async function standing(bytes, tall) {
   return shaped(sized);
 }
 
+/** Where the game stops because two types were mixed up, it may be this file's doing: what the game can change about it. */
+export const mixed = (problems) => problems.map((p) => (p.kind === 'trap' && /another type/.test(p.what) ? { ...p, fix: `${p.fix} If the game plays without stopping, it is about orc judge: it puts a type of its own in the place of the game's wherever game/ calls the painter by name, as in plain.commands<Play>(h, mut out). Write the call like that, and not through a generic function of your own.` } : p));
+
 /** Draws the sheet. `ours`, `best`: as `standing` gives them, best may be null; `photo`: { bytes, type } or null; `play`: one that was read, or null, and `at` the step
  *  at which its light is taken; `stand`: where the model stands, or null for two metres before the player's eyes; `near`: what the nearest picture looks
  *  at, metres from the model's own zero. Gives { png, light, where } or { problems }. */
@@ -74,7 +81,7 @@ export async function drawSheet(game, { ours, best, photo, play, at, stand, near
   if (!made.module) return { problems: made.problems };
   const files = { 'orc-judged.glb': models[0].bytes, 'orc-beside.glb': (models[1] ?? models[0]).bytes };
   const stage = await Stage.open(game, made.bytes, { width: WIDTH, height: HEIGHT, level: LEVELS[play?.level ?? 2], seed: play?.seed ?? 1n, files, warm: 6 });
-  const wrong = async () => ({ problems: await stage.problems() });
+  const wrong = async () => ({ problems: mixed(await stage.problems()) });
   try {
     if (!stage.stands || (play && !await stage.do('start', { seed: String(play.seed), level: play.level, orders: play.orders }))) return wrong();
     for (let step = 0; step < at;) { const r = await stage.do('go', Math.min(300, at - step)); if (!r) return wrong(); step += r.gone; if (r.over) break; }
@@ -107,7 +114,7 @@ export async function drawSheet(game, { ours, best, photo, play, at, stand, near
         taken.push({ png: await stage.bare(), label: `${names[shown]}, ${far} m` });
       }
     }
-    const own = await stage.problems();
+    const own = mixed(await stage.problems());
     if (own.length) return { problems: own };
     const { png, light } = await lay(await stage.desk(), taken, photo, best ? 3 : 2);
     return { png, light, where: spot.map((x) => Number(x.toFixed(2))) };
