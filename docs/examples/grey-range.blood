@@ -151,6 +151,7 @@ impl kit.Game for Play {
         let solids = still.clone()
         for c in g.crates { solids.push(c.body()) }
         g.hero.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.yaw), false, false, solids)
+        g.gun.makes_room(g.eye(), HAND, 0.57, solids)
         let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))
         if did.shot { g.fires(mut s) }
         if did.ejected {
