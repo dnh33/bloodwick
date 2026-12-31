@@ -1,7 +1,7 @@
 namespace kit
 
 fn desk_front() -> Solid { block(UP.times(0.4), vec3(1.0, 0.8, 0.1)) }
-fn desk_drawer(kg: f32) -> Drawer { pull_drawer(desk_front(), AHEAD, kg) ?? Drawer { shut: desk_front(), travel: AHEAD, kg: 1.0 } }
+fn desk_drawer(kg: f32) -> Drawer { pull_drawer(desk_front(), AHEAD, kg) }
 
 test "a heavy drawer starts slowly, comes out all the way, and falls shut once" {
     let (light, heavy) = (desk_drawer(5.0), desk_drawer(30.0))
@@ -48,15 +48,39 @@ test "a hand pulls a drawer by what goes its way, half way it arrives, and dropp
     }
 }
 
-test "a drawer that can't be isn't made, and a locked one stays shut" {
-    assert pull_drawer(desk_front(), Vec3 {}, 1.0).is_none() && pull_drawer(desk_front(), AHEAD, 0.0).is_none()
-    assert pull_drawer(desk_front(), vec3(std.f32.NAN, 0.0, 1.0), 1.0).is_none() && pull_drawer(desk_front(), AHEAD, std.f32.NAN).is_none()
+test "a drawer that can't be becomes the nearest that can, and a locked one opens no further" {
+    for travel in [Vec3 {}, vec3(std.f32.NAN, 0.0, 1.0), AHEAD.times(0.0001), AHEAD.times(1000.0), AHEAD.times(std.f32.INFINITY)] {
+        for kg in [0.0f32, -3.0, std.f32.NAN, std.f32.INFINITY] {
+            let odd = pull_drawer(desk_front(), travel, kg)
+            let _ = odd.pull(1.0)
+            for _ in 0..6000u32 { odd.step([]) }
+            assert odd.open() == 1.0
+            let out = odd.solid().middle.far_from(desk_front().middle)
+            assert out > 0.009 && out < 4.001
+        }
+    }
     let d = desk_drawer(5.0)
     assert !d.pull(std.f32.NAN)
     d.locked = true
     assert !d.pull(1.0) && !d.drag(AHEAD)
     d.step([])
     assert d.open() == 0.0
+    // locked on its way it stops there, and only goes back
+    d.locked = false
+    assert d.pull(1.0)
+    for _ in 0..20u32 { d.step([]) }
+    d.locked = true
+    let at = d.open()
+    for _ in 0..60u32 { d.step([]) }
+    assert at > 0.0 && d.open() == at && !d.pull(0.5) && d.pull(-1.0)
+}
+
+test "a drawer stops at the corner of a crate that stands askew" {
+    let d = desk_drawer(5.0)
+    let crate = block(vec3(0.9, 0.4, -0.7), vec3(1.2, 0.8, 0.8)).facing(0.7)
+    assert d.pull(1.0) && !d.solid().touches(crate)
+    for _ in 0..240u32 { d.step([crate]) ; assert !d.solid().touches(crate) }
+    assert d.open() < 0.9
 }
 
 test "a drawer is saved, and a save that can't be leaves it alone" {

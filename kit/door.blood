@@ -51,6 +51,8 @@ pub struct HingeDoor {
     priv held: f32 = 0.0
     priv tugged: bool = false
     priv tugged_before: bool = false
+    /// Whether something stopped it in the step before: pressed on against that it makes no new noise.
+    priv stopped: bool = false
 }
 
 /// How fast a strength of 1 sets the leaf turning, radians a second, each second.
@@ -59,13 +61,15 @@ priv const LEAN: f32 = 7.0
 priv const SWINGS: f32 = 0.96
 /// How strong the hand is that drags it, and how far it may be ahead of it, radians.
 priv const HAND: f32 = 8.0
-/// How strong it is against somebody who pushes the other way.
+/// How strong it is against somebody who pushes the other way or holds the door.
 priv const GRIP: f32 = 1.5
 priv const ARM: f32 = 0.6
 /// Where the latch is, of the leaf's width.
 priv const LATCH: f32 = 0.88
 /// The edge is looked at every so many metres on its way, or it would jump over somebody.
 priv const EDGE_PART: f32 = 0.05
+/// So little open, radians, a lock still draws it shut: a few millimetres at the edge.
+priv const BOLT: f32 = 0.005
 
 priv fn door_length(x: f32, usual: f32) -> f32 { if x.is_finite() { x.max(0.05) } else { usual } }
 
@@ -157,7 +161,7 @@ pub fn HingeDoor.push(mut d: HingeDoor, at: Vec3, strength: f32) {
     d.tugged = true
 }
 
-/// Somebody keeps it where it is, in this step: nothing weaker moves it, and what is stronger only slowly.
+/// Somebody keeps it where it is, in this step: nothing weaker moves it. A hand that drags has 1.5 against it.
 pub fn HingeDoor.hold(mut d: HingeDoor, strength: f32) { if strength > 0.0 && strength.is_finite() { d.held += strength } }
 
 pub fn HingeDoor.step(mut d: HingeDoor) { d.step_among([]) }
@@ -174,10 +178,13 @@ pub fn HingeDoor.step_among(mut d: HingeDoor, bodies: [Solid]) {
     if !d.angle.is_finite() { d.angle = 0.0 }
     if !d.spin.is_finite() { d.spin = 0.0 }
     let before = d.angle
-    let bolted = d.locked && d.angle == 0.0
+    let bolted = d.locked && d.angle.abs() < BOLT
+    // a look comes with each picture and not with each step: a hand that began to pull pulls until it lets go
+    if d.grasped && d.tugged_before { d.tugged = true }
     d.rattled = bolted && d.tugged && !d.tugged_before
     d.tugged_before = d.tugged
     if bolted {
+        d.angle = 0.0
         d.spin = 0.0
         d.target = .None
         d.ahead = 0.0
@@ -187,6 +194,12 @@ pub fn HingeDoor.step_among(mut d: HingeDoor, bodies: [Solid]) {
         d.moves = (d.angle - before) / STEP
         d.ahead = if d.grasped && d.hard == 0.0 { d.ahead - (d.angle - before) } else { 0.0 }
     }
+    let stopped = d.hard > 0.0
+    if stopped && d.stopped {
+        d.hard = 0.0
+        d.slammed = false
+    }
+    d.stopped = stopped
     d.grasped = false
     d.pushed = 0.0
     d.held = 0.0
@@ -219,7 +232,7 @@ priv fn HingeDoor.swings(mut d: HingeDoor, bodies: [Solid]) {
     d.spin += d.pushed * one
     if d.grasped {
         let wants = d.ahead * 10.0 - d.spin
-        let most = (if wants * d.pushed < 0.0 { GRIP } else { HAND }) * one
+        let most = (if d.held > 0.0 || wants * d.pushed < 0.0 { GRIP } else { HAND }) * one
         d.spin += wants.clamp(-most, most)
     }
     let rubs = (stiff + d.held) * one
@@ -258,12 +271,12 @@ priv fn HingeDoor.turn_to(mut d: HingeDoor, to: f32, fast: f32, bodies: [Solid])
     }
     d.angle = to.clamp(d.min_angle, d.max_angle)
 }
-/// Only who stands on the side it turns to is in its way: from the others it goes away.
+/// Who stands on the side it turns to is in its way, and whoever it doesn't touch yet: from the others it goes away.
 priv fn HingeDoor.stopped_by(d: HingeDoor, angle: f32, turn: f32, bodies: [Solid]) -> Option<u64> {
     if turn == 0.0 { return .None }
-    let leaf = HingeDoor { angle, ..d }.solid()
+    let (now, leaf) = (d.solid(), HingeDoor { angle, ..d }.solid())
     for i in 0..bodies.len() {
-        if bodies[i].middle.minus(leaf.middle).turned(-leaf.yaw).z * turn < 0.0 && leaf.touches(bodies[i]) { return .Some(i) }
+        if leaf.touches(bodies[i]) && (bodies[i].middle.minus(leaf.middle).turned(-leaf.yaw).z * turn < 0.0 || !now.touches(bodies[i])) { return .Some(i) }
     }
     .None
 }

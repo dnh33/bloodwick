@@ -285,3 +285,49 @@ test "the look moves a hand as it moves the eyes: up is ahead, and right is righ
     assert Moves { look_y: 0.1 }.hand(0.0).far_from(AHEAD.times(0.1)) < 0.00001
     assert Moves { look_x: 0.1 }.hand(1.2).far_from(RIGHT.turned(1.2).times(0.1)) < 0.00001
 }
+
+test "a door stops at the corner of a crate whose middle lies behind it" {
+    let crate = block(vec3(1.4, 0.7, -1.2), vec3(1.2, 1.4, 1.4))
+    for pushed in [true, false] {
+        let d = framed()
+        d.angle = 1.5
+        if !pushed { assert d.toggle(AHEAD.times(-1.0)) }
+        for _ in 0..120u32 {
+            if pushed { d.push(d.latch_at().plus(AHEAD.turned(d.angle)), 1.0) }
+            d.step_among([crate])
+            assert !d.solid().touches(crate)
+        }
+        assert d.angle > 0.4
+    }
+}
+
+test "a chair under the handle holds against a hand, and a weak one doesn't" {
+    for (strength, holds) in [(2.0f32, true), (0.5, false)] {
+        let d = framed()
+        for _ in 0..60u32 { d.hold(strength) ; d.drag(AHEAD.times(0.02)) ; d.step() }
+        assert (d.angle == 0.0) == holds
+    }
+}
+
+test "pressed on against somebody or its frame a door makes no new noise" {
+    let d = framed()
+    assert d.toggle(AHEAD.times(-1.0))
+    let body = ball(vec3(0.7, 0.4, -0.6), 0.3)
+    let hits = 0u32
+    for _ in 0..120u32 { d.step_among([body]) ; if d.hard > 0.0 { hits += 1 } }
+    assert hits == 1
+    let e = framed()
+    e.heavy = 0.3
+    let slams = 0u32
+    for _ in 0..60u32 { e.drag(AHEAD.times(-0.05)) ; e.step() ; if e.hard > 0.0 || e.slammed { slams += 1 } }
+    assert slams <= 1
+}
+
+test "a door locked a hair open is drawn shut, and a look that comes in every second step rattles it once" {
+    let d = framed()
+    d.angle = 0.002
+    d.locked = true
+    let rattles = 0u32
+    for k in 0..60u32 { d.drag(AHEAD.times(if k % 2 == 0 { 0.02 } else { 0.0 })) ; d.step() ; if d.rattled { rattles += 1 } }
+    assert d.angle == 0.0 && rattles == 1
+}

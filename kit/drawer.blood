@@ -2,7 +2,7 @@
 /// whoever stands before it. For lids and sliding doors, too: whatever goes straight.
 ///
 ///     // in `start`: how it lies shut, how far and where to it comes out, metres, and its weight in kg
-///     drawer: kit.pull_drawer(front, kit.vec3(0.0, 0.0, 0.4), 5.0)          // an Option: .None if that can't be
+///     drawer: kit.pull_drawer(front, kit.vec3(0.0, 0.0, 0.4), 5.0)
 ///     // every step, with a hand on it by the look, as `kit.HingeDoor` has it, or `g.drawer.pull(1.0)` to open it all the way:
 ///     if holding { g.drawer.drag(i.now.hand(g.me.eyes.yaw)) }
 ///     g.drawer.step([g.me.hero.body()])
@@ -14,7 +14,7 @@ pub struct Drawer {
     priv shut: Solid
     priv travel: Vec3
     priv kg: f32
-    /// Nobody pulls it open. What is open can still be shut.
+    /// Nobody pulls it open, or further open. What is open can still be shut.
     pub locked: bool = false
     /// What the last step did: metres a second outwards, how fast it was when it came to an end or to somebody, whether it fell shut, and which
     /// one of the bodies stopped it.
@@ -28,12 +28,13 @@ pub struct Drawer {
     priv speed: f32 = 0.0
 }
 
-/// Shut, and how far it comes out: 1 cm to 4 m, up to 1000 kg. For what moves along with something else make it anew there.
-pub fn pull_drawer(shut: Solid, travel: Vec3, kg: f32) -> Option<Drawer> {
+/// Shut, and how far and where to it comes out: 1 cm to 4 m, 100 g to 1000 kg, and the nearest of these for anything else. For what moves along with something else make it anew there.
+pub fn pull_drawer(shut: Solid, travel: Vec3, kg: f32) -> Drawer {
     let far = travel.length()
-    if !(far >= 0.01 && far <= 4.0 && kg > 0.0 && kg <= 1000.0) || !shut.middle.plus(travel).is_finite() { return .None }
-    if !(28.0 / (kg * far)).is_finite() { return .None }
-    .Some(Drawer { shut, travel, kg })
+    Drawer {
+        shut, kg: if kg.is_finite() { kg.clamp(0.1, 1000.0) } else { 5.0 },
+        travel: if !far.is_finite() || far < 0.000001 { AHEAD.times(0.4) } else if far < 0.01 || far > 4.0 { travel.times(far.clamp(0.01, 4.0) / far) } else { travel }
+    }
 }
 
 /// How far it is open, 0 to 1.
@@ -45,7 +46,7 @@ pub fn Drawer.seen_at(d: Drawer, between: f32) -> Solid { d.place(d.value - d.mo
 
 /// So much further, a share of its whole way: 1 opens it, -1 shuts it. False if nothing changed.
 pub fn Drawer.pull(mut d: Drawer, much: f32) -> bool {
-    if !much.is_finite() || (d.locked && d.value == 0.0) { return false }
+    if !much.is_finite() || (d.locked && much > 0.0) { return false }
     let goal = (d.goal + much).clamp(0.0, 1.0)
     if goal == d.goal { return false }
     d.goal = goal
@@ -65,6 +66,7 @@ pub fn Drawer.step(mut d: Drawer, bodies: [Solid]) {
     d.hard = 0.0
     d.went_shut = false
     d.met = .None
+    if d.locked && (d.goal > d.value || d.speed > 0.0) { d.drop() }
     let (from, far) = (d.value, d.travel.length())
     // a pull of 42 N, less 14 N for the runners, which help to stop it
     let (drive, brake) = (28.0 / (d.kg * far), 22.0 / (d.kg * far))
@@ -99,11 +101,11 @@ pub fn Drawer.step(mut d: Drawer, bodies: [Solid]) {
     d.went_shut = d.value == 0.0 && from > 0.0
     d.moves = (d.value - from) * far / STEP
 }
-/// Only who is on the side it goes to.
+/// Who is on the side it goes to, and whoever it doesn't touch yet.
 priv fn Drawer.stopped_by(d: Drawer, next: f32, bodies: [Solid]) -> Option<u64> {
-    let there = d.place(next)
+    let (now, there) = (d.solid(), d.place(next))
     for i in 0..bodies.len() {
-        if bodies[i].middle.minus(there.middle).dot(d.travel) * (next - d.value) > 0.0 && there.touches(bodies[i]) { return .Some(i) }
+        if next != d.value && there.touches(bodies[i]) && (bodies[i].middle.minus(there.middle).dot(d.travel) * (next - d.value) > 0.0 || !now.touches(bodies[i])) { return .Some(i) }
     }
     .None
 }
