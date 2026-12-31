@@ -1,5 +1,5 @@
 // Makes the surface pictures for own-pictures.blood, so that the example needs no file of anybody else: oak, tiles and linen, each with its
-// colours, its relief and its surface. For a real game take photographed ones.
+// colours, its relief and its surface, and old wood for door.blood. For a real game take photographed ones.
 //
 //   node own-pictures.mjs my-game/assets
 import fs from 'node:fs';
@@ -44,6 +44,14 @@ const surfaces = {
     const thread = dots(over ? Math.floor(x) : 900, over ? 900 : Math.floor(y), 9);
     return [mix([74, 88, 96], [148, 160, 160], high * 0.8 + thread * 0.2), high, 0.95];
   }, 3],
+  // dark with age: long fine lines that bend round two knots, and wear where hands and feet have been
+  old: [(u, v) => {
+    const knots = [[0.23, 0.31, 1], [0.71, 0.82, 0.7]].map(([x, y, big]) => { const a = u - x, b = (v - y) * 0.45; return { side: Math.sign(a) || 1, far: Math.hypot(a, b) / (0.028 * big), big }; });
+    const bend = knots.reduce((k, n) => k + n.side * 0.03 * n.big * Math.exp(-n.far * 0.55), 0), x = u - bend, lines = 0.5 + 0.5 * Math.sin(2 * Math.PI * (11 * x + 3.2 * soft(u, v, 6, 1, 21) + 0.35 * soft(u, v, 12, 3, 22)));
+    const fibre = soft((x + 1) % 1, v, 256, 3, 23), fine = soft((x + 1) % 1, v, 128, 6, 24), crack = near(0.80, 0.93, soft((x + 1) % 1, v, 90, 2, 25)), knot = Math.max(...knots.map((n) => near(1.15, 0.55, n.far))), stain = soft(u, v, 3, 2, 26);
+    const wood = mix(mix([122, 98, 74], [82, 62, 45], lines ** 1.5 * 0.6), [54, 40, 30], knot * 0.75 + (1 - knot) * crack * 0.7);
+    return [wood.map((c) => c * (0.78 + 0.20 * fibre + 0.10 * fine + 0.16 * stain)), 0.75 + 0.12 * fibre + 0.03 * lines - 0.5 * crack - 0.15 * knot, 0.66 + 0.14 * fine + 0.12 * crack - 0.12 * stain];
+  }, 1.3],
 };
 fs.mkdirSync(to, { recursive: true });
 for (const [name, [at, steep]] of Object.entries(surfaces)) {
