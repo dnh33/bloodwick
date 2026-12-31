@@ -256,6 +256,12 @@ struct Painter {
     /// Whether what draws those is made yet, and how the corners and places of things are laid out for it.
     thin_ready: bool = false
     coat_ready: bool = false
+    glass_ready: bool = false
+    mirror_ready: bool = false
+    /// The models that the first picture and the places show.
+    soon: Vec<u32> = []
+    /// Whether a picture of the game itself was drawn already, and not only a place that it names.
+    begun: bool = false
     frost_ready: bool = false
     clear_ready: bool = false
     clear_sea_ready: bool = false
@@ -441,16 +447,13 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     // one shader more for whatever the game brings of its own: a surface in WGSL, surface pictures, or both
     let special = !p.skin.is_empty() || !p.coverings.is_empty()
     if special { p.out.shader(OWN_SHADER, p.lamps_in(for_level(p.own_text(thing_text()), level))) }
-    let any = if special { OWN_SHADER } else { SHADERS + THING }
     let slots = thing_slots()
     let (corner, thing) = (slots[0].clone(), slots[1].clone())
     // where a pass before it has made the depth, only what is really seen is lit
     let before = p.seen.is_some()
     p.out.pipeline(PIPELINES + THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
     if special { p.out.pipeline(OWN_LIGHT, render.Pipeline { shader: OWN_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before }) }
-    p.out.pipeline(PIPELINES + GLASS, render.Pipeline { shader: any, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
     if before { p.out.pipeline(PIPELINES + FORM, render.Pipeline { shader: SHADERS + FORM, layouts: [FRAME_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) }) }
-    p.out.pipeline(MORE + 100 + IN_MIRROR, render.Pipeline { shader: any, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) })
     p.out.pipeline(MORE + 100 + LAMPSHADE, render.Pipeline { shader: MORE + LAMPSHADE, layouts: [FRAME_LAYOUT, CUBE_LAYOUT], slots: [corner.clone(), thing.clone()], depth: .Some(.Greater), cull: 0, has_fragment: false })
     p.out.pipeline(PIPELINES + SKY, render.Pipeline { shader: SHADERS + SKY, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0 })
     p.slots = [corner.clone(), thing.clone()].to_vec()
@@ -742,6 +745,38 @@ priv fn Painter.prepare_thin(mut p: Painter) {
     // only what stands in the depth is lit, and nothing is thrown away in the shader, so a card needn't work out what lies behind
     p.out.pipeline(PIPELINES + THIN_LIGHT, render.Pipeline { shader: SHADERS + THIN_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0, blend: 1 })
 }
+/// The shader for whatever a game brings, where one has to do for all.
+priv fn Painter.any_shader(p: Painter) -> u32 { if p.skin.is_empty() && p.coverings.is_empty() { SHADERS + THING } else { OWN_SHADER } }
+/// What lights glass, and what lights things in the small pictures: those that a room's mirror is made of, and those of `views`. Each is the largest shader
+/// once more, and a card takes as long for it again. So a game that opens without them doesn't wait for them (prepare_rest).
+fn Painter.prepare_glass(mut p: Painter) {
+    if p.glass_ready { return }
+    p.glass_ready = true
+    p.out.pipeline(PIPELINES + GLASS, render.Pipeline { shader: p.any_shader(), layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
+}
+fn Painter.prepare_mirror(mut p: Painter) {
+    if p.mirror_ready { return }
+    p.mirror_ready = true
+    p.out.pipeline(MORE + 100 + IN_MIRROR, render.Pipeline { shader: p.any_shader(), layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater) })
+}
+/// Those of the two that nothing has needed so far, from the second picture on: nothing waits any more, and the page makes what a picture doesn't use itself
+/// one after the other while the game goes on (host.js). So glass and rooms that come later find them there. A game whose models have no glass never gets that one.
+fn Painter.prepare_rest(mut p: Painter) {
+    if !p.glass_ready && p.glassy.contains(true) { p.prepare_glass() }
+    p.prepare_mirror()
+}
+/// A room and glass in the first picture. A game that goes on from a save asks for this once more, for what the save shows.
+fn Painter.expects_large(mut p: Painter, first: kit.Picture) {
+    if first.room.is_some() { p.prepare_mirror() }
+    // whether a model has glass isn't known before its file is there
+    for t in first.things { if t.shape is .Model(n) && !t.unseen { p.shows_soon(n) } }
+    for h in first.held { if h.thing.shape is .Model(n) && !h.thing.unseen { p.shows_soon(n) } }
+}
+priv fn Painter.shows_soon(mut p: Painter, n: u32) {
+    if p.soon.contains(n) { return }
+    p.soon.push(n)
+    for m in p.meshes_of(.Model(n)) { if p.glassy[m.to_u64()] { p.prepare_glass() } }
+}
 /// What the game's first picture will need is made at the opening, with the rest: so the card has the time in which the files come for it.
 fn Painter.expects(mut p: Painter, first: kit.Picture) {
     let coated = first.things.find_index({ t => t.coat > 0.0 && !t.unseen }) is .Some(_) || first.held.find_index({ h => h.thing.coat > 0.0 && !h.thing.unseen }) is .Some(_)
@@ -750,6 +785,7 @@ fn Painter.expects(mut p: Painter, first: kit.Picture) {
     if first.things.find_index({ t => lives(t) && !t.unseen }) is .Some(_) { p.prepare_face() }
     if first.things.find_index({ t => p.is_clear(t) }) is .Some(_) || first.held.find_index({ h => p.is_clear(h.thing) }) is .Some(_) { p.prepare_clear() ; if first.sea.is_some() { p.prepare_clear_sea() } }
     if first.polish.is_some() { p.prepare_polish() }
+    p.expects_large(first)
     if first.sprites.find_index({ s => s.look == .Fire }) is .Some(_) { p.prepare_fire() }
     if !first.bodies.is_empty() { p.prepare_bodies() }
     if !first.signs.is_empty() && !p.sign_room.has_room { p.make_sign_room() }
@@ -1198,6 +1234,8 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
         p.glassy[mesh.to_u64()] = piece.glass
         p.thin[mesh.to_u64()] = piece.thin
         if piece.thin { p.prepare_thin() }
+        // glass that the first picture or a place shows is made with the rest of the opening, all other glass later
+        if piece.glass && p.soon.contains(n.to_u32()) { p.prepare_glass() }
         if piece.count > 0 {
             let far = piece.high.minus(piece.low).length() * 0.5
             p.balls[mesh.to_u64()] = (piece.low.mix(piece.high, 0.5), if !piece.skin.is_empty() { far * 1.5 + 0.2 } else if piece.poses.is_empty() { far } else { far * 1.15 + 0.05 })
@@ -1519,7 +1557,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                 if d.frosted && !p.thin[m] { p.prepare_frost() }
                 if d.living { p.prepare_face() }
                 if d.clear { p.prepare_clear() ; if picture.sea.is_some() { p.prepare_clear_sea() } }
-                if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if d.coated && !d.frosted && !d.living && !p.thin[m] { p.prepare_coat() } }
+                if p.glassy[m] { p.prepare_glass() ; panes.push(d) } else { draws.push(d) ; if d.coated && !d.frosted && !d.living && !p.thin[m] { p.prepare_coat() } }
             }
             first += count + unseen + hidden
         }
@@ -1579,6 +1617,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
 
     let (smoke, sparks, fires) = p.sprites(picture)
     if fires > 0 { p.prepare_fire() }
+    if picture.room.is_some() { p.prepare_mirror() }
     others.send(mut p)
 
     // where the sun doesn't come

@@ -166,7 +166,7 @@ A whole small one with its web page: [Made to Measure](https://github.com/dnh33/
 
 A card makes a drawing program the first time a picture needs it, and the picture stands still meanwhile, for seconds with a large one. So what a later place needs is best made behind the loading page. Name the place, `.place("cellar")` in `about`, and draw it in `fn draw_place(g: Self, name: str, mut p: kit.Picture)` of the `impl kit.Game`: the lamps, air, floor, frost and things that one meets there, seen from where one comes in. It is drawn unseen, once the game stands and before its first step; `g` is the game as it starts.
 
-`orc see --late` with `--at` at the moments you come into places says how many programs were still made, and fails unless there are none. On the page `window.orcLate` lists them. Models and pictures of every place are still read at the start, as before; nothing is got ready during play.
+`orc see --late` with `--at` at the moments you come into places says how many programs were still made, and fails unless there are none. On the page `window.orcLate` lists them. The programs for glass and for a room's mirror come by themselves: behind the loading page if the first picture or a place shows some, and otherwise soon after it, one after the other, while the game goes on (in Safari and Firefox, which would stand still for it, behind the loading page after all). So name a place with glass or a room that one can reach in the first 20 seconds: `orc see --late` counts what is needed before that. Models and pictures of every place are still read at the start, as before; nothing is got ready during play.
 
 ## Small pictures: a second camera
 

@@ -1680,6 +1680,55 @@ test "what the first picture needs is made at the opening, and not again when it
         assert of(read(q.out.bytes()), OP_PIPELINE).is_empty()
     }
 }
+/// The programs that the painter has asked for since its commands were last taken.
+priv fn made(p: Painter) -> Vec<u32> { [w[0] for w in of(read(p.out.bytes()), OP_PIPELINE)] }
+test "glass and the small pictures have their programs at the opening only where the first picture needs them" {
+    let (mirror, glass) = (MORE + 100 + IN_MIRROR, PIPELINES + GLASS)
+    let pane = a_model()
+    pane.materials[1].alpha = .Blend
+    let shows = a_picture()
+    shows.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+    let inside = a_picture()
+    inside.room = .Some(kit.Room { low: kit.vec3(-4.0, 0.0, -4.0), high: kit.vec3(4.0, 3.0, 4.0), middle: kit.vec3(0.0, 1.5, 0.0) })
+    for level in 0..3u32 {
+        // neither glass nor a room: neither is asked for, also when a model with glass is there that nothing shows
+        let p = Painter.new(level)
+        p.prepare([])
+        p.expects(a_picture())
+        p.model(0, pane)
+        assert !made(p).contains(mirror) && !made(p).contains(glass)
+        let bare = [w[0] for w in of(painted(mut p, a_picture(), 640, 360), OP_PIPELINE)]
+        assert !bare.contains(mirror) && !bare.contains(glass)
+        // from the second picture on they come, once, and that model's glass with them
+        p.out.clear()
+        p.prepare_rest()
+        p.prepare_rest()
+        let rest = made(p)
+        assert [n for n in rest if n == mirror].len() == 1 && [n for n in rest if n == glass].len() == 1 && rest.len() == 2
+        // shown before that, they come with the picture that shows them, and before it is drawn
+        let q = Painter.new(level)
+        q.prepare([])
+        q.expects(a_picture())
+        q.model(0, pane)
+        let late = shows.clone()
+        late.room = inside.room
+        let now = painted(mut q, late, 640, 360)
+        for n in [mirror, glass] { assert (now.find_index({ c => c.code == OP_PIPELINE && c.words[0] == n }) ?? now.len()) < (now.find_index({ c => c.code == 13 && c.words[0] == n }) ?? 0) }
+        // where the first picture has them the opening has them, too
+        let r = Painter.new(level)
+        r.prepare([])
+        r.expects(shows)
+        assert !made(r).contains(mirror)
+        r.model(0, pane)
+        r.expects(inside)
+        assert made(r).contains(mirror) && made(r).contains(glass)
+        // and a game without any glass never gets the one for it
+        let s = Painter.new(level)
+        s.prepare([])
+        s.prepare_rest()
+        assert made(s).contains(mirror) && !made(s).contains(glass)
+    }
+}
 fn coats(all: [Command]) -> u64 { [w[0] for w in of(all, 13) if w[0] == PIPELINES + COAT_LIGHT].len() }
 test "the clear layer has a shader of its own, which only what has such a layer uses" {
     assert thing_text().contains("const COATED = false;") && coated_text().contains("const COATED = true;")
@@ -2232,4 +2281,19 @@ test "a pupil goes where a shape has its metal, and the glow of what shines besi
     let c = std.bytes.Bytes.new()
     assert thing_bytes(mut c, kit.Thing { shape: .Model(0), at: kit.Vec3 {}, metal: 1.0 }, kit.Vec3 {}).is_some()
     assert float(c.view_of(), 17) == 1.0
+}
+test "a save that stands in a room beside glass has both programs asked for as soon as it is read" {
+    let pane = a_model()
+    pane.materials[1].alpha = .Blend
+    let p = Painter.new(1)
+    p.prepare([])
+    p.expects(a_picture())
+    p.model(0, pane)
+    p.out.clear()
+    let there = a_picture()
+    there.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+    there.room = .Some(kit.Room { low: kit.vec3(-4.0, 0.0, -4.0), high: kit.vec3(4.0, 3.0, 4.0), middle: kit.vec3(0.0, 1.5, 0.0) })
+    p.expects_large(there)
+    p.expects_large(there)
+    assert made(p).len() == 2 && made(p).contains(MORE + 100 + IN_MIRROR) && made(p).contains(PIPELINES + GLASS)
 }

@@ -334,6 +334,7 @@ function curtain(name) {
     end() { page.classList.add('gone'); setTimeout(() => page.remove(), 400); },
   };
 }
+const MADE_BEHIND = 20;      // seconds of play in which a slow card may still be busy with the programs made behind the game (`orc see --late`)
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** What this browser keeps for the visitor, if it does. */
@@ -787,6 +788,13 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     }
     if (!running) return;
     host.sideBySide(false);
+    // Only Chrome and its kin really make a program beside the game. Safari and Firefox stand still for it, so there what the second picture brings
+    // is made behind the curtain, too.
+    if (!/Chrome\//.test(navigator.userAgent)) {
+      watched(() => paint(0));
+      await host.behind;
+      if (!running) return;
+    }
     coming.most = 1;
     await cover.full();
     if (!running) return;
@@ -905,8 +913,11 @@ function driven({ game, host, words, module, letters, card }) {
         for (let k = 0; k < (game.about.places?.length ?? 0); k++) host.run(game.draw(width, height, -(k + 1)));
         host.run(game.draw(width, height, 1));
       }
+      // With the second picture comes what the first didn't need. A player has it a while later: whatever is drawn with it before that counts.
+      host.run(game.draw(width, height, 1));
       await host.done();
       host.late = [];
+      host.early = () => game.steps < MADE_BEHIND * STEPS;
     },
     async draw() {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;

@@ -31,6 +31,7 @@ fn Painter.asks_views(mut p: Painter, asked: kit.Small) {
 /// All that views need is made at the opening, so no drawing program comes later.
 fn Painter.prepare_views(mut p: Painter) {
     let (many, wide, high) = (p.views.many, p.views.wide, p.views.high)
+    p.prepare_mirror()
     for n in 0..many {
         p.out.texture(VIEWS + n, wide, high, 1, 1, .Rgba8, render.SAMPLED | render.TARGET)
         // black until it is first looked through
@@ -204,7 +205,7 @@ fn Painter.through_view<O: Others>(mut p: Painter, mut others: O, picture: kit.P
             if count == 0 { continue }
             // a thing that shows a view shows nothing here: this view may be the one being drawn
             let d = Draw { mesh: m.to_u32(), count, casting: 0, first, unseen: 0, hidden: 0, coated: false, owned: false, frosted: false, set: if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
-            if p.glassy[m] { panes.push(d) } else { draws.push(d) }
+            if p.glassy[m] { p.prepare_glass() ; panes.push(d) } else { draws.push(d) }
             first += count
         }
     }

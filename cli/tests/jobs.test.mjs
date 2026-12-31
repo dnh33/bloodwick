@@ -130,3 +130,27 @@ test('a pipeline that was made meanwhile is not taken away, and in play they are
   assert.deepEqual(asked, ['aside a', 'now b']);
   await h.ready();
 });
+
+test('what comes while the game goes on and isn\'t drawn with is made behind it, one after the other', async () => {
+  const { h, asked, waits } = host(), soon = () => new Promise((done) => { setTimeout(done, 5); });
+  h.runId = 0;
+  const all = ['a', 'b', 'c'].map((d) => ({ asked: d, pipeline: null }));
+  for (const o of all) h.makeBehind(o);
+  await soon();
+  assert.deepEqual(asked, ['aside a'], 'the second waits for the first');
+  // a picture needs the second before its turn: it is not asked for again
+  all[1].pipeline = 'b at once';
+  waits[0].done();
+  await soon();
+  assert.deepEqual(asked, ['aside a', 'aside c']);
+  // one that can't be made is asked for in the usual way, which tells its fault
+  waits[1].fails();
+  await h.behind;
+  assert.deepEqual([all.map((o) => o.pipeline), asked.at(-1)], [['a aside', 'b at once', 'c at once'], 'now c']);
+  // a new game on the same card wants nothing of the old one
+  const old = { asked: 'old', pipeline: null };
+  h.makeBehind(old);
+  h.runId += 1;
+  await h.behind;
+  assert.deepEqual([old.pipeline, asked.length], [null, 3]);
+});

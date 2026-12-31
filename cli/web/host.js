@@ -32,7 +32,10 @@ export class Host {
     this.aside = null;      // while pipelines are made side by side: the promises of those that are still to come
     this.asked = this.made = 0;      // how many were asked for that way, and how many of them are there: the loading page shows it
     this.skips = false;     // what draws with a program that isn't there yet is left out, rather than waited for
-    this.late = null;       // once the loading page is gone: a list of the programs that were made after it
+    this.late = null;       // once the loading page is gone: a list of the programs that a picture had to wait for
+    this.shown = false;     // whether anything was drawn yet
+    this.behind = null;     // the last of the programs that are made one after the other while the game goes on
+    this.early = null;      // for the tools: says whether a player might still wait for one of those here. Such a one goes into `late`
   }
   /** From now on the card says how long each pass took, and `told(passes)` hears it for a picture a little later: for each
    *  pass { targets: [ids of textures], depth: id or 0, layer, mip, width, height, draws, triangles, ms }, `ms` being null
@@ -71,6 +74,7 @@ export class Host {
   /** Frees all that a game made. The next one gives the same numbers again. */
   clear() {
     this.runId += 1;
+    this.shown = false;
     for (const id of [...this.objects.keys()]) this.free(id);
     this.late = null;
     this.results.clear();
@@ -98,6 +102,7 @@ export class Host {
     let pass = null, screen = null, op = 0, timed = null, skipping = false;
     // a picture is timed only while there is room for it to come back, so that nothing piles up on a slow card
     const clock = this.clock?.away < AWAY ? this.clock : null, passes = [];
+    const unused = [];      // programs that came with this picture and that it hasn't drawn with
     const count = (vertices, instances) => {
       drawn.draws += 1;
       drawn.instances += instances;
@@ -158,10 +163,18 @@ export class Host {
             break;
           }
           case 11: {
-            this.put(id, this.making(this.pipeline(w.subarray(a + 1, p))));
+            const shader = w[a + 1], asked = this.pipeline(w.subarray(a + 1, p));
             // which one: its number, its shader's number and how long that shader's text is
-            const shader = w[a + 1];
-            this.late?.push({ pipeline: id, shader, characters: this.get(shader, 'shader').code.length });
+            const which = { pipeline: id, shader, characters: this.get(shader, 'shader').code.length };
+            // Once there are pictures, one that comes is made where it is first drawn with. What this picture doesn't draw with, it doesn't wait for.
+            if (this.shown && !this.aside) {
+              const o = { kind: 'pipeline', asked, pipeline: null, which };
+              this.put(id, o);
+              unused.push(o);
+            } else {
+              this.put(id, this.making(asked));
+              this.late?.push(which);
+            }
             break;
           }
           case 12: {
@@ -192,7 +205,13 @@ export class Host {
           case 13: {
             const o = this.get(id, 'pipeline');
             skipping = this.skips && !o.pipeline;
-            if (!skipping) pass.setPipeline(o.pipeline ??= device.createRenderPipeline(o.asked));
+            if (skipping) break;
+            if (!o.pipeline) {
+              o.pipeline = device.createRenderPipeline(o.asked);
+              if (o.which) this.late?.push(o.which);
+            } else if (o.behind && this.early?.()) this.late?.push({ ...o.which, behind: true });
+            o.behind = false;
+            pass.setPipeline(o.pipeline);
             break;
           }
           case 14: pass.setBindGroup(id, this.get(w[a + 1], 'group').group); break;
@@ -228,6 +247,8 @@ export class Host {
     }
     device.queue.submit([encoder.finish()]);
     if (back) this.readClock(clock, back, passes);
+    if (drawn.draws) this.shown = true;
+    for (const o of unused) if (!o.pipeline) this.makeBehind(o);
     return drawn;
   }
   readClock(clock, back, passes) {
@@ -271,6 +292,12 @@ export class Host {
     if (this.aside) { this.asked += 1; this.aside.push(this.device.createRenderPipelineAsync(asked).then((made) => { o.pipeline ??= made; }, () => { o.pipeline ??= this.device.createRenderPipeline(asked); }).finally(() => { this.made += 1; })); }
     return o;
   }
+  /** One after the other, so that the card always has room for the pictures. One that is drawn with before its turn comes is made there and then. */
+  makeBehind(o) {
+    o.behind = true;
+    const gen = this.runId, wanted = () => gen === this.runId && !o.pipeline;
+    this.behind = Promise.resolve(this.behind).then(() => (wanted() ? this.device.createRenderPipelineAsync(o.asked).then((made) => { o.pipeline ??= made; }, () => { if (wanted()) o.pipeline = this.device.createRenderPipeline(o.asked); }) : null)).catch(() => { /* a picture that needs it asks again, and tells the fault */ });
+  }
   sideBySide(on) { this.aside = on ? this.aside ?? [] : null; }
   /** When all pipelines that were asked for side by side are there. */
   async ready() { while (this.aside?.length) await Promise.all(this.aside.splice(0)); }
@@ -278,6 +305,7 @@ export class Host {
   async done() {
     try {
       await Promise.all(this.looking.splice(0));
+      await this.behind;
       await this.device.queue.onSubmittedWorkDone();
     } catch (e) { throw Object.assign(new Error(`the browser's graphics process stopped: ${e.message}`), { kind: 'card', fix: 'Run: orc doctor. If it passes, a shader or a very big buffer of the game brings the process down.' }); }
   }

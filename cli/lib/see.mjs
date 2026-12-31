@@ -107,7 +107,7 @@ async function look(stage, { game, play, eyes, width, height, count, late, film,
     const problems = [...await stage.problems(), ...(more.problems ?? [])];
     const made = counting ? await stage.do('late') : null;
     if (made) {
-      lines.push(`programs made after loading: ${made.length}${made.map((m) => `\n  pipeline ${m.pipeline}, shader ${m.shader}, ${m.characters} characters`).join('')}`);
+      lines.push(`programs made after loading: ${made.length}${made.map((m) => `\n  pipeline ${m.pipeline}, shader ${m.shader}, ${m.characters} characters${m.behind ? ', made behind the game and needed in its first 20 seconds: a player may still wait for it' : ''}`).join('')}`);
       if (made.length) problems.push({ where: 'after loading', what: `${made.length} drawing program${made.length > 1 ? 's were' : ' was'} made only when a picture needed ${made.length > 1 ? 'them' : 'it'}: for a player the picture stands still meanwhile`, fix: 'Name the place where it happens with `.place` in `about`, and draw in `draw_place` what will be there.' });
       more = { ...more, late: made };
     }
