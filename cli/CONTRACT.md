@@ -54,6 +54,7 @@ Blood drops the `@export`s of a fetched package, so they stand in a small entry 
 - `wheel` is in notches, up is positive.
 - Starting again is an action of the game, so that a written play can test it.
 - `"saves": "three-moons"`: the game keeps something between two visits, under this name: 1 to 64 small letters, digits and `-`. It then has `orc_save` and `orc_load`, see "Saves". Without the entry nothing is kept, and the page never looks for a save.
+- `"seats": 4`: so many can play it at once, 2 to 16, see "Many players". It then has `orc_many`. Without the entry it is for one, or for two by `orc_two`.
 - `"link": true` beside `saves`: the player can take their progress along as a link, see "Saves". Without the entry nothing changes, and such a link is passed over.
 
 ### Numbers
@@ -101,23 +102,29 @@ The tools look whether they are there.
 | `orc_heard(h, out: [u8]) -> u32` | What the last step asked to be heard. It stays until the next step, and reading it changes nothing |
 | `orc_two(h, seed: u64, seat: u32)` | Begins anew as a game for two, and the player here has this seat, 0 or 1. With 2: as one for one again. Models and pictures stay |
 | `orc_other(h, held: u32, look_x: f32, look_y: f32)` | Before each `orc_step` of a game for two: what seat 1 presses. `orc_step` gets what seat 0 presses, on both machines. Bit 30 of `held`: that player has left for good |
+| `orc_many(h, seed: u64, many: u32, seat: u32)` | Begins anew as a game for so many, 1 to 16, and the player here has this seat, 0 the first. `orc_two` with 2 makes it one for one again. Models and pictures stay |
+| `orc_seat(h, which: u32, held: u32, look_x: f32, look_y: f32)` | Before each `orc_step` of a game for many, once for every seat with somebody on it: what is pressed there, the player here among them. A seat that isn't named has nobody in that step. `orc_step`'s own numbers count for nothing then |
 | `orc_keep(h) -> u64` | Puts the game by as it is, without its models and pictures, and gives a number for it |
 | `orc_back(h, kept: u64)` | Goes on from there. What was put by stays |
-| `orc_mark(kept: u64) -> u32` | One number for all that `orc_numbers` tells of it, for both players: two machines compare it |
+| `orc_mark(kept: u64) -> u32` | One number for all that `orc_numbers` tells of it, for every player: two machines compare it |
 | `orc_drop(kept: u64)` | Lets go of it. Every number of `orc_keep` has to come here in the end |
-| `orc_set(h, which: u32, value: f32) -> u32` | Sets the `which`-th value of `values` in `orc_about`, between two steps. 1 when it was taken, 0 when there is none of that number, when it can't be that, and in a game for two. See "Values" |
+| `orc_set(h, which: u32, value: f32) -> u32` | Sets the `which`-th value of `values` in `orc_about`, between two steps. 1 when it was taken, 0 when there is none of that number, when it can't be that, and in a game for two or many. See "Values" |
 | `orc_save(h, out: [u8]) -> u32` | What is to be there again at the next visit, see "Saves". Nothing when there is nothing to keep. Reading it changes nothing |
 | `orc_load(h, save: [u8]) -> u32` | The same back, once, right after `orc_new`: before the first step, picture, file or question for a file. 1 when it was taken, 0 when it is of no use; then the host frees this game and begins a new one |
 
 A game has all three for sound or none of them. One without is silent. It has both for saves or neither.
 
-It has all six for two players or none of them.
+It has all six for two players or none of them, and both for many players or neither; with those it has `orc_keep`, `orc_back`, `orc_mark` and `orc_drop` as well.
 
 ### Two players
 
 Both machines play the same game, step by step, and send each other only what is pressed (`pair.js` beside the page). What the other one presses is guessed until it comes; when the guess was wrong, the game goes back to a step that was put by and plays on from there with the real one. So a step must depend on nothing but the game and the two players' presses, and `orc_step` must not ask who looks: only pictures, numbers and sounds may. `point` and `wheel` are not sent.
 
 The game's own page brings the connection. The engine tells it through `live({ two, .. })`: `two.can`, `two.build` (a text that says which game it is: both need the same), `two.begin({ seed, seat, send, say })`, which gives `{ receive }` for every message of the friend, `two.left()` when the friend is gone, and `two.end()` for a game for one again.
+
+### Many players
+
+The same for up to 16: every machine plays the whole game. For each step there is one list, the same everywhere, that says for each seat what is pressed there or that nobody sits there. The host gives it with `orc_seat` and then calls `orc_step`. So the same seed, the same number of seats and the same lists are the same game, to the bit, whoever looks. Whether somebody sits there may change with any step, and what the game does with an empty seat is its own affair. `Game.stepAll(list)` in `game.js` is one such step. The page of a game has no connection for more than two yet.
 
 ### Sound
 

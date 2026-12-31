@@ -8,10 +8,12 @@ export const STEPS = 60;      // steps in a second of game time
 /** Where an action may lie on a phone (touch.js). */
 const PLACES = ['main', 'side', 'menu', 'left', 'right', 'ahead', 'back', 'nowhere'];
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set', 'orc_hands', 'orc_lean', 'orc_asks', 'orc_calm', 'orc_turned', 'orc_save', 'orc_load'];
-const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_many', 'orc_seat', 'orc_set', 'orc_hands', 'orc_lean', 'orc_asks', 'orc_calm', 'orc_turned', 'orc_save', 'orc_load'];
+const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_many', 'orc_seat'], ['orc_seat', 'orc_many'], ['orc_many', 'orc_keep'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
 /** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
 export const MOST_SAVE = 204800;
+/** So many can play one game at once, as in kit/seats.blood. */
+export const MOST_SEATS = 16;
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
 /** Something is wrong with the game itself. `what` says it, `fix` says what to do. */
@@ -198,6 +200,8 @@ export function readAbout(instance) {
   }
   if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
   if (a.saves !== undefined && !(typeof a.saves === 'string' && /^[a-z0-9-]{1,64}$/.test(a.saves))) throw new GameError(`the game's save is called ${JSON.stringify(a.saves)}`, 'Its name has 1 to 64 small letters, digits and -, and its version is 1 or more: .saves("three-moons", 1).');
+  if (a.seats !== undefined && !(Number.isInteger(a.seats) && a.seats >= 2 && a.seats <= MOST_SEATS)) throw new GameError(`the game is for ${JSON.stringify(a.seats)} players at once`, `From 2 to ${MOST_SEATS} can play one game: .seats(4). A game for one leaves it out.`);
+  if (a.seats && !instance.has('orc_many')) throw new GameError('the game is for many, and does not export orc_many', 'Add orc_many and orc_seat to game/web.blood. A new game has that file complete: compare with `orc new`.');
   if (a.link && !a.saves) throw new GameError('the game\'s progress is to go into a link, and it keeps none', 'Put .saves("three-moons", 1) into about, with `save` and `load` in the game, or take .save_link() out.');
   if (a.saves && !instance.has('orc_save')) throw new GameError('the game says that it saves, and does not export orc_save', 'Add orc_save and orc_load to game/web.blood. A new game has that file complete: compare with `orc new`.');
   return a;
@@ -272,8 +276,24 @@ export class Game {
   /** Whether two can play it: it has the functions for it. */
   get pairs() { return this.i.has('orc_two'); }
   /** Begins anew as a game for two, seen from this seat, 0 or 1; with 2 as one for one again. */
-  two(seed, seat) { this.i.call('orc_two', this.h, BigInt.asUintN(64, BigInt(seed)), seat); this.steps = 0; this.heard = ''; this.holding = new Map(); if (this.inHand) this.hands(this.inHand); if (this.calms) this.calm(true); }      // the new run knows nothing of the hands
+  two(seed, seat) { this.i.call('orc_two', this.h, BigInt.asUintN(64, BigInt(seed)), seat); this.anew(); }
+  /** What the page has said of the player goes for the new run, too: it knows nothing of it. */
+  anew() { this.steps = 0; this.heard = ''; this.holding = new Map(); if (this.inHand) this.hands(this.inHand); if (this.calms) this.calm(true); }
   other(held, look_x, look_y) { this.i.call('orc_other', this.h, held, look_x, look_y); }
+  // ---- a game for many
+  /** How many can play it at once, 0 when it isn't for many. */
+  get seats() { return this.about.seats ?? 0; }
+  /** Begins anew as a game for so many, seen from this seat, 0 the first. `two` with 2 makes it one for one again. */
+  many(seed, many, seat) {
+    if (!(Number.isInteger(many) && many >= 1 && many <= this.seats && Number.isInteger(seat) && seat >= 0 && seat < many)) throw new GameError(`seat ${seat} of ${many} was asked for, and the game has ${this.seats || 'none'}`, 'Seats count from 0, and `about` says with .seats(..) how many there can be.');
+    this.i.call('orc_many', this.h, BigInt.asUintN(64, BigInt(seed)), many, seat);
+    this.anew();
+  }
+  /** One step of a game for many: `all[k]` is what is pressed on seat k, [held, x, y], and nothing where nobody is. */
+  stepAll(all) {
+    all.forEach((m, k) => { if (m) this.i.call('orc_seat', this.h, k, m[0], m[1], m[2]); });
+    this.step();
+  }
   /** Puts the game by, and gives a number for it. Whoever keeps one gives it to `drop` in the end, or the memory fills. */
   keep() { return this.i.call('orc_keep', this.h); }
   back(kept) { this.i.call('orc_back', this.h, kept); }
