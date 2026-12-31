@@ -32,9 +32,9 @@ concurrency:
 env:
   CLAUDE_CODE: '@anthropic-ai/claude-code@2.1.358'
   MODEL: claude-opus-5-6
-  READ_DOLLARS: '0.80'
+  READ_DOLLARS: '1.60'
   JUDGE_DOLLARS: '0.20'
-  ALL_DOLLARS: '3.00'
+  ALL_DOLLARS: '6.00'
   HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
