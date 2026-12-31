@@ -30,7 +30,7 @@ export class Settings {
   open = false;
   waits = null;       // somebody chooses a key: the next one that is pressed goes there and does nothing else
   /** `pads`: pad.js. `comfort`: comfort.js. `calms`: the game can be told of less motion. `fingers()`: whether it is played by touch, where there are
-   *  no keys to change. `progress`: what goes into a link, { guest, link(), earlier(), back() }. `turns(on)`: it was opened or closed. `used(pad)`: what was pressed last, a key or the mouse, or a pad. */
+   *  no keys to change. `progress`: what goes into a link, { guest(), link(), earlier(), back() }. `turns(on)`: it was opened or closed. `used(pad)`: what was pressed last, a key or the mouse, or a pad. */
   constructor(keys, pads, comfort, { calms = false, progress = null, fingers = () => false, turns = () => {}, used = () => {} } = {}) {
     Object.assign(this, { keys, pads, comfort, calms, progress, fingers, turns, used });
     addEventListener('keydown', (e) => {
@@ -129,8 +129,8 @@ export class Settings {
       }
     };
     rows.append(copy);
-    if (progress.guest || progress.earlier()) {
-      const back = rows.appendChild(make('button', '', progress.guest ? 'Play my own game' : 'Bring back my earlier progress'));
+    if (progress.guest() || progress.earlier()) {
+      const back = rows.appendChild(make('button', '', progress.guest() ? 'Play my own game' : 'Bring back my earlier progress'));
       back.onclick = () => { if (!progress.back()) this.says.textContent = 'This browser has no room to change the two. All is as it was.'; };
     }
     return rows;
