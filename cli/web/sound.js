@@ -13,6 +13,8 @@ const ROOMS = 0.35;
 const SINKS = 0.12, RISES = 0.6;
 /** How loud a voice has to be here for the others to give way. */
 const SPOKEN = 0.05;
+/** 0 to 1, and all of it for what isn't a number. */
+const share = (x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 1);
 /** Seconds until all others have stepped back for a shot or a blow (`hush`), and how long they stay there before they begin to come back. */
 const HUSHED = 0.012, STAYS = 0.09;
 /** Seconds a sound may come too late. */
@@ -283,12 +285,14 @@ export class Sounds {
     for (const g of Object.values(this.rest_)) if (g) { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(low, now, HUSHED / 3); g.gain.setTargetAtTime(1, now + STAYS, back / 3); }
   }
   /** Whether somebody speaks now, loud enough to be heard from here. A voice is over when its samples are. */
-  get spoken() { return [...this.voices, ...this.held.values()].some((v) => v.speech && v.level > SPOKEN && !(v.until <= this.ctx.currentTime)); }
-  /** How loud a channel should be: what the game says, what the player has set, and less under speech. */
+  get spoken() { return [...this.voices, ...this.held.values()].some((v) => v.speech && v.level > SPOKEN && this.given('speech') > 0 && !(v.until <= this.ctx.currentTime)); }
+  /** What the game says of a channel and what the player has set. Nothing steps back for a sound that this makes silent. */
+  given(channel) { return share(this.mixes.get(channel)) * share(this.wishes.get(channel)) * share(this.player?.(channel)); }
+  /** How loud a channel should be: as given, and less under speech. */
   wants(channel) {
     channel = channel.replace('!', '');
-    const of = (x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 1), sinks = this.speaks ? of(this.list.find((s) => s.channel === channel && s.under !== undefined)?.under) : 1;
-    return of(this.mixes.get(channel)) * of(this.wishes.get(channel)) * of(this.player?.(channel)) * sinks;
+    const sinks = this.speaks ? share(this.list.find((s) => s.channel === channel && s.under !== undefined)?.under) : 1;
+    return this.given(channel) * sinks;
   }
   /** After every step, and when the player sets something: brings the channels there, softly. */
   balance() {
@@ -437,8 +441,8 @@ export class Sounds {
     }
     this.count(a.name, 'started');
     this.voices.add(v);
-    const { hush } = this.of.get(a.name) ?? {};
-    if (hush) this.hush(hush, v.level);
+    const { hush, channel = 'effects' } = this.of.get(a.name) ?? {};
+    if (hush && this.given(channel) > 0) this.hush(hush, v.level);
     if (this.voices.size > MOST) { const least = [...this.voices].reduce((x, y) => ((y.keep === x.keep ? y.level < x.level : x.keep) ? y : x)); this.voices.delete(least); this.end(least, 0.01); }
     return true;
   }
@@ -470,9 +474,20 @@ export function leads(log, { list, made, begin, rate = 60 }) {
   }
   return Math.min(from, ...held.values());
 }
+/** Lets the browser read what it needs to place a sound for two ears, before a mix begins. Chrome never goes on with a mix that begins in the moment
+ *  in which it begins to read that, and says nothing: on a busy computer about every fourth one. A quarter of a second between the two is enough. What
+ *  comes back has to be held until the mix is over, or the browser forgets what it read. */
+async function twoEars() {
+  const nap = (ms) => new Promise((done) => setTimeout(done, ms)), ctx = new OfflineAudioContext(2, 128, RATE), panner = ctx.createPanner(), one = ctx.createConstantSource();
+  panner.panningModel = 'HRTF'; one.connect(panner).connect(ctx.destination); one.start();
+  await nap(250);
+  if (!await Promise.race([ctx.startRendering().then(() => true), nap(20000)])) throw Error('the browser didn\'t come back from placing a sound for two ears, which `.ears` in `about` asks for: try it again');
+  return [panner];
+}
 /** The sound of a film, as an AudioBuffer: from step `begin` on, `seconds` long. The same `Sounds` as in a played game does it, on a clock that waits for each
  *  step, so rooms, walls and everything a game can ask for sound as they do there. `made`: a sound's name to its samples or its buffer. */
 export async function mixed(log, { list, made, begin, seconds, rate = 60 }) {
+  const heads = list.some((s) => s.ears) ? await twoEars() : [];
   const first = leads(log, { list, made, begin, rate }), lead = (begin - first) / rate, frames = Math.max(1, Math.round(seconds * RATE)), skip = Math.round(lead * RATE);
   const ctx = new OfflineAudioContext(2, skip + frames, RATE), s = new Sounds(list, () => null, { Context: function Mix() { return ctx; }, page: null, user: null, session: null, keep: false });
   Object.assign(s, { steady: true, used: true, places: true });
@@ -485,6 +500,7 @@ export async function mixed(log, { list, made, begin, seconds, rate = 60 }) {
   }
   const all = await ctx.startRendering(), out = new AudioBuffer({ length: frames, numberOfChannels: 2, sampleRate: RATE });
   for (let c = 0; c < 2; c++) out.copyToChannel(all.getChannelData(c).subarray(skip, skip + frames), c);
+  heads.length = 0;      // held until here, or the browser would forget what it read
   return { buffer: out, began: s.stats.started };
 }
 /** An AudioBuffer as Opus, for a film: { packets: [{ at (milliseconds), data }], head }. */

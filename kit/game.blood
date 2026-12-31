@@ -230,6 +230,7 @@ pub fn About.ears(move a: About, name: str) -> About { a.ears.push(name.clone())
 pub fn About.has_ears(a: About, name: str) -> bool { a.said(a.ears, name) }
 /// For a shot or a blow: all other sounds step back at once, so much of them is `left` (0 to 1), and within `back` seconds they are there again:
 /// `.hushes("shot", 0.25, 0.5)`. One that is far away does less. Those that hush don't hush each other.
+/// Only for what `s.play` begins: a loop that `s.hold` keeps going makes nothing step back.
 pub fn About.hushes(move a: About, name: str, left: f32, back: f32) -> About { a.hushes.push((name.clone(), left, back)) ; a }
 pub fn About.hush_of(a: About, name: str) -> Option<(f32, f32)> {
     for (n, left, back) in a.hushes { if a.means(n, name) { return .Some((if whole(left) { left.clamp(0.0, 1.0) } else { 0.25 }, if whole(back) { back.clamp(0.01, 10.0) } else { 0.5 })) } }

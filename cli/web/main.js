@@ -601,7 +601,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   };
   /** For the game's own page: a screen of its own for the keys, or ours. */
   const chooses = { list: () => keys.list(), change: (name, code) => keys.change(name, code), set: (name, codes) => keys.set(name, codes), shared: (name, code) => keys.shared(name, code), reset: () => keys.reset(), next: () => settings.next(), label: (name) => keys.label(name), get pad() { return keys.pad; } };
-  own?.live({ sound: sound ?? { loud() {} }, two, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; }, loud: (kind) => comfort.loud(kind) }, resume: take, locked: () => document.pointerLockElement === canvas });
+  own?.live({ sound: sound ?? { loud() {} }, two, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; }, loud: comfort.loudIn(has) }, resume: take, locked: () => document.pointerLockElement === canvas });
   listen(values, game.pages, { told: (text) => console.warn(text), numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());

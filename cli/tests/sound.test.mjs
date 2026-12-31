@@ -135,7 +135,7 @@ test('a room answers on a device with 44,100 samples a second, too, and as loudl
   s.ready.set('hall', { samples: x, channels: 2, echo: true }); s.buffer('hall'); s.ready.set('hit', { samples: x }); s.buffer('hit'); assert.deepEqual(asked, [[2, 44100], [1, RATE]]);
 });
 test('channels: music sinks under speech and comes back, a step and a setting make one quieter, and a voice is never the one that goes', async () => {
-  const all = [{ name: 'hit' }, { name: 'word', channel: 'speech' }, { name: 'theme', loops: true, channel: 'music', under: 0.4 }, { name: 'rain', loops: true, channel: 'ambient', under: 0.4 }];
+  const all = [{ name: 'hit' }, { name: 'bang', hush: [0.2, 0.5] }, { name: 'word', channel: 'speech' }, { name: 'theme', loops: true, channel: 'music', under: 0.4 }, { name: 'rain', loops: true, channel: 'ambient', under: 0.4 }];
   class Timed extends Fake { createBuffer(c, n) { return { duration: 2, length: n, getChannelData: () => new Float32Array(n) }; } }
   const s = new Sounds(all, make, { Context: Timed, page: { hidden: false }, store: null }), loud = (c) => s.bus(c).out.gain.to ?? s.bus(c).out.gain.value;
   s.begins(new Set()); for (let i = 0; i < 4; i++) await new Promise((d) => setTimeout(d)); s.wake();
@@ -155,8 +155,12 @@ test('channels: music sinks under speech and comes back, a step and a setting ma
   s.loud(0.5); s.loud(0.5, 'music'); s.chosen((kind) => ({ all: 0.8, music: 0.4 })[kind] ?? 1);
   near(all_(), 0.9 * 0.4); near(loud('music'), 0.2);
   s.chosen(() => 1); near(all_(), 0.45); near(loud('music'), 0.5); s.loud(1); s.loud(1, 'music');
+  // nor is one that the player has turned off, and the same goes for a shot
+  s.chosen((kind) => (kind === 'speech' || kind === 'effects' ? 0 : 1)); s.hear(`${on}play word 1 1\nplay bang 1 1\n`, 63, () => cam); assert.equal(loud('music'), 1); assert.equal(s.hushed, undefined);
+  s.chosen(() => 1); s.hear(`${on}play bang 1 1\n`, 64, () => cam); assert.equal(loud('music'), 0.4, 'the word still goes on, and is heard now'); assert.ok(s.hushed.low < 0.3);
+  s.ctx.currentTime += 3; s.hear(on, 65, () => cam); assert.equal(loud('music'), 1);
   // one that is spoken far away is no reason
-  s.hear(`${on}play word 1 1 0 0 -600 25\n`, 63, () => cam); assert.equal(loud('music'), 1);
+  s.hear(`${on}play word 1 1 0 0 -600 25\n`, 66, () => cam); assert.equal(loud('music'), 1);
 });
 test('a line for a channel is read, and one for none is told', () => {
   assert.deepEqual([...readHeard('mix music 0.5\nmix music 0.25\nmix x\n').mix], [['music', 0.25]]);
