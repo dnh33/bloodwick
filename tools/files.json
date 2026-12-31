@@ -15,6 +15,7 @@
   "docs/examples/grey-hunt/assets/self.wav": { "from": "cut and mixed here from recordings under CC0: see docs/examples/grey-hunt/CREDITS.md", "licence": "CC0-1.0" },
   "docs/examples/grey-hunt/assets/tone.mp3": { "from": "cut and mixed here from recordings under CC0: see docs/examples/grey-hunt/CREDITS.md", "licence": "CC0-1.0" },
   "docs/examples/grey-hunt/assets/panic.mp3": { "from": "cut and mixed here from recordings under CC0: see docs/examples/grey-hunt/CREDITS.md", "licence": "CC0-1.0" },
+  "cli/maker/form.glb": { "from": "Blender Studio, sculpted by Dan Ulrich (Human Base Meshes 1.4.1, CC0-1.0: the bodies), and Meta Platforms, Inc. and affiliates (MHR, Apache-2.0: joints, weights and head shapes); both changed, see THIRD-PARTY-NOTICES.md", "licence": "Apache-2.0" },
   "docs/readme/CREDITS.md": { "mentions": "says of one picture that it is OrcDev's and under no licence of ours" },
   "docs/readme/bloodwick.webp": { "from": "made here", "licence": "MIT OR Apache-2.0", "note": "letters in Grenze Gotisch (OFL-1.1), face built on ICT-FaceKit (MIT), see docs/readme/CREDITS.md" },
   "docs/readme/made.webp": { "from": "made here", "licence": "MIT OR Apache-2.0" },

@@ -48,7 +48,8 @@ export function fileOf(address) {
   const f = address.replace(/^\/+/, '') || 'index.html';
   if (Object.hasOwn(FILES, f)) return path.join(folder(FILES[f][0]), FILES[f][1]);
   if (f === 'index.html') return path.join(MAKER, f);
-  if (f === 'py/kit.txt' || f === 'py/sheets.txt') return path.join(MAKER, f.slice(3, -4) + '.py');
+  if (f === 'py/form.glb') return path.join(MAKER, 'form.glb');
+  if (/^py\/(kit|sheets|people)\.txt$/.test(f)) return path.join(MAKER, f.slice(3, -4) + '.py');
   return /^js\/[a-z]+\.js$/.test(f) ? path.join(MAKER, f.slice(3)) : null;
 }
 

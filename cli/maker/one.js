@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { bake } from './bake.js';
 import { ball, geometry, shade } from './fine.js';
+import { partOf } from './joints.js';
 import { flat } from './pictures.js';
 
 const python = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
@@ -18,7 +19,7 @@ globalThis.make = async (code, { name, size, triangles, draft }) => {
   const hand = async (body) => { const sent = await fetch('./made', { method: 'POST', body }); if (!sent.ok) throw Error('the file could not be handed over'); };
   if (model.sheet) { const { pictures, ...about } = model.sheet, made = await flat(pictures, size); await hand(new Blob(Object.values(made))); return { said, sheet: about, sizes: Object.fromEntries(Object.entries(made).map(([k, b]) => [k, b.length])) }; }
   Object.assign(model, { name, draft }); const gl = new THREE.WebGLRenderer({ canvas: document.getElementById('card') }), took = {};
-  const parts = model.parts.map((p) => ({ name: p.name, mat: p.mat, joint: p.joint, tris: p.idx.length / 3, mesh: { geometry: geometry(p) } }));
+  const parts = model.parts.map((p) => ({ ...partOf(p), mesh: { geometry: geometry(p) } }));
   const asked = Math.round((triangles || model.tris || 12000) / (draft ? 3 : 1)); let from = performance.now(); shade(gl, parts, ball(model), draft); took.shade = performance.now() - from; from = performance.now();
   const r = await bake({ gl, parts }, model, { size, tris: asked }); took.bake = performance.now() - from;
   await hand(r.bytes);

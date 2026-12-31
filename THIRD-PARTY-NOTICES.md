@@ -18,6 +18,8 @@ Parts of ORC BLOOD are taken over from works by others and written anew in Blood
 | Brian Karis, "Physically Based Shading on Mobile": how much a surface mirrors of what is all around | `mirror_share` in `kit/plain/thing.wgsl` | free to use, no attribution asked |
 | Sander, Nehab and Barczak, "Fast triangle reordering for vertex locality and reduced overdraw" (2007): the method as the paper tells it, no code of theirs | `kit/plain/meshes.blood` | our own code, MIT or Apache-2.0 |
 | Bloodshot at commit `90a73d9`: distances to simple shapes, points strewn in cells and broken faces, written anew in Python and as a shader | `smax` to `flakes` in `cli/maker/kit.py`, the fine details in `cli/maker/surf.js`. It never gets into a game | MIT |
+| Human Base Meshes 1.4.1 (Blender Studio), the realistic man and woman, sculpted by Dan Ulrich | the bodies in `cli/maker/form.glb` | CC0-1.0 |
+| MHR, the Momentum Human Rig (Meta Platforms, Inc. and affiliates): where joints are, how much each moves the skin, and shapes of heads | the joints, weights and shapes in `cli/maker/form.glb` | Apache-2.0, its text is in `LICENSE-APACHE` |
 
 Not in this repo, but inside every game: Blood's standard library and its package `image` (MIT, Anomaly; the notices come with the compiler). The compiler fetches `image`, and `package.lock` pins it.
 
@@ -490,3 +492,11 @@ SOFTWARE.
 ## Sound recordings in The Grey Hunt
 
 `docs/examples/grey-hunt/assets/gun.wav` is made of the Free Firearm Sound Library by Still North Media (Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney), its boom and roar of two shots recorded by cedarstudios and AnthonyChan0 on Freesound, and the touch of its empty shell on the floor of one by beansqueso31. `docs/examples/grey-hunt/assets/creature.wav`, `docs/examples/grey-hunt/assets/self.wav`, `docs/examples/grey-hunt/assets/tone.mp3` and `docs/examples/grey-hunt/assets/panic.mp3` are made of recordings of Freesound, and `docs/examples/grey-hunt/CREDITS.md` names each with who made it. All of them were given to everybody under CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/), which asks for no notice; this one says whom we thank.
+
+## Human Base Meshes and MHR
+
+`cli/maker/form.glb` is what `human()` in `orc make` begins with. A game never holds this file, only the figures made out of it, and those hold changed parts of both works.
+
+**Human Base Meshes 1.4.1**, "Body Male - Realistic" and "Body Female - Realistic", by Blender Studio, sculpted by Dan Ulrich, are given to everyone under CC0 1.0 (<https://creativecommons.org/publicdomain/zero/1.0/>). Changed here: the first step of refinement only, turned and put on the ground, both faces made into others, the numbers rounded, and masks added for hair, brows, beard, lips and nails.
+
+**MHR** (<https://github.com/facebookresearch/MHR>), Copyright (c) Meta Platforms, Inc. and affiliates, is licensed under the Apache License, Version 2.0. You may not use it except in compliance with the License, whose text is in `LICENSE-APACHE`. Unless required by applicable law or agreed to in writing, it is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. Changed here, by the makers of Bloodwick: no form of a body was taken. The joints were fitted to the two bodies above, renamed and fewer; the weights were carried over to those bodies, spread wider under the arms, and eyelids were added; twelve shapes of heads were carried over, made coarser and rounded.

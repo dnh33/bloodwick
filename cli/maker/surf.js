@@ -5,13 +5,13 @@ import * as THREE from 'three';
 
 /** What finer things a surface can have, in the order that finely() knows them. */
 export const FINE = ['grain', 'cracks', 'pits', 'broken', 'weave', 'chisel', 'hammered'];
-export const KINDS = ['plain', 'wood', 'metal', 'paint', 'stone', 'leather'];
+export const KINDS = ['plain', 'wood', 'metal', 'paint', 'stone', 'leather', 'skin'];
 
 export const VARYINGS = /* glsl */`
 varying vec3 vR; varying vec3 vL; varying vec4 vAux; varying vec3 vMask; varying vec3 vUp; varying vec3 vPic;`;
 
 export const SURF = /* glsl */`
-uniform int uKind, uMasks, uGlowBy; uniform bool uSmooth, uEdged;
+uniform int uKind, uMasks, uHairs, uGlowBy; uniform bool uSmooth, uEdged;
 uniform vec3 uBase, uBase2, uEdge, uGrime, uGlow; uniform vec3 uMaskColor[3];
 uniform float uRough, uMetal, uDirt, uDust, uVar, uScale, uBump;
 uniform sampler2D uPic, uPicMore; uniform bool uPainted; uniform float uRelief;
@@ -94,7 +94,11 @@ Surf surf(vec3 R, vec3 L, vec4 aux, vec3 mask, float up, vec3 pic) {
   float cav = min(max(aux.y, 1.-ramp(ao, .35, .85))*mix(.5, 1., ramp(mid, .2, .6))*uDirt*(1.-.6*paint), 1.); cav = max(cav, deep*min(uDirt, 1.)*.85); s.open = 1.-.55*deep; col = mix(col, uGrime, cav); rough += cav*.3; if (uKind == 2) metal -= cav*.5;
   if (uEdged && uKind != 3) { float w = aux.x*ramp(mid+fine*.3, .42, .72)*(1.-.7*paint); col = mix(col, uEdge, w*.9); rough += w*(uKind == 2 ? -.12 : .05); }
   if (uDust > 0.) { float w = ramp(up, .4, 1.)*ramp(big, .35, .65)*uDust; col = mix(col, vec3(.30, .25, .19), w); rough += w*.3; if (uKind == 2) metal -= w; }
-  for (int k = 0; k < 3; k++) if (k < uMasks) { float w = ramp(mask[k]+mix(-.25, .25, ramp(mid, .25, .75)), .40, .60); col = mix(col, uMaskColor[k]*mix(.6, 1.4, ramp(fine, .35, .65)), w); metal *= 1.-w; s.slope *= 1.-.85*w; s.open = mix(s.open, 1., w); }
+  if (uKind == 6) {      // skin: blood and brown lie in it in soft patches, and what is painted on it has no hard edge. Hair grows on it in dots
+    h = -.40*ramp(cloud(R*1300., px*1300., 1), .54, .80)+.55*cloud(R*vec3(560., 560., 400.), px*560., 2)+.8*cloud(R*90., px*90., 2); rough += (cloud(R*60.+4., px*60., 3)-.5)*.16;      // pores, fine lines between them, and where it is greasy
+    float red = cloud(R*23.+9., px*23., 4), tan = cloud(R*4.+3., px*4., 3); col *= 1.+(cloud(R*240., px*240., 3)-.5)*.22*min(uVar*4., 1.); col = mix(col, col*vec3(.62, .48, .40), ramp(cloud(R*95.+5., px*95., 1), .80, .90)*min(uVar*3., 1.)); col *= mix(vec3(1.), mix(vec3(1.05, 1.03, 1.), vec3(.99, .86, .84), ramp(red, .32, .72)), min(uVar*4., 1.))*mix(vec3(1.), mix(vec3(1.05), vec3(.90, .86, .81), ramp(tan, .35, .7)), min(uVar*3., 1.));
+    for (int k = 0; k < 3; k++) if (k < uMasks) { float w = k == uHairs ? min(mask[k]*1.4, 1.)*mix(.42+.58*ramp(cloud(R*1100., px*1100., 1), .42, .62), 1., ramp(mask[k], .6, 1.))*.95 : mask[k]*(.80+.4*mid)*.9; col = mix(col, uMaskColor[k]*mix(.88, 1.12, fine), clamp(w, 0., 1.)); rough += k == uHairs ? .2*w : 0.; }
+  } else for (int k = 0; k < 3; k++) if (k < uMasks) { float w = ramp(mask[k]+mix(-.25, .25, ramp(mid, .25, .75)), .40, .60); col = mix(col, uMaskColor[k]*mix(.6, 1.4, ramp(fine, .35, .65)), w); metal *= 1.-w; s.slope *= 1.-.85*w; s.open = mix(s.open, 1., w); }
   float open = clamp((ao-.25)/.55, 0., 1.);
   s.col = clamp(col*(.45+.55*open), 0., 1.); s.rough = clamp(rough+.18*(1.-open), .06, 1.); s.metal = clamp(metal, 0., 1.); s.height = h*.00048*uBump+lift;
   if (uGlowBy >= 0) s.glow = uGlow*mix(.55, 1., ramp(mid, .3, .7))*mask[uGlowBy];
@@ -118,7 +122,7 @@ export function uniforms(m) {
     uBase: { value: v3(m.base) }, uBase2: { value: v3(m.base2 ?? (second ? dark(m.base, second) : [.055, .058, .062])) },
     uEdge: { value: v3(m.edge ?? [.45, .44, .42]) }, uEdged: { value: !!m.edge }, uGrime: { value: v3(m.grime ?? [.02, .014, .009]) },
     uRough: { value: m.rough }, uMetal: { value: m.metal }, uDirt: { value: m.dirt }, uDust: { value: m.dust }, uVar: { value: m.var }, uScale: { value: m.scale }, uBump: { value: m.bump },
-    uMasks: { value: names.length }, uMaskColor: { value: [0, 1, 2].map((k) => v3(m.maskColors[k] ?? [0, 0, 0])) },
+    uMasks: { value: names.length }, uHairs: { value: names.indexOf('hairs') }, uMaskColor: { value: [0, 1, 2].map((k) => v3(m.maskColors[k] ?? [0, 0, 0])) },
     uFines: { value: m.fine?.length ?? 0 }, uFine: { value: [0, 1, 2, 3].map((k) => { const f = m.fine?.[k]; return f ? new THREE.Vector4(FINE.indexOf(f[0]), f[1], f[2], f[3]) : new THREE.Vector4(); }) },
     uGlow: { value: v3(m.emit ? m.emit.map((c) => c * m.strength) : [0, 0, 0]) }, uGlowBy: { value: by },
   };

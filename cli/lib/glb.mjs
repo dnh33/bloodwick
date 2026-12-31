@@ -37,6 +37,7 @@ export const GENERATOR = 'Bloodwick, orc make';
 /** Whether orc make wrote these bytes. */
 export const isMade = (bytes) => { try { return readGlb(bytes).json.asset.generator === GENERATOR; } catch { return false; } };
 
+/** The numbers of one accessor: { out, wide, count }. `what` they are, for the message when they can't be read. */
 export function numbers({ json, bin }, index, what) {
   const a = json.accessors?.[index], v = json.bufferViews?.[a?.bufferView], kind = KINDS[a?.componentType], wide = WIDTH[a?.type];
   if (!a || !kind || !wide) throw broken(`${what} point at data that isn't there`);
@@ -52,8 +53,8 @@ export function numbers({ json, bin }, index, what) {
   return { out, wide, count: a.count };
 }
 
-const times = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
-const placeOf = ({ matrix, translation: t = [0, 0, 0], rotation: [x, y, z, w] = [0, 0, 0, 1], scale: s = [1, 1, 1] }) => matrix ?? [
+export const times = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
+export const placeOf = ({ matrix, translation: t = [0, 0, 0], rotation: [x, y, z, w] = [0, 0, 0, 1], scale: s = [1, 1, 1] }) => matrix ?? [
   (1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y + z * w) * s[0], 2 * (x * z - y * w) * s[0], 0,
   2 * (x * y - z * w) * s[1], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z + x * w) * s[1], 0,
   2 * (x * z + y * w) * s[2], 2 * (y * z - x * w) * s[2], (1 - 2 * (x * x + y * y)) * s[2], 0, t[0], t[1], t[2], 1];
