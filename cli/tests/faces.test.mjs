@@ -48,7 +48,7 @@ impl kit.Game for Play {
             5 => kit.Thing { creases: 1.0, ..face },
             6 => kit.Thing { flush: 1.0, ..face },
             7 => kit.Thing { flush: -1.0, ..face },
-            8 => kit.Thing { bends: rest, left: .Some(smile), ..face },
+            8 => kit.Thing { bends: rest, left: .Some(kit.side(smile)), ..face },
             _ => kit.Thing { shape: .Model(1), creases: 1.0, ..face },
         })
     }

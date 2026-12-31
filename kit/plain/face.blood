@@ -22,6 +22,8 @@ fn life_of(t: kit.Thing) -> f32 {
     2.0 * (1.0 + (t.creases.clamp(0.0, 2.0) * 63.0).round() + 128.0 * (t.flush.clamp(-1.0, 1.0) * 63.0 + 64.0).round())
 }
 
+/// What its left side does alone, if it does.
+fn left_of(t: kit.Thing) -> Option<[f32; 8]> { match t.left { .Some(s) => .Some(s.bends), .None => .None } }
 /// The numbers of the poses, and of its left side with them where that has its own (`weight_of` in bend.wgsl).
 fn both_sides(bends: [f32; 8], left: Option<[f32; 8]>) -> [f32; 8] {
     let .Some(other) = left else { return bends }

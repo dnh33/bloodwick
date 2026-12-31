@@ -81,5 +81,5 @@ pub fn Face.shows(f: Face) -> ([f32; 8], [f32; 8], f32) {
 /// This thing with the face on it. Its lids may blink by themselves: change `bends` and `left` of what comes back.
 pub fn Face.on(f: Face, t: Thing) -> Thing {
     let (right, left, flush) = f.shows()
-    Thing { bends: right, left: if right == left { .None } else { .Some(left) }, creases: f.creases, flush, ..t }
+    Thing { bends: right, left: if right == left { .None } else { .Some(side(left)) }, creases: f.creases, flush, ..t }
 }

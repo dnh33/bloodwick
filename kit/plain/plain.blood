@@ -1427,7 +1427,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                         let b = t.bends
                         for j in 0..8u64 { b[j] = tidy(b[j]) }
                         // a side of its own only where there are poses
-                        let left: Option<[f32; 8]> = if p.poses[m].2 > 0 && pool.is_none() && turns == 0 { t.left } else { .None }
+                        let left: Option<[f32; 8]> = if p.poses[m].2 > 0 && pool.is_none() && turns == 0 { left_of(t) } else { .None }
                         t.bends = furthest(b, left)
                         b = both_sides(b, left)
                         let old = b
