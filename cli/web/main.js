@@ -335,11 +335,13 @@ function live({ game, host, module, keeper, build, letters, words }, cover) {
   navigator.keyboard?.getLayoutMap?.().then((m) => { keys.how.layout = m; }, () => {});      // what is printed on this keyboard
   const look = [0, 0], point = [0, 0];
   let wheel = 0;
+  /** The view turns so far, right and up, radians: by the page's own measure, and as fast and which way round the player wants it. */
+  const turns = (what, right, up) => { const [x, y] = comfort.turns(what); look[0] += right * x * (own?.look.x ?? 1); look[1] += up * y * (own?.look.y ?? 1); };
   const down = (code) => { pressed.add(code); taps.add(code); }, up = (code) => pressed.delete(code), none = () => { pressed.clear(); taps.clear(); };
   /** Whether a pad was used last: the words say so then, and what lay there for fingers goes. */
   const used = (pad) => { if (keys.pad === pad) return; keys.pad = pad; if (pad) touch?.use(false); game.hands(pad ? 2 : touch?.on ? 1 : 0); };
   let locked = false;      // the mouse was held when the settings came
-  const settings = new Settings(keys, pads, comfort, { calms: game.i.has('orc_calm'), fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
+  const settings = new Settings(keys, pads, comfort, { calms: game.i.has('orc_calm'), looks: mouse === 'look', fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
   const halted = () => !!(own?.paused || settings.open);
   /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
   const padded = () => {
@@ -398,7 +400,7 @@ function live({ game, host, module, keeper, build, letters, words }, cover) {
     press(e);
   });
   addEventListener('mousemove', (e) => {
-    if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022 * (own?.look.x ?? 1); look[1] -= e.movementY * 0.0022 * (own?.look.y ?? 1); }
+    if (document.pointerLockElement === canvas || (loose && near)) turns('mouse', e.movementX * 0.0022, -e.movementY * 0.0022);
     near = true;
     [point[0], point[1]] = pointed(e.clientX, e.clientY, innerWidth, innerHeight, even);
   });
@@ -494,15 +496,34 @@ function live({ game, host, module, keeper, build, letters, words }, cover) {
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     return [width, height];
   };
+  /** Whether the game hears nothing of what is pressed and turned now. */
+  const shut = () => !!(halted() || own?.alone || touch?.paused);
+  /** What fingers have turned since it was asked last. */
+  const fingers = () => {
+    if (touch?.on) turns('finger', ...touch.turned());
+    const turned = own?.turned?.();
+    if (turned) { look[0] += turned[0]; look[1] += turned[1]; }
+  };
+  const sticks = (much) => { if (mouse === 'look') turns('pad', pads.look[0] * TURN[0] / STEPS * much, pads.look[1] * TURN[1] / STEPS * much); };
+  /** What has been turned since the last step, for the picture alone: it stays for the next step. A stick that is held has turned a part of a step's way. */
+  const since = (part) => {
+    if (shut() || mouse !== 'look' || !solo) return [0, 0];
+    fingers();
+    const were = [...look];
+    sticks(part);
+    const now = [...look];
+    [look[0], look[1]] = were;
+    return now;
+  };
   /** What is pressed and turned here since the last step: it counts once. */
   const presses = () => {
-    const deaf = halted() || own?.alone || touch?.paused, leans = [];
+    const deaf = shut(), leans = [];
     if (deaf) { none(); look.fill(0); wheel = 0; if (touch?.on) touch.none(); }
+    fingers();
     let held = own ? game.held(own.held()) : 0;
     if (touch?.on) {
       held |= game.held(touch.held());
-      const [x, y] = touch.turned(), { at } = touch;
-      look[0] += x * (own?.look.x ?? 1); look[1] += y * (own?.look.y ?? 1);
+      const { at } = touch;
       if (at) [point[0], point[1]] = pointed(at.x, at.y, innerWidth, innerHeight, even);
     }
     keys.now.forEach((mine, k) => {
@@ -511,10 +532,8 @@ function live({ game, host, module, keeper, build, letters, words }, cover) {
       if (far) leans.push([k, far]);
       if (mine.some((c) => pressed.has(c) || taps.has(c))) held |= 1 << k;
     });
-    if (!deaf && mouse === 'look') { look[0] += pads.look[0] * TURN[0] / STEPS * (own?.look.x ?? 1); look[1] += pads.look[1] * TURN[1] / STEPS * (own?.look.y ?? 1); }
+    if (!deaf) sticks(1);
     if (!deaf && mouse === 'point') pads.look.forEach((x, i) => { const end = even && !i ? innerWidth / innerHeight : 1; if (x) point[i] = Math.max(-end, Math.min(end, point[i] + x * 1.5 / STEPS)); });
-    const turned = own?.turned?.();      // what a finger has turned since the last step
-    if (turned) { look[0] += turned[0]; look[1] += turned[1]; }
     const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] }, now = { held, ...bound, wheel, leans };
     taps.clear();
     look.fill(0);
@@ -576,6 +595,8 @@ function live({ game, host, module, keeper, build, letters, words }, cover) {
   let calm = false;
   const paint = (between) => {
     if (comfort.calm !== calm && game.i.has('orc_calm')) game.calm(calm = comfort.calm);
+    // a view that waits for the next step comes later than the hand
+    if (game.turnable) game.turned(...since(between));
     drawn = host.run(game.draw(...fit(), between));
     writes(game, words, performance.now());
   };

@@ -8,7 +8,7 @@ export const STEPS = 60;      // steps in a second of game time
 /** Where an action may lie on a phone (touch.js). */
 const PLACES = ['main', 'side', 'menu', 'left', 'right', 'ahead', 'back', 'nowhere'];
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set', 'orc_hands', 'orc_lean', 'orc_asks', 'orc_calm', 'orc_save', 'orc_load'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set', 'orc_hands', 'orc_lean', 'orc_asks', 'orc_calm', 'orc_turned', 'orc_save', 'orc_load'];
 const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
 /** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
 export const MOST_SAVE = 204800;
@@ -323,6 +323,9 @@ export class Game {
   hands(which) { this.inHand = which; if (this.i.has('orc_hands')) this.i.call('orc_hands', this.h, which); }
   /** Whether the player wants less motion. */
   calm(on) { this.calms = on; this.i.call('orc_calm', this.h, on ? 1 : 0); }
+  /** Whether its picture can have what the mouse did after the last step, and that: right and up, radians, for the next picture alone. */
+  get turnable() { return this.i.has('orc_turned'); }
+  turned(right, up) { this.i.call('orc_turned', this.h, right, up); }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
   camera() {
     const v = this.i.floats('orc_camera', 11, this.h);

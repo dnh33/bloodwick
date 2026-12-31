@@ -84,7 +84,7 @@ pub fn Impact.step(mut h: Impact, i: Input) -> Option<Input> {
     }
     let (now, before) = h.mine.gives(i.now, i.before)
     let (other, other_before) = h.theirs.gives(i.other, i.other_before)
-    .Some(Input { now, before, other, other_before })
+    .Some(Input { now, before, other, other_before, step: i.step })
 }
 priv fn Kept.keeps(mut k: Kept, now: Moves, before: u32) {
     if k.gave.is_none() { k.gave = .Some(before) }
