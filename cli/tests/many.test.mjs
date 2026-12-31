@@ -301,6 +301,9 @@ test('a seat is kept for whoever sat there a while, as long as others play', () 
   runs(11); b.leaves();
   assert.equal(comes('c').seat, null);
   b = comes('b'); assert.equal(b.seat, 1);
+  b.leaves(); assert.equal(comes('c').seat, null);    // twice in a row, too
+  b = comes('b'); assert.equal(b.seat, 1);
+  b.leaves(); runs(61); b = comes('x'); assert.equal(b.seat, 1);
   runs(2); b.leaves();
   const c = comes('c'); assert.equal(c.seat, 1);      // two seconds are no while
   runs(11); c.leaves(); runs(61);
