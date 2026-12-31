@@ -9,7 +9,7 @@ priv const OP_END: u32 = 19
 
 fn a_mark(n: u64) -> kit.Mark { kit.Mark { at: kit.vec3((n % 20).to_f32() * 0.1 - 1.0, 1.0, 1.5), wide: 0.2, high: 0.2, seed: n.to_u32() } }
 fn marked_picture(n: u64) -> kit.Picture { let q = a_picture() ; for i in 0..n { q.mark(a_mark(i)) } ; q }
-fn is_ours(id: u32) -> bool { id >= MARK_LAYOUT && id < MARKED_SHADERS + 4 }
+fn is_ours(id: u32) -> bool { id >= MARK_LAYOUT && id < MARKED_SHADERS + 5 }
 /// Everything a stream makes, writes, uses or draws, told apart by its words.
 fn all_same(a: [Command], b: [Command]) -> bool {
     if a.len() != b.len() { return false }
