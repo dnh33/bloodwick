@@ -23,7 +23,7 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 | `echo/` | How a room answers a sound, from its size and walls |
 | `packages/` | Deeper parts: places and exact maths, textures, models, the command stream, sun, lens. **Copies**, see below |
 | `cli/` | The command `orc` in Node, without packages from outside. `cli/web/` is the page of every game |
-| `cli/maker/` | What `orc make` runs in the browser: the modelling kit in Python, its materials, and the baking into one `.glb`. The guide is [docs/models.md](docs/models.md) |
+| `cli/maker/` | What `orc make` runs in the browser: the modelling kit in Python, its materials, surfaces that repeat (`sheets.py`), and the baking into one `.glb`. The guide is [docs/models.md](docs/models.md) |
 | `cli/bench/`, `cli/lib/bench.mjs` | The page of `orc bench` on the same maker, and its server. `own.js` is what differs in another edition of the page; everything else is the same there |
 | `cli/CONTRACT.md` | What a game exports. Page, tools and kit all keep to it |
 | `starters/` | Whole small games that `orc new` copies. `starters/art/` makes their models; its `sculpt.mjs` goes into every new game as `engine/art/` |

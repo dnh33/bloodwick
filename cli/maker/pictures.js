@@ -23,6 +23,7 @@ export function filled(rgba, size) {
   return Uint8Array.from(levels[0].rgb, (v) => Math.round(v));
 }
 
+const halved = (a, n) => { const m = n / 2, r = new Uint8Array(m * m * 3); for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) for (let c = 0; c < 3; c++) { const i = (y * 2 * n + x * 2) * 3 + c; r[(y * m + x) * 3 + c] = (a[i] + a[i + 3] + a[i + n * 3] + a[i + n * 3 + 3] + 2) >> 2; } return r; };
 const KIND = { base: 'color', glow: 'color', normal: 'relief', orm: 'surface' };
 /** rgba as WebGL gives it, the lowest row first. */
 export function picture(rgba, size, name) {
@@ -31,10 +32,13 @@ export function picture(rgba, size, name) {
 }
 
 /** All pictures side by side, each in a worker: { name: rgba } to { name: bytes of a JPEG }. */
-export async function pictures(all, size) {
+export const pictures = (all, size) => each(all, (name) => ({ picture: name, size }));
+/** Those of a surface that repeats: three bytes a point, the uppermost row first. What it is made of changes slowly: half as many points do for that. */
+export const flat = (all, size) => each(all, (name) => ({ flat: name, size }));
+async function each(all, how) {
   return Object.fromEntries(await Promise.all(Object.entries(all).map(([name, rgba]) => new Promise((ok, no) => {
     const w = new Worker(new URL('./pictures.js', import.meta.url), { type: 'module' }), end = (f, v) => { w.terminate(); f(v); };
-    w.onmessage = ({ data }) => end(ok, [name, data]); w.onerror = (e) => end(no, Error(e.message || 'a picture could not be written')); w.postMessage({ picture: name, rgba, size }, [rgba.buffer]);
+    w.onmessage = ({ data }) => end(ok, [name, data]); w.onerror = (e) => end(no, Error(e.message || 'a picture could not be written')); w.postMessage({ ...how(name), rgba }, [rgba.buffer]);
   }))));
 }
-if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) self.onmessage = ({ data: { picture: name, rgba, size } }) => { const b = picture(rgba, size, name); postMessage(b, [b.buffer]); };
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) self.onmessage = ({ data: { picture: name, flat: sheet, rgba, size } }) => { const b = sheet ? (sheet === 'surface' ? jpeg(halved(rgba, size), size / 2, size / 2, 'stuff') : jpeg(rgba, size, size, sheet === 'color' ? 'sheet' : 'lean')) : picture(rgba, size, name); postMessage(b, [b.buffer]); };
