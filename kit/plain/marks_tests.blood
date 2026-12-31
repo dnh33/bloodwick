@@ -131,7 +131,7 @@ test "the shaders of things know of marks only in a picture with some" {
         let on = with_marks(bare)
         assert !bare.contains("marks_beside") && on.contains("fn marks_beside(") && !on.contains("// MARKS")
         // both the sky, which stands beside the marks now, and the marks themselves
-        assert !on.contains("textureSampleLevel(sky_seen") && on.contains("let there = on_marks.b;") && on.contains("let mark = textureLoad(sky_seen")
+        assert !on.contains("sky_at(p.at.xy)") && on.contains("let there = on_marks.b;") && on.contains("let mark = textureLoad(sky_seen")
         // blood lies on what the game's own surface looks like, not below it
         let own = with_own(on, "fn surface(o: Own) -> Own { return o; }", 2)
         assert (own.find("s.albedo = clamp(o.color") ?? 999999) < (own.find("s.albedo = s.albedo * bare + mark.rgb") ?? 0)

@@ -59,6 +59,37 @@ struct Spot {
 }
 "#
 
+pub const AS_FAR_WGSL: str = r#"// Reads a picture of half the size without mixing what lies near with what lies far. Whoever takes this in has `depth_seen` and frame.wgsl.
+// After a change: node kit/plain/make-shader.mjs
+
+fn how_far(uv: vec2f) -> f32 {
+  let size = vec2f(textureDimensions(depth_seen));
+  let d = textureLoad(depth_seen, vec2i(clamp(uv * size, vec2f(0.0), size - 1.0)), 0);
+  return select(1e6, frame.matrix[3].z / d, d > 0.0);
+}
+// A picture that was worked out smaller than this one, at this dot. The card's own reading mixes what lies on both sides of an outline: the wall
+// behind a crate would have a pale rim, because the crate's front is open to the room and the wall behind it isn't. So only what lies as far
+// away as the dot itself counts, and all of it alike where nothing does.
+fn as_far(picture: texture_2d<f32>, uv: vec2f) -> vec4f {
+  let size = vec2f(textureDimensions(picture));
+  let z = how_far(uv);
+  let p = uv * size - 0.5;
+  let low = floor(p);
+  let part = p - low;
+  var sum = vec4f(0.0);
+  var total = 0.0;
+  for (var i = 0u; i < 4u; i++) {
+    let step_ = vec2f(f32(i & 1u), f32(i >> 1u));
+    let q = clamp(low + step_, vec2f(0.0), size - 1.0);
+    let share = mix(1.0 - part, part, step_);
+    let w = share.x * share.y * (max(1.0 - abs(how_far((q + 0.5) / size) - z) / (0.04 * z + 0.02), 0.0) + 1e-4);
+    sum += textureLoad(picture, vec2i(q), 0) * w;
+    total += w;
+  }
+  return sum / max(total, 1e-9);
+}
+"#
+
 pub const BEHIND_WGSL: str = r#"// What lies behind a thing that one looks through (kit.Thing's `clear`), for a surface of the game's own. Behind own.wgsl, only in the shaders
 // of a game that has one. After a change: node kit/plain/make-shader.mjs
 
@@ -2139,7 +2170,7 @@ pub const MARKS_WGSL: str = r#"// Marks (kit.Mark): each is a box, and what is s
 // into one picture before the light, which looks into it once for each pixel, so many marks cost no more there than one. That picture has two halves,
 // one below the other or side by side (marked.wgsl): colour and how much it covers; how rough, how high and what the corners see of the sky.
 // The light has no place for another picture, so this one stands in the place of the sky's and brings it along.
-// Behind frame.wgsl, lens' NORMAL_WGSL and stain.wgsl. After a change: node kit/plain/make-shader.mjs
+// Behind frame.wgsl, lens' NORMAL_WGSL, as_far.wgsl and stain.wgsl. After a change: node kit/plain/make-shader.mjs
 
 @group(1) @binding(0) var depth_seen: texture_depth_2d;
 @group(1) @binding(1) var normals: texture_2d<f32>;
@@ -2283,7 +2314,7 @@ fn runs_of(p: vec2f, letter: vec4f, long: f32, seed: u32) -> f32 {
 }
 fn any_below(at: vec2i) -> bool { return at.x < 0 || at.y < 0; }
 // Without a film the lowest level has no such picture.
-fn sky_at(uv: vec2f) -> f32 { return select(1.0, textureSampleLevel(sky, soft_, uv, 0.0).r, frame.up.w > 0.5 || frame.right.w > 0.0); }
+fn sky_at(uv: vec2f) -> f32 { return select(1.0, as_far(sky, uv).r, frame.up.w > 0.5 || frame.right.w > 0.0); }
 "#
 
 pub const ON_BODY_WGSL: str = r#"// The marks of one body, looked through by each of its pixels, few as they are: for a figure (wounds.wgsl) and for a thing (worn.wgsl). Behind stain.wgsl.
@@ -4079,9 +4110,10 @@ fn free_edge(place: vec3f, n: vec3f, way: vec3f, to_edge: f32) -> f32 {
   // far enough to be another dot of the depth, also where one looks along it
   let past = max(0.003, 1.6 * ahead * 2.0 * length(frame.up.xyz) * frame.size.w / max(sqrt(max(1.0 - along * along, 0.0)), 0.1));
   let c = frame.matrix * vec4f(place + way * (to_edge + past), 1.0);
-  if (c.w < frame.matrix[3].z) { return 1.0; }
+  // outside of the picture nobody knows, and no edge is seen less than a wrong one
+  if (c.w < frame.matrix[3].z) { return 0.0; }
   let dot_ = floor((c.xy / c.w * vec2f(0.5, -0.5) + 0.5) * frame.size.xy) + 0.5;
-  if (any(dot_ < vec2f(0.0)) || any(dot_ > frame.size.xy)) { return 1.0; }
+  if (any(dot_ < vec2f(0.0)) || any(dot_ > frame.size.xy)) { return 0.0; }
   // the same plane, exactly where that dot looks
   let p = dot_ * frame.size.zw * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
   let toward = dot(n, frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y);
@@ -4310,12 +4342,18 @@ fn mirror_share(f0: vec3f, rough: f32, nv: f32) -> vec3f {
   let a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
   return f0 * (a * -1.04 + r.z) + vec3f(a * 1.04 + r.w);
 }
+// How much of the sky this dot sees, or how much of it the thin ribbons cover. In a picture with marks it stands elsewhere (with_marks).
+fn sky_at(at: vec2f) -> f32 {
+  if (THIN) { return textureSampleLevel(sky_seen, soft_, at * frame.size.zw, 0.0).r; }
+  if (CLEAR || frame.room_mid.w > 0.5) { return 1.0; }
+  return as_far(sky_seen, at * frame.size.zw).r;
+}
 // The light that the room gives back: from the walls to paint, and what is mirrored, seen in the picture itself where it is there.
 fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   let own = frame.room_mid.w > 0.5;
   var given: vec3f;
   if (own || frame.work.y < 0.5) { given = room_shade(place, s.normal); } else {
-    given = textureSampleLevel(bounced, soft_, m.at * frame.size.zw, 0.0).rgb;
+    given = as_far(bounced, m.at * frame.size.zw).rgb;
     // the relief sees a little more of one side than of the other
     given *= clamp(1.0 + 0.55 * (dot(s.normal, normalize(m.even + vec3f(0.0, 0.35, 0.0))) - dot(m.even, normalize(m.even + vec3f(0.0, 0.35, 0.0)))), 0.5, 1.4);
   }
@@ -4610,7 +4648,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   s.normal = n;
   // only snow lets light wander in it (one_light, and direct_light of package sun)
   s.soft = select(0.0, 1.0, kind == SNOW);
-  let there = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
+  let there = sky_at(p.at.xy);
   let seen = select(there, 1.0, THIN || CLEAR || frame.room_mid.w > 0.5);
   // how much of the pixel is covered by what this lies in front of, itself included
   let cover = select(1.0, there, THIN);

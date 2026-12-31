@@ -1,4 +1,4 @@
-// What a closed room shows in its corners and from close up. Four things were wrong there, and each has its place in this one room.
+// What a closed room shows in its corners and from close up. Five things were wrong there, and each has its place in this one room.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,7 +22,7 @@ function dots(file) {
   return { width, height, each, pixels: out };
 }
 // A lamp close below the ceiling, a far wall out of two boxes, a ball of dull metal between a red wall and a blue one, and a painted plate
-// at the far end, seen from half a metre.
+// at the far end, seen from half a metre. A black crate before the red wall.
 const GAME = `namespace game
 pub struct Play { steps: u64 }
 fn block(mut p: kit.Picture, low: kit.Vec3, high: kit.Vec3, color: kit.Color) {
@@ -48,6 +48,7 @@ impl kit.Game for Play {
         block(mut p, kit.vec3(1.0, 0.0, -8.2), kit.vec3(3.0, 2.7, -8.0), pale)
         p.add(kit.Thing { shape: .Box, at: kit.vec3(-1.0, 1.05, -8.0), size: kit.vec3(0.92, 2.1, 0.06), color: kit.rgb(0x788680), rough: 0.45 })
         p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.0, 1.0, -2.0), size: kit.vec3(0.8, 0.8, 0.8), color: kit.rgb(0xFFFFFF), rough: 0.35, metal: 1.0, smooth: true })
+        block(mut p, kit.vec3(-2.6, 0.0, -2.4), kit.vec3(-2.0, 0.6, -1.8), kit.rgb(0x101010))
         p.lamps.push(kit.Lamp { at: kit.vec3(0.4, 2.55, -3.6), color: kit.rgb(0xFFE2B8), reach: 9.0, bright: 1.6, casts: true, clear: 0.06 })
         p.lamps.push(kit.Lamp { at: kit.vec3(-0.2, 2.2, -7.88), color: kit.rgb(0xFFE2B8), reach: 9.0, bright: 0.7, casts: true, clear: 0.06 })
     }
@@ -56,9 +57,9 @@ impl kit.Game for Play {
     fn auto(_g: Self) -> Option<kit.Moves> { .None }
 }
 `;
-const CAMERAS = { ceiling: '1.6,1.2,-3.6 1.601,2.7,-3.6', wall: '1.0,1.4,-6.6 1.0,1.4,-8', ball: '0,1.0,-0.6 0,1.0,-2', paint: '-1.2,1.7,-7.45 -1.05,1.7,-8' };
+const CAMERAS = { ceiling: '1.6,1.2,-3.6 1.601,2.7,-3.6', wall: '1.0,1.4,-6.6 1.0,1.4,-8', ball: '0,1.0,-0.6 0,1.0,-2', paint: '-1.2,1.7,-7.45 -1.05,1.7,-8', crate: '-1.6,1.2,-0.9 -2.4,0.25,-2.2' };
 
-test('in a room no lamp darkens a flat corner, boxes that meet show no line, and shine has no seam', () => {
+test('in a room no lamp darkens a flat corner, boxes that meet show no line, shine has no seam and an outline no rim', () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-corners-')), from = path.join(at, 'from'), to = path.join(at, 'corners');
   const orc = (cwd, ...args) => spawnSync(process.execPath, [ORC, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ORC_WARM: '4' } });
   try {
@@ -89,5 +90,12 @@ test('in a room no lamp darkens a flat corner, boxes that meet show no line, and
       if (see.paint(x, y) - beside > 9) worms++;
     }
     assert.ok(worms < 60, `${worms} dots of the paint (149, 17) are much brighter than those beside them`);
+    // where the wall ends at the crate, row by row
+    let rim = 0;
+    for (let y = 96; y < 122; y++) {
+      let x = 115; while (x < 200 && see.crate(x, y) > 0.6 * see.crate(x - 4, y)) x++;
+      rim += (Math.max(...[0, 1, 2, 3].map((k) => see.crate(x - k, y))) - see.crate(x - 8, y, 4)) / 26;
+    }
+    assert.ok(rim < 1, `the wall is brighter by ${rim} (4.2, -1.8) in a rim round the crate that stands before it`);
   } finally { throwAway(at); }
 });
