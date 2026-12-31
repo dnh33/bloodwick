@@ -218,14 +218,12 @@ pub fn About.several(a: About, name: str) -> Several {
 }
 /// The same for a single one, or the first of many: `let gate = Play.about().own("gate")`.
 pub fn About.own(a: About, name: str) -> Like { .Own(a.several(name).first) }
-/// Whether `said` is this sound's name, or that of the `.cuts` it is one of.
+/// Whether `said` is this sound's name, or that of the `.cuts` it is one of: the same ones that `several` finds.
 priv fn About.means(a: About, said: str, name: str) -> bool {
-    if said == name { return true }
-    if !a.families.contains(said) || !name.starts_with(said) { return false }
-    let rest = name[said.len()..]
-    let digits = rest.len() > 0
-    for k in 0..rest.len() { digits = digits && rest.byte(k) >= 48 && rest.byte(k) <= 57 }
-    digits
+    if !a.families.contains(said) { return said == name }
+    let row = a.several(said)
+    for k in 0..row.many { let n = (row.first + k).to_u64() ; if n < a.sounds.len() && a.sounds[n].0 == name { return true } }
+    false
 }
 priv fn About.said(a: About, all: [str], name: str) -> bool { all.any { s => a.means(s, name) } }
 priv fn About.names_one(a: About, said: str, all: [str]) -> bool { all.any { s => a.means(said, s) } }

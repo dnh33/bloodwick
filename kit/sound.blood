@@ -280,5 +280,9 @@ test "one word means all cuts of a kind" {
     assert a.hush_of("hit") == .Some((0.2, 0.4)) && a.hush_of("step1").is_none() && a.odd_sounds().is_empty()
     let all = a.all_sounds()
     assert if all[all.len() - 2].1 is .Cut(_, from, long) { (from - 3.0).abs() < 0.0001 && long == 0.25 } else { false }
+    // a kind whose name goes on with a number is one of its own, also where the other kind has a cut of that name
+    let two = about("t").cuts("growl", "a.wav", 0.0, 0.2, 3).cuts("growl2", "a.wav", 1.0, 0.2, 2).keeps("growl").ears("growl2")
+    assert two.is_kept("growl0") && two.is_kept("growl2") && !two.is_kept("growl20") && !two.is_kept("growl21")
+    assert two.has_ears("growl20") && two.has_ears("growl21") && !two.has_ears("growl2") && two.odd_sounds().is_empty()
     assert a.keeps("moo").ears("moo").hushes("moo", 0.5, 0.5).odd_sounds().len() == 3
 }
