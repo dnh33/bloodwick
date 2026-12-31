@@ -1,0 +1,993 @@
+# Written by orc play --auto
+seed 1
+level medium
+hold begin 1
+hold ahead 1 look -0.626049 0
+hold ahead 1 look -0.501049 0
+hold ahead 1 look -0.401213 0
+hold ahead 1 look -0.321468 0
+hold ahead 1 look -0.257758 0
+hold ahead 1 look -0.206843 0
+hold ahead 1 look -0.166131 0
+hold ahead 1 look -0.133551 0
+hold ahead 1 look -0.107443 0
+hold ahead 1 look -0.086475 0
+hold ahead 1 look -0.069569 0
+hold ahead 1 look -0.055908 0
+hold ahead 1 look -0.044931 0
+hold ahead 1 look -0.036109 0
+hold ahead 1 look -0.029021 0
+hold ahead 1 look -0.023324 0
+hold ahead 1 look -0.018746 0
+hold ahead 1 look -0.015067 0
+hold ahead 1 look -0.01211 0
+hold ahead 1 look -0.009734 0
+hold ahead 1 look -0.007824 0
+hold ahead 1 look -0.006289 0
+hold ahead 1 look -0.005055 0
+hold ahead 1 look -0.004064 0
+hold ahead 1 look -0.003267 0
+hold ahead 1 look -0.002626 0
+hold ahead 1 look -0.002111 0
+hold ahead 1 look -0.001697 0
+hold ahead 1 look -0.001364 0
+hold ahead 1 look -0.001097 0
+hold ahead 1 look -0.000882 0
+hold ahead 1 look -0.000709 0
+hold ahead 1 look -0.00057 0
+hold ahead 1 look -0.000458 0
+hold ahead 1 look -0.000368 0
+hold ahead 1 look -0.000296 0
+hold ahead 1 look -0.000238 0
+hold ahead 1 look -0.000192 0
+hold ahead 1 look -0.000154 0
+hold ahead 1 look -0.000124 0
+hold ahead 1 look -0.0001 0
+hold ahead 1 look -0.00008 0
+hold ahead 1 look -0.000064 0
+hold ahead 1 look -0.000052 0
+hold ahead 1 look -0.000042 0
+hold ahead 1 look -0.000034 0
+hold ahead 1 look -0.000027 0
+hold ahead 1 look -0.000022 0
+hold ahead 1 look -0.000018 0
+hold ahead 1 look -0.000014 0
+hold ahead 1 look -0.000011 0
+hold ahead 1 look -0.000009 0
+hold ahead 1 look -0.000007 0
+hold ahead 1 look -0.000006 0
+hold ahead 1 look -0.000005 0
+hold ahead 1 look -0.000004 0
+hold ahead 1 look -0.000003 0
+hold ahead 1 look -0.000003 0
+hold ahead 1 look -0.000002 0
+hold ahead 1 look -0.000002 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look 0 0
+hold ahead 1 look 0 0
+hold ahead 1 look 0 0
+hold ahead 2 look 0 0
+hold ahead 1 look 0 0
+hold ahead 1 look 0 0
+hold ahead 4 look 0 0
+hold ahead 1 look 0 0
+hold ahead 2
+hold ahead 4 look 0 0
+hold ahead 3
+hold ahead 3 look 0 0
+hold ahead 101
+hold ahead 1 look 0 0
+hold ahead 1 look 0 0
+hold ahead 7 look -0.000001 0
+hold ahead 2 look 0 0
+hold ahead 2 look 0 0
+hold ahead 1 look 0 0
+hold ahead 1 look 0 0
+hold ahead 3 look -0.000001 0
+hold ahead 1 look 0 0
+hold ahead 1 look 0 0
+hold ahead 1 look 0 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+wait 1 look -2.864789 -1.913361
+wait 1 look -2.864789 -1.542356
+wait 1 look -2.864789 -1.243218
+wait 1 look -2.864789 -1.001777
+wait 1 look -2.864789 -0.806671
+wait 1 look -2.864789 -0.648773
+wait 1 look -2.864789 -0.520739
+wait 1 look -2.864789 -0.416649
+wait 1 look -2.864789 -0.333319
+wait 1 look -2.864789 -0.266655
+wait 1 look -2.864789 -0.213324
+wait 1 look -2.864789 -0.170659
+wait 1 look -2.864789 -0.136527
+wait 1 look -2.864789 -0.109222
+wait 1 look -2.864789 -0.087378
+wait 1 look -2.864789 -0.069902
+wait 1 look -2.864789 -0.055922
+wait 1 look -2.864789 -0.044737
+wait 1 look -2.864789 -0.03579
+wait 1 look -2.864789 -0.028632
+wait 1 look -2.864789 -0.022905
+wait 1 look -2.864789 -0.018324
+hold use 1 look -2.357738 -0.014659
+wait 1 look 2.864789 1.9403
+wait 1 look 2.864789 1.55224
+wait 1 look 2.864789 1.241792
+wait 1 look 2.864789 0.993434
+wait 1 look 2.864789 0.794747
+wait 1 look 2.864789 0.635798
+wait 1 look 2.864789 0.508638
+wait 1 look 2.864789 0.40691
+wait 1 look 2.864789 0.325528
+wait 1 look 2.864789 0.260423
+wait 1 look 2.864789 0.208338
+wait 1 look 2.864789 0.166671
+wait 1 look 2.864789 0.133336
+wait 1 look 2.864789 0.106669
+wait 1 look 2.864789 0.085335
+wait 1 look 2.864789 0.068268
+hold ahead 1 look 2.864789 0.054615
+hold ahead 1 look 2.864789 0.043692
+hold ahead 1 look 2.864789 0.034953
+hold ahead 1 look 2.864789 0.027963
+hold ahead 1 look 2.864789 0.02237
+hold ahead 1 look 2.750113 0.017896
+hold ahead 1 look 2.206818 0.014317
+hold ahead 1 look 1.772205 0.011454
+hold ahead 1 look 1.424187 0.009163
+hold ahead 1 look 1.145073 0.00733
+hold ahead 1 look 0.920633 0.005864
+hold ahead 1 look 0.73936 0.004691
+hold ahead 1 look 0.593784 0.003753
+hold ahead 1 look 0.476878 0.003002
+hold ahead 1 look 0.382999 0.002402
+hold ahead 1 look 0.307599 0.001922
+hold ahead 1 look 0.247051 0.001537
+hold ahead 1 look 0.198425 0.00123
+hold ahead 1 look 0.159367 0.000984
+hold ahead 1 look 0.128009 0.000787
+hold ahead 1 look 0.102819 0.00063
+hold ahead 1 look 0.082585 0.000504
+hold ahead 1 look 0.066335 0.000403
+hold ahead 1 look 0.053286 0.000322
+hold ahead 1 look 0.042806 0.000258
+hold ahead 1 look 0.03438 0.000206
+hold ahead 1 look 0.027621 0.000165
+hold ahead 1 look 0.02219 0.000132
+hold ahead 1 look 0.017824 0.000106
+hold ahead 1 look 0.014322 0.000085
+hold ahead 1 look 0.011508 0.000068
+hold ahead 1 look 0.009245 0.000054
+hold ahead 1 look 0.007426 0.000043
+hold ahead 1 look 0.005967 0.000035
+hold ahead 1 look 0.004798 0.000028
+hold ahead 1 look 0.003852 0.000022
+hold ahead 1 look 0.003093 0.000018
+hold ahead 1 look 0.002486 0.000014
+hold ahead 1 look 0.002 0.000011
+hold ahead 1 look 0.001606 0.000009
+hold ahead 1 look 0.00129 0.000007
+hold ahead 1 look 0.001038 0.000006
+hold ahead 1 look 0.000836 0.000005
+hold ahead 1 look 0.000667 0.000004
+hold ahead 1 look 0.000541 0.000003
+hold ahead 1 look 0.000432 0.000002
+hold ahead 1 look 0.000344 0.000002
+hold ahead 1 look 0.000273 0.000002
+hold ahead 1 look 0.000224 0.000001
+hold ahead 1 look 0.00018 0.000001
+hold ahead 1 look 0.000142 0.000001
+hold ahead 1 look 0.000115 0.000001
+hold ahead 1 look 0.000093 0
+hold ahead 1 look 0.000076 0
+hold ahead 1 look 0.00006 0
+hold ahead 1 look 0.000049 0
+hold ahead 1 look 0.000038 0
+hold ahead 1 look 0.000033 0
+hold ahead 1 look 0.000027 0
+hold ahead 1 look 0.000022 0
+hold ahead 1 look 0.000016 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000016 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000016 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000016 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000016 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead+crouch 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0 0
+hold ahead 1 look 0 0
+hold ahead 1 look 0 0
+hold ahead 1 look 0 0
+hold ahead 1 look 0 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000002 0
+hold ahead 1 look -0.000003 0
+hold ahead 1 look -0.000004 0
+hold ahead 1 look -0.000006 0
+hold ahead 1 look -0.000007 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000009 0
+hold ahead 1 look -0.00001 0
+hold ahead 1 look -0.000012 0
+wait 1 look 2.864789 -1.890425
+wait 1 look 2.864789 -1.525179
+wait 1 look 2.864789 -1.230509
+wait 1 look 2.864789 -0.992474
+wait 1 look 2.864789 -0.799899
+wait 1 look 2.864789 -0.643815
+wait 1 look 2.864789 -0.51701
+wait 1 look 2.864789 -0.413673
+wait 1 look 2.864789 -0.330938
+wait 1 look 2.864789 -0.26475
+wait 1 look 2.864789 -0.2118
+wait 1 look 2.864789 -0.16944
+wait 1 look 2.864789 -0.135552
+wait 1 look 2.864789 -0.108442
+wait 1 look 2.864789 -0.086753
+wait 1 look 2.864789 -0.069403
+wait 1 look 2.864789 -0.055522
+wait 1 look 2.864789 -0.044418
+wait 1 look 2.864789 -0.035534
+wait 1 look 2.864789 -0.028427
+wait 1 look 2.864789 -0.022742
+hold use 1 look 2.428045 -0.018194
+wait 1 look -2.864789 1.91898
+wait 1 look -2.864789 1.535184
+wait 1 look -2.864789 1.228147
+wait 1 look -2.864789 0.982518
+wait 1 look -2.864789 0.786014
+wait 1 look -2.864789 0.628811
+wait 1 look -2.864789 0.503049
+wait 1 look -2.864789 0.402439
+wait 1 look -2.864789 0.321951
+wait 1 look -2.864789 0.257561
+wait 1 look -2.864789 0.206049
+wait 1 look -2.864789 0.164839
+wait 1 look -2.864789 0.131871
+wait 1 look -2.864789 0.105497
+hold ahead 1 look -2.864789 0.084398
+hold ahead 1 look -2.864789 0.067518
+hold ahead 1 look -2.864789 0.054014
+hold ahead 1 look -2.864789 0.043212
+hold ahead 1 look -2.864789 0.034569
+hold ahead 1 look -2.579439 0.027655
+hold ahead 1 look -2.075133 0.022124
+hold ahead 1 look -1.671741 0.017699
+hold ahead 1 look -1.348485 0.01416
+hold ahead 1 look -1.088689 0.011328
+hold ahead 1 look -0.878892 0.009062
+hold ahead 1 look -0.708107 0.00725
+hold ahead 1 look -0.570537 0.0058
+hold ahead 1 look -0.459717 0.00464
+hold ahead 1 look -0.37044 0.003712
+hold ahead 1 look -0.298518 0.002969
+hold ahead 1 look -0.240575 0.002376
+hold ahead 1 look -0.193885 0.0019
+hold ahead 1 look -0.156265 0.00152
+hold ahead 1 look -0.125951 0.001216
+hold ahead 1 look -0.101526 0.000973
+hold ahead 1 look -0.081842 0.000778
+hold ahead 1 look -0.065976 0.000623
+hold ahead 1 look -0.05319 0.000498
+hold ahead 1 look -0.042884 0.000399
+hold ahead 1 look -0.034576 0.000319
+hold ahead 1 look -0.027878 0.000255
+hold ahead 1 look -0.022484 0.000204
+hold ahead 1 look -0.018132 0.000163
+hold ahead 1 look -0.014622 0.000131
+hold ahead 1 look -0.011794 0.000104
+hold ahead 1 look -0.009512 0.000084
+hold ahead 1 look -0.007674 0.000067
+hold ahead 1 look -0.00619 0.000053
+hold ahead 1 look -0.004992 0.000043
+hold ahead 1 look -0.004026 0.000034
+hold ahead 1 look -0.003251 0.000027
+hold ahead 1 look -0.002623 0.000022
+hold ahead 1 look -0.002117 0.000018
+hold ahead 1 look -0.001711 0.000014
+hold ahead 1 look -0.001379 0.000011
+hold ahead 1 look -0.001116 0.000009
+hold ahead 1 look -0.0009 0.000007
+hold ahead 1 look -0.000727 0.000006
+hold ahead 1 look -0.000584 0.000005
+hold ahead 1 look -0.000474 0.000004
+hold ahead 1 look -0.000385 0.000003
+hold ahead 1 look -0.000311 0.000002
+hold ahead 1 look -0.000254 0.000002
+hold ahead 1 look -0.000206 0.000002
+hold ahead 1 look -0.000164 0.000001
+hold ahead 1 look -0.000133 0.000001
+hold ahead 1 look -0.000106 0.000001
+hold ahead 1 look -0.000085 0.000001
+hold ahead 1 look -0.00007 0
+hold ahead 1 look -0.000054 0
+hold ahead 1 look -0.000043 0
+hold ahead 1 look -0.000033 0
+hold ahead 1 look -0.000027 0
+hold ahead 1 look -0.000022 0
+hold ahead 1 look -0.000017 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000013 0
+hold ahead 1 look -0.000013 0
+hold ahead 1 look -0.000013 0
+hold ahead 1 look -0.000013 0
+hold ahead 1 look -0.000013 0
+hold ahead 1 look -0.000013 0
+hold ahead 1 look -0.000013 0
+hold ahead 1 look -0.000014 0
+hold ahead 1 look -0.000014 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.000008 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+hold ahead 1 look 2.864789 0
+hold ahead 1 look 2.864789 0
+hold ahead 1 look 2.864789 0
+hold ahead 1 look 2.864789 0
+hold ahead 1 look 2.864789 0
+hold ahead 1 look 2.860336 0
+hold ahead 1 look 2.302271 0
+hold ahead 1 look 1.855948 0
+hold ahead 1 look 1.498298 0
+hold ahead 1 look 1.210807 0
+hold ahead 1 look 0.978515 0
+hold ahead 1 look 0.789018 0
+hold ahead 1 look 0.636251 0
+hold ahead 1 look 0.513106 0
+hold ahead 1 look 0.413817 0
+hold ahead 1 look 0.333772 0
+hold ahead 1 look 0.269224 0
+hold ahead 1 look 0.217173 0
+hold ahead 1 look 0.175192 0
+hold ahead 1 look 0.141347 0
+hold ahead 1 look 0.114042 0
+hold ahead 1 look 0.092016 0
+hold ahead 1 look 0.074252 0
+hold ahead 1 look 0.059925 0
+hold ahead 1 look 0.048358 0
+hold ahead 1 look 0.03903 0
+hold ahead 1 look 0.031512 0
+hold ahead 1 look 0.02543 0
+hold ahead 1 look 0.020529 0
+hold ahead 1 look 0.016578 0
+hold ahead 1 look 0.013387 0
+hold ahead 1 look 0.010814 0
+hold ahead 1 look 0.008726 0
+hold ahead 1 look 0.007054 0
+hold ahead 1 look 0.005694 0
+hold ahead 1 look 0.004601 0
+hold ahead 1 look 0.003721 0
+hold ahead 1 look 0.003005 0
+hold ahead 1 look 0.002432 0
+hold ahead 1 look 0.001962 0
+hold ahead 1 look 0.00159 0
+hold ahead 1 look 0.001284 0
+hold ahead 1 look 0.001044 0
+hold ahead 1 look 0.000847 0
+hold ahead 1 look 0.000683 0
+hold ahead 1 look 0.000552 0
+hold ahead 1 look 0.000443 0
+hold ahead 1 look 0.000361 0
+hold ahead 1 look 0.00029 0
+hold ahead 1 look 0.000235 0
+hold ahead 1 look 0.000197 0
+hold ahead 1 look 0.000158 0
+hold ahead 1 look 0.000131 0
+hold ahead 1 look 0.000104 0
+hold ahead 1 look 0.000082 0
+hold ahead 1 look 0.00006 0
+hold ahead 1 look 0.000049 0
+hold ahead 1 look 0.000038 0
+hold ahead 1 look 0.000027 0
+hold ahead 1 look 0.000022 0
+hold ahead 1 look 0.000016 0
+hold ahead 1 look 0.000016 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000011 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look 0 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000003 0
+hold ahead 1 look -0.000005 0
+hold ahead 1 look -0.000008 0
+hold ahead 1 look -0.00001 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000015 0
+hold ahead 1 look -0.000018 0
+hold ahead 1 look -0.000015 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000015 0
+hold ahead 1 look -0.000018 0
+hold ahead 1 look -0.000016 0
+hold ahead 1 look -0.000014 0
+hold ahead 1 look -0.000016 0
+hold ahead 1 look -0.000019 0
+hold ahead 1 look -0.000016 0
+hold ahead 1 look -0.000015 0
+hold ahead 1 look -0.000018 0
+hold ahead 1 look -0.000016 0
+hold ahead 1 look -0.000015 0
+hold ahead 1 look -0.000018 0
+hold ahead 1 look -0.000016 0
+hold ahead 1 look -0.000016 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000007 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000007 0
+hold ahead 1 look -0.000003 0
+hold ahead 1 look -0.000007 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000007 0
+hold ahead 1 look -0.000001 0
+hold ahead 1 look -0.000007 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000007 0
+hold ahead 1 look 0 0
+hold ahead 1 look -0.000007 0
+hold ahead 1 look -0.000012 0
+hold ahead 1 look -0.000007 0
+hold ahead 1 look 0 0
+hold ahead 1 look -0.000005 0
+hold ahead 1 look -0.000014 0
+hold ahead+use 1 look -0.000005 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+wait 1 look -2.864789 0
+hold ahead 1 look -2.864789 0
+hold ahead 1 look -2.864789 0
+hold ahead 1 look -2.864789 0
+hold ahead 1 look -2.864789 0
+hold ahead 1 look -2.864789 0
+hold ahead 1 look -2.736674 0
+hold ahead 1 look -2.208941 0
+hold ahead 1 look -1.786999 0
+hold ahead 1 look -1.448682 0
+hold ahead 1 look -1.176171 0
+hold ahead 1 look -0.954959 0
+hold ahead 1 look -0.772889 0
+hold ahead 1 look -0.625617 0
+hold ahead 1 look -0.506479 0
+hold ahead 1 look -0.410089 0
+hold ahead 1 look -0.332091 0
+hold ahead 1 look -0.268966 0
+hold ahead 1 look -0.217873 0
+hold ahead 1 look -0.176518 0
+hold ahead 1 look -0.143034 0
+hold ahead 1 look -0.115922 0
+hold ahead 1 look -0.093962 0
+hold ahead 1 look -0.076176 0
+hold ahead 1 look -0.061767 0
+hold ahead 1 look -0.050095 0
+hold ahead 1 look -0.040637 0
+hold ahead 1 look -0.032968 0
+hold ahead 1 look -0.026751 0
+hold ahead 1 look -0.021715 0
+hold ahead 1 look -0.01763 0
+hold ahead 1 look -0.014319 0
+hold ahead 1 look -0.011629 0
+hold ahead 1 look -0.009446 0
+hold ahead 1 look -0.007673 0
+hold ahead 1 look -0.00624 0
+hold ahead 1 look -0.005071 0
+hold ahead 1 look -0.004125 0
+hold ahead 1 look -0.003358 0
+hold ahead 1 look -0.002732 0
+hold ahead 1 look -0.002221 0
+hold ahead 1 look -0.001806 0
+hold ahead 1 look -0.001468 0
+hold ahead 1 look -0.001198 0
+hold ahead 1 look -0.000977 0
+hold ahead 1 look -0.000799 0
+hold ahead 1 look -0.000652 0
+hold ahead 1 look -0.000533 0
+hold ahead 1 look -0.000438 0
+hold ahead 1 look -0.000355 0
+hold ahead 1 look -0.00029 0
+hold ahead 1 look -0.000236 0
+hold ahead 1 look -0.000194 0
+hold ahead 1 look -0.000161 0
+hold ahead 1 look -0.000134 0
+hold ahead 1 look -0.000113 0
+hold ahead 1 look -0.000096 0
+hold ahead 1 look -0.000083 0
+hold ahead 1 look -0.000064 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+wait 1 look 2.864789 0
+hold ahead 1 look 2.864789 0
+hold ahead 1 look 2.864789 0
+hold ahead 1 look 2.864789 0
+hold ahead 1 look 2.864789 0
+hold ahead 1 look 2.864789 0
+hold ahead 1 look 2.864789 0
+hold ahead 1 look 2.491593 0
+hold ahead 1 look 2.029107 0
+hold ahead 1 look 1.651928 0
+hold ahead 1 look 1.340367 0
+hold ahead 1 look 1.087803 0
+hold ahead 1 look 0.883018 0
+hold ahead 1 look 0.716946 0
+hold ahead 1 look 0.582238 0
+hold ahead 1 look 0.472944 0
+hold ahead 1 look 0.384261 0
+hold ahead 1 look 0.312287 0
+hold ahead 1 look 0.253854 0
+hold ahead 1 look 0.217867 0
+hold ahead 1 look 0.194813 0
+hold ahead 1 look 0.160127 0
+hold ahead 1 look 0.130309 0
+hold ahead 1 look 0.106076 0
+hold ahead 1 look 0.086377 0
+hold ahead 1 look 0.070356 0
+hold ahead 1 look 0.057324 0
+hold ahead 1 look 0.046724 0
+hold ahead 1 look 0.038091 0
+hold ahead 1 look 0.031069 0
+hold ahead 1 look 0.025354 0
+hold ahead 1 look 0.020693 0
+hold ahead 1 look 0.016901 0
+hold ahead 1 look 0.013808 0
+hold ahead 1 look 0.011289 0
+hold ahead 1 look 0.009229 0
+hold ahead 1 look 0.007551 0
+hold ahead 1 look 0.006185 0
+hold ahead 1 look 0.005065 0
+hold ahead 1 look 0.004147 0
+hold ahead 1 look 0.003399 0
+hold ahead 1 look 0.002792 0
+hold ahead 1 look 0.002295 0
+hold ahead 1 look 0.00188 0
+hold ahead 1 look 0.001546 0
+hold ahead 1 look 0.001279 0
+hold ahead 1 look 0.001049 0
+hold ahead 1 look 0.000858 0
+hold ahead 1 look 0.00071 0
+hold ahead 1 look 0.00059 0
+hold ahead 1 look 0.000497 0
+hold ahead 1 look 0.000421 0
+hold ahead 1 look 0.000339 0
+hold ahead 1 look 0.000268 0
+hold ahead 1 look 0.000213 0
+hold ahead 1 look 0.000175 0
+hold ahead 1 look 0.000137 0
+hold ahead 1 look 0.000109 0
+hold ahead 1 look 0.000082 0
+hold ahead 1 look 0.000066 0
+hold ahead 1 look 0.000049 0
+hold ahead 1 look 0.000033 0
+hold ahead 1 look 0.000022 0
+hold ahead 1 look 0.000016 0
+hold ahead 1 look 0.000005 0
+hold ahead 1 look -0.000003 0
+hold ahead 1 look -0.00001 0
+hold ahead 1 look -0.000016 0
+wait 1 look 2.864789 -1.697803
+wait 1 look 2.864789 -1.379524
+wait 1 look 2.864789 -1.121592
+wait 1 look 2.864789 -0.911815
+wait 1 look 2.864789 -0.740469
+wait 1 look 2.864789 -0.599799
+wait 1 look 2.864789 -0.483624
+wait 1 look 2.864789 -0.387025
+wait 1 look 2.864789 -0.30962
+wait 1 look 2.864789 -0.247696
+wait 1 look 2.864789 -0.198157
+hold use 1 look 2.794252 -0.158525
+expect state = won

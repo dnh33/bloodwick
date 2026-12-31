@@ -1,0 +1,26 @@
+# The mouse the right way round, eyes at their height, a clean stop, and the arch only for who crouches.
+seed 3
+wait 1s look 40 20
+expect state = menu
+expect me.yaw = 0
+tap begin
+wait 10 look 0 20
+expect me.tilt > 0.34
+wait 10 look 0 -20
+expect me.tilt < 0.01
+expect me.eyes > 1.6
+expect me.eyes < 1.7
+hold ahead 1s
+expect me.speed > 1.69
+expect me.speed < 1.71
+wait 12
+expect me.speed = 0
+hold ahead+run 1s
+expect me.speed > 2.8
+hold ahead 3s
+expect me.z > -6.8
+hold ahead+crouch 2s
+expect me.z < -7.3
+expect me.eyes < 1
+wait 1s
+expect me.down = true

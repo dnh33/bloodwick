@@ -1,0 +1,121 @@
+/// Cellar Lights: somebody goes through a cellar with a lantern and lights the four that hang there before his own burns down. A small whole game
+/// seen out of somebody's own eyes. `kit.Player` does the mouse, the walking, the jump and the crouching; `place.blood` is where he walks,
+/// `picture.blood` what one sees.
+namespace game
+
+/// The first actions are those of `kit.Player`, and these come after them, in the order of `about`.
+const USE: u32 = kit.OWN
+const BEGIN: u32 = kit.OWN + 1
+const AGAIN: u32 = kit.OWN + 2
+/// His lantern burns for so many steps.
+const BURNS: u32 = 90 * 60
+/// So near he has to be to light one, metres from his eyes.
+const REACH: f32 = 1.9
+
+struct Play {
+    me: kit.Player
+    /// Everything he can walk into. Nothing of it moves here; what moves is set anew before `me.step`.
+    level: Vec<kit.Solid>
+    begun: bool
+    ended: bool
+    lit: [bool; 4]
+    /// How much each of them burns, 0 to 1, a step ago and now.
+    was: [f32; 4]
+    glow: [f32; 4]
+    /// Steps since it began, and since the page was opened.
+    steps: u32
+    clock: u32
+    seed: u64
+}
+
+/// How many burn.
+fn Play.many(g: Play) -> u32 {
+    let n: u32 = 0
+    for l in g.lit { if l { n += 1 } }
+    n
+}
+/// How much oil he has left, 1 to 0.
+fn Play.oil(g: Play) -> f32 { 1.0 - std.num.min(g.steps, BURNS).to_f32() / BURNS.to_f32() }
+/// Which dark lantern he looks at from near enough. He looks at its glass, and a hand's breadth beside it will do.
+fn Play.sees(g: Play) -> Option<u32> {
+    let look = g.me.eyes.ray()
+    for n in 0..4u32 {
+        let to = lantern(n).glass.minus(look.from)
+        if !g.lit[n.to_u64()] && to.length() < REACH && to.unit().dot(look.way) > 0.96 { return .Some(n) }
+    }
+    .None
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Cellar Lights").first_person()
+            .action("use", ["KeyE", "Mouse0"]).action("begin", ["Enter", "Mouse0"]).action("restart", ["KeyR"])
+            .thumb("use", .Main, "Light")
+            .model("lantern.glb").model("barrel.glb").model("pole.glb")
+            .covering(kit.Covering { color: "wall.jpg", relief: "wall_relief.jpg", surface: "wall_surface.jpg", metres: 2.4 })
+            .covering(kit.Covering { color: "floor.jpg", relief: "floor_relief.jpg", surface: "floor_surface.jpg", metres: 2.4 })
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, _level: u32) -> Self {
+        let level = solids()
+        let me = kit.player(START, 0.0, level)
+        me.waits = true
+        Play { me, level, begun: false, ended: false, lit: [false; 4], was: [0.0; 4], glow: [0.0; 4], steps: 0, clock: 0, seed }
+    }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        let clock = g.clock + 1
+        if i.pressed(AGAIN) || (g.ended && i.pressed(BEGIN)) { g = Play.start(g.seed, 0) ; g.begun = true }
+        g.clock = clock
+        if !g.begun && i.pressed(BEGIN) { g.begun = true ; s.play(.Click, kit.How {}) }
+        let plays = g.begun && !g.ended
+        g.me.waits = !plays
+
+        g.me.step(i, g.level)
+        // his feet and his head are one: the kit says when a foot comes down
+        if g.me.eyes.stepped { s.play(.Step, kit.How { loud: if g.me.crouch.down { 0.10 } else { 0.14 + 0.07 * g.me.speed() }, pitch: if g.clock % 2 == 0 { 0.62 } else { 0.68 } }) }
+        if g.me.eyes.landed > 0.0 { s.play(.Land, kit.How { loud: (g.me.eyes.landed * 0.1).min(0.8), pitch: 0.7 }) }
+
+        for n in 0..4u64 {
+            g.was[n] = g.glow[n]
+            if g.lit[n] { g.glow[n] = (g.glow[n] + 1.5 * kit.STEP).min(1.0) }
+        }
+        if !plays { return }
+        g.steps += 1
+        if i.pressed(USE) {
+            if g.sees() is .Some(n) {
+                g.lit[n.to_u64()] = true
+                s.play(.Pass, kit.How { loud: 0.4, pitch: 0.7 })
+            }
+        }
+        if g.many() == 4 { g.ended = true ; s.play(.Win, kit.How { loud: 0.5 }) }
+        else if g.steps >= BURNS { g.ended = true ; s.play(.Lose, kit.How { loud: 0.5 }) }
+    }
+    fn draw(g: Self, mut p: kit.Picture) { paint(g, mut p) }
+    fn state(g: Self) -> kit.State { if !g.begun { .Menu } else if !g.ended { .Playing } else if g.many() == 4 { .Won } else { .Lost } }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        g.me.numbers(mut n)
+        n.count("lit", g.many().to_i64())
+        n.number("oil", g.oil())
+        n.flag("sees", g.sees().is_some())
+    }
+    /// Goes from one lantern to the next, looks at each and lights it.
+    fn auto(g: Self) -> Option<kit.Moves> {
+        if !g.begun { return .Some(kit.Moves { held: kit.holding([BEGIN]) }) }
+        let next: u64 = 0
+        for n in 0..4u64 { if g.lit[n] && next == n { next = n + 1 } }
+        if next > 3 { return .Some(kit.Moves {}) }
+        let here = g.me.hero.at
+        let mark = lantern(next.to_u32())
+        let near = mark.stand.minus(here).level().length() < 0.35
+        // to the lantern itself once he stands before it, else on along the way
+        let eyes = g.me.eyes.ray().from
+        let to = if near { mark.glass.minus(eyes) } else { way_to(here, next.to_u32()).minus(here).level() }
+        let turn = kit.turn_between(g.me.eyes.yaw, kit.yaw_of(to))
+        let tilt = std.f32.atan2(to.y, to.level().length()) - g.me.eyes.tilt
+        let held: Vec<u32> = []
+        if !near && turn.abs() < 0.5 { held.push(0) }
+        if here.z < ARCH.0 + 0.9 && here.z > ARCH.1 - 0.7 { held.push(5) }
+        if g.sees().is_some() && g.clock % 2 == 0 { held.push(USE) }
+        .Some(kit.Moves { held: kit.holding(held), look_x: (-turn * 0.2).clamp(-0.05, 0.05), look_y: (tilt * 0.2).clamp(-0.04, 0.04) })
+    }
+}
