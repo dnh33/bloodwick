@@ -4046,7 +4046,9 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       let lift = m.along + s.normal * 0.12;
       let th2 = dot(normalize(lift), h);
       let round = sqrt(max(1.0 - tl * tl, 0.0));
-      let first = pow(sqrt(max(1.0 - th * th, 0.0)), 120.0) * 0.018;
+      // the rougher, the wider and the weaker: one so narrow that it takes a whole piece of a strand or none of it shows as dashes
+      let narrow = clamp(1.0 / max(pow(s.roughness, 4.0), 0.001), 8.0, 120.0);
+      let first = pow(sqrt(max(1.0 - th * th, 0.0)), narrow) * 0.018 * sqrt(narrow / 120.0);
       let second = pow(sqrt(max(1.0 - th2 * th2, 0.0)), 26.0) * 0.7;
       let side = saturate(flat_ * 0.8 + 0.2);
       let through = glows * exp(-deep / 0.012);
@@ -4168,6 +4170,9 @@ fn sun_seen(place: vec3f, n: vec3f, at: vec2f) -> f32 {
   if (out_ <= 0.0) { return fine; }
   return mix(fine, sun_shadow(place, n, at), out_);
 }
+// How much of `touching` counts. Light that only grazes skin or wax comes out of what lies round it as well (one_light), and no small thing
+// before it takes that away: cut out there, the glow would have holes with hard edges.
+fn touches(kind: u32, along: f32) -> f32 { return select(1.0, smoothstep(0.10, 0.50, along), kind == SKIN || kind == WAX); }
 // Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief,
 // and how steep a lamp has to stand for all of the relief to show.
 // With a film (up.w) a light is as strong as it is, for the film's curve takes what is bright. Without one, paint and what
@@ -4222,7 +4227,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
       open = mix(1.0, open, more.z);
     }
     if (FINER && touch > 0.0 && more.x >= 0.0 && open > 0.0 && along > 0.0) {
-      open = min(open, mix(1.0, touching(place, even.xyz, to_lamp, far, fract(turn * 0.15915494 + f32(i) * 0.618034)), touch * more.z));
+      open = min(open, mix(1.0, touching(place, even.xyz, to_lamp, far, fract(turn * 0.15915494 + f32(i) * 0.618034)), touch * more.z * touches(m.kind, along)));
     }
     if (COATED && m.coat.x > 0.0) { clear += mirrored(m.even, view, to_lamp, m.coat.y, vec3f(0.04), (light.w + more.y) / max(far, 0.02)) * come * open; }
     // no light left. Wax lets it so far in that a nearer limit would cut its glow off with a hard edge
@@ -4244,14 +4249,15 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   sum += s.albedo * (1.0 - s.metallic) * given * mix(1.0, s.occlusion, 0.7) + glint;
   let sun_there = dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0;
   if (FINER && touch > 0.0 && sun_there && shade > 0.0 && dot(even.xyz, sun.to_sun.xyz) > 0.0) {
-    shade = min(shade, mix(1.0, touching(place, even.xyz, sun.to_sun.xyz, 1000.0, turn * 0.15915494), touch));
+    shade = min(shade, mix(1.0, touching(place, even.xyz, sun.to_sun.xyz, 1000.0, turn * 0.15915494), touch * touches(m.kind, dot(even.xyz, sun.to_sun.xyz))));
   }
   if (COATED && m.coat.x > 0.0 && sun_there) { clear += mirrored(m.even, view, sun.to_sun.xyz, m.coat.y, vec3f(0.04), 0.009) * sun.sun_light.rgb * shade; }
   if (!by_itself && s.soft == 0.0) {
     sum += direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade);
     if (FINER && frame.finer.y > 0.5) { sum += direct_light(bare, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) * (m.whole - 1.0); }
   } else if (sun_there) {
-    sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, select(1.0, 0.004, shade > 0.5), 1.0, 0.009, 1.0);
+    // the glow goes with the shade itself: switched on and off at half of it, the edge of the shade would be all grains
+    sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, 0.004, shade, 0.009, 1.0);
   }
   var stays = 1.0;
   if (!m.unshaded) { stays = unseen_shadow(place, even.xyz, turn, looks); }
