@@ -2702,7 +2702,7 @@ priv const BRIGHTEST: f32 = 2000.0
 priv fn coat_of(t: kit.Thing) -> f32 { (t.coat.clamp(0.0, 1.0) * 15.0).round() * 64.0 + if t.coat > 0.0 { (t.coat_rough.clamp(0.0, 1.0) * 15.0).round() * 1024.0 } else { 0.0 } }
 /// Three rows that take a corner to its place seen from the camera, its colour as light with the glow, its surface.
 fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> Option<[f32; 12]> { thing_bytes_with(mut b, t, eye, 0) }
-/// `cover`: which of the game's surface pictures lies on it, one more than its number.
+/// `cover`: which of the game's surface pictures lies on it, one more than its number. A model has a metal of its own, so there a pupil goes, above 2.
 fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, cover: u32) -> Option<[f32; 12]> {
     // nothing is quite flat, or its normals would have no length
     let (sx, sy, sz) = (t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
@@ -2713,9 +2713,9 @@ fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, cover: 
     // `max` would hide a size that is none
     if !(t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()) { return .None }
     let rows = [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z]
-    if !(at.is_finite() && t.glow.is_finite() && t.rough.is_finite() && t.metal.is_finite() && t.coat.is_finite() && t.coat_rough.is_finite() && t.frost.is_finite() && t.creases.is_finite() && t.flush.is_finite()) { return .None }
+    if !(at.is_finite() && t.glow.is_finite() && t.rough.is_finite() && t.metal.is_finite() && t.coat.is_finite() && t.coat_rough.is_finite() && t.frost.is_finite() && t.creases.is_finite() && t.flush.is_finite() && t.pupil.is_finite()) { return .None }
     let _ = put(mut b, rows)
     let _ = put(mut b, [color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0) + life_of(t), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + if t.own is .Some(n) { (std.num.min(n, MOST_OWN - 1) + 1).to_f32() * 4096.0 } else { 0.0 } + (t.frost.clamp(0.0, 1.0) * 255.0).round() * 65536.0, look_of(t).to_f32() + if t.shaded { 0.0 } else { 32.0 } + coat_of(t) + if t.smooth { 16384.0 } else { 0.0 } + cover.to_f32() * 32768.0])
+        t.rough.clamp(0.0, 1.0) + life_of(t), if t.pupil > 0.0 { 2.0 + t.pupil.min(70.0) } else { t.metal.clamp(0.0, 1.0) }, match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + if t.own is .Some(n) { (std.num.min(n, MOST_OWN - 1) + 1).to_f32() * 4096.0 } else { 0.0 } + (t.frost.clamp(0.0, 1.0) * 255.0).round() * 65536.0, look_of(t).to_f32() + if t.shaded { 0.0 } else { 32.0 } + coat_of(t) + if t.smooth { 16384.0 } else { 0.0 } + cover.to_f32() * 32768.0])
     .Some(rows)
 }
