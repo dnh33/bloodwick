@@ -3991,19 +3991,48 @@ const EYE = 19u;
   return out;
 }
 
+// Whether the surface that a point lies on ends there, `past` metres beyond the edge that lies `to_edge` metres away along `way`: 1 there is air, 0
+// something goes on in the same plane or stands in the way, such as the floor below a wall. Seen in the depth of the picture, so only the
+// camera's own picture knows; in mirrors and small pictures every edge counts as free.
+fn free_edge(place: vec3f, n: vec3f, way: vec3f, to_edge: f32) -> f32 {
+  if (frame.shake.y == 0.0 || frame.room_mid.w > 0.5) { return 1.0; }
+  let ahead = length(place - frame.eye.xyz);
+  let along = dot(way, (place - frame.eye.xyz) / ahead);
+  // far enough to be another dot of the depth, also where one looks along it
+  let past = max(0.003, 1.6 * ahead * 2.0 * length(frame.up.xyz) * frame.size.w / max(sqrt(max(1.0 - along * along, 0.0)), 0.1));
+  let c = frame.matrix * vec4f(place + way * (to_edge + past), 1.0);
+  if (c.w < frame.matrix[3].z) { return 1.0; }
+  let dot_ = floor((c.xy / c.w * vec2f(0.5, -0.5) + 0.5) * frame.size.xy) + 0.5;
+  if (any(dot_ < vec2f(0.0)) || any(dot_ > frame.size.xy)) { return 1.0; }
+  // the same plane, exactly where that dot looks
+  let p = dot_ * frame.size.zw * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
+  let toward = dot(n, frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y);
+  let plane = dot(n, place) / select(toward, -1e-4, abs(toward) < 1e-4);
+  let deeper = far_at(dot_ * frame.size.zw) - plane;
+  // what stands far before it only hides the edge
+  return max(smoothstep(0.25 * past, 0.6 * past, deeper), 1.0 - step(-max(20.0 * past, 0.1), deeper));
+}
 // Nothing real has an edge like a knife. Near the edges of a box and of a cylinder's lids the normal turns towards the
-// next side, so that the edge catches the light. It costs no triangles.
+// next side, so that the edge catches the light. It costs no triangles. Where it meets something there is no edge: a wall that stands on the
+// floor would have a line along its foot, and one made of two boxes a line where they meet.
 fn worn(p: Point, n: vec3f) -> vec3f {
   let h = p.half_size;
   var own: vec3f;
   if (p.kind.x == BOX) {
     let r = min(0.035, 0.25 * min(h.x, min(h.y, h.z)));
-    own = sign(p.within) * clamp((abs(p.within) - h + r) / r, vec3f(0.0), vec3f(1.0));
+    let sides = sign(p.within);
+    own = sides * clamp((abs(p.within) - h + r) / r, vec3f(0.0), vec3f(1.0));
+    // not for the side one looks at itself
+    let facing = abs(vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z)));
+    if (own.x != 0.0 && facing.x < 0.7) { own.x *= free_edge(p.place, n, p.side_x * sides.x, h.x - abs(p.within.x)); }
+    if (own.y != 0.0 && facing.y < 0.7) { own.y *= free_edge(p.place, n, p.side_y * sides.y, h.y - abs(p.within.y)); }
+    if (own.z != 0.0 && facing.z < 0.7) { own.z *= free_edge(p.place, n, p.side_z * sides.z, h.z - abs(p.within.z)); }
   } else {
     let r = min(0.03, 0.25 * min(h.x, h.y));
     let out = length(p.within.xz);
     let round = p.within.xz / max(out, 0.0001) * clamp((out - h.x + r) / r, 0.0, 1.0);
     own = vec3f(round.x, sign(p.within.y) * clamp((abs(p.within.y) - h.y + r) / r, 0.0, 1.0), round.y);
+    if (own.y != 0.0 && abs(dot(n, p.side_y)) < 0.7) { own.y *= free_edge(p.place, n, p.side_y * sign(p.within.y), h.y - abs(p.within.y)); }
   }
   let turned = p.side_x * own.x + p.side_y * own.y + p.side_z * own.z;
   let size = length(turned);

@@ -38,6 +38,7 @@ For those who change the engine: whoever changes something that a game notices w
   - A page of the game's own (`assets/page/page.js`) that says nothing of `touch` gets the controls too. With `touch: true`, as before, it has its own and nothing changes. With `touch: false` it gets none, and phones are told of the keyboard as before.
 - A page without `?level=` drew on `medium`. Now it draws on `high`, with more lamps and finer surfaces and more work for the graphics card, and `start` is told level 2, not 1. `?level=medium` gives what it was; the size of the light still follows the speed.
 - Smooth metal, glass and a clear layer under the open sky took the sky's blue twice: a mirror was bluer than the sky it showed, chrome was blue and brass green on its shaded side. Now they show the sky once, in its own colour. In a closed `p.room` nothing changes. Nothing to change in `game/`; look at a picture of a game with metal outdoors, and take back what you did against the blue, such as a warmer `color`.
+- The edges of every `Box`, and of a `Cylinder`'s lids, were drawn a little round, also where the thing stands on the floor or against another one. So a wall had a pale or dark line along its foot, and one made of several boxes a line at every joint. Now only an edge that ends in the open is round. Nothing to change in `game/`; look at a picture. A game that used those lines as joints between panels leaves a gap of 5 mm or more between its boxes, or puts a thin dark box there.
 
 ### New
 
