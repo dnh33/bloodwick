@@ -66,7 +66,9 @@ test "the opening has ready what the first worn marks need, and the shader has a
     p.expects(worn_picture(1))
     let all = painted(mut p, worn_picture(1), 640, 360)
     for c in all { if one_of(c.code, [8u32, 11]) { assert !is_worn(c.words[0]) } }
-    for bare in [thing_text(), coated_text(), with_frost(coated_text()), with_face(coated_text())] {
+    // a surface of the game's own takes the place where a corner says more
+    let own = "fn surface(o: Own) -> Own { return o; }"
+    for bare in [thing_text(), with_own(thing_text(), own, 1), with_own(coated_text(), own, 1), with_own(with_frost(coated_text()), own, 1), with_own(with_face(coated_text()), own, 1), with_face(coated_text())] {
         let text = with_worn(bare)
         for piece in ["let worn = worn_at(p.half_, ", "var on_marks = ", "@builtin(instance_index) which_thing", "out.half_ = worn_by(which_thing);", "fn marks_on(", "fn stained("] { assert text.split(piece).len() == 2 }
     }

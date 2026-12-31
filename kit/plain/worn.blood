@@ -54,7 +54,7 @@ fn with_worn(wgsl: str) -> str {
     let text = with_marks(wgsl).replace(read, both).replace("let on_marks = ", "var on_marks = ")
         .replace("@vertex fn vs(", "@vertex fn vs(\n  @builtin(instance_index) which_thing: u32,")
         // only a ribbon as thin as hair asks for its width, and that is lit by another shader
-        .replace("// MORE OF A CORNER", "out.half_ = worn_by(which_thing);\n  // MORE OF A CORNER")
+        .replace("out.half_ = 1000.0;", "out.half_ = worn_by(which_thing);")
     "$text\n$STAIN_WGSL\n$ON_BODY_WGSL\n$WORN_WGSL"
 }
 /// Which of the five ways it is.
