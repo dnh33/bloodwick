@@ -18,6 +18,10 @@ class Part:
         self.P, self.F = np.asarray(P, 'f8').reshape(-1, 3), np.asarray(F, 'i8').reshape(-1, 3)
         self.location, self.rotation_euler, self.scale, self.masks, self.round = (0, 0, 0), (0, 0, 0), (1, 1, 1), {}, {40: 5, 50: 50}.get(smooth, 40)
         self.joint = self.pic = self.uv = None; self.worked = False      # whether it was given a real surface: sculpted, or carved out of a formula
+        self.near = None                   # where it is looked at from close by: [(x, y, z, how far round it, how many times finer it is painted)]
+        self.hang = None                   # which joints move each corner, if its maker knows better than the nearest skin: numbers and weights, four a corner
+        self.light = None                  # its triangles in the game, if they are known: a well laid mesh is not thinned blindly
+        self.strand = None                 # for hair: across a lock and along it, 0 to 1
         if mat is None or not isinstance(mat, Material):
             raise TypeError(f'part "{name}" needs a material made with material(...), got {mat!r}')
         if not np.isfinite(self.P).all():
@@ -52,8 +56,8 @@ def _col(c): return None if c is None else rgb(c) if isinstance(c, str) else tup
 
 def material(name, base, kind='plain', rough=.5, metal=None, base2=None, edge=None, grime=(.02, .014, .009), dirt=.8, dust=.0, var=.3,
              scale=8., bump=1., mask=None, emit=None, emit_mask=None, strength=0., fine=(), **more):
-    if kind not in ('plain', 'wood', 'metal', 'paint', 'stone', 'leather'):
-        raise ValueError(f"material kind {kind!r}: use plain, wood, metal, paint, stone or leather")
+    if kind not in ('plain', 'wood', 'metal', 'paint', 'stone', 'leather', 'skin'):
+        raise ValueError(f"material kind {kind!r}: use plain, wood, metal, paint, stone, leather or skin")
     masks = {k: _col(c) for k, c in (mask or {}).items()}
     if len(masks) > 3: raise ValueError(f'material "{name}": three masks at most')
     if emit_mask and emit_mask not in masks and len(masks) == 3: raise ValueError(f'material "{name}": its glow needs a mask of its own, "{emit_mask}", beside two colours at most')
@@ -293,9 +297,12 @@ def joint(name, a, b, r, up=None):
     JOINTS.append(dict(name=name, a=[float(x) for x in a], b=[float(x) for x in b], r=float(r), up=up)); return name
 
 
+from people import act, between, blend, hair, human, skeleton, skin, skirt, spot, wear, NOW as _BODY, POSES, LIMITS, _worn          # they use what stands above, once a script calls them
+
+
 def hold(o, name):
     """the whole part goes stiffly with one joint: a helmet, a sword, a hoof"""
-    o.joint = str(name); return o
+    o.joint = str(name); o.hang = None; return o
 
 
 def clip(name, seconds, turns=None, moves=None):
@@ -510,7 +517,7 @@ def _slick(name):      # light finds no relief in the real one either: the same 
 def _collect():
     out, boxes, painted, area, skin = [], [], {}, [0., 0.], [0., 0.]
     for o in PARTS:
-        if len(o.F) < 1200 and not o.mat.name.lower().startswith(('glass', 'leaf')): _halve(o)      # those are never thinned again
+        if len(o.F) < 1200 and o.strand is None and not o.mat.name.lower().startswith(('glass', 'leaf')): _halve(o)      # those are never thinned again
         P, F = o.world(), np.asarray(o.F, 'i8')
         if not len(F): continue
         flip = np.prod(np.sign(o.scale)) < 0; F = F[:, ::-1] if flip else F
@@ -532,7 +539,7 @@ def _collect():
         W = P[at]; boxes.append((W.min(0), W.max(0)))
         out.append(dict(name=o.name, mat=m.name, joint=o.joint, closed=closed, pos=W.astype('<f4').tobytes(), nor=N.astype('<f4').tobytes(), loc=lp.astype('<f4').tobytes(), idx=F.astype('<u4').tobytes(),
                         aux=np.stack([g('edge'), g('cavity'), np.full(len(at), seed_of(o.name) % 997/997, 'f'), np.ones(len(at), 'f')], 1).astype('<f4').tobytes(),
-                        mask=np.stack([g(k) for k in names]+[z[at]]*(3-len(names)), 1).astype('<f4').tobytes(), **({'pic': o.uv[at].astype('<f4').tobytes()} if hasattr(m, 'pic') else {})))
+                        mask=np.stack([g(k) for k in names]+[z[at]]*(3-len(names)), 1).astype('<f4').tobytes(), **({'light': np.asarray(o.light, '<u4').tobytes()} if o.light is not None and len(at) == len(o.P) else {}), **({'hang': dict(ids=np.asarray(o.hang[0], 'u1')[at].tobytes(), w=np.asarray(o.hang[1], '<f4')[at].tobytes())} if o.hang is not None and len(o.hang[0]) == len(o.P) else {}), **({'near': np.asarray(o.near, '<f4').tobytes()} if o.near else {}), **({'strand': np.asarray(o.strand, 'f8')[at].astype('<f4').tobytes()} if o.strand is not None and len(o.strand) == len(o.P) else {}), **({'pic': o.uv[at].astype('<f4').tobytes()} if hasattr(m, 'pic') else {})))
     if not out: raise ValueError('the script made no parts')
     lo, hi = (np.array(x) for x in zip(*boxes)); gap = max((hi.max(0)-lo.min(0)).max()*.004, .0015); far = []
     if len(out) > 1:
@@ -541,7 +548,7 @@ def _collect():
             if not touch.any() and lo[i][2] > lo[:, 2].min()+gap: far.append(out[i]['name'])
     for o in PARTS:
         if o.joint is not None and not any(j['name'] == o.joint for j in JOINTS): raise ValueError(f'"{o.name}" is held by "{o.joint}", and there is no such joint')
-    return dict(eased=round(skin[1]/sum(skin), 2) if sum(skin) else 0., sculpted=round(area[1]/sum(area), 2) if sum(area) else 1., parts=out, joints=[dict(j) for j in JOINTS], clips=dict(CLIPS), floating=far, size=[float(x) for x in hi.max(0)-lo.min(0)], low=[float(x) for x in lo.min(0)], high=[float(x) for x in hi.max(0)],
+    return dict(eased=round(skin[1]/sum(skin), 2) if sum(skin) else 0., sculpted=round(area[1]/sum(area), 2) if sum(area) else 1., parts=out, **_worn(), joints=[dict(j) for j in JOINTS], clips=dict(CLIPS), floating=far, size=[float(x) for x in hi.max(0)-lo.min(0)], low=[float(x) for x in lo.min(0)], high=[float(x) for x in hi.max(0)],
                 materials={m.name: {**m.__dict__, 'masks': list(m.mask), 'maskColors': [list(c) for c in m.mask.values()]} for m in [*MATERIALS.values(), *painted.values()]})
 
 
@@ -565,7 +572,7 @@ def _tell(e, code):
     while t:
         f = t.tb_frame
         if f.f_code.co_filename == 'model.py': at, inside = (t.tb_lineno, f), None
-        elif at and f.f_code.co_filename.endswith('kit.py') and not f.f_code.co_name.startswith(('_', '<')): inside = f.f_code.co_name
+        elif at and f.f_code.co_filename.endswith(('kit.py', 'people.py')) and not f.f_code.co_name.startswith(('_', '<')): inside = f.f_code.co_name
         t = t.tb_next
     line, held = at[0] if at else None, []
     if at:
@@ -580,7 +587,7 @@ def _tell(e, code):
 
 def _run(code, side=0):
     """side: how many points its pictures have if it is a surface; 0 where only things are made. Gives the model, or `wrong`: the first mistake. `all`: every one that could be found. `skipped` in a model: the mistakes that cost only one part each"""
-    def fresh(): PARTS.clear(); MATERIALS.clear(); JOINTS.clear(); CLIPS.clear(); np.random.seed(1); return {'__name__': 'asset'}
+    def fresh(): PARTS.clear(); MATERIALS.clear(); JOINTS.clear(); CLIPS.clear(); _BODY.clear(); np.random.seed(1); return {'__name__': 'asset'}
     said = io.StringIO()      # what the run that counts has printed: a script with a mistake runs twice
     def made(program, space):
         said.seek(0); said.truncate(); SIDE[0] = side or SIDE[0]; exec(program, space); f, tris = space.get('build'), space.get('TRIS') or 0

@@ -216,7 +216,52 @@ def build():
 
 `joint(name, a, b, r, up=)`: it turns about `a`, reaches to `b`, and `r` is about how thick the body is there. `clip(name, seconds, turns, moves)`: for each joint a function of `t`, from 0 at the begin to 1 at the end. `turns` gives degrees from how it was built: leaning ahead, turning to its left, tipping to its right. `moves` gives metres, mostly only for the hips. A clip that goes round has to end as it began.
 
-**A figure looks to +z in the engine,** as files of figures do, and its left is at +x there and here. Build it with its arms a little away from the body. In the game it is an actor: `kit/README.md`, "Figures". Bare faces and hands want a real sculptor's program; stone, clay, armour, masks and beasts go well here.
+**A figure looks to +z in the engine,** as files of figures do, and its left is at +x there and here. Build it with its arms a little away from the body. In the game it is an actor: `kit/README.md`, "Figures". Stone, clay, armour and masks go well this way. For a person, and for whatever walks on two legs, begin with the next part instead.
+
+## People and creatures
+
+A person is a line: `human()` makes a grown body with skin, face, eyes, brows and lashes, a skeleton of 71 joints that knows how far each of them goes, and six clips. `models/keeper.py`:
+
+```python person
+# A man of 1.8 m in a work shirt and trousers.
+from kit import *
+TRIS = 44000
+def build():
+    human(tall=1.80, face=3, beard=.5)
+    cloth = material('cloth shirt', '#5F665E', 'plain', .9, var=.25, scale=9, dirt=.5, edge='#8A9186', fine=[('weave', 900, .0004)])
+    denim = material('cloth trousers', '#2F3542', 'plain', .92, var=.3, scale=7, dirt=.4, edge='#5A6273', fine=[('weave', 700, .0005)])
+    wear('trousers', ['hips', 'hip', 'knee'], denim, gap=.007, loose=24, hang=1, folds=.022, wide=lambda P: .02*step(P[:, 2], .95, .35)+.004)
+    trunk = lambda P: np.minimum(np.minimum(P[:, 2]-.93, 1.527+.45*np.sqrt(P[:, 0]**2+.03**2)+.5*P[:, 1]-P[:, 2]), .47-np.abs(P[:, 0]))
+    wear('shirt', trunk, cloth, gap=.007, loose=110, hang=1, folds=.03)
+    hair('hair', [material('hair', '#211812', 'plain', 1.), material('hair light', '#33261C', 'plain', 1.)], long=.05)
+    act('Nod', 1.5, lambda t: between('Stand', {'nod': 22}, .5-.5*np.cos(2*np.pi*t)), ground=True)
+```
+
+| | |
+|---|---|
+| `human(tall=1.78, woman=0, build=0, face=0, beard=0, brows=1, mat=, eyes=)` | `woman` 0 to 1, `build` -1 lean to 1 heavy, `face` any whole number: each is another face. `mat` is `skin('skin', '#C4967C', hair=, lips=, blush=)`, `eyes` a colour |
+| `human(arms=1.3, legs=1, head=.9, hands=1, feet=1, long=, thick=, size=)` | What is no ordinary person: `long={'neck': 1.3}`, `thick={'elbow': .8}`, `size={'hand': 1.2}`, each for the names of joints, as many times as it was. Long arms, a thin neck and pale eyes are already something wrong |
+| `skeleton(tall=, places={'hand.L': (.8, -.2, .9)}, thick=)` | The same joints for a body of your own out of `from_sdf`. `places` moves a joint, and what hangs on it moves along; `None` takes it away. Gives back where each is, to build the body round them: `J['elbow.L']` |
+| `wear(name, over, mat, gap=.006, loose=0, hang=0, folds=0, wide=)` | Cloth over the body, with a turned hem. `over`: names of joints, or `f(P)` that is above 0 where it lies. `loose` pulls it smooth over hollows, 25 to 60. `hang` 1 lets a shirt fall straight from chest and back, and trousers from the seat, instead of clinging like rubber. `folds` .015 to .035, `wide` is more room in metres. What is worn later lies over what is there |
+| `skirt(name, mat, top=, bottom=.45, wide=.1, folds=.02)` | What hangs round both legs: a skirt, a gown, the lower part of a coat. It doesn't swing by itself. For someone who kneels give it `wide` .1 or more, a narrow one tears between the legs. `orc bend` lifts one leg as high as it goes, and there no skirt stays whole: look at that bend, and don't let a clip go so far |
+| `hair(name, mat, long=.06, comb='back', wild=.35)` | Strands. `comb` is back, ahead, down, up, or tied into a knot at the back; long loose hair looks thin. The name of its material begins with `hair`. `many` is how many, 20,000 triangles together without it |
+| `spot('head')` | Where a joint is, to put a hat there: `hold(o, 'head')` |
+
+**Poses** are degrees for each joint, `(bends, turns about its own length, tips to the side)`, and one number is only the first. All 0 is standing straight with hanging arms. A name without `.L` or `.R` means both sides, and the same number does the same on both. `act(name, seconds, f, ground=False)` makes a clip out of them, with `f(t)` for `t` from 0 to 1.
+
+| Joints | |
+|---|---|
+| Trunk and head | `hips`, `spine`, `spine.1`, `spine.2`, `chest`, `neck`, `neck.1`, `head`, `jaw`, `eye`, `lid` (58 is shut) |
+| Arm and hand | `collar`, `shoulder`, `elbow` (its turn turns the hand), `hand`; `thumb`, `index`, `middle`, `ring`, `pinky`, each with `.mid` and `.tip` |
+| Leg | `hip`, `knee`, `foot`, `toes` |
+| Several at once | `back` and `nod` share out a bend over the spine and the neck, `grip` from 0, an open hand, to 1, a fist |
+| By place | `reach.L`, `reach.R`: `((x, y, z), way)` puts the hand there, `plant.L`, `plant.R` the foot, and arm or leg follow. `move`: `(x, y, z)` for the whole body |
+
+In `Sit` and `Kneel` the hands are laid on the lap for you, on whatever is worn there: palm flat on the thigh, each finger bent until it touches. `blend('Stand', {'grip': 1})` lays one pose over another, `between(a, b, k)` is one on the way. There are `Stand`, `Sit`, `Kneel`, `Reach` and `Look`. A pose that no person can take is refused with the joint and its limit; `limits={'elbow': ((0, 142), (-80, 80), (0, 0))}` at `human()` changes that. `Walk` goes 1.28 m/s at a man's size, `pace=` another speed: move the actor just as fast and its feet stay where they stand.
+
+**`orc bend NAME`** turns every joint as far as it goes and says where skin tears, a part comes off or something is stretched to a thread. Do it after each change of a body or its clothes, and look at its sheet.
+
+What it can't do yet: teeth and a tongue in an open mouth, children, cloth that swings by itself, and faces that show a feeling; it blinks, looks and opens its mouth. The form is by others, see `THIRD-PARTY-NOTICES.md` of the engine: name it in `CREDITS.md` as "Body: Human Base Meshes, Blender Studio, sculpted by Dan Ulrich, CC0; joints and face shapes: MHR, Meta, Apache-2.0; both changed".
 
 ## What is too lazy to pass
 
@@ -283,7 +328,7 @@ What often stops a script: lists of points whose shapes don't fit together; the 
 4. **Whole:** `orc make NAME`, and look at it in the game, beside the others and in the game's light.
 5. A line in `CREDITS.md` for the new file, and `.model("NAME.glb")` in `about`.
 
-How many triangles: 1,000 for a small thing, 3,000 to 7,000 for a lamp or a chair, 9,000 for a pillar one stands before, 12,000 to 25,000 for a figure. A picture of 1024 makes a file of 0.4 to 1.2 MB. Without a graphics card a model takes half a minute to two minutes, and `--draft` a fraction of that.
+How many triangles: 1,000 for a small thing, 3,000 to 7,000 for a lamp or a chair, 9,000 for a pillar one stands before, 12,000 to 25,000 for a figure, 30,000 to 45,000 for a `human()` with clothes and hair, and half of that for one of many. A picture of 1024 makes a file of 0.4 to 1.2 MB. Without a graphics card a model takes half a minute to two minutes, and `--draft` a fraction of that.
 
 What it may say:
 - *no photo of a real one lies beside it*: [Beside the real thing](#beside-the-real-thing-orc-judge).

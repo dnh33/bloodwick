@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from '../lib/OrbitControls.js';
 import { live } from './surf.js';
 import { ball, geometry, shade } from './fine.js';
+import { partOf } from './joints.js';
 
 export const MOODS = ['day', 'candle', 'night'];
 const LIGHT = {
@@ -90,7 +91,7 @@ export class Stage {
     this.parts = model.parts.map((p) => {
       const g = geometry(p);
       const mesh = new THREE.Mesh(g, this.materials.get(p.mat)); mesh.castShadow = !/^glass/i.test(p.mat); mesh.receiveShadow = true; mesh.userData = { name: p.name, mat: p.mat, closed: p.closed }; this.model.add(mesh);
-      return { name: p.name, mat: p.mat, joint: p.joint, closed: p.closed, mesh, tris: p.idx.length / 3 };
+      return { ...partOf(p), closed: p.closed, mesh };
     });
     const [x0, y0, z0] = model.low, [x1, y1, z1] = model.high; this.model.position.set(0, -z0, 0);      // stands on the floor, whatever the script did
     this.middle = new THREE.Vector3(-(x0 + x1) / 2, (z1 - z0) / 2, (y0 + y1) / 2); this.radius = Math.max(.01, Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2); this.half = [(x1 - x0) / 2, (z1 - z0) / 2, (y1 - y0) / 2];
