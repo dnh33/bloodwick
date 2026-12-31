@@ -25,7 +25,7 @@ pub struct Perch {
 }
 
 pub fn seat(at: Vec3, yaw: f32) -> Seat { Seat { at, turn: turn_about(UP, yaw) } }
-pub fn Solid.seat(s: Solid) -> Seat { seat(s.middle, s.yaw) }
+pub fn Solid.seat(s: Solid) -> Seat { if upright(s) { seat(s.middle, s.yaw) } else { Seat { at: s.middle, turn: solid_turn(s.turn).then(turn_about(UP, s.yaw)) } } }
 /// Its ahead is where the camera looks, so a place on the lens is about `kit.vec3(0.1, 0.0, -0.4)`, out `kit.vec3(0.0, 0.0, 1.0)`.
 pub fn Camera.seat(c: Camera) -> Seat { Seat { at: c.at, turn: standing(c.up, c.ahead) } }
 pub fn seats(solids: [Solid]) -> Vec<Seat> {
