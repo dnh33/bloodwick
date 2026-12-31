@@ -55,6 +55,8 @@ fn Painter.bodies(mut p: Painter, picture: kit.Picture) -> u32 {
     let left: Vec<u64> = []
     for k in all.len() - std.num.min(all.len(), MOST_BODIES)..all.len() { left.push(all[k].1) }
     let count = left.len().to_u32()
+    // what isn't drawn dims nothing either
+    p.kept = [picture.bodies[i] for i in left]
     let b = std.bytes.Bytes.with_capacity(MOST_BODIES * SMOKE_BYTES.to_u64())
     while !left.is_empty() {
         // the farthest that nothing else has to come before; if they stand in a ring, the farthest
@@ -70,7 +72,7 @@ fn Painter.bodies(mut p: Painter, picture: kit.Picture) -> u32 {
         let (at, c) = (s.at.minus(eye), s.color.light())
         // what of it the fog it stands in lets through, at its foot and at its top
         let (foot, top) = (0.0f32, 0.0f32)
-        for f in picture.bodies { if there(f) && hangs_in(s, f) { foot += along(f, eye, at, 0.0).0 ; top += along(f, eye, at.plus(s.leans.level()).plus(kit.UP.times(s.high)), 0.0).0 } }
+        for f in p.kept { if hangs_in(s, f) { foot += along(f, eye, at, 0.0).0 ; top += along(f, eye, at.plus(s.leans.level()).plus(kit.UP.times(s.high)), 0.0).0 } }
         let _ = put(mut b, [at.x, at.y, at.z, if s.lies { 1.0 } else { 0.0 }, s.first, s.second, s.high, s.speed, s.leans.x, s.leans.y, s.leans.z, s.curls.clamp(0.0, 3.0),
             c.x, c.y, c.z, s.thick.min(1000.0), s.kind * 64.0, s.come, (-foot).exp(), (-top).exp()])
     }
@@ -117,19 +119,19 @@ fn parts_of(s: kit.Sprite, bodies: [kit.Body], eye: kit.Vec3) -> (f32, f32) {
     // a shot begins at the hand and ends far away
     let spots: Vec<kit.Vec3> = if s.at == s.tail { [s.at] } else { [s.at, s.at.plus(s.tail).times(0.5), s.tail] }
     let share = 1.0 / spots.len().to_f32()
-    for b in bodies { if there(b) { for at in spots { let (x, y) = along(b, eye, at.minus(eye), s.size * 0.5) ; before += x * share ; after += y * share } } }
+    for b in bodies { for at in spots { let (x, y) = along(b, eye, at.minus(eye), s.size * 0.5) ; before += x * share ; after += y * share } }
     if before <= 0.0 { return (0.0, 1.0) }
     let behind = before / (before + after)
     // what lies before it takes from the part that is drawn over it, too
     (behind, (1.0 - behind) * (-before).exp())
 }
 /// Hands the sprites over once more, parted by the smoke and fog. `kinds`: smoke, sparks and flames, in the order they are drawn in.
-fn part_sprites(mut b: std.bytes.Bytes, first: u32, picture: kit.Picture, kinds: [Vec<u64>]) -> Option<Parted> {
+fn part_sprites(mut b: std.bytes.Bytes, first: u32, picture: kit.Picture, bodies: [kit.Body], kinds: [Vec<u64>]) -> Option<Parted> {
     let eye = picture.camera.at
     let shares: Vec<Vec<(f32, f32)>> = []
     let any = false
     for kind in kinds {
-        let of_kind = [parts_of(picture.sprites[i], picture.bodies, eye) for i in kind]
+        let of_kind = [parts_of(picture.sprites[i], bodies, eye) for i in kind]
         for s in of_kind { if s.0 > 0.002 { any = true } }
         shares.push(of_kind)
     }

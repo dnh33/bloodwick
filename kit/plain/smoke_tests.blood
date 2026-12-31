@@ -148,3 +148,15 @@ test "far smoke goes into the haze, and the sun beyond its last map stays out of
     assert SMOKE_WGSL.contains("in_haze(p.color.rgb") && SMOKE_WGSL.contains("!(indoors(at) && !sun_known(at))")
     assert KNOWN_WGSL.contains("fn sun_known") && !DUST_WGSL.contains("fn sun_known")
 }
+test "fog that is left out dims nothing" {
+    let q = foggy_fire(-30.0)
+    q.bodies.clear()
+    // the farthest is between the fire and 24 others that stand aside
+    q.fog(1, "far", kit.vec3(0.0, 0.0, -20.0), kit.vec3(4.0, 3.0, 1.0), kit.Fog { thick: 6.0 })
+    let p = ready([])
+    p.paint(q, 640, 360)
+    assert p.kept.len() == 1 && p.parted.is_some()
+    for i in 0..24u64 { q.fog(1, "aside", kit.vec3(9.0, 0.0, 4.0 - i.to_f32() * 0.2), kit.vec3(1.0, 1.0, 0.1), kit.Fog {}) }
+    p.paint(q, 640, 360)
+    assert p.kept.len() == 24 && p.parted.is_none()
+}

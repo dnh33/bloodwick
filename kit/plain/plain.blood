@@ -258,6 +258,8 @@ struct Painter {
     bodies_ready: bool = false
     /// The sprites once more, parted by smoke and fog; none in a picture without those.
     parted: Option<Parted> = .None
+    /// The smoke and fog that this picture draws.
+    kept: Vec<kit.Body> = []
     /// The small pictures of `About.views`: how many, wide, high. None: nothing of this is made.
     views: kit.Small = kit.Small {}
     /// For each its place in `sets`, for the things that show it.
@@ -2306,7 +2308,7 @@ priv fn Painter.sprites(mut p: Painter, picture: kit.Picture) -> (u32, u32, u32)
     for i in flames { if sprite_bytes(mut b, picture.sprites[i], picture.camera.at) { burning += 1 } }
     // mirrors have no smoke and fog and take the ones above
     p.parted = .None
-    if !picture.bodies.is_empty() && thick + bright + burning > 0 { p.parted = part_sprites(mut b, thick + bright + burning, picture, [[i for (_, i) in smoke], sparks, flames]) }
+    if !p.kept.is_empty() && thick + bright + burning > 0 { p.parted = part_sprites(mut b, thick + bright + burning, picture, p.kept, [[i for (_, i) in smoke], sparks, flames]) }
     let all = (b.len() / SPRITE_BYTES.to_u64()).to_u32()
     if all > p.sprite_room {
         if p.sprite_room > 0 { p.out.free(SPRITES) }
