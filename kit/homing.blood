@@ -1,7 +1,7 @@
 /// Hold an aim for a lock, then guide a shot one step at a time.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct LockOn {
     /// Half the angle of the view, radians: so far a target may stand beside the aim. `Eyes.wide` is a whole angle.
     pub cone: f32 = 0.24
@@ -74,7 +74,7 @@ pub fn LockOn.step(mut l: LockOn, aim: Ray, targets: [Vec3], solids: [Solid]) ->
     if l.locked { best } else { .None }
 }
 
-@derive(Eq, Show)
+@derive(Eq, Show, bind.Pack)
 pub struct Missile {
     pub at: Vec3
     /// Where it was a step ago.

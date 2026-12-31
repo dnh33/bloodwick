@@ -1,7 +1,7 @@
 /// A bag of rectangles. Cells count from the top left, starting at zero.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct PackItem {
     pub id: u32
     pub kind: u32
@@ -16,7 +16,7 @@ pub struct PackItem {
 pub fn PackItem.width(item: PackItem) -> u32 { if item.rotated { item.high } else { item.wide } }
 pub fn PackItem.height(item: PackItem) -> u32 { if item.rotated { item.wide } else { item.high } }
 
-@derive(Eq, Show)
+@derive(Eq, Show, bind.Pack)
 pub struct PackGrid {
     pub cols: u32
     pub rows: u32

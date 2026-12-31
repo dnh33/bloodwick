@@ -9,7 +9,7 @@
 /// All of them are a `Solid`, so a level is one `Vec<kit.Solid>` that the walker, the camera and the rays share.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Form {
     Ball { radius: f32 }
     /// `half`: half its size along each side.
@@ -18,7 +18,7 @@ pub enum Form {
     Cylinder { radius: f32, half: f32 }
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Solid {
     pub form: Form
     pub middle: Vec3
@@ -125,7 +125,7 @@ priv fn Solid.turned_reach(s: Solid) -> Vec3 {
 priv fn sizes(v: Vec3) -> Vec3 { vec3(v.x.abs(), v.y.abs(), v.z.abs()) }
 
 /// The spot of a surface that is nearest to a point.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Near {
     pub at: Vec3
     /// Straight out of the surface there, one metre long.
@@ -194,7 +194,7 @@ priv fn nearest_cylinder(p: Vec3, radius: f32, half: f32) -> Near {
 pub fn Solid.holds(s: Solid, point: Vec3) -> bool { s.nearest(point).far <= 0.0 }
 
 /// How a ball lies in something: which way out, and how far.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Push { pub way: Vec3, pub deep: f32, pub at: Vec3 }
 
 /// Moving the ball by `way.times(deep)` parts the two. None: they don't touch.
@@ -235,9 +235,9 @@ priv fn parted(a: Solid, ha: Vec3, b: Solid, hb: Vec3) -> bool {
     !(d.x.abs() <= ha.x + hb.x * c + hb.z * s && d.z.abs() <= ha.z + hb.x * s + hb.z * c)
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Ray { pub from: Vec3, pub way: Vec3 }
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Hit {
     /// Metres along the ray. 0 when it begins inside, and then `normal` points back along it.
     pub far: f32

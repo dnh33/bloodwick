@@ -1,14 +1,18 @@
 // How a timekeeper and the players of a game for many write to each other. Everything comes in its order and nothing gets lost (a WebSocket), so a step
 // says only what is different from the one before. Nothing in here knows of a page or of a connection.
 // A turn is what the game gets for one step: { seats: [[held, x, y] or null for each seat], told: [texts that the house around the game puts in] }.
-export const VERSION = 1, STEPS = 60, MOST_SEATS = 16;
+export const VERSION = 2, STEPS = 60, MOST_SEATS = 16;
 /** Every so many steps the machines compare their games. */
 export const MARK = 60;
+/** And every so many of them their whole game, as bytes: a right one is the start for whoever comes later. A multiple of MARK. */
+export const WHOLE = 1800;
+/** So long a whole game may be, and it goes to the timekeeper in parts of so many bytes, so that the presses come between them. */
+export const MOST_WHOLE = 1 << 20, PIECE = 1 << 14;
 /** So many presses in one message, so many texts in one step, and so many bytes in one of them. */
 export const MOST_PRESSES = 64, MOST_TOLD = 16, MOST_TEXT = 1024;
 export const NONE = [0, 0, 0];
 /** What the first byte of a message says. */
-export const HELLO = 1, PRESSES = 2, MARKED = 3, WELCOME = 11, TURNS = 12, APART = 13, NO = 14;
+export const HELLO = 1, PRESSES = 2, MARKED = 3, PART = 4, WELCOME = 11, TURNS = 12, APART = 13, NO = 14, GIVE = 15;
 const THERE = 1, HELD = 2, LOOKS = 4, TELLS = 1 << 16;
 
 export class Writer {
@@ -42,6 +46,8 @@ export class Reader {
     if (n > most) throw new RangeError('too long');
     try { return new TextDecoder('utf-8', { fatal: true }).decode(this.bytes(n)); } catch { throw new RangeError('no text'); }
   }
+  /** All that is left of it, as a copy. */
+  rest() { return this.b.slice(this.n, this.n = this.b.length); }
   get over() { return this.n === this.b.length; }
 }
 /** What one player pressed in a step. An angle that can't be is no press but a fault. */
@@ -77,4 +83,6 @@ export function readTurn(r, was) {
   if (says & TELLS) for (let n = r.u8(); n > 0; n--) told.push(r.text(MOST_TEXT));
   return { seats, told };
 }
+/** One number for some bytes (FNV-1a). It finds what went wrong, and doesn't stop whoever wants to deceive. */
+export function sum(bytes) { let h = 0x811c9dc5; for (let k = 0; k < bytes.length; k++) h = Math.imul(h ^ bytes[k], 0x01000193); return h >>> 0; }
 export const nobody = (many) => ({ seats: Array(many).fill(null), told: [] });

@@ -17,7 +17,7 @@
 namespace kit
 
 /// Which actions he goes by. `first_person` puts them first in `about`, in this order. `.None`: he can't do that in this game.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Acts {
     ahead: u32 = 0
     back: u32 = 1
@@ -43,7 +43,7 @@ pub fn About.first_person(move a: About) -> About {
 /// `.leans()`, too: `kit.player(at, 0.0, level).leans()`. What one uses things with goes on F.
 pub fn About.leans(move a: About) -> About { a.action("lean_left", ["KeyQ"]).action("lean_right", ["KeyE"]) }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Player {
     pub hero: Walker
     pub crouch: Crouch

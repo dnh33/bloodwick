@@ -23,7 +23,7 @@
 /// way of his own.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct FirstPerson {
     /// Radians. The mouse changes both; set them to turn the view yourself.
     pub yaw: f32 = 0.0
@@ -92,7 +92,7 @@ pub struct FirstPerson {
 }
 
 /// How the hands are off their place: metres right and up, radians up, to the left and tipped over to the left.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 priv struct Hold { right: f32 = 0.0, up: f32 = 0.0, dip: f32 = 0.0, tilt: f32 = 0.0, yaw: f32 = 0.0, roll: f32 = 0.0 }
 
 /// The eyes of a walker, looking ahead (-z). For other values set them (`e.yaw = 1.0`), then `jump_to`.

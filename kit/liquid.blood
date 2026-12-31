@@ -10,7 +10,7 @@
 /// computer, the rules may ask how high it is, and no card's way with numbers can spoil it. Only + - * / and square roots.
 namespace kit
 
-@derive(Eq, Show)
+@derive(Eq, Show, bind.Pack)
 pub struct Liquid {
     /// Metres along x and along z.
     pub wide: f32

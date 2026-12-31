@@ -10,7 +10,7 @@
 /// `p.camera = kit.camera_beside(from, to, 50.0, 0.5)`.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Camera {
     pub at: Vec3
     /// Both one metre long, and square to each other.
@@ -95,7 +95,7 @@ pub fn Camera.mix(a: Camera, b: Camera, k: f32) -> Camera {
 
 /// A camera behind somebody's back. It comes closer instead of going through walls, stays below ceilings, and keeps so
 /// far from both that it doesn't cut into them.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Follow {
     /// Radians. The mouse changes both; set them to turn the camera yourself.
     pub yaw: f32 = 0.0

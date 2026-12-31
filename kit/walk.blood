@@ -18,7 +18,7 @@ priv const LONG_AGO: u32 = std.u32.MAX
 pub fn wish(right: f32, ahead: f32, yaw: f32) -> Vec3 { vec3(right, 0.0, -ahead).at_most(1.0).turned(yaw) }
 
 /// Speeds of somebody who runs and jumps. Set the first part as you like, at any time.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Steer {
     /// Metres a second at a full run.
     pub speed: f32 = 6.0
@@ -93,7 +93,7 @@ pub fn carried(point: Vec3, old: Solid, new: Solid) -> Vec3 {
 ///
 /// It never passes through anything that stands still, at any speed, and no lift carries it through a wall. What moves by
 /// itself has to be slower than `radius` in a step (24 m/s for 0.4 m), or it may jump over somebody it isn't carrying.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Walker {
     /// Where the feet are.
     pub at: Vec3
@@ -180,7 +180,7 @@ pub fn Walker.step(mut w: Walker, want: Vec3, pressed: bool, held: bool, solids:
     if w.stands_on is .Some(i) { w.ground = solids[i] }
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Slid {
     pub middle: Vec3
     /// What is left of the speed after everything that was hit.

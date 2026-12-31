@@ -11,14 +11,27 @@ namespace kit
 /// How the feet of a clip go: metres a second as it was made, seconds in a round, and when each foot comes down.
 @derive(Copy)
 struct Stride { speed: f64, long: f64, lands: [f32; 8], feet: u64 }
+/// By hand, for a list of a fixed length can't be packed by itself (see face.blood).
+impl bind.Pack for Stride {
+    fn pack(x: Self, mut out: buf<u8>) { bind.Pack.pack(((x.speed, x.long), x.feet, x.lands.to_vec()), mut out) }
+    fn unpack(bytes: [u8], mut r: bind.Reader) -> Self fails { std.Malformed } {
+        let ((speed, long), feet, all) = bind.Pack.unpack<((f64, f64), u64, Vec<f32>)>(bytes, mut r)?
+        if all.len() != 8 || feet > 8 { fail std.Malformed { at: 0 } }
+        let lands = [0.0f32; 8]
+        for k in 0..8u64 { lands[k] = all[k] }
+        Stride { speed, long, lands, feet }
+    }
+}
 /// One foot. `foot`: the part of a round of `gait` at which it comes down, below 0 as long as it never walked. `gone`: how far a step on the spot has come;
 /// below 0 it stands. `since`: rounds since it came down. `wide`: how long the steps were then, against those of the clip. `goes`: where the body is to be
 /// when it comes down next, `turns`: how it is turned then, `strides`: how long the steps are then.
 /// `stays`: a walk began when this foot had nearly come down in the clip, so it stays where it is for that footfall.
+@derive(bind.Pack)
 struct Tread { at: Vec3, yaw: f32, clips: Vec<SeenClip>, gait: str = "", foot: f32 = -1.0, since: f32 = 0.0, was_gone: f32 = -1.0, gone: f32 = -1.0, wide: f32 = 1.0, goes: Vec3 = Vec3 {}, turns: f32 = 0.0, strides: f32 = 1.0, stays: bool = false }
 /// What the feet do in this step. `Free`: whatever the clips do, as in a jump.
-@derive(Copy, Eq)
+@derive(Copy, Eq, bind.Pack)
 enum Footing { Free, Walks, Stands }
+@derive(bind.Pack)
 struct Treads {
     /// `into`: what each foot becomes that takes a step on the spot. Until it is there the one in `all` stays as it was, and a walk that begins goes on with `into`.
     all: Vec<Tread> = [], into: Vec<Tread> = [], floors: Vec<Solid> = [], now: Footing = Footing.Free, asked: Footing = Footing.Free

@@ -12,17 +12,24 @@
 namespace kit
 
 /// A clip and its seconds, its share now and in the step before. `still`: it stands at this second, or halfway between it and `other`.
+@derive(bind.Pack)
 struct Voice { clip: str, once: bool, stride: Option<Stride> = .None, still: Option<f64>, other: Option<f64>, at: f64, was_at: f64, share: f32, was_share: f32 }
 /// What was asked for since the last step. The last word counts, so a game may say "Walk" first and then "Jump" after all.
+@derive(bind.Pack)
 struct Wish { clip: str, once: bool, stride: Option<Stride> = .None, still: Option<f64> = .None, other: Option<f64> = .None, anew: bool }
 /// Clips that fade into each other. `paused`: nothing was asked for before the last step.
+@derive(bind.Pack)
 struct Voices { all: Vec<Voice> = [], wish: Option<Wish> = .None, paused: bool = true }
+@derive(bind.Pack)
 priv struct Laid { joint: str, voices: Voices, shows: f32 = 1.0, was_shows: f32 = 1.0, goes: bool = false }
 /// Where a joint looks, seen from the actor's eyes: round, up, and how far.
+@derive(bind.Pack)
 priv struct Glance { joint: str, yaw: f32, tilt: f32, far: f32, was: Vec3, now: Vec3, to: Vec3, much: f32 = 0.0, was_much: f32 = 0.0, goes: bool = false }
 /// A shape of its face, or of anything else on it: how much of it there is, and is wanted.
+@derive(bind.Pack)
 priv struct Mien { name: str, now: Spring, was: f32, to: f32, half: f32 }
 
+@derive(bind.Pack)
 pub struct Actor {
     /// So long a clip takes to fade into the next, seconds.
     pub fade: f32 = 0.2
@@ -336,7 +343,7 @@ priv fn Voices.step(mut v: Voices, more: f32, pace: f32, first: f32) {
 
 // --- for whoever paints it ---
 
-@derive(Eq)
+@derive(Eq, bind.Pack)
 pub struct SeenClip { pub clip: str, pub at: f64, pub share: f32, pub once: bool }
 @derive(Eq)
 pub struct SeenLimb { pub joint: str, pub clips: Vec<SeenClip>, pub shows: f32 }

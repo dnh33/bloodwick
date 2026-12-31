@@ -2,6 +2,7 @@ namespace kit
 
 const STRIKE: u32 = 0
 /// Counts what each seat did, and who sat there.
+@derive(bind.Pack)
 struct Yard { hits: Vec<u32>, held: Vec<u32>, there: Vec<bool>, me: u32, plain: u32 }
 impl Game for Yard {
     fn about() -> About { about("Yard").action("hit", ["Space"]).number("wide", 0.0, 1.0, 0.5).seats(4) }
@@ -20,6 +21,8 @@ impl Game for Yard {
     fn draw(_g: Self, mut _p: Picture) {}
     fn state(_g: Self) -> State { .Playing }
     fn numbers(g: Self, mut n: Numbers) { n.count("me", g.me.to_i64()) ; n.count("hits", g.hits[g.me.to_u64()].to_i64()) }
+    fn whole(g: Self) -> Vec<u8> { packed(g) }
+    fn from_whole(bytes: [u8]) -> Option<Self> { unpacked<Yard>(bytes) }
     fn auto(_g: Self) -> Option<Moves> { .None }
     fn seen_by(g: Self, seat: u32) -> Option<Self> { .Some(Yard { hits: g.hits.clone(), held: g.held.clone(), there: g.there.clone(), me: seat, plain: g.plain }) }
 }
@@ -106,8 +109,64 @@ test "what the house says is there in one step, in its order, and only in a game
     r.step(Moves {})
     assert r.all.told().is_empty()
 }
+test "a whole game goes to another machine and on from there, with what was held" {
+    let (r, late) = (run_for_many<Yard>(5, 3, 0), run_for_many<Yard>(5, 3, 2))
+    for _ in 0..70u32 { r.sits(1, hits()) ; r.step(Moves {}) }
+    let all = r.whole()
+    assert !all.is_empty() && late.goes_on_from(all) && late.mark() == r.mark() && late.steps == 70 && late.seat == 2 && late.whole() == all
+    r.sits(1, hits()) ; r.step(Moves {}) ; late.sits(1, hits()) ; late.step(Moves {})
+    // still held, so it isn't pressed anew
+    assert late.game.hits == [0, 1, 0] && late.whole() == r.whole()
+}
+test "bytes that are no whole game change nothing" {
+    let r = run_for_many<Yard>(5, 3, 0)
+    r.sits(1, hits()) ; r.step(Moves {})
+    let (all, was) = (r.whole(), r.mark())
+    assert !r.goes_on_from([]) && !r.goes_on_from([255, 255, 255, 255, 255, 255]) && !r.goes_on_from(all[..all.len() - 1])
+    let more = all.clone() ; more.push(0)
+    assert !r.goes_on_from(more) && r.mark() == was && r.steps == 1
+    let (four, one) = (run_for_many<Yard>(5, 4, 0), run<Yard>(5, 0))
+    assert !four.goes_on_from(all) && !one.goes_on_from(all) && one.whole().is_empty()
+}
+test "numbers come back to the bit, and so do the parts of the kit" {
+    for x in [0.0f32, -0.0, 0.1, 1.0e-42, -3.4e38, std.f32.NAN, std.f32.INFINITY] { assert (unpacked<f32>(packed(x)) ?? 7.0).to_bits() == x.to_bits() }
+    let level = room(6.0, 6.0, 3.0, 0.3)
+    let a = player(vec3(0.0, 0.0, 1.0), 0.3, level)
+    for k in 0..50u64 { a.step(Input { now: Moves { held: if k % 7 < 5 { 17 } else { 0 }, look_x: 0.013, look_y: -0.007 }, step: k + 1 }, level) }
+    let .Some(b) = unpacked<Player>(packed(a)) else { assert false ; return }
+    assert b == a
+    for k in 50..90u64 { let i = Input { now: Moves { held: 1, look_x: 0.01 }, step: k + 1 } ; a.step(i, level) ; b.step(i, level) }
+    assert b == a
+}
 test "about tells how many, and a game for one says nothing of it" {
     assert Yard.about().json().contains("\"seats\":4") && !about("Plain").json().contains("seats")
     // the page refuses less than two, and says so
     assert about("None").seats(0).json().contains("\"seats\":1")
+}
+test "a face goes over with all that it was asked for" {
+    let f = face(1.4)
+    f.late = 0.1 ; f.stays[2] = 0.4
+    for k in 0..75u32 { f.follow([0.1, 0.9, if k < 60 { 1.0 } else { 0.0 }, 0.0, -0.5, 0.2, 0.0, 0.7], 0.5) }
+    assert unpacked<Face>(packed(f)) == .Some(f)
+}
+priv fn packs<T: bind.Pack>() -> bool { let none: Vec<T> = [] ; unpacked<Vec<T>>(packed(none)).is_some() }
+test "all that a game may keep of the kit goes into its bytes" {
+    assert packs<ActiveCue>() && packs<Actor>() && packs<Acts>() && packs<Around>() && packs<Awareness>() && packs<Body>()
+    assert packs<BodyMark>() && packs<Breath>() && packs<Burst>() && packs<Camera>() && packs<Channel>() && packs<Clink>()
+    assert packs<Color>() && packs<Crouch>() && packs<Cue>() && packs<Cues>() && packs<CuesState>() && packs<Cut>()
+    assert packs<DialLock>() && packs<Did>() && packs<Doing>() && packs<Effect>() && packs<Eyes>() && packs<Face>()
+    assert packs<Fear>() && packs<Fire>() && packs<FirstPerson>() && packs<Flesh>() && packs<Fog>() && packs<Follow>()
+    assert packs<Form>() && packs<Gaze>() && packs<Glance>() && packs<Grip>() && packs<Gun>() && packs<Hands>()
+    assert packs<Herd>() && packs<Hit>() && packs<How>() && packs<Impact>() && packs<Jumped>() && packs<Jumper>()
+    assert packs<Keypad>() && packs<Laid>() && packs<Landing>() && packs<Leaf>() && packs<Lessons>() && packs<Like>()
+    assert packs<Limb>() && packs<Liquid>() && packs<LockOn>() && packs<LockState>() && packs<Look>() && packs<Mark>()
+    assert packs<Memory>() && packs<Met>() && packs<Mien>() && packs<Missile>() && packs<Near>() && packs<Noise>()
+    assert packs<Pace>() && packs<PackGrid>() && packs<PackItem>() && packs<Part>() && packs<Perch>() && packs<Piece>()
+    assert packs<PinLock>() && packs<Player>() && packs<Prey>() && packs<PrintMark>() && packs<Push>() && packs<Radar>()
+    assert packs<Ray>() && packs<Restless>() && packs<Scene>() && packs<Seat>() && packs<Several>() && packs<Shot>()
+    assert packs<Slid>() && packs<Smoke>() && packs<Solid>() && packs<Source>() && packs<Spring>() && packs<Spring3>()
+    assert packs<Sprite>() && packs<StackRule>() && packs<Stain>() && packs<State>() && packs<Statuses>() && packs<Steer>()
+    assert packs<Taught>() && packs<Thumb>() && packs<Tone>() && packs<Treads>() && packs<Trail>() && packs<Turn>() && packs<Vec3>()
+    assert packs<Visit>() && packs<Voice>() && packs<Voices>() && packs<Walker>() && packs<Wish>() && packs<Worn>()
+    assert packs<WornBy>() && packs<WornMark>() && packs<Zone>()
 }

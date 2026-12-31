@@ -7,11 +7,14 @@
 namespace kit
 
 /// What one thing wears. The game keeps one for each thing that can be hurt.
+@derive(bind.Pack)
 pub struct Worn { pub marks: Vec<WornMark> = [] }
 /// `mark` lies on the thing as it was made: `at` in metres from its middle, before its turn, its joints and its poses move it, and by its own axes.
 /// `grows` and `dries` as in `BodyMark`.
+@derive(bind.Pack)
 pub struct WornMark { pub mark: Mark, pub grows: f32 = 0.0, pub dries: f32 = 0.0 }
 /// The marks of one thing of a picture, by its number there.
+@derive(bind.Pack)
 pub struct WornBy { pub thing: u64, pub marks: Vec<Mark> }
 
 /// Lays a mark on it, given as it lies on the thing as it was made. The ninth takes the place of the oldest.

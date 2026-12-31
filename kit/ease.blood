@@ -7,7 +7,7 @@
 namespace kit
 
 /// How a number from 0 to 1 is shaped.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Ease {
     /// Straight line.
     Linear

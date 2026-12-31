@@ -85,3 +85,43 @@ pub fn Run.sits<G: Game>(mut r: Run<G>, seat: u32, now: Moves) {
 }
 /// For the host: the house says this in the next step. Only in a game for many.
 pub fn Run.tells<G: Game>(mut r: Run<G>, text: str) { if r.all.many() > 0 { r.all.tells(text) } }
+
+/// Any value as bytes, to the bit, as `fn whole` needs it. Its type has `@derive(bind.Pack)`, as the kit's own have that a game keeps.
+pub fn packed<T: bind.Pack>(x: T) -> Vec<u8> {
+    let out = std.buf.new<u8>()
+    bind.Pack.pack(x, mut out)
+    let all = Vec.with_capacity<u8>(out.len())
+    all.push_bytes(out.view_of())
+    all
+}
+/// `.None` for bytes that `packed` didn't write for this type.
+pub fn unpacked<T: bind.Pack>(bytes: [u8]) -> Option<T> {
+    let .Ok(r) = try bind.reader(bytes) else { return .None }
+    let .Ok(x) = try bind.Pack.unpack<T>(bytes, mut r) else { return .None }
+    let .Ok(_) = try bind.finished(bytes, r) else { return .None }
+    .Some(x)
+}
+/// What such bytes begin with, so that others are found out.
+priv const FORM: u32 = 0x6f726331
+/// What a run knows beside its game: how many steps it had, and what was held last on each seat.
+@derive(bind.Pack)
+priv struct Head { form: u32, steps: u64, held: Vec<u32>, game: Vec<u8> }
+/// For the host, between two steps: a whole game for many as bytes. Nothing when it can't be given.
+pub fn Run.whole<G: Game>(r: Run<G>) -> Vec<u8> {
+    if r.all.many() == 0 { return [] }
+    let game = r.game.whole()
+    if game.is_empty() { [] } else { packed(Head { form: FORM, steps: r.steps, held: [s.before for s in r.all.all], game }) }
+}
+/// Goes on from there, in a game that `run_for_many` began with the same seed and as many seats. False, and nothing changes, when it can't.
+pub fn Run.goes_on_from<G: Game>(mut r: Run<G>, bytes: [u8]) -> bool {
+    let .Some(h) = unpacked<Head>(bytes) else { return false }
+    if h.form != FORM || r.all.many() == 0 || h.held.len() != r.all.all.len() { return false }
+    let .Some(game) = G.from_whole(h.game) else { return false }
+    r.game = game
+    r.steps = h.steps
+    r.all.step = h.steps + 1
+    for k in 0..h.held.len() { r.all.all[k] = Seated { before: h.held[k] } }
+    r.sound.clear()
+    r.seen = 0
+    true
+}

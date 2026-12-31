@@ -16,6 +16,7 @@
 /// way there never ends, and everybody answers at once to where the others stood, the harder the more of them push.
 namespace kit
 
+@derive(bind.Pack)
 pub struct Herd {
     /// That of one of them, metres.
     pub radius: f32
@@ -26,7 +27,7 @@ pub struct Herd {
     priv goal: Option<Vec3> = .None
 }
 /// `nearest`: metres to the goal, the nearest it came so far; `tries`: steps since then.
-@derive(Copy, Eq)
+@derive(Copy, Eq, bind.Pack)
 priv struct Member { rests: bool = false, yaw: f32 = 0.0, nearest: f32 = FAR_OFF, tries: u32 = 0 }
 priv const FAR_OFF: f32 = 1000000.0
 

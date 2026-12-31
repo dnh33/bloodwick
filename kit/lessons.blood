@@ -12,7 +12,7 @@
 namespace kit
 
 /// What a step has brought. The number is the lesson's, from 0.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Taught { Goes, Began(u32), Learnt(u32), Skipped(u32), Over }
 
 /// A lesson stands at least so long, or whoever is quick never reads what he has just done. In steps.
@@ -22,7 +22,7 @@ const RESTS: u32 = 72
 /// Nothing has gone on for so long: then he is stuck.
 const STUCK: u32 = 600
 
-@derive(Copy)
+@derive(Copy, bind.Pack)
 pub struct Lessons {
     /// Which one is on, from 0, and how many there are. 0 of 0 is no tutorial.
     pub at: u32

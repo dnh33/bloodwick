@@ -7,7 +7,7 @@
 /// The samples themselves are made in kit/plain, before the game needs them.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Like {
     /// Once: a push of the engine, a gate flown through, something that just missed, a blow, something breaks to pieces.
     Boost
@@ -31,7 +31,7 @@ pub enum Like {
     Own(u32)
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Tone {
     /// Has to be said, also in a retune: without it a hit would become some other sound.
     pub like: Like

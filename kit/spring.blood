@@ -9,9 +9,9 @@
 /// computer gets the same. More about such springs: https://theorangeduck.com/page/spring-roll-call
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Spring { pub at: f32 = 0.0, pub speed: f32 = 0.0 }
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Spring3 { pub at: Vec3 = Vec3 {}, pub speed: Vec3 = Vec3 {} }
 
 /// One that rests at `at`.

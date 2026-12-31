@@ -3,7 +3,7 @@
 namespace kit
 
 /// What this joint and all that hangs on it carries beyond a plane is gone.
-@derive(Eq)
+@derive(Eq, bind.Pack)
 pub struct Cut {
     pub joint: str
     /// On the bone, metres from the joint, by the axes of `p.held`; and the way along the bone, towards the end that comes off.
@@ -18,7 +18,7 @@ pub struct Cut {
 }
 /// Which part of a body a cut goes through. Each has its bones, muscles, sinews and vessels where a human body has them, and its skin and fat as thick. For
 /// an animal take the nearest. `Trunk` is flesh with a spine.
-@derive(Copy, Eq)
+@derive(Copy, Eq, bind.Pack)
 pub enum Flesh { Arm, Forearm, Hand, Finger, Thigh, Shin, Neck, Trunk }
 /// Takes off what this figure has beyond the cut. More cuts take off more, on the same limb too. `cuts.clear()` makes it whole again.
 pub fn Actor.cut(mut a: Actor, c: Cut) { note(mut a.joints, c.joint) ; a.cuts.push(c.clone()) }

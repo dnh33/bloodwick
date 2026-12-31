@@ -9,7 +9,7 @@
 /// Each leaf is two triangles. A hedge ten steps away needs 60 a square metre, one far off 10 that are twice as long.
 namespace kit
 
-@derive(Copy)
+@derive(Copy, bind.Pack)
 pub struct Leaf {
     /// Metres from stalk to tip, and how wide it is, as a share of that.
     pub long: f32 = 0.14

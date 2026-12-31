@@ -11,7 +11,7 @@
 namespace kit
 
 /// One of the parts, and how loud. Many 0: the gun has no such sound.
-@derive(Copy)
+@derive(Copy, bind.Pack)
 struct Part { of: Several, loud: f32 }
 priv const NO_PART: Part = Part { of: Several { first: 0, many: 0 }, loud: 0.0 }
 priv fn Part.plays(mut p: Part, seed: u64, how: How, mut s: Sound) { if p.of.many > 0 { s.play(p.of.next(seed), How { loud: p.loud * how.loud, ..how }) } }
@@ -53,7 +53,7 @@ pub fn GunVoice.says_at(mut v: GunVoice, did: Did, gun: Gun, seed: u64, at: Opti
 ///     // in `Play`: fear: kit.Fear, and in `start`: fear: kit.fear()
 ///     if g.fear.step(if near < 5.0 { 0.45 } else { 0.0 }, false) { s.play(.Own(HEART), kit.How { loud: 0.3 * g.fear.much }) }
 ///     s.room(.Own(HALL), kit.Around { wet: 0.1, open: g.fear.opens() })
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Fear {
     /// 0 calm to 1.
     pub much: f32 = 0.0
@@ -95,7 +95,7 @@ pub fn Fear.opens(f: Fear) -> f32 { (900.0 * (1.0 + 21.0 * f.ears * f.ears)).min
 ///
 ///     // in the creature: restless: kit.restless(38, 85), a pause of 38 to 85 steps between two
 ///     if m.restless.step(g.seed + n) { s.play(g.claws.next(g.seed), kit.How { at: .Some(m.at), loud: 0.5 }) }
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Restless { pub least: u32, pub most: u32, priv left: Option<u32> = .None, priv count: u32 = 0 }
 pub fn restless(least: u32, most: u32) -> Restless { Restless { least, most } }
 /// Once in every step in which it could be heard. `seed`: another one for each creature, or they all stir together.

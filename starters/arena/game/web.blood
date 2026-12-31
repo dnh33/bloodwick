@@ -72,6 +72,10 @@ pub fn orc_many(h: u64, seed: u64, many: u32, seat: u32) { plain.many<Play>(h, s
 pub fn orc_seat(h: u64, which: u32, held: u32, look_x: f32, look_y: f32) { plain.seat<Play>(h, which, kit.Moves { held, look_x, look_y }) }
 @export("orc_tell")
 pub fn orc_tell(h: u64, bytes: [u8]) { plain.tell<Play>(h, bytes) }
+@export("orc_whole")
+pub fn orc_whole(h: u64, mut out: [u8]) -> u32 { plain.whole<Play>(h, mut out) }
+@export("orc_from")
+pub fn orc_from(h: u64, bytes: [u8]) -> u32 { plain.from<Play>(h, bytes) }
 @export("orc_keep")
 pub fn orc_keep(h: u64) -> u64 { plain.keep<Play>(h) }
 @export("orc_back")

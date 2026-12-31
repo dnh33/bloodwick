@@ -6,7 +6,7 @@
 namespace kit
 
 /// Smoke that rises: a still thread first, then sheets that fold and roll.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Smoke {
     /// Metres across at its foot and at its top, and how high it gets.
     pub wide: f32 = 0.010
@@ -27,7 +27,7 @@ pub struct Smoke {
     pub leans: Vec3 = Vec3 {}
 }
 /// Fog that lies on the ground or hangs in a corner. Its top swells and tears.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Fog {
     /// The share of light that a metre of it takes: 0.6 a breath of it, 2 hides the ground, 4 a wall.
     pub thick: f32 = 1.5
@@ -39,7 +39,7 @@ pub struct Fog {
 }
 
 /// One of either, as the picture keeps it.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Body {
     /// The middle of its foot.
     pub at: Vec3
