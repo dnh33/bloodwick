@@ -203,6 +203,9 @@ priv fn uneven(i: u64) -> f32 { ((i * 2654435761 % 4294967296 >> 12) % 2001).to_
 /// The skin near a cut once more, a hair above itself. Where it lies below the cut the blood runs down on it, elsewhere it only wets the edge.
 fn stain(t: Tri, e: End, p: Piece, tall: f32, mut soup: Vec<Tri>) {
     let (out, near) = (t, false)
+    let most = (RUNS + 24.0 + e.mm * 2.0) * e.one
+    let first = t.c[0].rest.minus(e.mid)
+    if first.dot(first) > most * most * 1.5 { return }
     for i in 0..3u64 {
         let c = t.c[i]
         let d = c.rest.minus(e.mid)
