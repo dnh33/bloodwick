@@ -31,7 +31,7 @@ fn Painter.make_mark_room(mut p: Painter, letters: bool) {
     if p.mark_room.ready { return }
     p.mark_room.ready = true
     p.out.layout(MARK_LAYOUT, [.DepthTexture, .Texture, .Texture, .Texture, .Sampler])
-    p.out.shader(MARK_SHADER, "$FRAME_WGSL${lens.NORMAL_WGSL}$STAIN_WGSL$MARKS_WGSL")
+    p.out.shader(MARK_SHADER, "$FRAME_WGSL${lens.NORMAL_WGSL}$AS_FAR_WGSL$STAIN_WGSL$MARKS_WGSL")
     let box = render.VertexSlot { stride: MARK_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4), (4, 64, .F32x4), (5, 80, .F32x4)] }
     // the far sides of each box, so that it is there when the eye is inside it too, and once for each pixel
     p.out.pipeline(MARK_PIPELINE, render.Pipeline { shader: MARK_SHADER, layouts: [FRAME_LAYOUT, MARK_LAYOUT], slots: [box], targets: [.Rgba16Float], cull: 1, clockwise: true, blend: 1 })
@@ -103,7 +103,7 @@ const MARK_ON_IT: str = r#"let bare = 1.0 - mark.a;
 /// The shader of things for a picture with marks: it reads them where it read the sky, which stands beside them.
 fn with_marks(wgsl: str) -> str {
     let call = "let mark = textureLoad(sky_seen, vec2i(p.at.xy), 0);\n  $MARK_ON_IT"
-    let sky = "let there = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;"
+    let sky = "let there = sky_at(p.at.xy);"
     "${wgsl.replace(sky, "let on_marks = textureLoad(sky_seen, marks_beside(p.at.xy), 0);\n  let there = on_marks.b;").replace("// MARKS", call)}\n$MARKED_WGSL"
 }
 

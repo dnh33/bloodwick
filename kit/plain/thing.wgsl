@@ -140,9 +140,10 @@ fn free_edge(place: vec3f, n: vec3f, way: vec3f, to_edge: f32) -> f32 {
   // far enough to be another dot of the depth, also where one looks along it
   let past = max(0.003, 1.6 * ahead * 2.0 * length(frame.up.xyz) * frame.size.w / max(sqrt(max(1.0 - along * along, 0.0)), 0.1));
   let c = frame.matrix * vec4f(place + way * (to_edge + past), 1.0);
-  if (c.w < frame.matrix[3].z) { return 1.0; }
+  // outside of the picture nobody knows, and no edge is seen less than a wrong one
+  if (c.w < frame.matrix[3].z) { return 0.0; }
   let dot_ = floor((c.xy / c.w * vec2f(0.5, -0.5) + 0.5) * frame.size.xy) + 0.5;
-  if (any(dot_ < vec2f(0.0)) || any(dot_ > frame.size.xy)) { return 1.0; }
+  if (any(dot_ < vec2f(0.0)) || any(dot_ > frame.size.xy)) { return 0.0; }
   // the same plane, exactly where that dot looks
   let p = dot_ * frame.size.zw * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
   let toward = dot(n, frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y);
@@ -371,12 +372,18 @@ fn mirror_share(f0: vec3f, rough: f32, nv: f32) -> vec3f {
   let a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
   return f0 * (a * -1.04 + r.z) + vec3f(a * 1.04 + r.w);
 }
+// How much of the sky this dot sees, or how much of it the thin ribbons cover. In a picture with marks it stands elsewhere (with_marks).
+fn sky_at(at: vec2f) -> f32 {
+  if (THIN) { return textureSampleLevel(sky_seen, soft_, at * frame.size.zw, 0.0).r; }
+  if (CLEAR || frame.room_mid.w > 0.5) { return 1.0; }
+  return as_far(sky_seen, at * frame.size.zw).r;
+}
 // The light that the room gives back: from the walls to paint, and what is mirrored, seen in the picture itself where it is there.
 fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   let own = frame.room_mid.w > 0.5;
   var given: vec3f;
   if (own || frame.work.y < 0.5) { given = room_shade(place, s.normal); } else {
-    given = textureSampleLevel(bounced, soft_, m.at * frame.size.zw, 0.0).rgb;
+    given = as_far(bounced, m.at * frame.size.zw).rgb;
     // the relief sees a little more of one side than of the other
     given *= clamp(1.0 + 0.55 * (dot(s.normal, normalize(m.even + vec3f(0.0, 0.35, 0.0))) - dot(m.even, normalize(m.even + vec3f(0.0, 0.35, 0.0)))), 0.5, 1.4);
   }
@@ -671,7 +678,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   s.normal = n;
   // only snow lets light wander in it (one_light, and direct_light of package sun)
   s.soft = select(0.0, 1.0, kind == SNOW);
-  let there = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
+  let there = sky_at(p.at.xy);
   let seen = select(there, 1.0, THIN || CLEAR || frame.room_mid.w > 0.5);
   // how much of the pixel is covered by what this lies in front of, itself included
   let cover = select(1.0, there, THIN);
