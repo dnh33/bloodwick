@@ -58,3 +58,8 @@ test "blood comes slowly, goes more slowly, and leaves at once in fright" {
     let (_, _, pale) = f.shows()
     assert(pale < -0.4)
 }
+test "a thing with a left side of its own can still be written out and compared, as every game needs" {
+    let t = Thing { shape: .Model(0), at: Vec3 {}, left: .Some(side([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])) }
+    assert("$t".contains("left") && t == t)
+    assert(t != Thing { shape: .Model(0), at: Vec3 {} })
+}
