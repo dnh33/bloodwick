@@ -1,0 +1,110 @@
+namespace kit
+
+priv const LANDS: [f32; 2] = [0.1, 0.6]
+priv const SECOND: Vec3 = Vec3 { x: 0.0, y: 0.0, z: -0.02 }
+/// Walks `steps` steps of so many metres along -z.
+priv fn goes_on(mut a: Actor, steps: u32, metres: f32) { for _ in 0..steps { a.stride("Walk", 0.6, 1.0, LANDS) ; a.step(a.at.plus(vec3(0.0, 0.0, -metres)), AHEAD) } }
+priv fn feet(a: Actor) -> SeenFeet {
+    if a.seen(1.0).feet is .Some(f) { return f.clone() }
+    assert false
+    SeenFeet { all: [], into: [], floors: [], walks: false, goes: 0.0, firm: 0.0, begins: 0.0, round: Vec3 {}, climbs: 0.0, wide: 1.0, high: 0.0, aim: [] }
+}
+
+test "a walk goes by the ground: half the way is less of the clip, and none is none" {
+    let a = actor("fox.glb", 2.0, Vec3 {})
+    goes_on(mut a, 60, 0.02)
+    // 1.2 metres a second is the speed of the clip, so a second of way is a round of it
+    let was = a.seen(1.0).clips[0].at
+    goes_on(mut a, 50, 0.02)
+    let now = a.seen(1.0).clips[0].at
+    assert ((now - was + 1.0) % 1.0 - 50.0 / 60.0).abs() < 0.001
+    goes_on(mut a, 40, 0.0)
+    // the same place in its round, though it may be told as a round less
+    for k in [0.3f32, 1.0] { assert ((a.seen(k).clips[0].at - now + 1.5) % 1.0 - 0.5).abs() < 0.000001 }
+    assert a.odd() == ""
+}
+
+test "a foot remembers one place from footfall to footfall, and comes down when its clip says" {
+    let a = actor("fox.glb", 2.0, Vec3 {})
+    goes_on(mut a, 100, 0.02)
+    let (falls, was) = (0u32, feet(a))
+    for _ in 0..240 {
+        goes_on(mut a, 1, 0.02)
+        let now = feet(a)
+        for k in 0..2u64 {
+            if now.all[k].at == was.all[k].at { assert now.all[k].since > was.all[k].since ; continue }
+            falls += 1
+            // the body stood there when it came down, and it knew before where that is to be
+            assert now.all[k].since < 0.05 && now.all[k].at.far_from(a.at) < 0.06 && now.all[k].at.far_from(was.all[k].goes) < 0.03
+            assert (now.all[k].clips[0].at - LANDS[k].to_f64()).abs() < 0.0001
+        }
+        was = move now
+    }
+    // four seconds, two feet
+    assert falls == 8
+}
+
+test "standing: nothing moves by itself, and when it turns one foot after the other comes after" {
+    let a = actor("fox.glb", 2.0, Vec3 {})
+    for _ in 0..60 { a.play("Idle") ; a.stands() ; a.step(Vec3 {}, AHEAD) }
+    let was = feet(a)
+    for k in 0..2u64 { assert was.all[k].gone < 0.0 && was.all[k].at == Vec3 {} }
+    let (most, both) = (0u32, 0u32)
+    let c = a.clone() ; for _ in 0..12 { c.play("Idle") ; c.stands() ; c.step(Vec3 {}, RIGHT) }
+    assert turn_between(c.yaw, yaw_of(RIGHT)).abs() > 0.5
+    for _ in 0..120 {
+        a.play("Idle") ; a.stands() ; a.step(Vec3 {}, RIGHT)
+        let up: u32 = 0
+        for t in feet(a).all { if t.gone >= 0.0 && t.gone < 0.7 { up += 1 } }
+        most = std.num.max(most, up)
+        if up > 0 { both += 1 }
+    }
+    assert most == 1 && both > 10
+    // a quarter round takes as long as the feet need
+    assert turn_between(a.yaw, yaw_of(RIGHT)).abs() < 0.001
+    for t in feet(a).all { assert t.gone < 0.0 && turn_between(t.yaw, a.yaw).abs() < TWISTED }
+}
+
+test "a lift takes the feet along, and what stands still doesn't" {
+    let a = actor("fox.glb", 2.0, Vec3 {})
+    let floor = block(vec3(0.0, -0.5, 0.0), vec3(4.0, 1.0, 4.0))
+    for k in 0..40u32 {
+        let up = k.to_f32() * 0.01
+        let now = block(floor.middle.plus(UP.times(up)).plus(RIGHT.times(up)), vec3(4.0, 1.0, 4.0))
+        a.ground([now])
+        a.play("Idle") ; a.stands()
+        a.step(vec3(up, up, 0.0), AHEAD)
+    }
+    for t in feet(a).all { assert t.gone < 0.0 && t.at.far_from(vec3(0.39, 0.39, 0.0)) < 0.001 }
+}
+
+test "without stride and stands there are no feet, and a jump lets them go" {
+    let a = actor("fox.glb", 2.0, Vec3 {})
+    a.play("Walk") ; a.ground([block(vec3(0.0, -0.5, 0.0), vec3(4.0, 1.0, 4.0))]) ; a.step(SECOND, AHEAD)
+    assert a.seen(1.0).feet is .None
+    goes_on(mut a, 30, 0.02)
+    assert feet(a).firm == 1.0
+    for _ in 0..12 { let at = a.at ; a.play_once("Jump") ; a.step(at, AHEAD) }
+    assert a.seen(1.0).feet is .None
+}
+
+test "numbers that fit no clip are told, not guessed" {
+    let a = actor("fox.glb", 2.0, Vec3 {})
+    a.stride("Walk", 0.6, 1.0, [0.1, 1.4])
+    a.step(SECOND, AHEAD)
+    assert a.odd() != ""
+}
+
+test "of many solids the nearest are kept, wherever they stand in the list" {
+    let a = actor("fox.glb", 2.0, Vec3 {})
+    let level: Vec<Solid> = []
+    for x in 0..9 { for z in 0..9 { level.push(block(vec3(x.to_f32() * 0.5 - 2.0, -0.5, z.to_f32() * 0.5 - 2.0), vec3(0.5, 1.0, 0.5))) } }
+    let stair = block(vec3(0.0, 0.1, -0.5), vec3(1.0, 0.2, 0.4))
+    level.push(stair)
+    a.ground(level) ; a.play("Idle") ; a.stands() ; a.step(Vec3 {}, AHEAD)
+    let floors = feet(a).floors
+    assert floors.len() == 24
+    let (found, below) = (false, false)
+    for f in floors { if f == stair { found = true } ; if f == level[40] { below = true } }
+    assert found && below
+}

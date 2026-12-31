@@ -265,6 +265,13 @@ pub fn seat<G: kit.Game + std.Storable>(h: u64, which: u32, now: kit.Moves) {
     s.run.sits(which, now)
     std.hot.box_put(h, move s)
 }
+/// The house around a game for many says this in the next step. What is no text is passed over.
+pub fn tell<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) {
+    let .Ok(text) = try std.text.from_utf8_slice(bytes) else { return }
+    let s = std.hot.box_take<Stage<G>>(h)
+    s.run.tells(text)
+    std.hot.box_put(h, move s)
+}
 /// Puts the game by, without its models and pictures, and gives a number for it that `back`, `mark` and `drop` take.
 pub fn keep<G: kit.Game + std.Storable + std.Clone>(h: u64) -> u64 {
     let s = std.hot.box_take<Stage<G>>(h)

@@ -1,0 +1,63 @@
+namespace figure
+
+/// A number from 0 to 1 that only looks like chance.
+priv fn dice(mut seed: u32) -> f32 { seed = seed.wrapping_mul(1664525u32).wrapping_add(1013904223u32) ; (seed >> 8).to_f32() / 16777216.0 }
+priv fn spread(mut seed: u32) -> model.Vec3 { v3(dice(mut seed) * 2.0 - 1.0, dice(mut seed) * 2.0 - 1.0, dice(mut seed) * 2.0 - 1.0) }
+/// Whether the turns really bring the bones to where it says they are.
+priv fn whole(root: model.Vec3, mid: model.Vec3, tip: model.Vec3, x: LimbTurn) -> bool {
+    let there = root.plus(x.upper.turned(mid.minus(root)))
+    there.minus(x.mid).length() < 0.0005 && there.plus(x.lower.turned(tip.minus(mid))).minus(x.tip).length() < 0.0005
+}
+
+test "a limb brings its tip within a millimetre of every place it can reach" {
+    let seed = 7u32
+    let tried = 0u32
+    for _ in 0..2000u32 {
+        let root = spread(mut seed)
+        let (mid, tip) = (root.plus(spread(mut seed).normalized().times(0.2 + 0.2 * dice(mut seed))), root)
+        tip = mid.plus(spread(mut seed).normalized().times(0.2 + 0.2 * dice(mut seed)))
+        let (a, b) = (mid.minus(root).length(), tip.minus(mid).length())
+        let far = (a - b).abs() + 0.02 + (0.94 * (a + b) - (a - b).abs() - 0.02) * dice(mut seed)
+        let to = root.plus(spread(mut seed).normalized().times(far))
+        for pole in [Option<model.Vec3>.None, .Some(spread(mut seed))] {
+            let .Some(x) = bend(root, mid, tip, to, pole, v3(0.0, -1.0, 0.0)) else { assert false ; continue }
+            assert x.tip.minus(to).length() < 0.001
+            assert whole(root, mid, tip, x)
+            // the middle joint stands on the side of the pole
+            if pole is .Some(p) { assert x.mid.minus(root).dot(p.slide(to.minus(root).normalized())) > -0.0001 }
+            tried += 1
+        }
+    }
+    assert tried == 4000
+}
+
+test "too far away it stretches softly, never all the way, and too near it folds" {
+    let (root, mid, tip) = (v3(0.0, 1.4, 0.0), v3(0.0, 1.1, 0.0), v3(0.0, 0.8, 0.05))
+    let (last, step): (f32, f32) = (0.0, 0.0)
+    for k in 0..400u32 {
+        let want = k.to_f32() * 0.005
+        let .Some(x) = bend(root, mid, tip, root.plus(v3(0.0, 0.0, want)), .None, v3(0.0, -1.0, 0.0)) else { assert false ; continue }
+        let far = x.tip.minus(root).length()
+        assert far < mid.minus(root).length() + tip.minus(mid).length() && whole(root, mid, tip, x)
+        if k > 5 { assert far >= last - 0.00001 ; step = std.f32.max(step, far - last) }
+        last = far
+    }
+    assert step < 0.0052
+    assert last > 0.599
+}
+
+test "what tells no way has one all the same: a place on the root, a straight limb, a pole along it, no number" {
+    let (root, down) = (v3(0.2, 1.4, 0.0), v3(0.0, -1.0, 0.0))
+    let straight = (v3(0.2, 1.1, 0.0), v3(0.2, 0.8, 0.0))
+    let nan: f32 = std.f32.NAN
+    for to in [root, v3(0.2, 0.9, 0.0), v3(0.2, 1.9, 0.0), v3(0.2, 1.4, 0.4), v3(1.0e8, 0.0, 0.0), v3(nan, 0.0, 0.0)] {
+        for pole in [Option<model.Vec3>.None, .Some(down), .Some(v3(0.0, 1.0, 0.0)), .Some(v3(0.0, 0.0, 0.0)), .Some(v3(nan, 1.0, 0.0))] {
+            for natural in [down, v3(0.0, 0.0, 0.0)] {
+                let .Some(x) = bend(root, straight.0, straight.1, to, pole, natural) else { assert false ; continue }
+                for y in [x.mid.x, x.mid.y, x.mid.z, x.tip.x, x.tip.y, x.tip.z, x.upper.w, x.lower.w] { assert y.is_finite() }
+                assert whole(root, straight.0, straight.1, x)
+            }
+        }
+    }
+    assert bend(root, root, straight.1, down, .None, down).is_none()
+}

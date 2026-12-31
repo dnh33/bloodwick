@@ -18,7 +18,7 @@ namespace kit
 pub const MOST_SEATS: u32 = 16
 
 /// What is pressed on all seats in one step.
-pub struct Seats { priv all: Vec<Seated> = [], priv step: u64 = 0 }
+pub struct Seats { priv all: Vec<Seated> = [], priv step: u64 = 0, priv said: Vec<str> = [] }
 @derive(Copy, Eq, Show)
 priv struct Seated { now: Moves = Moves {}, before: u32 = 0, there: bool = false }
 
@@ -45,9 +45,15 @@ pub fn Seats.sits(mut a: Seats, seat: u32, now: Moves) -> bool {
     a.all[seat.to_u64()].there = true
     true
 }
+/// What the house around the game says in this step, such as `lift 3`: texts from whoever runs the game, never from a player, the same on every
+/// machine. Mostly none.
+pub fn Seats.told(a: Seats) -> Vec<str> { a.said.clone() }
+/// Somebody of the house says it in the coming step.
+pub fn Seats.tells(mut a: Seats, text: str) { a.said.push(text.clone()) }
 /// The step is over: what was held counts as held before, and every seat waits to be named again. Whoever sits down presses all anew.
 pub fn Seats.passes(mut a: Seats) {
     for k in 0..a.all.len() { a.all[k] = Seated { before: a.all[k].now.held } }
+    a.said.clear()
     a.step += 1
 }
 /// Somebody alone in a game for many: on seat 0, with nobody on the others.
@@ -58,8 +64,8 @@ pub fn Input.alone(i: Input, many: u32) -> Seats {
     a
 }
 
-/// So many can play it at once, 2 to 16: see seats.blood.
-pub fn About.seats(move a: About, many: u32) -> About { a.seats = many ; a }
+/// So many can play it at once, 2 to 16: see seats.blood. For less than two the page says so.
+pub fn About.seats(move a: About, many: u32) -> About { a.seats = std.num.max(many, 1) ; a }
 
 /// A game for many, from its beginning, seen from this seat. The players' pictures may be made differently, so nobody's `level` counts.
 pub fn run_for_many<G: Game + std.Storable>(seed: u64, many: u32, seat: u32) -> Run<G> {
@@ -77,3 +83,5 @@ pub fn Run.sits<G: Game>(mut r: Run<G>, seat: u32, now: Moves) {
     r.note(mend_moves(mut mine))
     let _ = r.all.sits(seat, mine)
 }
+/// For the host: the house says this in the next step. Only in a game for many.
+pub fn Run.tells<G: Game>(mut r: Run<G>, text: str) { if r.all.many() > 0 { r.all.tells(text) } }

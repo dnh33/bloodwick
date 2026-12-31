@@ -1,0 +1,269 @@
+/// Legs that are put on the ground: which joints they are, when each foot is down in a clip and where, and a pose whose feet go to given places. Where that
+/// is, package bones works out from what the actor remembers (`kit.SeenFeet`).
+namespace figure
+
+/// A leg from its hip to the ankle, and the sole in the ankle's own axes: heel, ball and toe. A foot turns about its ball, so that is what stays.
+/// Where the shin and the shoe are one, `ankle` is the shin's joint and `knee` is none.
+@derive(Copy, Eq)
+pub struct Leg { pub hip: u64, pub knee: Option<u64>, pub ankle: u64, pub heel: model.Vec3, pub ball: model.Vec3, pub toe: model.Vec3 }
+/// When a foot is down: parts of a round. A clip that never lifts it has a `lasts` of 1.
+@derive(Copy, Eq)
+pub struct Gait { pub down: f32 = 0.0, pub lasts: f32 = 1.0 }
+/// The legs of a body. It remembers what it worked out of the clips, and that is all that changes in it.
+pub struct Feet { pub legs: Vec<Leg>, priv gaits: Vec<(u64, Vec<Gait>)>, priv spots: Vec<(u64, u64, Vec<model.Vec3>)>, priv flats: Vec<(model.Vec3, model.Vec3, model.Vec3)>, priv ankles: Vec<model.Vec3>, priv mark: u64 }
+
+/// Where the ball of the foot lies between heel and toe.
+priv const BALL: f32 = 0.65
+priv const LOOKED: u64 = 60
+priv const MOST_SPOTS: u64 = 64
+
+/// Finds the legs by the lowest corners at rest, as `orc model` does. None for a body with fewer than two feet, a snake or a ghost.
+pub fn Body.legs(b: Body) -> Vec<Leg> {
+    let corners = b.corners_at_rest()
+    let all = box_of(corners)
+    let tall = all.hi.y - all.lo.y
+    let out: Vec<Leg> = []
+    if all.is_empty() || !(tall > 0.000001 && tall.is_finite()) { return out }
+    let (soles, rest) = (b.soles(corners, all), Figure.new(b).places)
+    let (held, at) = (b.feet_of(soles, tall), spots(soles, rest))
+    let names: Vec<u64> = []
+    for j in held { if j != NOWHERE && !names.contains(j) { names.push(j) } }
+    if names.len() < 2 || names.len() > 8 { return out }
+    let children = Vec.filled(b.model.nodes.len(), 0u64)
+    for n in b.model.nodes { if n.parent is .Some(p) { children[p] += 1 } }
+    for j in names {
+        // only up to the fork: nothing here moves the back or the other leg
+        let hip = j
+        while b.model.nodes[hip].parent is .Some(p) { if forks(b, children, p) || b.model.nodes[p].parent.is_none() { break } ; hip = p }
+        let .Some(back) = b.back[j] else { continue }
+        let ankle = spot_of(rest[j])
+        let own: Vec<model.Vec3> = []
+        for i in 0..held.len() { if held[i] == j { own.push(at[i]) } }
+        // the toe is what lies farthest from the ankle, and the heel what lies farthest from the toe
+        let toe = own[farthest(own, ankle)]
+        let heel = own[farthest(own, toe)]
+        if !(spot_of(rest[hip]).y - all.lo.y > tall * 0.1) { continue }
+        toe.y = all.lo.y
+        heel.y = all.lo.y
+        let ball = heel.lerp(toe, BALL)
+        out.push(Leg { hip, knee: middle_of(b, rest, hip, j), ankle: j, heel: along(back, heel.minus(ankle)), ball: along(back, ball.minus(ankle)), toe: along(back, toe.minus(ankle)) })
+    }
+    if out.len() < 2 { out.clear() }
+    out
+}
+/// Twist joints that only turn the skin of a thigh hang beside the knee, and are no fork.
+priv fn forks(b: Body, children: [u64], p: u64) -> bool {
+    let many = 0u64
+    for i in 0..b.model.nodes.len() { if b.model.nodes[i].parent == .Some(p) && children[i] > 0 { many += 1 } }
+    many > 1
+}
+priv fn farthest(all: [model.Vec3], from: model.Vec3) -> u64 {
+    let (best, most) = (0u64, -1.0f32)
+    for i in 0..all.len() { let d = all[i].minus(from) ; let l = d.x * d.x + d.z * d.z ; if l > most { most = l ; best = i } }
+    best
+}
+/// The joint nearest to halfway along the limb, for some have one more that only twists.
+fn middle_of(b: Body, places: [model.Affine], root: u64, tip: u64) -> Option<u64> {
+    let (chain, n): (Vec<(u64, f32)>, u64) = ([], tip)
+    let whole: f32 = 0.0
+    while n != root {
+        let .Some(p) = b.model.nodes[n].parent else { return .None }
+        whole += spot_of(places[p]).minus(spot_of(places[n])).length()
+        if p != root { chain.push((p, whole)) }
+        n = p
+    }
+    let (best, off): (Option<u64>, f32) = (.None, std.f32.MAX)
+    for (p, far) in chain { if (far - whole * 0.5).abs() < off { off = (far - whole * 0.5).abs() ; best = .Some(p) } }
+    best
+}
+
+/// `legs`: those that `Body.legs` found, now or when `orc bones` wrote them down.
+pub fn Body.feet(b: Body, move legs: Vec<Leg>) -> Feet {
+    let rest = Figure.new(b).places
+    let flats = [(rest[l.ankle].point(l.toe).minus(rest[l.ankle].point(l.ball)), rest[l.ankle].point(l.heel).minus(rest[l.ankle].point(l.ball)), rest[l.ankle].point(l.ball)) for l in legs]
+    let ankles = [spot_of(rest[l.ankle]).minus(rest[l.ankle].point(l.ball)) for l in legs]
+    Feet { legs: move legs, gaits: [], spots: [], flats, ankles, mark: b.mark }
+}
+/// How far ahead of its ball the toe of a foot is, how far behind it the heel, and where the ball itself is, in the model at rest.
+pub fn Feet.flat(f: Feet, leg: u64) -> (model.Vec3, model.Vec3, model.Vec3) { f.flats[leg] }
+
+/// From its ball to its ankle, in the model at rest.
+pub fn Feet.ankle(f: Feet, leg: u64) -> model.Vec3 { f.ankles[leg] }
+
+/// When each foot is down in a clip, in the order of the legs. One that isn't there never lifts one.
+pub fn Feet.gait(mut f: Feet, b: Body, clip: str) -> Vec<Gait> {
+    let none: Vec<Gait> = [Gait {} for _ in f.legs]
+    let .Some(c) = b.model.find_clip(clip) else { return none }
+    if f.gaits.view_of().find_index({ g => g.0 == c }) is .Some(i) { return f.gaits[i].1.clone() }
+    let (high, balls): (Vec<Vec<f32>>, Vec<Vec<model.Vec3>>) = ([Vec.new<f32>() for _ in f.legs], [Vec.new<model.Vec3>() for _ in f.legs])
+    let (pose, places): (model.Pose, Vec<model.Affine>) = (b.model.rest_pose(), [])
+    for k in 0..LOOKED {
+        b.model.pose_clip(c, b.model.clips[c].length * k.to_f64() / LOOKED.to_f64(), mut pose)
+        b.model.places(pose, mut places)
+        for i in 0..f.legs.len() {
+            let (l, at) = (f.legs[i], places[f.legs[i].ankle])
+            balls[i].push(at.point(l.ball))
+            // without the toe: in most files the toes bend, and seen from the ankle it would go into the ground
+            high[i].push(std.f32.min(at.point(l.heel).y, at.point(l.ball).y))
+        }
+    }
+    let size = Figure.new(b).leg_long(f.legs[0])
+    let out = [down_in(high[i], balls[i], size) for i in 0..high.len()]
+    f.gaits.push((c, out.clone()))
+    out
+}
+/// From coming down to lifting off, by its own way up and down, as `orc model` tells it. A toe that still drags on the ground while the foot goes
+/// ahead already is no foot that stands: `size` is that of a leg.
+priv fn down_in(high: [f32], balls: [model.Vec3], size: f32) -> Gait {
+    let (low, top) = (std.f32.MAX, -std.f32.MAX)
+    for y in high { low = std.f32.min(low, y) ; top = std.f32.max(top, y) }
+    let (far, n) = (top - low, high.len())
+    if !(far > size * 0.06 && far.is_finite()) { return Gait {} }
+    let (up, down): (bool, Option<u64>) = (false, .None)
+    for k in 0..2 * n {
+        if high[k % n] > low + far * 0.65 { up = true } else if high[k % n] <= low + far * 0.1 {
+            if up && k >= n && down.is_none() { down = .Some(k - n) }
+            up = false
+        }
+    }
+    let .Some(d) = down else { return Gait {} }
+    let lasts = 1u64
+    while lasts < n && high[(d + lasts) % n] <= low + far * 0.15 { lasts += 1 }
+    // while it stands it goes back as evenly as the body goes ahead
+    let (one, other) = (d + lasts / 4, d + lasts / 2)
+    let by = balls[other % n].minus(balls[one % n]).over(std.f32.max((other - one).to_f32(), 1.0))
+    while lasts > n / 10 {
+        let off = balls[(d + lasts) % n].minus(balls[other % n].plus(by.times((d + lasts).to_f32() - other.to_f32())))
+        off.y = 0.0
+        if off.length() < size * 0.03 { break }
+        lasts -= 1
+    }
+    Gait { down: d.to_f32() / n.to_f32(), lasts: lasts.to_f32() / n.to_f32() }
+}
+
+/// Where the balls of the feet are in the model when clips play so: each is remembered by its second, for footfalls come round at the same ones.
+pub fn Feet.spots(mut f: Feet, b: Body, cues: [Cue]) -> Vec<model.Vec3> {
+    let out: Vec<model.Vec3> = [model.Vec3 {} for _ in f.legs]
+    let all: f32 = 0.0
+    for q in cues {
+        let share = part(q.share)
+        let .Some(c) = b.model.find_clip(q.clip) else { continue }
+        if share <= 0.0 { continue }
+        let at = if q.once { std.num.min(q.at, b.model.clips[c].length) } else { q.at }
+        let now = f.spots_at(b, c, at)
+        for i in 0..out.len() { out[i] = out[i].plus(now[i].times(share)) }
+        all += share
+    }
+    if all > 0.0 { return [p.over(all) for p in out] }
+    let rest = Figure.new(b)
+    [rest.places[l.ankle].point(l.ball) for l in f.legs]
+}
+priv fn Feet.spots_at(mut f: Feet, b: Body, c: u64, at: f64) -> Vec<model.Vec3> {
+    if f.spots.view_of().find_index({ s => s.0 == c && s.1 == at.to_bits() }) is .Some(i) { return f.spots[i].2.clone() }
+    let (pose, places): (model.Pose, Vec<model.Affine>) = (b.model.rest_pose(), [])
+    b.model.pose_clip(c, at, mut pose)
+    b.model.places(pose, mut places)
+    let out = [places[l.ankle].point(l.ball) for l in f.legs]
+    if f.spots.len() >= MOST_SPOTS { let _ = f.spots.remove(0) catch { _ => return out } }
+    f.spots.push((c, at.to_bits(), out.clone()))
+    out
+}
+
+/// The ball of a foot in the world as the figure stands now.
+pub fn Figure.ball(f: Figure, l: Leg) -> model.Vec3 { f.stands().times(f.places[l.ankle]).point(l.ball) }
+/// The joint of a hip in the world.
+pub fn Figure.hip(f: Figure, l: Leg) -> model.Vec3 { f.stands().point(spot_of(f.places[l.hip])) }
+/// How high the body can be carried over a flat place that a ball stands on, in the world: with a leg that is nearly straight, and with its heel up by `heel`, 0 to 1.
+/// `far`: from the ball to the hip over it. `ankle`: from the ball to its ankle at rest.
+pub fn Figure.stands_up_to(f: Figure, l: Leg, far: model.Vec3, ankle: model.Vec3, heel: f32) -> f32 {
+    let (a, back) = (part(heel) * ON_TOES, model.Vec3 { x: ankle.x, z: ankle.z })
+    let r = back.length()
+    let (up, off) = (ankle.y * a.cos() + r * a.sin(), if r > 0.0 { back.times(a.cos() - ankle.y * a.sin() / r) } else { back })
+    let (d, reach) = (far.minus(off), f.leg_long(l) * STRETCH)
+    up + std.f32.max(reach * reach - d.x * d.x - d.z * d.z, 0.0).sqrt() - (f.hip(l).y - f.at.y)
+}
+/// How long a leg is when it is straight, in the world.
+pub fn Figure.leg_long(f: Figure, l: Leg) -> f32 {
+    let (a, b, c) = f.bones_of(l)
+    (b.minus(a).length() + c.minus(b).length()) * f.sized()
+}
+/// The ends of its two bones in the model. A leg out of one joint is one bone.
+priv fn Figure.bones_of(f: Figure, l: Leg) -> (model.Vec3, model.Vec3, model.Vec3) {
+    let (hip, ankle) = (spot_of(f.places[l.hip]), spot_of(f.places[l.ankle]))
+    if l.knee is .Some(k) { return (hip, spot_of(f.places[k]), ankle) }
+    let ball = f.places[l.ankle].point(l.ball)
+    if l.ankle == l.hip { (hip, ball, ball) } else { (hip, ankle, ball) }
+}
+
+/// Where the ball of a foot is to be in the world, and how its foot is turned there, on top of what the clip does. `heel`: how far it may go
+/// up on its toes where the leg is too short, 0 to 1. `bears`: how much the hips go down for it: not at all for a foot in the middle of the air.
+/// `left`: where one in the air stood before, which says how far up it was on its toes.
+@derive(Copy)
+pub struct Put { pub at: model.Vec3, pub turn: model.Quat, pub heel: f32 = 0.0, pub bears: f32 = 1.0, pub left: Option<model.Vec3> = .None }
+
+/// Brings each foot to its place: first the whole body down, only as far as a leg is too short, by at most `sinks` of its length, and then each knee bends as it
+/// has to. Feet out of reach stay on the way there. In the order of the legs.
+pub fn Figure.put_feet(mut f: Figure, b: Body, legs: [Leg], puts: [Put], sinks: f32) {
+    let size = f.sized()
+    if f.mark != b.mark || legs.len() != puts.len() || !(size > 0.000001) { return }
+    let (back, front) = (f.turned().inverse(), f.fronts())
+    let (goals, drop): (Vec<(model.Vec3, model.Quat)>, f32) = ([], 0.0)
+    for i in 0..legs.len() {
+        let l = legs[i]
+        let to = back.turned(puts[i].at.minus(f.stood())).over(size)
+        let turn = back.times(puts[i].turn).times(f.turned()).normalized()
+        let (hip, mid, end) = f.bones_of(l)
+        let whole = mid.minus(hip).length() + end.minus(mid).length()
+        // a knee that the clip has straighter than this may stay so
+        let reach = std.f32.max(whole * STRETCH, end.minus(hip).length())
+        // the foot turns about its ball, so the ankle goes somewhere else
+        if l.knee.is_some() {
+            let (ball, foot) = (to, turn.turned(end.minus(f.places[l.ankle].point(l.ball))))
+            to = ball.plus(foot)
+            let most = part(puts[i].heel) * ON_TOES
+            let toes = f.places[l.ankle].point(l.toe).minus(f.places[l.ankle].point(l.heel))
+            let side = model.Vec3 { y: 1.0 }.cross(turn.turned(toes))
+            let stood = if puts[i].left is .Some(p) { back.turned(p.minus(f.stood())).over(size) } else { ball }
+            if most > 0.0 && is_way(side) && stood.plus(foot).minus(hip).length() > reach {
+                // up on its toes only as far as it takes
+                let (axis, less, more) = (side.normalized(), 0.0f32, most)
+                for k in 0..10u32 {
+                    let half = if k == 0 { most } else { (less + more) * 0.5 }
+                    if stood.plus(about(axis, half).turned(foot)).minus(hip).length() > reach { less = half } else { more = half }
+                    if less >= most { break }
+                }
+                let up = about(axis, more)
+                to = ball.plus(up.turned(foot))
+                turn = up.times(turn).normalized()
+            }
+        }
+        let d = to.minus(hip)
+        let high = std.f32.max(reach * reach - d.x * d.x - d.z * d.z, 0.0).sqrt()
+        drop = std.f32.min(drop, std.f32.max(d.y + high, -sinks * whole) * part(puts[i].bears))
+        goals.push((to, turn))
+    }
+    if drop < 0.0 { for i in 0..f.places.len() { f.places[i].m[7] += drop } }
+    for i in 0..legs.len() {
+        let (l, (to, turn)) = (legs[i], goals[i])
+        let (hip, mid, end) = f.bones_of(l)
+        if l.ankle == l.hip {
+            let by = about_place(swing(end.minus(hip), to.minus(hip), front), hip, hip)
+            let all = b.model.branch(l.hip)
+            for j in l.hip..all.len() { if all[j] { f.places[j] = by.times(f.places[j]) } }
+            continue
+        }
+        // nothing to do is nothing done, to the bit
+        if to.minus(end).length() < whole_of(hip, mid, end) * 0.00001 && turn.w.abs() > 0.9999999 { continue }
+        let .Some(x) = bend_leg(hip, mid, end, to, front) else { continue }
+        f.fold(b, l.hip, l.knee ?? l.ankle, x, 1.0)
+        if l.knee.is_none() { continue }
+        let by = about_place(turn.times(x.lower.inverse()), spot_of(f.places[l.ankle]), x.tip)
+        let foot = b.model.branch(l.ankle)
+        for j in l.ankle..foot.len() { if foot[j] { f.places[j] = by.times(f.places[j]) } }
+    }
+}
+priv const STRETCH: f32 = 0.985
+/// So far a heel goes up, radians.
+priv const ON_TOES: f32 = 0.8
+priv fn about(axis: model.Vec3, angle: f32) -> model.Quat { let s = (angle * 0.5).sin() ; model.Quat { x: axis.x * s, y: axis.y * s, z: axis.z * s, w: (angle * 0.5).cos() } }
+priv fn whole_of(a: model.Vec3, b: model.Vec3, c: model.Vec3) -> f32 { b.minus(a).length() + c.minus(b).length() }

@@ -1,0 +1,274 @@
+/// Where the feet of an actor go that strides or stands (`kit.Actor.stride`, `stands`, `ground`): out of what it remembers of each footfall and what lies
+/// under it. The same for the rules and the painter, and with nothing kept from one picture to the next.
+namespace bones
+
+/// Hips go down by so much of a leg at most, and a foot stays behind by so much at most: then it is dragged along.
+priv const SINKS: f32 = 0.4
+priv const LEFT_BEHIND: f32 = 0.42
+/// How far up and down a foot looks for ground, in legs.
+priv const LOOKS_UP: f32 = 0.6
+priv const LOOKS_DOWN: f32 = 0.85
+/// The part of its way through the air in which a foot leaves the place it stood on.
+priv const LEAVES: f32 = 0.4
+/// From this part of a round on a foot is sure of its place, as in kit/tread.blood: before that nothing goes by it.
+priv const SURE: f32 = 0.6
+/// Steeper than this no sole lies flat on it: the least height of a surface's normal.
+priv const STEEPEST: f32 = 0.6
+
+priv const PARTS: u32 = 8
+
+/// A sole on the ground: where its ball is, and the way up from there.
+@derive(Copy)
+priv struct Rest { at: kit.Vec3, up: kit.Vec3 }
+/// What a foot stands on, asked by rays: `on` is the height of the actor's place, `long` a leg.
+/// `middle`, `climbs`: where the body is, and how the ground rises from there.
+priv struct Ground { floors: Vec<kit.Solid>, on: f32, long: f32, middle: kit.Vec3, climbs: kit.Vec3 }
+
+priv fn smooth(x: f32) -> f32 { let t = x.clamp(0.0, 1.0) ; t * t * (3.0 - 2.0 * t) }
+priv fn k3(v: model.Vec3) -> kit.Vec3 { kit.vec3(v.x, v.y, v.z) }
+priv fn about_up(yaw: f32) -> model.Quat { model.Quat { x: 0.0, y: (yaw * 0.5).sin(), z: 0.0, w: (yaw * 0.5).cos() } }
+
+/// The first thing under a place. Without any the ground is where the actor stands.
+fn Ground.under(g: Ground, x: f32, z: f32) -> (f32, kit.Vec3) {
+    if g.floors.is_empty() { return (g.on, kit.UP) }
+    let along = (kit.vec3(x, 0.0, z).minus(g.middle).dot(g.climbs)).clamp(-g.long * 0.5, g.long * 0.5)
+    let (from, most) = (g.on + along + g.long * LOOKS_UP, g.long * (LOOKS_UP + LOOKS_DOWN))
+    let r = kit.Ray { from: kit.vec3(x, from, z), way: kit.vec3(0.0, -1.0, 0.0) }
+    let (far, up) = (most, kit.UP)
+    let found = false
+    for s in g.floors {
+        // what it begins in is a wall, not ground
+        if r.hits(s) is .Some(h) { if h.far > 0.0 && h.far <= far { far = h.far ; up = h.normal ; found = true } }
+    }
+    if !found { return (g.on, kit.UP) }
+    (from - far, if up.y >= STEEPEST { up } else { kit.UP })
+}
+/// A sole with its ball there lies on the highest of what is under heel, ball and toe, and so much of it hangs over an edge.
+fn Ground.lies(g: Ground, at: kit.Vec3, ahead: kit.Vec3, behind: kit.Vec3) -> (Rest, f32) {
+    let (parts, sum): (Vec<(kit.Vec3, f32)>, kit.Vec3) = ([], kit.Vec3 {})
+    for off in [kit.Vec3 {}, ahead, behind] {
+        let (y, up) = g.under(at.x + off.x, at.z + off.z)
+        parts.push((off, y))
+        sum = sum.plus(up)
+    }
+    let up = sum.unit_or(kit.UP)
+    let (low, high) = (std.f32.MAX, -std.f32.MAX)
+    for (off, y) in parts { let here = y + (off.x * up.x + off.z * up.z) / up.y ; low = low.min(here) ; high = high.max(here) }
+    (Rest { at: kit.vec3(at.x, high, at.z), up }, high - low)
+}
+/// The same, but where an edge is under the sole it goes a little ahead or back, by at most 0.6 of its length, until all of it is on one step.
+fn Ground.finds(g: Ground, at: kit.Vec3, ahead: kit.Vec3, behind: kit.Vec3) -> Rest {
+    let (here, off) = g.lies(at, ahead, behind)
+    let (best, least) = (here, off)
+    if off <= g.long * 0.04 { return here }
+    let sole = ahead.minus(behind)
+    for k in [-0.15f32, 0.15, -0.3, 0.3, -0.45, 0.45, -0.6, 0.6] {
+        let (there, hangs) = g.lies(at.plus(sole.times(k)), ahead, behind)
+        if hangs <= g.long * 0.04 { return there }
+        if hangs < least * 0.7 { least = hangs ; best = there }
+    }
+    best
+}
+
+/// How far a sole has to rise to pass what is under it: less when only a small part of it is still over an edge, or it would drop all at once.
+fn Ground.over(g: Ground, heel: kit.Vec3, toe: kit.Vec3, high: f32) -> f32 {
+    let (sum, most) = (0.0f32, 0.0f32)
+    for k in 0..PARTS {
+        let at = heel.mix(toe, k.to_f32() / (PARTS - 1).to_f32())
+        let over = (g.under(at.x, at.z).0 - high).max(0.0)
+        sum += over
+        most = most.max(over)
+    }
+    (sum / PARTS.to_f32() * 2.2).min(most)
+}
+
+/// Where a place in the model is in the world, seen from above, when the body stands there, turned so.
+@derive(Copy)
+priv struct Seen { turn: model.Quat, size: f32, yaw: f32 }
+fn Seen.from(s: Seen, there: kit.Vec3, yaw: f32, p: model.Vec3) -> kit.Vec3 { k3(about_up(yaw - s.yaw).turned(s.turn.turned(p.times(s.size)))).plus(there).level() }
+
+priv fn narrowed(p: model.Vec3, about: model.Vec3, wide: f32) -> model.Vec3 { about.plus(p.minus(about).times(wide)) }
+
+/// How much a foot is still where it came down, `since` parts of a round later, and how far it has come through the air.
+priv fn on_way(g: figure.Gait, since: f32) -> (f32, f32) {
+    if since <= g.lasts || g.lasts >= 1.0 { return (1.0, 0.0) }
+    let air = ((since - g.lasts) / (1.0 - g.lasts)).min(1.0)
+    (1.0 - smooth(air / LEAVES), air)
+}
+/// How far the foot behind has gone up on its toes before it leaves.
+priv fn heel_of(g: figure.Gait, since: f32) -> f32 { smooth((since / g.lasts - 0.4) / 0.4) }
+/// Out of standing it goes up on its toes in a tenth of a second.
+priv fn up_on_toes(s: kit.SeenFeet) -> f32 { 1.0 - smooth(s.begins * 2.0 - 1.0) }
+/// The height of a foot on its way: up a step it rises early, down one it falls late.
+priv fn between(from: f32, to: f32, air: f32) -> f32 { from + (to - from) * (if to > from { smooth(air * 1.7) } else { smooth((air - 0.35) / 0.65) }) }
+/// Which of the actor's footfalls is this leg's: the one that comes down when this leg does in the clip.
+priv fn whose(mut feet: figure.Feet, b: figure.Body, all: [kit.SeenTread], leg: u64) -> u64 {
+    let (best, least) = (leg % all.len(), std.f32.MAX)
+    for k in 0..all.len() {
+        if all[k].foot < 0.0 { continue }
+        let off = feet.gait(b, all[k].gait)[leg].down - all[k].foot
+        off = (off - off.round()).abs()
+        if off < least - 0.0001 { least = off ; best = k }
+    }
+    best
+}
+
+/// A foot on its way or on the ground: the place of its ball from above and its height, what is up for its sole, how far it is turned against the body, how much it
+/// has to clear edges, and the rest as in `figure.Put`.
+@derive(Copy)
+priv struct Goes { place: kit.Vec3, high: f32, up: kit.Vec3, twist: f32, clears: f32, heel: f32, bears: f32, left: Option<kit.Vec3> }
+/// Where a foot is by one footfall. `walks`: by the clip that walks now. Else it stands as it came down, or hangs where the walk stopped. `near`: where the clip has it.
+priv fn goes_by(b: figure.Body, mut feet: figure.Feet, i: u64, t: kit.SeenTread, s: kit.SeenFeet, walks: bool, near: kit.Vec3, ground: Ground, seen: Seen) -> Goes {
+    let (yaw, long, flat) = (seen.yaw, ground.long, feet.flat(i))
+    let name = if walks && !s.aim.is_empty() { s.aim[0].clip.clone() } else { t.gait.clone() }
+    let gait = feet.gait(b, name)[i]
+    let (holds, air) = on_way(gait, t.since)
+    // out of standing a foot that is in the air already leaves its place softly
+    if walks { holds = holds.max(smooth(s.begins)) ; air *= 1.0 - smooth(s.begins) }
+    // the foot behind goes up on its toes before it leaves, and one in the air doesn't pull the hips down
+    let (heel, bears) = if air > 0.0 { (1.0 - smooth(air / 0.5), (1.0 - smooth(air / 0.3)).max(smooth((air - 0.7) / 0.3))) } else { (heel_of(gait, t.since), 1.0f32) }
+    if walks { heel *= up_on_toes(s) }
+    // it lies as it came down, though a leg can't be twisted further than this
+    let lies = kit.turn_between(yaw, t.yaw)
+    let (ahead, behind) = (seen.from(kit.Vec3 {}, yaw, flat.0), seen.from(kit.Vec3 {}, yaw, flat.1))
+    let was = ground.finds(seen.from(t.at, t.yaw, narrowed(feet.spots(b, cues_of(t.clips))[i], flat.2, t.wide)), ahead.turned(lies), behind.turned(lies))
+    let (to, high, up) = (near, was.at.y, was.up)
+    if air > 0.0 {
+        let spot = feet.spots(b, [figure.Cue { clip: name.clone(), at: t.foot.to_f64() * b.length(name) }])[i]
+        let turns = kit.turn_between(yaw, t.turns)
+        let falls = seen.from(t.goes, t.turns, narrowed(spot, flat.2, t.strides))
+        let will = ground.finds(falls, ahead.turned(turns), behind.turned(turns))
+        to = to.plus(will.at.level().minus(falls).times(smooth(air))).mix(will.at.level(), smooth((air - 0.6) / 0.4))
+        high = between(high, will.at.y, air)
+        up = up.mix(will.up, smooth(air))
+    }
+    Goes {
+        place: to.plus(was.at.level().minus(to).at_most(long * LEFT_BEHIND).times(holds)), high, up, twist: lies.clamp(-1.0, 1.0) * holds, heel, bears
+        clears: if air > 0.0 && air < 1.0 { smooth(air / 0.35) } else { 0.0 }, left: if air > 0.0 { .Some(was.at) } else { .None }
+    }
+}
+
+/// Puts the feet of a figure that is posed by its clips already. `on`: the height of the actor's place, `yaw` its turn.
+priv fn tread(mut f: figure.Figure, b: figure.Body, mut feet: figure.Feet, s: kit.SeenFeet, on: f32, yaw: f32) {
+    if feet.legs.is_empty() || s.all.is_empty() || !(f.size > 0.0) { return }
+    let legs = feet.legs.clone()
+    let (long, body) = (f.leg_long(legs[0]), kit.vec3(f.at.x, 0.0, f.at.z))
+    let ground = Ground { floors: s.floors.clone(), on, long, middle: body, climbs: s.round.unit().times(s.climbs) }
+    let seen = Seen { turn: f.turn, size: f.size, yaw }
+    let clip = if s.aim.is_empty() { "" } else { s.aim[0].clip.clone() }
+    let much = smooth(s.firm)
+    let puts: Vec<figure.Put> = []
+    let treads = [whose(mut feet, b, s.all, i) for i in 0..legs.len()]
+    for i in 0..legs.len() {
+        let t = s.all[treads[i]]
+        let here = k3(f.ball(legs[i]))
+        let flat = feet.flat(i)
+        // shorter steps than the clip's: every foot goes less far to and fro about where it is at rest
+        let mid = seen.from(body, yaw, flat.2)
+        let near = mid.plus(here.level().minus(mid).times(s.wide))
+        let (ahead, behind) = (seen.from(kit.Vec3 {}, yaw, flat.0), seen.from(kit.Vec3 {}, yaw, flat.1))
+        let now = goes_by(b, mut feet, i, t, s, s.walks && t.gone < 0.0, near, ground, seen)
+        if t.gone >= 0.0 {
+            // a step on the spot: from where the foot stood or hung to where it will stand, or walk on from there
+            let to = goes_by(b, mut feet, i, s.into[treads[i]], s, s.walks, near, ground, seen)
+            let step = smooth(t.gone)
+            let far = now.place.far_from(to.place)
+            now = Goes {
+                place: now.place.mix(to.place, step), up: now.up.mix(to.up, step), twist: now.twist + (to.twist - now.twist) * step
+                high: between(now.high, to.high, t.gone) + 4.0 * step * (1.0 - step) * (0.03 * long + 0.22 * far).min(0.16 * long)
+                clears: to.clears.max(if t.gone < 1.0 { smooth(t.gone / 0.35) } else { 0.0 }), heel: now.heel + (to.heel - now.heel) * step
+                bears: (now.bears + (to.bears - now.bears) * step) * (1.0 - 0.7 * smooth(5.0 * step * (1.0 - step) - 0.25)), left: if to.left.is_some() { to.left } else { now.left }
+            }
+        }
+        let (place, high, twist) = (now.place, now.high + here.y - on, now.twist)
+        // and never through an edge on its way
+        if now.clears > 0.0 { high += ground.over(place.plus(behind.turned(twist)), place.plus(ahead.turned(twist)), high) * now.clears }
+        let turned = model.arc(model.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, m3(now.up.unit_or(kit.UP))).times(about_up(twist))
+        let left: Option<model.Vec3> = if now.left is .Some(p) { .Some(m3(here.mix(p.plus(kit.UP.times(here.y - on)), much))) } else { .None }
+        puts.push(figure.Put { at: m3(here.mix(kit.vec3(place.x, high, place.z), much)), turn: model.Quat {}.slerp(turned, much).normalized(), heel: now.heel, bears: now.bears, left })
+    }
+    let walks = smooth(s.goes)
+    let low = 0.0f32
+    if walks > 0.0 {
+        // a walk that begins in the middle of a step on the spot
+        let gone = 1.0f32
+        for k in treads { if s.all[k].gone >= 0.0 { gone = gone.min(s.all[k].gone) } }
+        let part = smooth(gone)
+        if part > 0.0 { low += carried(f, b, mut feet, s, ground, seen, [if s.all[k].gone >= 0.0 { s.into[k].clone() } else { s.all[k].clone() } for k in treads]) * walks * part }
+        if part < 1.0 { low += carried(f, b, mut feet, s, ground, seen, [s.all[k].clone() for k in treads]) * walks * (1.0 - part) }
+    }
+    if walks < 1.0 { low += stood(f, b, mut feet, s, ground, seen, treads) * (1.0 - walks) }
+    f.at.y += low * much
+    f.put_feet(b, legs, puts, SINKS)
+}
+
+/// How much higher or lower than its place a walk carries the body: evenly from what the feet allow at the last footfall to what they allow at the next one.
+/// Otherwise the hips would wait on a stair and then drop to the next.
+priv fn carried(f: figure.Figure, b: figure.Body, mut feet: figure.Feet, s: kit.SeenFeet, ground: Ground, seen: Seen, all: [kit.SeenTread]) -> f32 {
+    let (last, next) = (0u64, 0u64)
+    for k in 0..all.len() { if all[k].since < all[last].since { last = k } ; if all[k].since > all[next].since { next = k } }
+    if last == next { return 0.0 }
+    let (then, soon) = (all[last].clone(), all[next].clone())
+    let yaw = seen.yaw
+    let apart = soon.since - then.since
+    let legs = feet.legs.clone()
+    // the lowest that one of them asks for, and halfway between the highest and the lowest foot
+    let allows: [f32; 2] = [std.f32.MAX, std.f32.MAX]
+    let (low, high): ([f32; 2], [f32; 2]) = ([std.f32.MAX, std.f32.MAX], [-std.f32.MAX, -std.f32.MAX])
+    for i in 0..legs.len() {
+        let (t, flat) = (all[i].clone(), feet.flat(i))
+        let (ahead, behind) = (seen.from(kit.Vec3 {}, yaw, flat.0), seen.from(kit.Vec3 {}, yaw, flat.1))
+        let lies = kit.turn_between(yaw, t.yaw)
+        let was = ground.finds(seen.from(t.at, t.yaw, narrowed(feet.spots(b, cues_of(t.clips))[i], flat.2, t.wide)), ahead.turned(lies), behind.turned(lies))
+        let ankle = seen.from(kit.Vec3 {}, yaw, feet.ankle(i)).plus(kit.UP.times(feet.ankle(i).y * f.size))
+        for when in 0..2u64 {
+            let (at, middle) = (was, if when == 0 { then.at } else { soon.goes })
+            if when == 1 && i == next {
+                let name = if s.walks && !s.aim.is_empty() { s.aim[0].clip.clone() } else { t.gait.clone() }
+                let spot = feet.spots(b, [figure.Cue { clip: name.clone(), at: t.foot.to_f64() * b.length(name) }])[i]
+                let turns = kit.turn_between(yaw, t.turns)
+                at = ground.finds(seen.from(t.goes, t.turns, narrowed(spot, flat.2, t.strides)), ahead.turned(turns), behind.turned(turns))
+            }
+            // where the hip is then, seen from the ball
+            let far = middle.level().plus(k3(f.hip(legs[i])).minus(k3(f.at)).level()).minus(at.at.level())
+            let falls = i == (if when == 0 { last } else { next })
+            allows[when] = allows[when].min(at.at.y + f.stands_up_to(legs[i], m3(far), m3(ankle), if falls { 0.0 } else { 1.0 }))
+            // the one behind still stands while the body goes on
+            if !falls { allows[when] = allows[when].min(at.at.y + f.stands_up_to(legs[i], m3(far.plus(s.round.level().times((feet.gait(b, t.gait)[i].lasts - apart).max(0.0)))), m3(ankle), 1.0)) }
+            low[when] = low[when].min(at.at.y)
+            high[when] = high[when].max(at.at.y)
+        }
+    }
+    let from = SURE.max(apart).min(0.99)
+    let way = ((soon.since - from) / (1.0 - from)).clamp(0.0, 1.0)
+    let at = [allows[k].min((low[k] + high[k]) * 0.5).max(low[k] - ground.long * SINKS) for k in 0..2u64]
+    at[0] + (at[1] - at[0]) * way - ground.on
+}
+
+/// The same for somebody who stands: as low as the lower foot asks for, and while a foot steps to another height evenly from the one to the other.
+priv fn stood(f: figure.Figure, b: figure.Body, mut feet: figure.Feet, s: kit.SeenFeet, ground: Ground, seen: Seen, treads: [u64]) -> f32 {
+    let legs = feet.legs.clone()
+    let low = ground.on
+    for i in 0..legs.len() {
+        let (t, flat) = (s.all[treads[i]].clone(), feet.flat(i))
+        let (ahead, behind) = (seen.from(kit.Vec3 {}, seen.yaw, flat.0), seen.from(kit.Vec3 {}, seen.yaw, flat.1))
+        let ankle = seen.from(kit.Vec3 {}, seen.yaw, feet.ankle(i)).plus(kit.UP.times(feet.ankle(i).y * f.size))
+        let hip = k3(f.hip(legs[i])).level()
+        let allows: [f32; 2] = [ground.on, ground.on]
+        for when in 0..2u64 {
+            if when == 1 && t.gone < 0.0 { continue }
+            let walks = s.walks && (when == 1 || t.gone < 0.0)
+            let t = if when == 0 { t.clone() } else { s.into[treads[i]].clone() }
+            let gait = feet.gait(b, t.gait)[i]
+            // one that is in the air asks for nothing, but in the moment of setting off it still stands
+            let asks = if t.since <= gait.lasts { 1.0f32 } else if walks { smooth(s.begins) } else { 0.0 }
+            if asks <= 0.0 { continue }
+            let lies = kit.turn_between(seen.yaw, t.yaw)
+            let was = ground.finds(seen.from(t.at, t.yaw, narrowed(feet.spots(b, cues_of(t.clips))[i], flat.2, t.wide)), ahead.turned(lies), behind.turned(lies)).at
+            let heel = heel_of(gait, t.since) * (if walks { up_on_toes(s) } else { 1.0 })
+            allows[when] += (was.y + f.stands_up_to(legs[i], m3(hip.minus(was.level())), m3(ankle), heel) - ground.on).min(0.0) * asks
+        }
+        low = low.min(allows[0] + (allows[1] - allows[0]) * smooth(t.gone))
+    }
+    (low - ground.on).max(-ground.long * SINKS)
+}

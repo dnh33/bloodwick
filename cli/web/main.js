@@ -8,6 +8,7 @@ import { Keys } from './keys.js';
 import { Once } from './once.js';
 import { Pads, TURN } from './pad.js';
 import { LEVELS, Player } from './play.js';
+import { Many } from './many.js';
 import { Pair } from './pair.js';
 import { invited } from './invited.js';
 import { isLink, linkable, makeLink } from './link.js';
@@ -578,7 +579,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   };
   // ---- a game for two, when the game's page asks for one: it has the connection, and here is the game
   const GONE = 2 ** 30, ECHO = 12, begun_at = new Map();
-  let pair = null, seat = 0, solo = true, went = 0, plays = [];
+  let pair = null, seat = 0, solo = true, crowd = 0, went = 0, plays = [];
   const moves = ([held, x, y]) => ({ held, look: [x, y], point: [0, 0], wheel: 0 });
   /** A step that is played again is heard only in what is new in it: the rest was heard already, maybe a moment earlier or later. */
   const hears = (k, fresh) => {
@@ -609,6 +610,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     begin({ seed, seat: mine, send, say }) {
       two.end();
       keepNow();
+      crowd = 0;
       seat = mine; solo = false; went = 0; begun_at.clear(); once.ends();
       game.two(seed, seat);
       pair = new Pair({ seat, send, say, read: () => { const { held, look: [x, y] } = presses(); return [held, x, y]; },
@@ -619,11 +621,43 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     /** The friend is gone: whoever is left goes on alone in the same night. */
     left() { pair?.close(); pair = null; last = null; owed = 0; },
     /** Back to a game for one, from its beginning. */
-    end() { two.left(); if (solo) return; solo = true; seat = 0; once.ends(); game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); safely(() => { if (keeper) keeper.again(game); else if (guest !== null) game.load(guest); }); values.again(); if (progress) follow(); },
+    end() { two.left(); crowd = 0; if (solo) return; solo = true; seat = 0; once.ends(); game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); safely(() => { if (keeper) keeper.again(game); else if (guest !== null) game.load(guest); }); values.again(); if (progress) follow(); },
+  };
+  /** The same for up to 16, with a timekeeper at the other end of the line (many.js). */
+  const many = {
+    /** How many can play it at once, 0 when it isn't for many, and which game it is. */
+    can: mouse === 'point' ? 0 : game.seats, build,
+    /** Asks for a seat, and the game begins anew once there is one. `who`: a secret of this player, for the same seat again after a break. `say('ready', seat)`,
+     *  `say('apart', step)`: this machine has another game than the others, `say('no', why)`. Gives { receive(bytes), stats }. */
+    begin({ send, who, say = () => {} }) {
+      two.end();
+      keepNow();
+      solo = false; crowd = 1; seat = 0; went = 0; begun_at.clear(); once.ends();
+      const p = pair = new Many({ send, who, build, read: () => { const { held, look: [x, y] } = presses(); return [held, x, y]; },
+        say: (what, more) => { if (what === 'no' && p === pair) { if (p.seat === null) two.end(); else two.left(); } say(what, more); },
+        game: { begin(how) { ({ many: crowd, seat } = how); game.many(how.seed, crowd, seat); }, keep: () => game.keep(), back: (n) => game.back(n), mark: (n) => game.mark(n), drop: (n) => game.drop(n),
+          // what was long ago, before one came or while the page slept, isn't heard any more
+          step(turn, k, fresh) { game.stepAll(turn.seats, turn.told); if (p.running && k > p.sure - STEPS) hears(k, fresh); } } });
+      return { stats: p.stats, many: p, receive: (bytes) => safely(() => { p.receive(bytes); if (p === pair && running && performance.now() - went > 90) goes(); }) };
+    },
+    /** The line is gone: one goes on alone, and the game plays on the other seats. */
+    left: two.left, end: two.end,
+  };
+  /** `?together`: to the timekeeper of the very server that the page comes from, as `orc open --together` is one. */
+  const joins = () => {
+    const line = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/orc-room`);
+    let ours = null, who = '';
+    // A copied window gets a copy of what is kept, so the secret of this seat lies there only while the page is away
+    try { who = sessionStorage.getItem('orc seat') ?? crypto.randomUUID(); sessionStorage.removeItem('orc seat'); addEventListener('pagehide', () => { try { sessionStorage.setItem('orc seat', who); } catch { /* full */ } }); } catch { /* then without the same seat again */ }
+    const away = (why) => stop('This window is no longer in the game', `${why} Load the page again to come back.`, 'Come back');
+    line.binaryType = 'arraybuffer';
+    line.onopen = () => { ours = many.begin({ who, send: (b) => { if (line.readyState === WebSocket.OPEN) line.send(b); }, say: (what, more) => { if (what === 'no') away(`The game says: ${more}.`); else if (what !== 'ready') console.warn(`orc: ${what}: ${more}`); } }); };
+    line.onmessage = ({ data }) => ours?.receive(new Uint8Array(data));
+    line.onclose = () => { if (ours && ours.many === pair) away('The line to the game is gone.'); else if (!ours) console.warn('orc: there is no timekeeper here, so one plays alone'); };
   };
   /** For the game's own page: a screen of its own for the keys, or ours. */
   const chooses = { list: () => keys.list(), change: (name, code) => keys.change(name, code), set: (name, codes) => keys.set(name, codes), shared: (name, code) => keys.shared(name, code), reset: () => keys.reset(), next: () => settings.next(), label: (name) => keys.label(name), get pad() { return keys.pad; } };
-  own?.live({ sound: sound ?? { loud() {} }, two, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; }, loud: comfort.loudIn(has) }, resume: take, locked: () => document.pointerLockElement === canvas });
+  own?.live({ sound: sound ?? { loud() {} }, two, many, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; }, loud: comfort.loudIn(has) }, resume: take, locked: () => document.pointerLockElement === canvas });
   listen(values, game.pages, { told: (text) => console.warn(text), numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
@@ -660,8 +694,11 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
       if (!game.steps && solo && owed >= 1) keeper?.enter();
       while (!pair && owed >= 1) {
         const now = presses(), other = { held: GONE, look: [0, 0], point: [0, 0], wheel: 0 };
-        if (!solo) game.other(...(seat ? [now.held, ...now.look] : [GONE, 0, 0]));
-        game.step(seat ? other : now);
+        if (crowd) game.stepAll(Array.from({ length: crowd }, (_, k) => (k === seat ? [now.held, ...now.look] : null)));
+        else {
+          if (!solo) game.other(...(seat ? [now.held, ...now.look] : [GONE, 0, 0]));
+          game.step(seat ? other : now);
+        }
         once.after(state);
         sound?.hear(game.heard, game.steps, () => game.camera());
         owed -= 1;
@@ -740,6 +777,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     await cover.full();
     if (!running) return;
     cover.end();
+    if (params.has('together') && many.can) joins();
     // From here on a program that is made stops the picture while the card works on it. A test can ask for none: window.orcLate.
     host.late = window.orcLate = [];
     const push = host.late.push.bind(host.late);

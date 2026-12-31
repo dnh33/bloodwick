@@ -1,13 +1,19 @@
 // A game for many (docs/examples/grey-four.blood): four machines go by one list of presses, each looks from a seat of its own, and all have the same game.
 // Somebody leaves, the game plays on that seat, and whoever comes back has it again.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import { launch } from '../lib/browser.mjs';
 import { throwAway } from '../lib/cache.mjs';
+import { room } from '../lib/room.mjs';
 import { Game } from '../web/game.js';
+import { Many } from '../web/many.js';
 
 const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs');
 const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-seats-')), to = path.join(at, 'four');
@@ -75,4 +81,101 @@ test('a seat that the game hasn\'t is refused, and after it one can play alone a
   g.two(1n, 2);
   g.step();
   assert.equal(g.numbers().there0, true);
+});
+/** Somebody who plays by a real connection. */
+function player(url, who) {
+  const g = new Game(module, { level: 0 }), line = new WebSocket(url), p = { g, said: [], line };
+  line.binaryType = 'arraybuffer';
+  line.onopen = () => {
+    p.many = new Many({ who, build: 'four', say: (...s) => p.said.push(s), send: (b) => { if (line.readyState === 1) line.send(b); }, read: () => wants(g),
+      game: { begin: ({ seed, many, seat }) => g.many(seed, many, seat), keep: () => g.keep(), back: (n) => g.back(n), drop: (n) => g.drop(n), mark: (n) => g.mark(n), step: ({ seats, told }) => g.stepAll(seats, told) } });
+    let was = performance.now();
+    p.clock = setInterval(() => { const now = performance.now(); p.many.advance((now - was) / 1000); was = now; }, 16);
+  };
+  line.onmessage = ({ data }) => p.many.receive(new Uint8Array(data));
+  p.leaves = () => { clearInterval(p.clock); line.close(); p.many.close(); };
+  return p;
+}
+test('four play over real connections to a timekeeper on this computer', async () => {
+  const here = await room({ seed: 7, many: 4, build: 'four' }), all = ['a', 'b', 'c', 'd'].map((who) => player(here.url, who));
+  try {
+    await wait(4000);
+    here.keeper.tells('dark');
+    all[2].leaves();
+    await wait(1500);
+    assert.equal(all[0].g.numbers().there2, false);
+    all[2] = player(here.url, 'c');
+    await wait(3000);
+    const { stats, now } = here.keeper, seats = all.map((p) => p.many.seat);
+    assert.ok(now > 400, `${now} steps`);
+    assert.deepEqual([...seats].sort(), [0, 1, 2, 3]);
+    assert.deepEqual([stats.apart, stats.bad], [0, 0]);
+    for (const p of all) {
+      assert.deepEqual(p.said, [['ready', p.many.seat]]);
+      assert.ok(p.many.stats.marks > 1 && p.many.now - p.many.sure < 30);
+      assert.deepEqual([p.g.numbers().dark, p.g.numbers().there2, p.g.problem()], [true, true, '']);
+    }
+  } finally { all.forEach((p) => p.leaves()); here.close(); }
+});
+test('only pages and tools of this computer get in to it', async () => {
+  const here = await room({ seed: 7, many: 4, build: 'four' }), { port } = new URL(here.url);
+  const asks = (headers, path_ = '/orc-room') => new Promise((done) => { http.get({ port, host: '127.0.0.1', path: path_, headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', ...headers } }, (r) => done(r.statusCode)).on('upgrade', (r, s) => { s.destroy(); done(r.statusCode); }).on('error', () => done('cut')); });
+  try {
+    assert.equal(await asks({}), 101);
+    assert.equal(await asks({ origin: `http://127.0.0.1:${port}` }), 101);
+    for (const bad of [{ origin: 'https://www.example.com' }, { origin: 'http://127.0.0.1.example.com' }, { origin: 'null' }, { host: 'www.example.com' }, { 'sec-websocket-version': '8' }, { 'sec-websocket-key': 'x' }]) assert.equal(await asks(bad), 403, JSON.stringify(bad));
+    assert.equal(await asks({}, '/other'), 403);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 404);
+  } finally { here.close(); }
+});
+test('one who breaks off doesn\'t end it, also while he is refused, and one who only sends pings is sent away', async () => {
+  const here = await room({ seed: 7, many: 4, build: 'four' }), { port } = new URL(here.url);
+  const comes = (path_) => new Promise((done) => { const s = net.connect(port, '127.0.0.1', () => { s.write(`GET ${path_} HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`); done(s); }); s.on('error', () => {}); });
+  try {
+    for (const path_ of ['/x', '/orc-room']) for (let k = 0; k < 20; k++) { const s = await comes(path_); if (k % 2) await wait(2); s.resetAndDestroy(); }
+    const s = await comes('/orc-room'), ping = Buffer.concat([Buffer.from([0x89, 0xfe, 0xff, 0xff, 0, 0, 0, 0]), Buffer.alloc(65535)]);
+    s.pause();
+    for (let k = 0; k < 100 && here.keeper.guests.size !== 1; k++) await wait(50);
+    assert.equal(here.keeper.guests.size, 1);
+    for (let k = 0; k < 2000 && here.keeper.guests.size; k++) if (!s.write(ping)) await Promise.race([new Promise((done) => { s.once('drain', done); }), wait(1000)]);
+    await wait(100);
+    assert.equal(here.keeper.guests.size, 0);
+    assert.equal(await new Promise((done) => { http.get(`http://127.0.0.1:${port}/`, (r) => done(r.statusCode)); }), 404);
+    s.destroy();
+  } finally { here.close(); }
+});
+test('orc open --together: every window has a seat in one game, and one that is loaded again gets its own back', async () => {
+  const c = spawn(process.execPath, [ORC, 'open', '--together', '--json'], { cwd: to, stdio: ['ignore', 'pipe', 'inherit'] });
+  const browser = await launch();
+  try {
+    const { url } = await new Promise((done) => { let out = ''; c.stdout.on('data', (d) => { out += d; try { done(JSON.parse(out)); } catch { /* not all of it yet */ } }); });
+    assert.match(url, /\?together$/);
+    const pages = [], wrong = [];
+    for (let k = 0; k < 2; k++) {
+      const page = await (await browser.newContext({ viewport: { width: 160, height: 90 } })).newPage();
+      page.on('console', (m) => { if (/orc: (apart|no|there)/.test(m.text())) wrong.push(m.text()); });
+      page.on('pageerror', (e) => wrong.push(e.message));
+      await page.goto(`${url}&level=low`);
+      pages.push(page);
+    }
+    // each line is a seat: how often it won, and `you` or `by itself` behind it
+    const seats = (page) => page.evaluate(() => (document.querySelector('#loading') ? '' : document.querySelector('#words').innerText)).then((t) => t.split('\n').filter((l) => /^\d+( |$)/.test(l) && !/left$/.test(l)).map((l) => l.replace(/^\d+\s*/, '')));
+    const until = async (page, what) => { let is; for (const from = Date.now(); Date.now() - from < 90000; await wait(200)) if (JSON.stringify(is = await seats(page).catch(() => [])) === JSON.stringify(what)) return; assert.deepEqual(is, what, wrong.join('\n')); };
+    const mine = async (page) => { for (;;) { const k = (await seats(page)).indexOf('you'); if (k >= 0) return k; await wait(200); } };
+    await until(pages[0], (await mine(pages[0])) ? ['', 'you', 'by itself', 'by itself'] : ['you', '', 'by itself', 'by itself']);
+    const [first, second] = [await mine(pages[0]), await mine(pages[1])];
+    assert.deepEqual([first, second].sort(), [0, 1]);
+    await pages[1].reload();
+    await until(pages[1], second ? ['', 'you', 'by itself', 'by itself'] : ['you', '', 'by itself', 'by itself']);
+    // a copied window has a copy of what the first one keeps, and still a seat of its own
+    const [copy] = await Promise.all([pages[1].context().waitForEvent('page'), pages[1].evaluate(() => { window.open(location.href); })]);
+    const sits = async (page, k) => { for (const from = Date.now(); await mine(page) !== k; await wait(200)) assert.ok(Date.now() - from < 120000, `it never sat on seat ${k}`); };
+    await sits(copy, 2);
+    assert.equal(await mine(pages[1]), second);
+    assert.deepEqual(wrong, []);
+    // whoever is thrown out sees it
+    await pages[1].context().addInitScript(() => sessionStorage.setItem('orc seat', 'the same'));
+    await copy.reload(); await sits(copy, 3); await pages[1].reload();
+    await copy.waitForFunction(() => !document.querySelector('#stop').hidden && /you play somewhere else now/.test(document.querySelector('#stop').textContent), null, { timeout: 90000 });
+  } finally { await browser.close(); c.kill('SIGINT'); }
 });

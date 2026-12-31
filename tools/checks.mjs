@@ -13,9 +13,9 @@ import path from 'node:path';
 
 const root = path.join(import.meta.dirname, '..'), node = process.execPath, orc = path.join(root, 'cli/orc.mjs');
 const MACHINES = 4;                            // how many share orc's other tests
-// The longest of those, dealt out first so that no computer gets them all. Measured on GitHub, in rounds of four: longest first,
-// then the other way round, and so on. A new test that takes over a minute belongs in here. Only the time hangs on this list, never whether a test runs.
-const SLOW = ['views', 'marks', 'frost', 'own-pictures', 'places', 'close-light', 'own-surface', 'clear-water', 'faces', 'every-lamp', 'values', 'tracks', 'sun-closeup', 'modelbench', 'figures', 'open', 'hidden-walls', 'bones', 'publish', 'card', 'still-room', 'see', 'wax', 'surfaces', 'smooth-metal', 'corners', 'railing', 'short-film', 'gun', 'jumpers', 'hunt', 'saves', 'eyes', 'stand', 'first-person'];
+// How many seconds the longer ones take, measured on GitHub on 31 December 2026 (a figure for `seats` is guessed). Each goes to whoever has least to do
+// so far, the longest first. A new test that takes over a minute belongs in here. Only the time hangs on this list, never whether a test runs.
+const SLOW = { views: 1536, 'clear-water': 1207, marks: 1194, 'own-pictures': 490, faces: 481, places: 453, 'own-surface': 348, 'every-lamp': 337, 'short-film': 283, saves: 215, 'sun-closeup': 202, 'hidden-walls': 198, 'first-person': 194, frost: 193, 'grazed-skin': 190, eyes: 189, values: 187, tracks: 184, seats: 150, 'still-room': 149, open: 140, gun: 134, corners: 124, touch: 112, railing: 110, modelbench: 106, 'close-light': 104, hunt: 95, see: 91, figures: 90, card: 84, jumpers: 84, uploads: 80, stand: 68, 'smooth-metal': 59, 'find-the-way': 58, surfaces: 56, publish: 54, wax: 52, bones: 37, check: 36, upgrade: 33 }, SHORT = 10;
 // These take a computer each, or two: then the first runs the tests whose names match, and the second all the others.
 const LONG = { make: null, model: 'bones|clip|from anywhere' };
 const OLD = 'deb49f5';                         // version 0.1.0: a hash is in every clone, a tag isn't
@@ -54,8 +54,10 @@ for (const [name, half] of Object.entries(LONG)) {
   if (!half) parts[name] = { side: 1, tests: [own(name)] };
   else ['name', 'skip'].forEach((which, i) => { parts[`${name}-${i + 1}`] = { side: 1, tests: [own(name, `--test-${which}-pattern=${half}`)] }; });
 }
-const others = all.filter((n) => !Object.hasOwn(LONG, n)), dealt = [...SLOW.filter((n) => others.includes(n)), ...others.filter((n) => !SLOW.includes(n))];
-for (let i = 0; i < MACHINES; i++) parts[`orc-${i + 1}`] = { side: 2, tests: dealt.filter((_, n) => n % MACHINES === i).map((n) => own(n)) };
+const takes = (n) => SLOW[n] ?? SHORT, others = all.filter((n) => !Object.hasOwn(LONG, n)).sort((a, b) => takes(b) - takes(a));
+const machines = Array.from({ length: MACHINES }, () => ({ tests: [], sides: [0, 0] })), least = (l, by) => l.reduce((a, b) => (by(b) < by(a) ? b : a));      // two run side by side on each
+for (const n of others) { const m = least(machines, (x) => Math.min(...x.sides)); m.tests.push(own(n)); m.sides[m.sides[0] <= m.sides[1] ? 0 : 1] += takes(n); }
+machines.forEach(({ tests }, i) => { parts[`orc-${i + 1}`] = { side: 2, tests }; });
 
 const args = process.argv.slice(2), at = args.indexOf('--out');
 const out = path.resolve(at < 0 ? fs.mkdtempSync(path.join(os.tmpdir(), 'checks-')) : args.splice(at, 2)[1]);

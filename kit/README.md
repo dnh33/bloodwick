@@ -136,10 +136,12 @@ fn step_all(mut g: Self, all: kit.Seats, mut s: kit.Sound) {
 fn seen_by(g: Self, seat: u32) -> Option<Self> { .Some(Play { all: g.all.clone(), mine: seat }) }
 ```
 
+- **Who goes by itself needs `before` too**: `kit.Input { now, before: what that seat held in the last step, step }`. Without it a held key counts as pressed anew in every step. A player's own `there` and `at` have it already; Grey Four keeps it as `held`.
 - **In `step_all` nothing may ask who looks.** `mine` is only for `draw`, `numbers` and `auto`. Otherwise the machines go apart.
 - **Somebody is first in every loop.** So that no seat is better than another, find out what all want, move all, and only then let all blows of that step land.
 - `numbers` should tell all that counts, for every seat: that is what the machines compare.
-- The page has no connection for more than two yet. How a host begins such a game and gives it each step's list stands in `cli/CONTRACT.md` of the engine, "Many players".
+- **To try it:** `orc open --together`, and open the address in several windows. Each has a seat, and one that closes leaves its seat to the game. It works on one computer only so far. How a page of your own joins stands in `cli/CONTRACT.md` of the engine, "Many players".
+- `all.told()` is what the house around the game says in a step, such as `lift 3`: from the program that runs the game for all, never from a player.
 - A whole one, with a pipe for each: [Grey Four](https://github.com/dnh33/bloodwick/blob/main/docs/examples/grey-four.blood).
 
 ## Values that a page sets
@@ -534,6 +536,22 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - **Faces.** `g.man.shape("smile", 0.8)` brings a shape key (morph target) of the file, 0 none of it and 1 all. It goes there softly and stays until another call, `0.0` lets it go, and it comes on top of what the clip does. `orc model` lists the names. A mouth that follows a voice needs to be faster: `g.man.shape_in("jaw", loud, 0.02)`, the last number being about the seconds to halfway. `g.man.blinks(["blink"])` once in `start`, or `["blink.L", "blink.R"]`, and it blinks by itself, each actor at its own times. All meshes with a shape of that name change together, so teeth and brows go along with the face. At most eight shapes of a mesh show at once, the strongest. As with clips, a name that isn't in the file stops the game with those that are.
 - Eyes that are joints of their own follow somebody with `look`, as a neck does: `g.man.look("eye.L", place)`, the same for the right one, and `look("neck", place)`.
 - Not in it: an arm that points.
+
+### Feet that stay where they came down
+With `pace` the feet slide a little in every turn, stop and start, and on steps they hang in the air or stand in the stone. With `stride`, `stands` and `ground` each foot stays where it came down until its next step, soles lie on steps and slopes, and the hips go down as far as the lower foot needs.
+```blood
+// in EVERY `step`, before `g.fox.step`
+g.fox.ground(g.level)                                           // the solids it walks on; it keeps those that are near
+if walking { g.fox.stride("Walk", 0.7, 1.07, [0.13, 0.66]) } else { g.fox.play("Idle") ; g.fox.stands() }
+g.fox.step(g.hero.at, way)
+```
+- **The three numbers are the clip's own,** `orc model` tells them: heights a second that its feet go, how long it is, and when each foot comes down. For `Walk` and `Run` begin with the same foot, and they change into each other in step.
+- The clip goes on by the way covered, not by time: `pace` isn't needed, and one that is stopped by a wall stops walking. Slower than the clip it takes shorter steps, and shorter ones uphill and downhill.
+- `stands()` belongs to any clip in which it stands: the feet stay, and when it is turned or pushed they come after, one at a time. It turns no faster than its feet can step round, half round in three quarters of a second, so let it turn before it goes. In a jump, a fall or a crawl call neither of them, and the feet do what the clip does.
+- **It is made for walks.** Look at a clip that floats, with both feet in the air for long: it goes on floating. Steps up to about 0.2 m and slopes up to about 30 degrees, for two to eight legs. A creature on a wall or a ceiling can't use it.
+- The rules find the same feet with `bones.joint`. Bones that `orc bones` wrote before there were feet don't know them; `orc check` says so.
+- Where it stops, the foot in the air takes one more step on the spot, a quarter of a second. Give a walker some `steer.grip` instead of stopping it at once.
+- To see it, and the difference: [Standing Feet](https://github.com/dnh33/bloodwick/blob/main/docs/examples/standing-feet.blood).
 
 ### Where a joint is, for the rules
 Which limb does a blow meet, where is the blade in that hand? `orc bones assets/fox.glb` writes the figure's joints and clips, without its shape and pictures, into `fox_bones.blood` in the game's own `game/`, a part of its code. So the rules have them from the first step on, and answer the same in every replay, on both computers of a game for two, and whether anything is drawn or not. It is the joint of the picture at the end of the step, to the bit, with all that clips, fades, `play_on` and `look` do to it.

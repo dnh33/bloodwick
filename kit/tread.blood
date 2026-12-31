@@ -1,0 +1,325 @@
+/// Feet that stay where they came down: a walk that goes by the way covered and not by time, a body that steps when it turns on the spot, and soles that
+/// lie on steps and slopes. The game says it, and whoever knows the bones does it: the painter and package bones, both the same.
+///
+///     g.fox.ground(g.level)                                   // in every `step`, before `g.fox.step`
+///     if going { g.fox.stride("Walk", 0.7, 1.07, [0.13, 0.66]) } else { g.fox.play("Idle") ; g.fox.stands() }
+///     g.fox.step(g.hero.at, way)
+///
+/// An actor doesn't know where its feet are, only where the body stood when each of them came down, and what its clips did then.
+namespace kit
+
+/// How the feet of a clip go: metres a second as it was made, seconds in a round, and when each foot comes down.
+@derive(Copy)
+struct Stride { speed: f64, long: f64, lands: [f32; 8], feet: u64 }
+/// One foot. `foot`: the part of a round of `gait` at which it comes down, below 0 as long as it never walked. `gone`: how far a step on the spot has come;
+/// below 0 it stands. `since`: rounds since it came down. `wide`: how long the steps were then, against those of the clip. `goes`: where the body is to be
+/// when it comes down next, `turns`: how it is turned then, `strides`: how long the steps are then.
+/// `stays`: a walk began when this foot had nearly come down in the clip, so it stays where it is for that footfall.
+struct Tread { at: Vec3, yaw: f32, clips: Vec<SeenClip>, gait: str = "", foot: f32 = -1.0, since: f32 = 0.0, was_gone: f32 = -1.0, gone: f32 = -1.0, wide: f32 = 1.0, goes: Vec3 = Vec3 {}, turns: f32 = 0.0, strides: f32 = 1.0, stays: bool = false }
+/// What the feet do in this step. `Free`: whatever the clips do, as in a jump.
+@derive(Copy, Eq)
+enum Footing { Free, Walks, Stands }
+struct Treads {
+    /// `into`: what each foot becomes that takes a step on the spot. Until it is there the one in `all` stays as it was, and a walk that begins goes on with `into`.
+    all: Vec<Tread> = [], into: Vec<Tread> = [], floors: Vec<Solid> = [], now: Footing = Footing.Free, asked: Footing = Footing.Free
+    /// How much the feet are held at all: in a jump they let go.
+    firm: f32 = 0.0, was_firm: f32 = 0.0
+    /// Steps since it began to walk; metres that one round takes, and which way.
+    walked: u32 = 0, round: Vec3 = Vec3 {}
+    /// How long its steps are against those of the clip, and how much the ground rises on a metre of its way.
+    wide: f32 = 1.0, was_wide: f32 = 1.0, climbs: f32 = 0.0
+    /// How high the body is carried: softer than its place, which goes up a step at once.
+    high: f32 = 0.0, was_high: f32 = 0.0
+    /// How much it walks: 1 a quarter of a second after it began, and 0 as long after it stopped.
+    goes: f32 = 0.0, was_goes: f32 = 0.0
+    /// What it stands on, for a lift takes the feet along.
+    under: Option<(u64, Solid)> = .None
+    /// Where it is turning to.
+    faces: f32 = 0.0
+    odd: bool = false
+}
+
+/// A step on the spot, seconds. A little longer than a clip takes to fade.
+priv const STEPS_IN: f32 = 0.28
+/// The next foot may lift when the other one has come so far.
+priv const NEXT: f32 = 0.75
+/// From here on a step on the spot is sure of where it comes down.
+priv const HALF: f32 = 0.4
+/// From so much of a turn on, radians, and so much of a way, parts of its height, a foot that stands comes after.
+priv const TWISTED: f32 = 0.4
+priv const BEHIND_BY: f32 = 0.05
+/// On the spot it turns no faster than its feet can step round, radians a second.
+priv const STEPS_ROUND: f32 = 4.0
+/// Seconds in which feet let go for a jump, and are held again.
+priv const LETS_GO: f32 = 0.1
+/// The part of the way up or down that the body goes after its place in one step.
+priv const SOFTENS: f32 = 0.14
+/// From this part of a round on a foot is sure of where it comes down, and lands there although the body gets so many heights beside it.
+priv const SURE: f32 = 0.6
+priv const OFF_BY: f32 = 0.1
+/// The part of the way from one footfall to the next at which a walk begins.
+priv const BEGINS: f64 = 0.2
+priv const MOST_UNDER: u64 = 24
+
+/// Plays a clip that repeats, as `play`, but it goes on by the ground that `step` covers: a body that stops stands still in the middle of it, and one that
+/// goes slower takes slower steps. `orc model` tells all three of a clip: `goes`, heights a second (metres, for an actor whose `tall` is 0), `seconds`, and
+/// `lands`, when each foot comes down. For several clips begin with the same foot, and they fade into each other in step.
+/// Call it in every step in which it walks on the ground. `pace` doesn't count.
+pub fn Actor.stride(mut a: Actor, clip: str, goes: f32, seconds: f32, lands: [f32]) {
+    a.play(clip)
+    let speed = goes.to_f64() * (if a.tall > 0.0 { a.tall.to_f64() } else { 1.0 })
+    let fits = speed > 0.000001 && speed < 1000.0 && seconds > 0.01 && seconds < 1000.0 && !lands.is_empty() && lands.len() <= 8
+    for t in lands { if !(t >= 0.0 && t <= seconds) { fits = false } }
+    if !fits { a.treads.odd = true ; return }
+    let s = Stride { speed, long: seconds.to_f64(), lands: [0.0; 8], feet: lands.len() }
+    for i in 0..lands.len() { s.lands[i] = lands[i] }
+    a.body.wish = .Some(Wish { clip: clip.clone(), once: false, anew: false, stride: .Some(s) })
+    a.treads.asked = .Walks
+}
+/// Says that it stands on its feet in this step, whatever clip it plays: `play("Idle")`, `stay(..)`. The feet stay where they are, and when the body turns or
+/// is pushed they come after, one step at a time. Without `stride` and `stands` the feet do what the clip does.
+pub fn Actor.stands(mut a: Actor) { a.treads.asked = .Stands }
+
+fn Actor.turns_by(a: Actor) -> f32 { if a.treads.asked == .Stands { a.nimble.min(STEPS_ROUND) } else { a.nimble } }
+
+fn Tread.goes_with(mut t: Tread, old: Solid, now: Solid) {
+    t.at = carried(t.at, old, now)
+    t.goes = carried(t.goes, old, now)
+    if upright(old) && upright(now) { t.yaw += now.yaw - old.yaw ; t.turns += now.yaw - old.yaw }
+}
+
+/// The solids that its feet may stand on, in every step before `step`: the whole level, it keeps the 24 that are nearest. On steps and slopes each sole then
+/// lies on what is under it, and the hips go down as far as the lower foot needs. An empty list: the ground is flat, as high as `step` says.
+pub fn Actor.ground(mut a: Actor, solids: [Solid]) {
+    let wide = (if a.tall > 0.0 { a.tall } else { 2.0 }) * 1.2
+    if a.treads.under is .Some((i, old)) {
+        if i < solids.len() && solids[i] != old && !a.fresh {
+            for k in 0..a.treads.all.len() {
+                a.treads.all[k].goes_with(old, solids[i])
+                a.treads.into[k].goes_with(old, solids[i])
+            }
+        }
+    }
+    a.treads.floors.clear()
+    a.treads.under = .None
+    let offs: Vec<f32> = []
+    if !a.at.is_finite() { return }
+    let down = Ray { from: a.at.plus(UP.times(wide * 0.1)), way: vec3(0.0, -1.0, 0.0) }
+    let nearest = wide * 0.3
+    for i in 0..solids.len() {
+        let (lo, hi) = solids[i].bounds()
+        if !(lo.x <= a.at.x + wide && hi.x >= a.at.x - wide && lo.z <= a.at.z + wide && hi.z >= a.at.z - wide && lo.y <= a.at.y + wide && hi.y >= a.at.y - wide) { continue }
+        // of more than it can hold the nearest stay, wherever they stand in the list
+        let off = a.at.minus(vec3(a.at.x.clamp(lo.x, hi.x), a.at.y.clamp(lo.y, hi.y), a.at.z.clamp(lo.z, hi.z))).length()
+        if a.treads.floors.len() < MOST_UNDER { a.treads.floors.push(solids[i]) ; offs.push(off) }
+        else {
+            let far = 0u64
+            for k in 1..offs.len() { if offs[k] > offs[far] { far = k } }
+            if off < offs[far] { a.treads.floors[far] = solids[i] ; offs[far] = off }
+        }
+        if down.hits(solids[i]) is .Some(h) { if h.far > 0.0 && h.far < nearest { nearest = h.far ; a.treads.under = .Some((i, solids[i])) } }
+    }
+}
+
+/// Where a walk begins that comes out of standing: soon after a footfall, so that the first step has time to go down a stair.
+fn Stride.begins(s: Stride) -> f64 {
+    let (one, other) = (s.lands[0].to_f64(), if s.feet > 1 { s.lands[1].to_f64() } else { s.lands[0].to_f64() + s.long * 0.5 })
+    let gap = around_in(other - one, s.long)
+    around_in(one + gap * BEGINS, s.long)
+}
+priv fn around_in(x: f64, long: f64) -> f64 { x - (x / long).floor() * long }
+
+/// How far the round of all clips that go by the ground gets in this step, and their seconds with it, foot by foot in step. Gives the metres of a round.
+fn Voices.go(mut v: Voices, metres: f64) -> f64 {
+    let (round, weight) = (0.0f64, 0.0f64)
+    for o in v.all { if o.stride is .Some(s) { let w = (o.was_share + o.share).to_f64() ; round += w * s.long * s.speed ; weight += w } }
+    if !(round > 0.0) { return 0.0 }
+    round = round / weight
+    // the newest is the one that the others follow
+    let phase = 0.0f64
+    for o in v.all { if o.stride is .Some(s) { phase = (o.at - s.lands[0].to_f64()) / s.long } }
+    for i in 0..v.all.len() {
+        let .Some(s) = v.all[i].stride else { continue }
+        // never further than one round, for the file's seconds have more digits than the game's
+        let at = around_in(phase * s.long + s.lands[0].to_f64(), s.long)
+        v.all[i].was_at = at
+        v.all[i].at = at + metres / round * s.long
+    }
+    round
+}
+
+/// How steep the ground goes on ahead, at its steepest, so that it doesn't come to stairs with a long step. What is higher or lower than a step can be
+/// is a wall or an edge.
+fn Actor.climbs_soon(a: Actor) -> f32 {
+    let (way, tall, most) = (a.at.minus(a.was_at).level().unit(), if a.tall > 0.0 { a.tall } else { 1.8 }, 0.0f32)
+    let high = tall * 0.3
+    for part in [0.2f32, 0.35, 0.5, 0.65] {
+        let r = Ray { from: a.at.plus(way.times(tall * part)).plus(UP.times(high)), way: vec3(0.0, -1.0, 0.0) }
+        let down = high * 2.0
+        for s in a.treads.floors { if r.hits(s) is .Some(h) { if h.far <= 0.0 { return most } ; down = down.min(h.far) } }
+        if down >= high * 2.0 { return most }
+        let rise = (high - down) / (tall * part)
+        if rise.abs() > most.abs() { most = rise }
+    }
+    most
+}
+
+/// How long its steps are now. Slower than the clip it takes shorter ones and fewer; on stairs and slopes shorter ones and more.
+fn Actor.widens(mut a: Actor, metres: f32) {
+    let t = a.treads
+    let (wide, climbs) = (t.wide, t.climbs)
+    if t.asked == .Walks && metres > 0.0001 {
+        let speed: f32 = 1.0
+        if a.body.wish is .Some(w) { if w.stride is .Some(s) { speed = s.speed.to_f32() } }
+        let (rise, soon) = (((a.at.y - a.was_at.y) / metres).clamp(-1.2, 1.2), a.climbs_soon())
+        if soon.abs() > rise.abs() { rise = soon }
+        climbs += (rise - climbs) * 0.12
+        let to = (metres / STEP / speed).min(1.0).sqrt() / (1.0 + (if climbs < 0.0 { 2.2 } else { 1.6 }) * climbs.abs())
+        wide = if t.now == .Walks { wide + (to - wide) * 0.15 } else { to }
+    } else if t.asked != .Walks { wide += (1.0 - wide) * 0.1 ; climbs *= 0.9 }
+    a.treads.was_wide = t.wide
+    a.treads.wide = wide.clamp(0.4, 1.0)
+    a.treads.climbs = climbs
+}
+
+/// After the clips have gone on: which feet came down, and which step after. `put`: it was set down here anew.
+fn Actor.treads_on(mut a: Actor, put: bool, round: f64) {
+    let t = a.treads.asked
+    a.treads.asked = .Free
+    a.treads.was_firm = a.treads.firm
+    if t == .Free {
+        a.treads.now = t
+        a.treads.firm = (a.treads.firm - STEP / LETS_GO).max(0.0)
+        return
+    }
+    let anew = put || a.treads.firm <= 0.0
+    a.treads.firm = if put { 1.0 } else { (a.treads.firm + STEP / LETS_GO).min(1.0) }
+    if put { a.treads.was_firm = 1.0 }
+    let n = a.body.all.len()
+    let far = (if a.tall > 0.0 { a.tall } else { 1.8 }) * 0.1
+    a.treads.was_high = if anew { a.was_at.y } else { a.treads.high }
+    a.treads.high = (a.treads.was_high + (a.at.y - a.treads.was_high) * SOFTENS).clamp(a.at.y - far, a.at.y + far)
+    if n == 0 { return }
+    let aim = a.body.all[n - 1].aims()
+    if anew { a.treads.all.clear() }
+    let feet = if a.body.all[n - 1].stride is .Some(s) { s.feet } else { std.num.max(a.treads.all.len(), 2) }
+    if a.treads.all.len() != feet {
+        a.treads.all.clear()
+        a.treads.into.clear()
+        for _ in 0..feet { let t = Tread { at: a.at, yaw: a.yaw, clips: aim.clone() } ; a.treads.all.push(t.clone()) ; a.treads.into.push(move t) }
+    }
+    if a.body.all[n - 1].stride is .Some(s) { for k in 0..feet { if a.treads.all[k].foot < 0.0 {
+        let (gait, foot) = (a.body.all[n - 1].clip.clone(), (s.lands[k].to_f64() / s.long).to_f32())
+        a.treads.all[k].gait = gait.clone() ; a.treads.all[k].foot = foot
+        a.treads.into[k].gait = move gait ; a.treads.into[k].foot = foot
+    } } }
+    a.treads.was_goes = if anew { 0.0 } else { a.treads.goes }
+    a.treads.goes = (a.treads.was_goes + (if t == .Walks { STEP } else { -STEP }) / 0.25).clamp(0.0, 1.0)
+    a.treads.walked = if t == .Walks && a.treads.now == .Walks { later(a.treads.walked) } else { 0 }
+    a.treads.now = t
+    if t == .Walks { a.lands(round) } else { a.shuffles(aim) }
+}
+/// Its clip where the feet of it belong when it stands: a breath or a sway mustn't move them.
+fn Voice.aims(v: Voice) -> Vec<SeenClip> {
+    let out: Vec<SeenClip> = []
+    tell(mut out, v.clip, v.still ?? 0.0, v.other, 1.0, v.once)
+    out
+}
+fn Actor.lands(mut a: Actor, round: f64) {
+    let v = a.body.all[a.body.all.len() - 1].clone()
+    let .Some(s) = v.stride else { return }
+    let way = a.at.minus(a.was_at).level()
+    if way.is_finite() && way.length() > 0.00001 { a.treads.round = way.unit().times(round.to_f32()) }
+    let beside = (if a.tall > 0.0 { a.tall } else { 1.8 }) * OFF_BY
+    for k in 0..s.feet {
+        let land = s.lands[k].to_f64()
+        let (was, now) = ((v.was_at - land) / s.long, (v.at - land) / s.long)
+        // a walk that begins in the middle of a step on the spot goes on with the place where that ends
+        let gone = a.treads.all[k].gone
+        if gone >= 1.0 { a.treads.all[k] = a.treads.into[k].clone() }
+        let steps = gone >= 0.0 && gone < 1.0
+        if steps { a.treads.all[k].was_gone = gone ; a.treads.all[k].gone = (gone + STEP / STEPS_IN).min(1.0) }
+        let t = if steps { a.treads.into[k].clone() } else { a.treads.all[k].clone() }
+        let (sure, turned) = (t.goes, t.turns)
+        t.since = (now - now.floor()).to_f32()
+        if a.treads.walked == 0 { t.stays = t.since > 0.75 }
+        let falls = now.floor() > was.floor()
+        let goes = a.at.plus(a.treads.round.times(1.0 - t.since))
+        // how it will be turned by then
+        let soon = if now > was { (1.0 - t.since) / (now - was).to_f32() * STEP } else { 0.0 }
+        t.turns = if a.nimble > 0.0 { turn_towards(a.yaw, a.treads.faces, a.nimble * soon) } else { a.treads.faces }
+        // who turns round in the middle of it swings it round no faster than the body
+        if t.since >= SURE && a.treads.walked > 0 && a.nimble > 0.0 { t.turns = turn_towards(turned, t.turns, a.nimble * STEP) }
+        // it takes a few steps until the way of somebody who sets off is as fast as it will be
+        let open = t.since < SURE || a.treads.walked == 0 || a.treads.walked < 8 && t.since < 0.8
+        t.goes = if open { goes } else { goes.plus(sure.minus(goes).at_most(beside)) }
+        let strides = t.strides
+        if open { t.strides = a.treads.wide }
+        if t.stays {
+            if falls { t.stays = false } else { t.since = 0.0 }
+        } else if falls {
+            let part = ((now.floor() - was) / (now - was)).to_f32()
+            // to the bit the same at every footfall, and not half of what it did before
+            let clips: Vec<SeenClip> = []
+            tell(mut clips, v.clip, land, v.other, 1.0, v.once)
+            let at = a.was_at.mix(a.at, part)
+            if a.treads.walked > 0 { at = at.plus(sure.minus(at).at_most(beside)) }
+            t = Tread { at, goes, turns: t.turns, yaw: if a.treads.walked > 0 { turned } else { a.yaw }, clips, gait: v.clip.clone(), foot: (land / s.long).to_f32(), since: (now - now.floor()).to_f32(), wide: strides }
+        }
+        if steps { a.treads.into[k] = move t } else { a.treads.all[k] = move t }
+    }
+}
+/// Standing: a foot that isn't under the body steps there, the one that is furthest off first.
+fn Actor.shuffles(mut a: Actor, aim: [SeenClip]) {
+    let (busy, next, most) = (false, Option<u64>.None, 1.0f32)
+    let near = (if a.tall > 0.0 { a.tall } else { 1.8 }) * BEHIND_BY
+    for k in 0..a.treads.all.len() {
+        let t = a.treads.all[k].clone()
+        t.was_gone = t.gone
+        if t.gone >= 0.0 {
+            t.gone = (t.gone + STEP / STEPS_IN).min(1.0)
+            if t.was_gone >= 1.0 { t = a.treads.into[k].clone() }
+            else {
+                // to where the body will be turned when it comes down. Later it stays with that, or it would jump from one stair to the other
+                if t.gone < HALF && a.treads.into[k].clips.view_of() == aim { a.treads.into[k].at = a.at ; a.treads.into[k].yaw = turn_towards(a.yaw, a.treads.faces, a.nimble.min(STEPS_ROUND) * STEPS_IN * (1.0 - t.gone)) }
+                if t.gone < NEXT { busy = true }
+            }
+        }
+        if t.gone < 0.0 {
+            let off = (t.at.far_from(a.at) / near).max(turn_between(t.yaw, a.yaw).abs() / TWISTED)
+            // out of a walk the foot that is in the air goes on, and then the other one
+            if t.clips.view_of() != aim { off = 2.0 + t.since }
+            if off > most { most = off ; next = .Some(k) }
+        }
+        a.treads.all[k] = move t
+    }
+    if !busy { if next is .Some(k) {
+        a.treads.all[k].gone = 0.0 ; a.treads.all[k].was_gone = 0.0
+        a.treads.into[k] = Tread { at: a.at, yaw: a.yaw, clips: aim.to_vec(), gait: a.treads.all[k].gait.clone(), foot: a.treads.all[k].foot }
+    } }
+}
+
+// --- for whoever knows the bones ---
+
+/// Where the body stood when a foot came down, and what its clips did. The rest as in `Tread`.
+@derive(Eq)
+pub struct SeenTread { pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub gait: str, pub foot: f32, pub since: f32, pub gone: f32, pub wide: f32, pub goes: Vec3, pub turns: f32, pub strides: f32 }
+/// `goes`: how much it walks, 1 soon after it began and 0 soon after it stopped. `begins`: 1 in the moment in which it begins to walk, soon 0. `round`: the way that it covers in a round. `wide`: how long its steps are against
+/// the clip's. `climbs`: metres that the ground rises on a metre of its way. `high`: where the body is carried. `aim`: the clip that it is to stand in.
+@derive(Eq)
+pub struct SeenFeet { pub all: Vec<SeenTread>, pub into: Vec<SeenTread>, pub floors: Vec<Solid>, pub walks: bool, pub goes: f32, pub firm: f32, pub begins: f32, pub round: Vec3, pub climbs: f32, pub wide: f32, pub high: f32, pub aim: Vec<SeenClip> }
+
+fn Tread.seen(o: Tread, left: f32, k: f32) -> SeenTread {
+    SeenTread { at: o.at, goes: o.goes, turns: o.turns, strides: o.strides, yaw: o.yaw, clips: o.clips.clone(), gait: o.gait.clone(), foot: o.foot, since: (o.since - left).max(0.0), wide: o.wide, gone: if o.gone < 0.0 { -1.0 } else { mid(o.was_gone.max(0.0), o.gone, k) } }
+}
+fn Actor.feet_seen(a: Actor, k: f32) -> Option<SeenFeet> {
+    let t = a.treads
+    let (firm, n) = (mid(t.was_firm, t.firm, k), a.body.all.len())
+    if !(firm > 0.0) || n == 0 { return .None }
+    let v = a.body.all[n - 1]
+    let left = if t.now == .Walks { if v.stride is .Some(s) { ((v.at - v.was_at) / s.long).to_f32() * (1.0 - k) } else { 0.0 } } else { 0.0 }
+    .Some(SeenFeet {
+        all: [o.seen(if o.gone < 0.0 { left } else { 0.0 }, k) for o in t.all], into: [o.seen(left, k) for o in t.into]
+        floors: t.floors.clone(), walks: t.now == .Walks, goes: mid(t.was_goes, t.goes, k), firm, begins: (1.0 - (t.walked.to_f32() + k) * STEP / 0.2).max(0.0), round: t.round, climbs: t.climbs, wide: mid(t.was_wide, t.wide, k), high: mid(t.was_high, t.high, k), aim: v.aims()
+    })
+}

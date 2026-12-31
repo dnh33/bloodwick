@@ -104,6 +104,7 @@ The tools look whether they are there.
 | `orc_other(h, held: u32, look_x: f32, look_y: f32)` | Before each `orc_step` of a game for two: what seat 1 presses. `orc_step` gets what seat 0 presses, on both machines. Bit 30 of `held`: that player has left for good |
 | `orc_many(h, seed: u64, many: u32, seat: u32)` | Begins anew as a game for so many, 1 to 16, and the player here has this seat, 0 the first. `orc_two` with 2 makes it one for one again. Models and pictures stay |
 | `orc_seat(h, which: u32, held: u32, look_x: f32, look_y: f32)` | Before each `orc_step` of a game for many, once for every seat with somebody on it: what is pressed there, the player here among them. A seat that isn't named has nobody in that step. `orc_step`'s own numbers count for nothing then |
+| `orc_tell(h, text: [u8])` | Before an `orc_step` of a game for many: something that the house around the game says in that step, UTF-8, 1024 bytes at most. Up to 16 times a step |
 | `orc_keep(h) -> u64` | Puts the game by as it is, without its models and pictures, and gives a number for it |
 | `orc_back(h, kept: u64)` | Goes on from there. What was put by stays |
 | `orc_mark(kept: u64) -> u32` | One number for all that `orc_numbers` tells of it, for every player: two machines compare it |
@@ -114,7 +115,7 @@ The tools look whether they are there.
 
 A game has all three for sound or none of them. One without is silent. It has both for saves or neither.
 
-It has all six for two players or none of them, and both for many players or neither; with those it has `orc_keep`, `orc_back`, `orc_mark` and `orc_drop` as well.
+It has all six for two players or none of them, and all three for many players or none of them; with those it has `orc_keep`, `orc_back`, `orc_mark` and `orc_drop` as well.
 
 ### Two players
 
@@ -124,7 +125,13 @@ The game's own page brings the connection. The engine tells it through `live({ t
 
 ### Many players
 
-The same for up to 16: every machine plays the whole game. For each step there is one list, the same everywhere, that says for each seat what is pressed there or that nobody sits there. The host gives it with `orc_seat` and then calls `orc_step`. So the same seed, the same number of seats and the same lists are the same game, to the bit, whoever looks. Whether somebody sits there may change with any step, and what the game does with an empty seat is its own affair. `Game.stepAll(list)` in `game.js` is one such step. The page of a game has no connection for more than two yet.
+The same for up to 16: every machine plays the whole game. For each step there is one list, the same everywhere, that says for each seat what is pressed there or that nobody sits there. The host gives it with `orc_seat` and then calls `orc_step`. So the same seed, the same number of seats and the same lists are the same game, to the bit, whoever looks. Whether somebody sits there may change with any step, and what the game does with an empty seat is its own affair. `Game.stepAll(list, told)` in `game.js` is one such step.
+
+The lists come from a **timekeeper** (`timekeeper.mjs` of the command), which knows nothing of the game: everybody sends it what is pressed, sixty times a second it closes a step, and all get the same. A press that comes too late counts in the next step. Whoever is silent for three seconds has left; whoever comes with the same secret gets the same seat again. Beside the presses it puts in what the house around the game says (`tells`), such as a lift that opens: only the program that runs the timekeeper can say that, never a player. Once a second each machine tells its `orc_mark`, and one that has another than most is told that it is `apart`. Whoever comes later gets the whole list and plays it from its beginning. Over 24 MB of it nobody is let in any more, and hears why: with 15 who play busily that is after about 45 minutes, with 3 after more than three hours.
+
+The page (`many.js`) plays a little ahead of the list, so that one's own presses show at once, and guesses that the others go on holding what they hold. Where a guess was wrong it goes back to the last step that is sure and plays on from there. How they write to each other stands in `turns.js`.
+
+The game's own page brings the line, a WebSocket or anything else on which all comes in its order: `live({ many, .. })` gives `many.can` (how many at most), `many.build`, `many.begin({ who, send, say })`, which gives `{ receive }` (`say('no', why)`: one isn't in the game, or no longer, and the page should show it), `many.left()` when the line is gone (the game goes on, with the game itself on the other seats), and `many.end()` for a game for one again. A game without a page of its own is joined with `?together` in its address, to the WebSocket `/orc-room` of the server that the page comes from. `orc open --together` is such a server, for this computer alone. There is none for the internet yet.
 
 ### Sound
 

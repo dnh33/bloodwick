@@ -10,14 +10,18 @@ import { CLI } from './browser.mjs';
 import { ofWindows } from './find.mjs';
 import { inLine } from './line.mjs';
 import { asProblem, assetsOf, build, filesIn, findGame, isGameError, pageOf, sizesOf } from './project.mjs';
+import { admits, runs } from './room.mjs';
 import { options, print, stopped, tell } from './say.mjs';
 export { me, quoted } from './say.mjs';
 import { ONLY_HERE, TYPES } from './stage.mjs';
+import { Timekeeper } from './timekeeper.mjs';
 
-export const help = `orc open [FOLDER] [--no-browser] [--port N] [--json]
+export const help = `orc open [FOLDER] [--together] [--no-browser] [--port N] [--json]
   Play the game in your own browser: builds it, serves it on this computer only, and says its address.
   At a terminal it also opens the browser. It doesn't when an agent or a script runs it, over SSH, with --json or
   --no-browser, or with ORC_NO_BROWSER set: then open the address yourself.
+  --together     for a game with .seats(..): every window that opens the address, on this computer only, has a seat in the same game.
+                 A window that is loaded again gets its seat back
   The game's sounds begin with the first key or click, and M turns them off and on, if it
   has any and doesn't use M itself.
   When a file of the game changes, it is built again and the page begins anew. A change that doesn't build is told here and
@@ -99,7 +103,7 @@ function serve(game, now, port) {
 const state = (game, folders) => ['workspace.blood', 'package.lock', ...folders.flatMap((d) => filesIn(path.join(game, d)).map((f) => `${d}/${f}`))].map((f) => { const s = fs.statSync(path.join(game, f), { throwIfNoEntry: false }); return `${f} ${s?.size} ${s?.mtimeMs}`; }).join('\n');
 
 export async function open(argv, { json = false } = {}) {
-  const { named, plain } = options(argv, { 'no-browser': false, port: true });
+  const { named, plain } = options(argv, { 'no-browser': false, together: false, port: true });
   if (plain.length > 1) throw stopped('it opens one game at a time', 'Name one folder, or none inside the game.');
   const port = named.port === undefined ? null : Number(named.port);
   if (port !== null && !(Number.isInteger(port) && port >= 1024 && port <= 65535)) throw stopped(`--port ${named.port} is no port`, 'Use a number from 1024 to 65535, or leave it away.');
@@ -120,9 +124,13 @@ export async function open(argv, { json = false } = {}) {
   let seen = state(game, everything), built = state(game, code);
   const first = await make();
   if (!first.module) return { verdict: 'fail', problems: first.problems, lines: ['The game doesn\'t build or doesn\'t begin, so there is nothing to play yet.'] };
+  if (named.together && !first.about.seats) throw stopped('this game is not for many', 'Say in `about` how many can play it at once, .seats(4), and write `fn seats` and `fn step_all`: see "Many players" in engine/kit/README.md.');
   const { about } = first, now = { wasm: first.bytes, name: about.name }, made = await serve(game, now, port);
   ({ server } = made);
-  const url = `http://127.0.0.1:${server.address().port}/`, way = opener({ json, asked: named['no-browser'], tty: !!process.stdout.isTTY, env: process.env, platform: process.platform });
+  // another build is another game, and begins anew
+  const meets = (seats) => { now.keeper = new Timekeeper({ seed: crypto.getRandomValues(new Uint32Array(1))[0], many: seats }); };
+  if (named.together) { meets(about.seats); admits(server, () => now.keeper); runs(() => now.keeper); }
+  const url = `http://127.0.0.1:${server.address().port}/${named.together ? '?together' : ''}`, way = opener({ json, asked: named['no-browser'], tty: !!process.stdout.isTTY, env: process.env, platform: process.platform });
   const keys = about.actions.filter((a) => a.keys.length).map((a) => `${a.name}: ${a.keys.join(' or ')}`);
   if (json) print('open', { verdict: 'pass', url, name: about.name, keys, browser: way.program ? 'opened' : `not opened: ${way.why}` }, true);
   else process.stdout.write(`${[`${about.name}: ${url}`, ...(keys.length ? [`  ${keys.join(', ')}`] : []), way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`);
@@ -154,6 +162,7 @@ export async function open(argv, { json = false } = {}) {
       }
       now.wasm = r.bytes;
       now.name = r.about.name;
+      if (named.together) meets(r.about.seats ?? 1);
     }
     tell('the page begins anew');
     made.say('built');

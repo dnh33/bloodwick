@@ -2,7 +2,7 @@
 /// nobody sits the game plays by itself, and whoever comes back has the seat again. An example, not a game.
 ///
 /// To see it: `orc new four --from space`, put this file in place of all files in `four/game/` but `package.blood` and `web.blood`, delete the plays in
-/// `four/plays/`, then `orc open four`: you and three that go by themselves. W A S D walks, the mouse looks, a click hits.
+/// `four/plays/`, then `orc open four`: you and three that go by themselves. With `--together` every window has a seat in one game. W A S D walks, the mouse looks, a click hits.
 namespace game
 
 const STRIKE: u32 = kit.OWN
@@ -19,7 +19,7 @@ const COLORS: [u32; 4] = [0xC8503C, 0x3C82C8, 0xD2AA3C, 0x5AA05A]
 struct One { me: kit.Player, was: kit.Vec3, there: bool, held: u32, left: u32, swing: u32, lies: u32, won: u32, given: u32, taken: u32 }
 
 /// `mine` is whose eyes one looks through. No rule may read it.
-pub struct Play { all: Vec<One>, mine: u32, steps: u32 }
+pub struct Play { all: Vec<One>, mine: u32, steps: u32, dark: bool }
 
 /// What stands still: the floor first.
 fn yard() -> Vec<kit.Solid> {
@@ -61,12 +61,14 @@ fn Play.thinks(g: Play, k: u32) -> kit.Moves {
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("Grey Four").first_person().action("strike", ["Mouse0"]).seats(MANY) }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
-    fn start(_seed: u64, _detail: u32) -> Self { Play { all: four(MANY), mine: 0, steps: 0 } }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { all: four(MANY), mine: 0, steps: 0, dark: false } }
     fn seats(mut g: Self, many: u32) { g.all = four(many) }
     /// One alone, and the others go by themselves.
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.step_all(i.alone(MANY), mut s) }
     fn step_all(mut g: Self, all: kit.Seats, mut s: kit.Sound) {
         g.steps += 1
+        // whoever runs the game can turn the lamps off
+        for word in all.told() { if word == "dark" { g.dark = true } else if word == "light" { g.dark = false } }
         let level = yard()
         // what all want is known before anybody moves, so that no seat is better than another
         let want: Vec<kit.Input> = []
@@ -112,7 +114,7 @@ impl kit.Game for Play {
             g.all[j] = o
         }
     }
-    fn seen_by(g: Self, seat: u32) -> Option<Self> { .Some(Play { all: g.all.clone(), mine: seat, steps: g.steps }) }
+    fn seen_by(g: Self, seat: u32) -> Option<Self> { .Some(Play { all: g.all.clone(), mine: seat, steps: g.steps, dark: g.dark }) }
     fn draw(g: Self, mut p: kit.Picture) {
         p.time = g.steps.to_f32() * kit.STEP
         let me = g.all[g.mine.to_u64()]
@@ -125,8 +127,8 @@ impl kit.Game for Play {
         p.touch = 0.8
         p.room = .Some(kit.Room { low: kit.vec3(-6.0, 0.0, -6.0), high: kit.vec3(6.0, 3.2, 6.0), middle: kit.vec3(0.0, 2.0, 0.0) })
         for (x, z) in [(-3.0f32, 3.0f32), (3.0, -3.0), (0.0, 0.0)] {
-            p.lamps.push(kit.Lamp { at: kit.vec3(x, 2.9, z), color: kit.rgb(0xFFE4C0), reach: 10.0, bright: 2.0, casts: true, clear: 0.3 })
-            p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 3.17, z), size: kit.vec3(0.9, 0.06, 0.25), color: kit.rgb(0xFFF0D8), glow: 1.5, casts: false })
+            p.lamps.push(kit.Lamp { at: kit.vec3(x, 2.9, z), color: kit.rgb(0xFFE4C0), reach: 10.0, bright: if g.dark { 0.1 } else { 2.0 }, casts: true, clear: 0.3 })
+            p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 3.17, z), size: kit.vec3(0.9, 0.06, 0.25), color: kit.rgb(0xFFF0D8), glow: if g.dark { 0.0 } else { 1.5 }, casts: false })
         }
         let still = yard()
         for n in 0..still.len() { p.solid(still[n], kit.rgb(if n == 0 { 0x4A4D50 } else { 0x6A6E72 })) }
@@ -146,6 +148,7 @@ impl kit.Game for Play {
     fn state(_g: Self) -> kit.State { .Playing }
     fn numbers(g: Self, mut n: kit.Numbers) {
         n.count("seat", g.mine.to_i64())
+        n.flag("dark", g.dark)
         for k in 0..g.all.len() {
             let o = g.all[k]
             n.place("at$k", o.me.hero.at)
