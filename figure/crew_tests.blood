@@ -168,6 +168,17 @@ test "shapes come by name, the strongest eight of them, and only where they are 
     let _ = w.put(k, b, grown, 0)
     let _ = w.send(mut c)
     for (code, id, more2) in commands(c.bytes()) { if code == 3 && id == 961 { assert more2[0].to_u64() == w.still.len() * 4 } }
+    // for corners of the painter's own the same lines come once more, without the change
+    c.clear()
+    w.clear(v3(0.0, 0.0, 0.0))
+    let _ = w.put(k, b, grown, 7)
+    w.wants_bare()
+    let _ = w.send(mut c)
+    let q = w.parts()[0]
+    let (sent, lines): ([u8], Vec<u32>) = (c.bytes(), [])
+    let all = std.bytes.Reader.new(sent[sent.len() - 24..sent.len()])
+    while all.u32_le() is .Some(x) { lines.push(x) }
+    assert (q.from, q.bare) == (0, 12) && lines[0] == lines[3] && lines[1] == 7 && lines[4] == 7 && lines[2] > 0 && lines[5] == 0
     grown.unshape()
     grown.step(b, DT)
     w.clear(v3(0.0, 0.0, 0.0))
