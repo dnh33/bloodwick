@@ -83,5 +83,7 @@ priv fn Limb.met_at(l: Limb, from: Vec3, to: Vec3, round: f32) -> Option<f32> {
         let h = b * b - ww * (e.dot(e) - r * r)
         if h >= 0.0 { first = first.min(near + (-b - h.sqrt()) / ww) }
     }
+    // it began outside, so a touch a hair before the beginning is one at the beginning: only rounding parts the two
+    if first < 0.0 && first * ww.sqrt() > -0.0001 { first = 0.0 }
     if first >= 0.0 && first <= 1.0 { .Some(first) } else { .None }
 }

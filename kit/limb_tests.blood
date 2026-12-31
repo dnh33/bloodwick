@@ -53,3 +53,20 @@ test "a thousand blows by chance touch where they say, and nothing before" {
     }
     assert met > 100 && met < 900
 }
+test "a blow that begins right at the skin, where the one before ended, is met, and one that goes away isn't" {
+    let r = dice(9, "again")
+    let met = 0u32
+    for _ in 0..3000u32 {
+        let any = [r.unit_f32() * 2.0 - 1.0 for _ in 0..12u32]
+        let l = limb(vec3(any[0], any[1], any[2]).times(0.3), vec3(any[3], any[4], any[5]).times(0.3), 0.02 + any[6].abs() * 0.1)
+        let mid = l.from.mix(l.to, 0.5)
+        let from = mid.plus(vec3(any[8], any[9], any[10]).unit_or(UP).times(1.5))
+        let .Some(m) = first_limb([l], from, mid.plus(vec3(any[7], any[11], any[6]).times(0.05)), 0.01) else { continue }
+        met += 1
+        let here = from.mix(mid.plus(vec3(any[7], any[11], any[6]).times(0.05)), m.way)
+        let .Some(on) = first_limb([l], here, mid.minus(here).plus(mid), 0.01) else { assert false ; return }
+        assert on.way * 2.0 * mid.far_from(here) < 0.0003
+        assert first_limb([l], here.plus(m.out.times(0.0003)), here.plus(m.out), 0.01).is_none()
+    }
+    assert met > 1000
+}
