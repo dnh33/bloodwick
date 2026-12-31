@@ -96,7 +96,7 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
 }
 /// The same surface as a thing's: only where a corner is comes from the joints.
 fn other(wgsl: str) -> str { wgsl.replace("@vertex fn vs(", "@vertex fn stiff(") }
-fn figure_text() -> str { "$FRAME_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL" }
+fn figure_text() -> str { "$FRAME_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$AS_FAR_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL" }
 fn Cast.slots(c: Cast) -> Vec<render.VertexSlot> {
     let slots: Vec<render.VertexSlot> = [thing_slots()[0].clone()]
     for s in c.crew.skin_slots(SKIN_AT) { slots.push(s.clone()) }
