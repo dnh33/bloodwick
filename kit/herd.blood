@@ -147,7 +147,7 @@ pub fn Herd.leave(mut p: Herd, k: u64) {
 }
 
 /// One field of the save: four numbers for the goal, and four for each of them.
-pub fn Herd.save(p: Herd, name: str, mut s: Save) {
+pub fn Herd.save(p: Herd, mut s: Save, name: str) {
     let goal = p.goal ?? Vec3 {}
     let row: Vec<i64> = [if p.goal.is_some() { 1i64 } else { 0 }]
     // so far out a place has no parts of a metre any more: such a herd sets out anew
@@ -155,14 +155,15 @@ pub fn Herd.save(p: Herd, name: str, mut s: Save) {
     for m in p.all { for x in [if m.rests { 1i64 } else { 0 }, (m.yaw * 1024.0).round().to_i64(), (m.nearest * 1024.0).round().to_i64(), m.tries.to_i64()] { row.push(x) } }
     s.counts(name, row)
 }
-/// At most `many` of them. A field that doesn't fit together leaves the herd as it is.
-pub fn Herd.load(mut p: Herd, name: str, many: u64, s: Saved) {
-    let .Some(row) = s.counts(name, std.num.min(many, 100000) * 4 + 4, -1024000000, 1024000000) else { return }
-    if row.is_empty() || row.len() % 4 != 0 { return }
+/// At most `many` of them. A field that isn't there or doesn't fit together leaves the herd as it is and gives false.
+pub fn Herd.load(mut p: Herd, s: Saved, name: str, many: u64) -> bool {
+    let .Some(row) = s.counts(name, std.num.min(many, 100000) * 4 + 4, -1024000000, 1024000000) else { return false }
+    if row.is_empty() || row.len() % 4 != 0 { return false }
     p.goal = if row[0] == 1 { .Some(vec3(row[1].to_f32() / 1024.0, row[2].to_f32() / 1024.0, row[3].to_f32() / 1024.0)) } else { .None }
     p.all.clear()
     for k in 0..row.len() / 4 - 1 {
         let i = k * 4 + 4
         p.all.push(Member { rests: row[i] == 1, yaw: row[i + 1].to_f32() / 1024.0, nearest: row[i + 2].to_f32() / 1024.0, tries: std.num.min(std.num.max(row[i + 3], 0), TRIES.to_i64()).to_u32() })
     }
+    true
 }
