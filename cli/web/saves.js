@@ -8,6 +8,8 @@ import { GameError, MOST_SAVE } from './game.js';
 const EARLY = 600;
 /** Milliseconds between two looks at what is to be kept. */
 const PAUSE = 1000;
+/** The mark of a page that tries whether the game begins without the save that was just put aside. */
+const WITHOUT = 'without';
 const browserStore = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 
 const TABLE = Uint32Array.from({ length: 256 }, (_, n) => { for (let i = 0; i < 8; i++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });
@@ -84,7 +86,10 @@ export class Keeper {
   /** Gives the game what was kept, before anything else is asked of it. The answer is the game to go on with: a new one from
    *  `anew()` when it was refused or stopped the game, so that nothing half read stays. */
   begin(game, anew) {
-    const hung = this.get(this.trying) !== null, raws = this.slots.map((key) => this.get(key)), broken = raws.filter((raw) => raw !== null && !unwrapped(raw)), all = this.found();
+    const mark = this.get(this.trying), hung = mark !== null && mark !== WITHOUT, aside = mark === WITHOUT && !this.found().length ? this.get(this.aside) : null;
+    // The page ended just the same without the save that had been put aside. So it wasn't the save, and it is tried again.
+    if (aside !== null) { this.drop(this.aside); this.write(aside); }
+    const raws = this.slots.map((key) => this.get(key)), broken = raws.filter((raw) => raw !== null && !unwrapped(raw)), all = this.found();
     this.drop(this.trying);
     this.head = this.copies()[0]?.head ?? null;
     this.old = this.get(this.key);
@@ -93,7 +98,7 @@ export class Keeper {
       return game;
     }
     if (broken.length) this.once('one of the two copies of the save in this browser was broken, and the other one is used');
-    // The page was ended inside the game, so nobody could say that it hung.
+    // The page ended inside the game, so nobody could say why: it hung, or a phone had no room for it, or somebody didn't wait.
     if (hung) this.set(this.strikes, String(Math.min(2, this.count() + 1)));
     if (this.count() >= 2) {
       this.putAside(all[0].text, 'the game stopped twice soon after it');
@@ -139,8 +144,8 @@ export class Keeper {
     this.once(`the save in this browser was not used: ${why}.${kept ? ` It lies under "${this.aside}" now.` : ''}`);
   }
 
-  /** Round what may never end because of a save. A page can't be closed in between, so a mark that stays means that it hung. */
-  enter(always = false) { if (always || this.loaded) this.entered = this.set(this.trying, '1'); }
+  /** Round what may never end because of a save. A mark that stays means that the page ended in between. */
+  enter(always = false) { if (always || this.loaded || this.blamed !== undefined) this.entered = this.set(this.trying, this.loaded || always ? '1' : WITHOUT); }
   leave() { if (this.entered) { this.entered = false; this.drop(this.trying); } }
 
   /** The game stopped by its own fault after so many steps. */

@@ -117,8 +117,18 @@ test('a page that was ended inside the game leaves its mark, and twice puts the 
   const { k, one } = visit(store);
   assert.ok(one.got.length === 1 && store.all[STRIKES] === '1' && !(TRYING in store.all));
   k.enter();
-  visit(store);
+  const without = visit(store).k;
   assert.deepEqual(flat(store.all), { [ASIDE]: 'good' });
+  // the page ends without it too: it wasn't the save, and it comes back
+  without.enter();
+  const again = visit(store);
+  assert.deepEqual([again.one.got, flat(store.all)], [['good'], { [KEY]: 'good' }]);
+  // and once the game has begun without it, it stays away
+  const hangs = shelf({ [KEY]: 'good', [STRIKES]: '2' }), fine = visit(hangs).k;
+  fine.enter();
+  fine.leave();
+  visit(hangs);
+  assert.deepEqual(flat(hangs.all), { [ASIDE]: 'good' });
   // a healthy one leaves none, and neither does one without a save
   const well = shelf({ [KEY]: 'good' }), v = visit(well);
   v.k.enter();
@@ -510,6 +520,10 @@ test('the game takes its own save and survives damaged ones in fresh instances',
   assert.ok(tried.includes(saved.slice(0, -1)) && tried.some((t) => t.includes('level -1')) && tried.some((t) => t.includes('coins word')));
   assert.equal(new Set(freed).size, tried.length);
   assert.equal(await proveSave('', () => assert.fail()), undefined);
+  // each fresh game, and each of its first steps, has a time of its own
+  const begun = [];
+  await proveSave(saved, fresh, () => {}, (save) => begun.push(save));
+  assert.deepEqual(begun.slice(0, 8), [...Array(7).fill('the save'), 'the save with cut short']);
   assert.throws(() => written({ save: () => ({ wrong: 'best is infinite' }) }), /best is infinite/);
   await assert.rejects(proveSave(saved, () => ({ ...fresh(), load: () => false })), /refused its own save/);
   assert.match(await proveSave(saved, () => ({ ...fresh(), save: () => ({ text: 'different' }) })), /different save/);
@@ -519,17 +533,20 @@ test('the game takes its own save and survives damaged ones in fresh instances',
   })), /level set to -1.*trap/);
 });
 
-test('orc play tries the save after a clean replay and tells a load that traps', async () => {
-  for (const bad of [false, true]) {
+test('orc play tries the save after a clean replay and tells a load that traps, and one that never ends', async () => {
+  const set = process.env.ORC_STEP_PATIENCE;
+  for (const bad of [false, true, 'hangs']) {
     const g = saver(({ swap, write }) => {
-      if (bad) swap('game/web.blood', 'text == "trap"', 'text == "mark=6"');
+      if (bad === 'hangs') swap('game/web.blood', 'if text == "hang" {', 'while text == "mark=" { g.mark = (g.mark + 1) % 1000 }\n        if text == "hang" {');
+      else if (bad) swap('game/web.blood', 'text == "trap"', 'text == "mark=6"');
       write('plays/save.play', 'hold right 6\nexpect steps = 6\n');
     });
     try {
+      if (bad === 'hangs') process.env.ORC_STEP_PATIENCE = '3';
       const { json } = await g.orc('play', 'save', '--json');
       assert.equal(json.verdict, bad ? 'fail' : 'pass', JSON.stringify(json));
-      if (bad) assert.match(json.problems[0].what, /orc_load/);
-    } finally { g.end(); }
+      if (bad) assert.match(json.problems[0].what, bad === 'hangs' ? /^the save with cut short: .*within 3 seconds/ : /^the save: .*orc_load/);
+    } finally { if (set === undefined) delete process.env.ORC_STEP_PATIENCE; else process.env.ORC_STEP_PATIENCE = set; g.end(); }
   }
 });
 

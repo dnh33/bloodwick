@@ -26,10 +26,13 @@ function* damaged(text) {
   }
 }
 
-export async function proveSave(text, fresh, load) {
+/** `begins(save)`: told before each part that has a time of its own, with the save it is about. */
+export async function proveSave(text, fresh, load, begins = () => {}) {
   if (!text) return;
   let look;
   for (const [change, copy] of [['', text], ...damaged(text)]) {
+    const save = `the save${change ? ` with ${change}` : ''}`;
+    begins(save);
     const game = fresh();
     game.drops = true;
     try {
@@ -40,13 +43,14 @@ export async function proveSave(text, fresh, load) {
       if (!change && written(game) !== text) look = 'The game writes a different save just after reading its own. Check what load leaves out.';
       for (let i = 0; i < 6; i++) {
         await game.settle(load);
+        begins(save);
         game.step();
         const why = game.problem();
         if (why) throw new GameError(why);
       }
     } catch (e) {
       if (!(e instanceof GameError)) throw e;
-      throw new GameError(`save${change ? ' with ' + change : ''}: ${e.message}`, 'In load, check every value and refuse a save the game cannot use.');
+      throw new GameError(`${save}: ${e.message}`, 'In load, check every value and refuse a save the game cannot use.');
     } finally { if (!game.i.dead) game.free(); }
   }
   return look;
