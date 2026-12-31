@@ -30,6 +30,9 @@ test('where the actions lie is guessed from their keys', () => {
   assert.deepEqual(lay(WALK.slice(0, 3)).ways, { left: 'left', right: 'right', ahead: 'ahead' });
   const points = lay([act('shoot', 'Mouse0'), act('bomb', 'KeyB')], { mouse: 'point' });
   assert.deepEqual([points.points, points.main, points.sides, points.begins], ['shoot', null, ['bomb'], 'shoot']);
+  // one action on two ways takes no other one with it
+  const swap = lay([act('swap', 'ArrowUp', 'ArrowDown'), act('fire', 'KeyF'), act('bomb', 'Space')]);
+  assert.deepEqual([swap.ways, swap.main, swap.sides], [{ ahead: 'swap', back: 'swap' }, 'bomb', ['fire']]);
   // what finds no room round the large button lies behind the pause sign, and nothing is lost
   const many = Array.from({ length: 12 }, (_, i) => act(`a${i}`, `Digit${i}`)), l = lay(many);
   assert.deepEqual([l.main, ...l.sides, ...l.menu], many.map((a) => a.name));
@@ -116,6 +119,10 @@ for (const [name, main, title, tapped, again] of [['space', 'go', 'Tap to fly', 
     assert.match(await p.words(), new RegExp(title));
     assert.match(await p.words(), new RegExp(tapped));
     assert.doesNotMatch(await p.words(), /SPACE|Space|press|key|\bM:/i);
+    // a game that begins anew within the page, as before and after one for two, still knows of the thumbs
+    await p.page.evaluate(() => window.theGame.two(1, 2));
+    await p.pass(100);
+    assert.match(await p.words(), new RegExp(tapped));
     assert.equal((await p.numbers()).state, 'menu');
     await p.tap(500, 120);
     await p.pass(5);
@@ -194,6 +201,15 @@ test('held upright it asks to be turned, stands still, and goes on with the next
     assert.equal(await shown(p, '#touch .again'), false);
     assert.ok(await steps() > kept);
     assert.equal(await holds(p), 0);
+    // a key instead of that touch: the sign doesn't come back with the next finger
+    await turns(p, { width: 375, height: 667 });
+    await turns(p, SMALL);
+    assert.ok(await shown(p, '#touch .again'));
+    await p.page.keyboard.press('ArrowRight');
+    await p.pass(1);
+    await p.tap(330, 60);
+    await p.pass(1);
+    assert.deepEqual([await shown(p, '#touch'), await shown(p, '#touch .again')], [true, false]);
     // a tablet has room enough upright
     const tablet = await phone(browser, `${stage.address}/`, { width: 768, height: 1024 });
     assert.equal(await shown(tablet, '#turn'), false);

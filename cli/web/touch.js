@@ -10,7 +10,7 @@ const nice = (name) => name[0].toUpperCase() + name.slice(1).replace(/[_-]/g, ' 
  *  as the game's `thumbs` say it, and the rest by what its keys usually are. `says(name)` is what stands on its button. */
 export function layout({ actions, mouse, thumbs = [] }) {
   const told = new Map(thumbs.map((t) => [t.action, t])), place = (a) => told.get(a.name)?.place, free = actions.filter((a) => !place(a) && a.keys.length), named = (p) => actions.filter((a) => place(a) === p).map((a) => a.name);
-  const ways = {}, take = (a) => { free.splice(free.indexOf(a), 1); return a.name; };
+  const ways = {}, take = (a) => { if (free.includes(a)) free.splice(free.indexOf(a), 1); return a.name; };      // one action may be two ways
   // A key such as W that lies beside Space thrusts and doesn't walk: that is a button.
   const guess = Object.fromEntries(Object.entries(WAYS).map(([way, keys]) => [way, named(way).length ? null : free.find((a) => a.keys.some((k) => keys.includes(k)) && !a.keys.some((k) => k === 'Space' || k === 'Enter' || k.startsWith('Mouse')))]));
   const has = (way) => guess[way] || named(way).length;
@@ -149,7 +149,7 @@ export class Touch {
     if (on === this.on) return;
     this.on = on;
     this.none();
-    if (!on) { this.waits = false; this.shows(false); }
+    if (!on) { this.waits = false; this.again.hidden = true; this.shows(false); }
     this.layer.hidden = !on;
     this.words.classList.toggle('touched', on);
     this.upright();

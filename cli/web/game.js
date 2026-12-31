@@ -244,7 +244,7 @@ export class Game {
   /** Whether two can play it: it has the functions for it. */
   get pairs() { return this.i.has('orc_two'); }
   /** Begins anew as a game for two, seen from this seat, 0 or 1; with 2 as one for one again. */
-  two(seed, seat) { this.i.call('orc_two', this.h, BigInt.asUintN(64, BigInt(seed)), seat); this.steps = 0; this.heard = ''; this.holding = new Map(); }
+  two(seed, seat) { this.i.call('orc_two', this.h, BigInt.asUintN(64, BigInt(seed)), seat); this.steps = 0; this.heard = ''; this.holding = new Map(); if (this.inHand) this.hands(this.inHand); }      // the new run knows nothing of the hands
   other(held, look_x, look_y) { this.i.call('orc_other', this.h, held, look_x, look_y); }
   /** Puts the game by, and gives a number for it. Whoever keeps one gives it to `drop` in the end, or the memory fills. */
   keep() { return this.i.call('orc_keep', this.h); }
@@ -298,7 +298,7 @@ export class Game {
     return { lights: d.lights };
   }
   /** What somebody plays with now, for the words: 0 keys, 1 touch, 2 a gamepad. A game from before doesn't ask. */
-  hands(which) { if (this.i.has('orc_hands')) this.i.call('orc_hands', this.h, which); }
+  hands(which) { this.inHand = which; if (this.i.has('orc_hands')) this.i.call('orc_hands', this.h, which); }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
   camera() {
     const v = this.i.floats('orc_camera', 11, this.h);
