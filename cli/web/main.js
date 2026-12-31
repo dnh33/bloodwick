@@ -27,10 +27,10 @@ const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), wo
 /** What a page that shows this game in a frame may know of it from the first moment on, and may ask of it: see `listen` in values.js and embed.js. */
 const shown = { values: null,
   // The page says whom the game listens to (pageOf in project.mjs), so that a browser that can't draw it can tell them so. The game itself says it again.
-  pages: document.querySelector('meta[name="orc-listens"]')?.content.split(' ') ?? null, numbers: () => null, rests: false, why: '' };
+  pages: document.querySelector('meta[name="orc-listens"]')?.content.split(' ') ?? null, numbers: () => null, rests: false, why: '', hush() {} };
 if (!tool) listen(() => shown.values, () => shown.pages, { told: (text) => console.warn(text), numbers: () => shown.numbers(),
   // One that lost a part on the way may be about to load itself anew (lost.js): it has failed once it says so.
-  state: () => (running || stopped.hidden ? { is: begun ? 'playing' : 'loading', part: begun ? 1 : coming.part(), rests: shown.rests } : { is: 'failed', part: 0, rests: false, why: shown.why }), rest: (on) => { shown.rests = on; } });
+  state: () => (running || stopped.hidden ? { is: begun ? 'playing' : 'loading', part: begun ? 1 : coming.part(), rests: shown.rests, ...(!begun && !stopped.hidden && { asks: true }) } : { is: 'failed', part: 0, rests: false, why: shown.why }), rest: (on) => { shown.rests = on; shown.hush(); } });
 
 /** What doesn't come is asked for again a little later: a line drops for a moment, and a site may just be renewed. `ask` gets the number of
  *  the try and gives null for nothing. Null at last. */
@@ -566,6 +566,11 @@ function live({ game, host, module, build, letters, words }, cover) {
     drawn = host.run(game.draw(...fit(), between));
     writes(game, words, performance.now());
   };
+  /** Whether the page around this one lets it rest. One of two doesn't. */
+  const resting = () => shown.rests && !pair;
+  const hush = () => sound?.rest(!!(resting() || own?.still || touch?.paused || (settings.open && !pair)));
+  // At once and not with the next picture: a browser asks for none from a frame that is out of sight, and there the sound would go on.
+  shown.hush = () => { if (running) hush(); };
   const frame = (now) => {
     if (!running) return;
     // A card that can't keep up gets no third picture. A browser lets them pile up, and then the view follows the mouse three
@@ -574,11 +579,10 @@ function live({ game, host, module, build, letters, words }, cover) {
     if (away >= AWAY) { requestAnimationFrame(frame); return; }
     touch?.upright();      // some browsers tell of a turn too early or not at all
     try {
-      const rests = shown.rests && !pair;      // the page around it may let it rest, but not one of two
-      sound?.rest(!!(rests || own?.still || touch?.paused || (settings.open && !pair)));
+      hush();
       // A page that covers the whole picture spares a phone the drawing. What was asked for meanwhile still comes.
       if (pair) goes();
-      if (rests || own?.dark || touch?.stands) { last = null; none(); look.fill(0); wheel = 0; pauses += 1; work = 0; paused = true; background(); requestAnimationFrame(frame); return; }
+      if (resting() || own?.dark || touch?.stands) { last = null; none(); look.fill(0); wheel = 0; pauses += 1; work = 0; paused = true; background(); requestAnimationFrame(frame); return; }
       // After a pause the game goes on where it was, it doesn't run after the clock.
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;

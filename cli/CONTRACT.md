@@ -236,7 +236,7 @@ There are `.number`, `.whole`, `.choice`, `.flag` and `.color`, 64 values at mos
 | `{ orc: 1, id, set: { door_width: 0.9, wood: 'walnut' } }` | `{ orc: 1, id, refused: [] }`, or `[{ name, why }]` for each that it left out; the rest counts |
 | `{ orc: 1, id, ask: 'values' }` | `{ orc: 1, id, values: [{ name, kind, low, high, of, first, now }] }` |
 | `{ orc: 1, id, ask: 'numbers' }` | `{ orc: 1, id, numbers: { state: 'playing', .. } }`, `null` while it has none |
-| `{ orc: 1, id, ask: 'state' }` | `{ orc: 1, id, state: { is, part, rests, why } }`. `is` is `loading` (with `part`, 0 to 1), `playing` or `failed` (with `why`, a sentence for a person) |
+| `{ orc: 1, id, ask: 'state' }` | `{ orc: 1, id, state: { is, part, rests, why } }`. `is` is `loading` (with `part`, 0 to 1), `playing` or `failed` (with `why`, a sentence for a person). `asks: true` while it is loading: it says something and waits for a key or a tap, so the frame has to be seen |
 | `{ orc: 1, id, rest: true }` | The same. The game stands still, draws nothing and is silent until `rest: false`. A game for two goes on |
 
 `id` is a number or a short text of yours. `state` and `rest` are answered from the first moment on, also by a game without values. The others are answered only once the game's files are there, so ask until it does. [`docs/examples/made-to-measure.html`](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.html) has a function to copy that does all this, and [`made-to-measure.blood`](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.blood) is its game.
