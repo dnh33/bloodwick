@@ -27,3 +27,27 @@ test "smoke whose age is no number is left out, and the problem says so" {
     assert p.mend(c).contains("Smoke in the picture stands at")
     assert p.bodies.len() == 1
 }
+test "smoke that doesn't rise hangs there from the start" {
+    let p = Picture.new()
+    p.smoke(1, "still", UP, Smoke { age: 0.0, rises: 0.0, high: 0.9 })
+    // its head fades out over the last quarter of what it has come
+    assert p.bodies[0].come * 0.75 > 0.9 && p.bodies[0].speed == 0.0
+}
+struct Mist { steps: u64 }
+impl Game for Mist {
+    fn about() -> About { about("Mist") }
+    fn meshes(_level: u32) -> Vec<Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self { Mist { steps: 0 } }
+    fn step(mut g: Self, _i: Input, mut _s: Sound) { g.steps += 1 }
+    fn draw(_g: Self, mut _p: Picture) {}
+    fn draw_place(_g: Self, name: str, mut p: Picture) { if name == "moor" { p.fog(1, "moor", Vec3 {}, vec3(4.0, 0.5, 4.0), Fog {}) } }
+    fn state(_g: Self) -> State { .Playing }
+    fn numbers(_g: Self, mut _n: Numbers) {}
+    fn auto(_g: Self) -> Option<Moves> { .None }
+}
+test "a place with nothing but fog is something, and an empty one is told of" {
+    let r = run<Mist>(1, 0)
+    assert r.place("moor").bodies.len() == 1 && r.wrong.is_empty()
+    r.place("none")
+    assert r.wrong.contains("draws nothing for it")
+}

@@ -70,3 +70,81 @@ test "the box that is told to the sun holds all that the shader walks through" {
 test "smoke is laid over the light by how much it covers, and the air by how much it leaves" {
     assert laid_smoke().contains("max(c.a, 0.0005)") && laid_smoke().contains("(o - f) * 0.7") && !DUSTY_WGSL.contains("max(c.a, 0.0005)")
 }
+/// Places of the bodies in the order they are drawn in, and what the fog around each lets through at its foot.
+fn rows_drawn(q: kit.Picture) -> Vec<(f32, f32)> {
+    let p = ready([])
+    let bytes = [w.clone() for w in of(painted(mut p, q, 640, 360), OP_WRITE_BUFFER) if w[0] == BODIES]
+    let row = bytes[0].clone()
+    [(std.f32.from_bits(row[3 + i * 20 + 6]), std.f32.from_bits(row[3 + i * 20 + 18])) for i in 0..q.bodies.len()]
+}
+test "smoke in a fog is drawn over it from every side, and fades the more of the fog lies before it" {
+    let last = 0.0f32
+    for z in [6.0f32, 4.0, 2.0, 0.615, 0.6, 0.585, 0.4, -0.4, -3.0] {
+        let q = a_picture()
+        q.camera = kit.camera(kit.vec3(0.0, 0.3, z), kit.vec3(0.0, 0.3, z - 1.0), 50.0)
+        q.smoke(1, "wick", kit.vec3(0.0, 0.1, 0.0), kit.Smoke { high: 0.9 })
+        q.fog(1, "floor", kit.Vec3 {}, kit.vec3(4.0, 0.5, 4.0), kit.Fog {})
+        let d = rows_drawn(q)
+        assert d[0] == (0.5, 1.0) && d[1].0 == 0.9 && d[1].1 < 1.0
+        if z > 0.0 { assert d[1].1 >= last - 0.02 ; last = d[1].1 }
+    }
+    assert last > 0.75
+}
+test "smoke above a floor fog is drawn over it also where the fog begins nearer" {
+    let q = a_picture()
+    q.camera = kit.camera(kit.vec3(0.0, 1.6, 2.5), kit.vec3(0.0, 0.8, 0.0), 50.0)
+    q.smoke(1, "wick", kit.vec3(0.0, 0.9, -1.0), kit.Smoke { high: 0.8 })
+    q.fog(1, "floor", kit.Vec3 {}, kit.vec3(6.0, 0.5, 6.0), kit.Fog {})
+    assert [d.0 for d in rows_drawn(q)] == [0.5, 0.8]
+}
+test "the fog one stands in is never the one left out" {
+    let q = a_picture()
+    q.camera = kit.camera(kit.vec3(0.0, 1.0, 40.0), kit.vec3(0.0, 1.0, 0.0), 50.0)
+    q.fog(1, "all", kit.Vec3 {}, kit.vec3(100.0, 3.0, 100.0), kit.Fog {})
+    for i in 0..30u64 { q.fog(1, "far", kit.vec3(0.0, 0.0, 20.0 - i.to_f32()), kit.vec3(1.0, 1.0, 1.0), kit.Fog {}) }
+    let p = ready([])
+    let bytes = [w.clone() for w in of(painted(mut p, q, 640, 360), OP_WRITE_BUFFER) if w[0] == BODIES]
+    assert bytes[0].len() == 3 + 24 * 20 && std.f32.from_bits(bytes[0][3 + 23 * 20 + 6]) == 3.0
+}
+fn foggy_fire(z: f32) -> kit.Picture {
+    let q = a_picture()
+    q.camera = kit.camera(kit.vec3(0.0, 1.0, 5.0), kit.vec3(0.0, 1.0, 0.0), 50.0)
+    q.fog(1, "wall", kit.Vec3 {}, kit.vec3(4.0, 3.0, 1.6), kit.Fog { thick: 6.0 })
+    q.fire(1, "fire", kit.vec3(0.0, 0.8, z), kit.Fire {})
+    q
+}
+test "a fire behind fog is drawn before it, one in front of it after it" {
+    for (z, behind) in [(-3.0f32, true), (3.0, false)] {
+        let q = foggy_fire(z)
+        let p = ready([])
+        let all = painted(mut p, q, 640, 360)
+        let laid = all.find_index({ c => c.code == 14 && c.words[1] == SMOKY_GROUP }) ?? 0
+        // the only draw of six corners in this picture is the fire's
+        let fires = [i for i in 0..all.len() if all[i].code == 17 && all[i].words[0] == 6 && all[i].words[1] > 0]
+        assert !fires.is_empty() && p.wrong.is_empty()
+        for i in fires { assert (i < laid) == behind }
+    }
+}
+test "what passes through a fog goes over from before it to behind it without a jump" {
+    let last = (0.0f32, 1.0f32)
+    for i in 0..80u64 {
+        let q = foggy_fire(2.0 - i.to_f32() * 0.05)
+        let (behind, before) = parts_of(q.sprites[0], q.bodies, q.camera.at)
+        assert behind >= last.0 - 0.001 && before <= last.1 + 0.001 && behind - last.0 < 0.25 && last.1 - before < 0.25
+        last = (behind, before)
+    }
+    assert last.0 > 0.99 && last.1 < 0.01
+}
+test "what the mirrors take of the sprites stays whole, and a picture without fog hands them over once" {
+    let p = ready([])
+    p.paint(foggy_fire(-3.0), 640, 360)
+    assert p.parted.is_some()
+    let q = foggy_fire(-3.0)
+    q.bodies.clear()
+    p.paint(q, 640, 360)
+    assert p.parted.is_none()
+}
+test "far smoke goes into the haze, and the sun beyond its last map stays out of a room" {
+    assert SMOKE_WGSL.contains("in_haze(p.color.rgb") && SMOKE_WGSL.contains("!(indoors(at) && !sun_known(at))")
+    assert KNOWN_WGSL.contains("fn sun_known") && !DUST_WGSL.contains("fn sun_known")
+}

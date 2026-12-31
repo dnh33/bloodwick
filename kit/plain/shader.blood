@@ -670,16 +670,6 @@ fn onward(c: f32) -> f32 {
   let d = max(1.0 + g * g - 2.0 * g * c, 0.01);
   return ((1.0 - g * g) / (d * sqrt(d)) * 0.7 + 0.3) / (4.0 * PI);
 }
-// Whether a map of the sun's shadows holds this place. Beyond the last one `sun_shadow_by` says all is lit, which would fill a closed nave with sun.
-fn sun_known(rel: vec3f) -> bool {
-  let count = u32(sun.maps.x);
-  for (var c = 0u; c < count; c++) {
-    let k = sun.cascades[c];
-    let q = abs(vec2f(dot(rel, k.right.xyz) + k.right.w, dot(rel, k.up.xyz) + k.up.w));
-    if (dot(rel, k.depth.xyz) + k.depth.w < 0.999 && max(q.x, q.y) < 0.87) { return true; }
-  }
-  return count == 0u;
-}
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   let z = far_at(s.uv);
   let p = s.uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
@@ -1749,6 +1739,20 @@ fn heavens(way: vec3f, with_stars: bool) -> vec3f {
 }
 "#
 
+pub const KNOWN_WGSL: str = r#"// Behind frame.wgsl and the sun's functions. After a change: node kit/plain/make-shader.mjs
+
+// Whether a map of the sun's shadows holds this place. Beyond the last one `sun_shadow_by` says all is lit, which would fill a closed nave with sun.
+fn sun_known(rel: vec3f) -> bool {
+  let count = u32(sun.maps.x);
+  for (var c = 0u; c < count; c++) {
+    let k = sun.cascades[c];
+    let q = abs(vec2f(dot(rel, k.right.xyz) + k.right.w, dot(rel, k.up.xyz) + k.up.w));
+    if (dot(rel, k.depth.xyz) + k.depth.w < 0.999 && max(q.x, q.y) < 0.87) { return true; }
+  }
+  return count == 0u;
+}
+"#
+
 pub const LAID_WGSL: str = r#"// Surfaces from pictures, for whatever has no pictures of its own: they tile, and they are laid on from three sides, in metres
 // of the thing itself, so that a wall and a ball need no places in a picture. Behind stuff.wgsl. After a change:
 // node kit/plain/make-shader.mjs
@@ -2492,7 +2496,7 @@ struct Sky {
 
 pub const SMOKE_WGSL: str = r#"// Bodies of smoke and fog (kit.Body): each ray walks through them, so they have depth, curl as they rise, and are lit where they are by the
 // flames, whose shadows cut into them. Half the size of the light, into a picture of their own. Behind frame.wgsl, the sun's functions,
-// cube.wgsl and room.wgsl. After a change: node kit/plain/make-shader.mjs
+// air.wgsl, cube.wgsl, room.wgsl and known.wgsl. After a change: node kit/plain/make-shader.mjs
 
 @group(2) @binding(0) var depth_seen: texture_depth_2d;
 @group(2) @binding(1) var lamp_depths: texture_depth_2d_array;
@@ -2513,8 +2517,8 @@ struct Body {
   @location(3) @interpolate(flat) leans: vec4f,
   // its colour, and the share of light that a metre of it takes
   @location(4) @interpolate(flat) color: vec4f,
-  // which one it is, and how far it has come
-  @location(5) @interpolate(flat) more: vec2f,
+  // which one it is, how far it has come, and how much of it the fog it stands in lets through at its foot and at its top
+  @location(5) @interpolate(flat) more: vec4f,
 }
 
 // The box around it, from its foot.
@@ -2542,7 +2546,7 @@ fn high_of(size: vec4f, leans: vec4f, lies: bool) -> vec3f {
   if (side / 2u == 2u) { corner = vec3f(turned, c); }
   let lies = foot.w == 1.0;
   let place = foot.xyz + mix(low_of(size, leans, lies), high_of(size, leans, lies), corner);
-  return Body(frame.matrix * vec4f(place, 1.0), place, foot, size, leans, color, more.xy);
+  return Body(frame.matrix * vec4f(place, 1.0), place, foot, size, leans, color, more);
 }
 
 fn chance(c: vec3i) -> f32 {
@@ -2621,6 +2625,9 @@ fn onward(c: f32) -> f32 {
   return (0.6975 / (d * sqrt(d)) * 0.6 + 0.4) / (4.0 * PI);
 }
 
+// Beyond the last map of its shadows the sun counts as shining. Within a room that is wrong.
+fn indoors(at: vec3f) -> bool { return frame.room_low.w > 0.5 && all(at > frame.room_low.xyz) && all(at < frame.room_high.xyz); }
+
 @fragment fn fs(p: Body) -> @location(0) vec4f {
   let way = normalize(p.place - frame.eye.xyz);
   let o = frame.eye.xyz - p.foot.xyz;
@@ -2653,6 +2660,8 @@ fn onward(c: f32) -> f32 {
   let day = dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0;
   var left = 1.0;
   var sum = vec3f(0.0);
+  // where most of what is seen of it hangs
+  var place = vec3f(0.0);
   for (var i = 0; i < steps; i++) {
     let t = near + (f32(i) + turn) * step_;
     let q = o + way * t;
@@ -2679,16 +2688,19 @@ fn onward(c: f32) -> f32 {
     // the side that is turned to the strongest light is brighter than what lies behind it
     let deep = select(wide_at(p, q.y / p.size.z), p.size.z * 0.5, lying) * 0.55;
     light += most * exp(-much(p, q + to_most * deep) * p.color.w * deep * 1.6);
-    if (day) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), p.at.xy, 1) * onward(dot(way, sun.to_sun.xyz))); }
+    if (day && !(indoors(at) && !sun_known(at))) { light += sun.sun_light.rgb * (sun_shadow_by(at, vec3f(0.0), p.at.xy, 1) * onward(dot(way, sun.to_sun.xyz))); }
     let gone = exp(-dense * p.color.w * step_);
     sum += light * (left * (1.0 - gone));
+    place += at * (left * (1.0 - gone));
     left *= gone;
     if (left < 0.01) { break; }
   }
   let cover = 1.0 - left;
   if (cover < 0.0005) { return vec4f(0.0); }
   // light goes to and fro within it before it comes out: nearly twice what one bounce gives
-  return vec4f(min(p.color.rgb * sum * 1.9 / cover, vec3f(60.0)), cover);
+  let seen = in_haze(p.color.rgb * sum * 1.9 / cover, place / cover - frame.eye.xyz);
+  let through = mix(p.more.z, p.more.w, clamp((place.y / cover - p.foot.y) / p.size.z, 0.0, 1.0));
+  return vec4f(min(seen, vec3f(60.0)), cover * through);
 }
 "#
 
