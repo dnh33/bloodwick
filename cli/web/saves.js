@@ -96,15 +96,14 @@ export class Keeper {
     this.head = this.copies()[0]?.head ?? null;
     this.old = this.get(this.key);
     if (!all.length) {
-      this.drop(this.linked);
-      if (broken.length) this.putAside(broken[0], 'it is broken'); else this.drop(this.strikes);
-      return game;
+      this.drop(this.strikes);
+      return (broken.length ? this.putAside(broken[0], 'it is broken') : this.ownAgain()) ? this.begin(game, anew) : game;
     }
     if (broken.length) this.once('one of the two copies of the save in this browser was broken, and the other one is used');
     // The page ended inside the game, so nobody could say why: it hung, or a phone had no room for it, or somebody didn't wait.
     if (hung) this.set(this.strikes, String(Math.min(2, this.count() + 1)));
     if (this.count() >= 2) {
-      this.putAside(all[0].text, 'the game stopped twice soon after it');
+      if (this.putAside(all[0].text, 'the game stopped twice soon after it')) return this.begin(game, anew);
       // Without it the game may stop just the same. Then it wasn't the save.
       this.blamed = all[0].text;
       return game;
@@ -117,6 +116,8 @@ export class Keeper {
       this.leave();
       if (this.loaded) {
         this.last = text;
+        // An older copy may be the player's own, from before a link.
+        if (this.fromLink() && this.get(this.before) === text) { this.drop(this.linked); this.drop(this.before); }
         if (refused.length) {
           // This one stays where it is. Only what was refused makes room, and it is kept beside if there is any left.
           for (const r of refused) if (r.key) this.drop(r.key); else this.held.delete(this.key);
@@ -132,15 +133,17 @@ export class Keeper {
       if (!game.i.dead) game.free();
       game = anew();
     }
-    this.putAside(refused[0].text, refused[0].why);
-    return game;
+    return this.putAside(refused[0].text, refused[0].why) ? this.begin(game, anew) : game;
   }
-  /** Out of the way, but not lost. The room it had is free before it is written again. */
+  /** Out of the way, but not lost. The room it had is free before it is written again. True when it came out of a link and the player's own is
+   *  there again. */
   putAside(text, why) {
-    for (const key of [this.key, ...this.slots, this.strikes, this.trying, this.linked]) this.drop(key);
+    for (const key of [this.key, ...this.slots, this.strikes, this.trying]) this.drop(key);
     this.held.delete(this.key);
     this.head = this.old = null;
+    const own = this.ownAgain();
     this.keepBeside(text, why);
+    return own;
   }
   keepBeside(text, why) {
     const kept = text.length <= MOST_SAVE && new TextEncoder().encode(text).length <= MOST_SAVE && this.set(this.aside, text);
@@ -200,13 +203,20 @@ export class Keeper {
     for (const key of [this.strikes, this.trying]) this.drop(key);
     return true;
   }
+  /** What came out of a link is gone, and the player's own takes its place. False when there is none. */
+  ownAgain() {
+    const own = this.fromLink() ? this.get(this.before) : null;
+    this.drop(this.linked);
+    if (own !== null && this.write(own)) this.drop(this.before);
+    return own !== null;
+  }
   /** Whether what is played now came out of a link. */
   fromLink() { return this.get(this.linked) !== null; }
-  /** Somebody's progress takes the place of the player's own, which stays beside it: `back` brings it again. What came out of a link before
-   *  goes, however far it was played on: only so the player's own is never lost. */
+  /** Somebody's progress takes the place of the player's own, which stays beside it: `back` brings it again. When that lies there already,
+   *  what is played now came out of a link and goes: only so the player's own is never lost. */
   takeOver(text) {
     const own = this.found()[0]?.text, linked = this.fromLink();
-    return this.change(text, linked || own === text ? undefined : own, linked || own !== text);
+    return this.change(text, (linked && this.hasBefore()) || own === text ? undefined : own, linked || own !== text);
   }
   hasBefore() { return this.get(this.before) !== null; }
   /** Changes the two, so that nothing is lost by it either. */
