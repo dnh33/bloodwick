@@ -535,7 +535,7 @@ fn small_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, turn: f32, looks: 
   let far = max(length(out_), 0.0001);
   let texel = 2.0 / f32(textureDimensions(small_depths).x);
   let tilt = saturate(dot(n, -out_ / far));
-  let v = out_ + n * far * texel * (1.2 + 2.6 * (1.0 - tilt));
+  let v = out_ + n * far * texel * (0.8 + 1.4 * (1.0 - tilt));
   let mid = v / far;
   let t = normalize(cross(mid, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(mid.y) > 0.9)));
   let b = cross(mid, t);
@@ -544,8 +544,8 @@ fn small_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, turn: f32, looks: 
   var open = 0.0;
   // from the outermost look inwards. If the first three agree there is no edge of a shadow here, and that is most of a picture
   for (var k = looks - 1; k >= 0; k--) {
-    let d = mid + (t * way.x + b * way.y) * (sqrt((f32(k) + 0.5) / f32(looks)) * 2.6 * texel);
-    open += small_passes(cube, d * far * on_along(facing, dot(d, n)), texel + 0.002);
+    let d = mid + (t * way.x + b * way.y) * (sqrt((f32(k) + 0.5) / f32(looks)) * 1.6 * texel);
+    open += small_passes(cube, d * far * on_along(facing, dot(d, n)), texel * 0.5 + 0.001);
     if (k == looks - 3 && (open <= 0.0 || open >= 3.0)) { return open / 3.0; }
     way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
   }
