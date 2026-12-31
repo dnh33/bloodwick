@@ -8,6 +8,8 @@ import { Keys } from './keys.js';
 import { Pads, TURN } from './pad.js';
 import { LEVELS, Player } from './play.js';
 import { Pair } from './pair.js';
+import { invited } from './invited.js';
+import { isLink, makeLink } from './link.js';
 import { Keeper } from './saves.js';
 import { Settings } from './settings.js';
 import { Sounds, decoded, SoundLog, mixed, opus, readHeard } from './sound.js';
@@ -98,11 +100,13 @@ async function open() {
     // a visitor gets a game of its own each time; `orc see` and written plays say theirs, or get the first
     : params.has('tool') ? 1n : BigInt(crypto.getRandomValues(new Uint32Array(1))[0]);
   const anew = () => new Game(module, { seed, level });
-  let game = anew(), keeper = null;
+  // `guest`: somebody's progress out of a link, which is only looked at.
+  let game = anew(), keeper = null, guest = null;
   // Whoever names a seed wants that game from its beginning, and the tools want it every time.
   if (game.about.saves && !tool && !params.has('seed')) {
     keeper = new Keeper(game.about.saves, { say: (text) => note({ kind: 'save', text }), away: () => stop('The game goes on in another tab', 'It was played further there. This page has stopped, so that nothing of that gets lost.', 'Go on here') });
-    game = keeper.begin(game, anew);
+    if (game.about.link && isLink(location.hash)) guest = await invited(stopped, game.about.saves, keeper, anew);
+    if (guest !== null) { keeper = null; game.load(guest); } else game = keeper.begin(game, anew);
   }
   document.title = game.about.name;
   // A game may bring a page of its own (assets/page/page.js): it sets the words and signs, holds actions of its own and can pause.
@@ -123,7 +127,7 @@ async function open() {
   // The card begins with the drawing programs while the files are still on their way.
   if (!tool) { host.sideBySide(true); game.sendAhead(); }
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); keepNow(); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, keeper, guest, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 // What the parts of loading take until this visit has measured them, in milliseconds. A cold browser on a middling card took 8 seconds for the
 // programs of a large game.
@@ -326,7 +330,7 @@ const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; th
 /** What this browser keeps for the visitor, if it does. */
 const store = () => { try { return localStorage; } catch { return null; } };
 /** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, keeper, build, letters, words }, cover) {
+function live({ game, host, module, keeper, guest, build, letters, words }, cover) {
   const pressed = new Set(), taps = new Set(), { actions, mouse, even } = game.about, pads = new Pads(() => (own?.pad === false ? [] : navigator.getGamepads?.()));
   keys = new Keys(game.about, store());
   comfort = new Comfort(store(), matchMedia('(prefers-reduced-motion: reduce)'));
@@ -339,7 +343,29 @@ function live({ game, host, module, keeper, build, letters, words }, cover) {
   /** Whether a pad was used last: the words say so then, and what lay there for fingers goes. */
   const used = (pad) => { if (keys.pad === pad) return; keys.pad = pad; if (pad) touch?.use(false); game.hands(pad ? 2 : touch?.on ? 1 : 0); };
   let locked = false;      // the mouse was held when the settings came
-  const settings = new Settings(keys, pads, comfort, { calms: game.i.has('orc_calm'), fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
+  const progress = !game.about.link || (!keeper && guest === null) ? null : {
+    guest: guest !== null,
+    /** { href } or { why }. Of a game for two there is none, and of what is only looked at it is the link that was opened. */
+    async link() {
+      const { text, wrong } = guest === null ? game.save() : { text: guest };
+      if (!text) return { why: wrong ? 'This progress can\'t be put into a link' : 'There is no progress to share' };
+      const href = await makeLink(game.about.saves, text, location.href).catch(() => null);
+      return href ? { href } : { why: 'This progress is too long for a link' };
+    },
+    earlier: () => !!keeper?.hasBefore(),
+    /** False when the two couldn't be changed. */
+    back() {
+      if (!keeper) { location.reload(); return true; }
+      keepNow();
+      if (keeper.look()) return true;
+      if (!keeper.back()) return false;
+      keeper.gone = true;
+      location.reload();
+      return true;
+    },
+  };
+  if (progress) addEventListener('hashchange', () => { if (isLink(location.hash)) { keepNow(); location.reload(); } });
+  const settings = new Settings(keys, pads, comfort, { progress, calms: game.i.has('orc_calm'), fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
   const halted = () => !!(own?.paused || settings.open);
   /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
   const padded = () => {
@@ -563,7 +589,7 @@ function live({ game, host, module, keeper, build, letters, words }, cover) {
     /** The friend is gone: whoever is left goes on alone in the same night. */
     left() { pair?.close(); pair = null; last = null; owed = 0; },
     /** Back to a game for one, from its beginning. */
-    end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); if (keeper) safely(() => keeper.again(game)); values.again(); },
+    end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); safely(() => { if (keeper) keeper.again(game); else if (guest !== null) game.load(guest); }); values.again(); },
   };
   /** For the game's own page: a screen of its own for the keys, or ours. */
   const chooses = { list: () => keys.list(), change: (name, code) => keys.change(name, code), set: (name, codes) => keys.set(name, codes), shared: (name, code) => keys.shared(name, code), reset: () => keys.reset(), next: () => settings.next(), label: (name) => keys.label(name), get pad() { return keys.pad; } };

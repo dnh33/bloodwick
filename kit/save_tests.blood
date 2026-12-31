@@ -182,6 +182,7 @@ test "a game that says nothing of saves keeps nothing, and one that forgot to sa
     assert none.save().is_empty() && !none.load(std.bytes.of_str("orc-save 1 1\na 1\nend 1\n"))
     assert unsaid.save() == "wrong - about\n" && !unsaid.load(std.bytes.of_str("orc-save 1 1\nx 1\nend 1\n"))
     assert Keeps.about().json() == r#"{"name":"Keeps","mouse":"none","actions":[],"saves":"kept"}"#
+    assert about("A").saves("a", 1).save_link().json().ends_with("\"saves\":\"a\",\"link\":true}")
     assert about("A").saves("a", 0).json().ends_with("\"saves\":\"\"}") && about("A").saves("", 1).json().ends_with("\"saves\":\"\"}")
 }
 
