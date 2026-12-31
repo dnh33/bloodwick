@@ -147,7 +147,7 @@ priv fn tread(mut f: figure.Figure, b: figure.Body, mut feet: figure.Feet, s: ki
             let will = ground.finds(falls, ahead, behind)
             to = to.plus(will.at.level().minus(falls).times(smooth(air))).mix(will.at.level(), smooth((air - 0.6) / 0.4))
             high = between(high, will.at.y, air)
-            if s.walks { next = .Some((m3(will.at.minus(t.goes.level()).plus(body).plus(kit.UP.times(spot.y * f.size))), smooth(air) * much)) }
+            next = .Some((m3(will.at.minus(t.goes.level()).plus(body).plus(kit.UP.times(spot.y * f.size))), smooth(air) * (1.0 - step) * much))
             up = up.mix(will.up, smooth(air))
         }
         let place = to.plus(was.at.level().minus(to).at_most(long * LEFT_BEHIND).times(holds))
