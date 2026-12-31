@@ -261,12 +261,7 @@ pub fn Crew.put(mut w: Crew, kind: u32, b: Body, f: Figure, number: u32) -> bool
     stands.m[3] -= e.x
     stands.m[7] -= e.y
     stands.m[11] -= e.z
-    for block in w.kinds[kind.to_u64()].blocks {
-        match block {
-            .Skin(s) => { for k in 0..b.model.skins[s].joints.len() { for x in stands.times(f.places[b.model.skins[s].joints[k]].times(b.model.skins[s].inverse_bind[k])).m { w.rows.push(x) } } }
-            .Node(n) => { for x in stands.times(f.places[n]).m { w.rows.push(x) } }
-        }
-    }
+    joints_of(w.kinds[kind.to_u64()].blocks, b, f, stands, mut w.rows)
     let shapes = w.shapes.len()
     for face in w.kinds[kind.to_u64()].faces {
         // the strongest first
@@ -284,6 +279,23 @@ pub fn Crew.put(mut w: Crew, kind: u32, b: Body, f: Figure, number: u32) -> bool
     }
     w.seats.push(Seat { kind, joints: base, number, shapes })
     true
+}
+/// Where the joints of the next figure that is put in begin on the card, in joints.
+pub fn Crew.next(w: Crew) -> u32 { ((w.still.len() + w.rows.len()) / 12).to_u32() }
+/// The joints of a kind at rest, in the same order as those of a figure that is put in, twelve numbers each and in the file's own units: for who wants to
+/// know in the shader where a corner lies on the body as it was made.
+pub fn Crew.at_rest(w: Crew, kind: u32, b: Body) -> Vec<f32> {
+    let out: Vec<f32> = []
+    if kind.to_u64() < w.kinds.len() && w.kinds[kind.to_u64()].mark == b.mark { joints_of(w.kinds[kind.to_u64()].blocks, b, Figure.new(b), model.Trs {}.to_affine(), mut out) }
+    out
+}
+priv fn joints_of(blocks: [Block], b: Body, f: Figure, stands: model.Affine, mut out: Vec<f32>) {
+    for block in blocks {
+        match block {
+            .Skin(s) => { for k in 0..b.model.skins[s].joints.len() { for x in stands.times(f.places[b.model.skins[s].joints[k]].times(b.model.skins[s].inverse_bind[k])).m { out.push(x) } } }
+            .Node(n) => { for x in stands.times(f.places[n]).m { out.push(x) } }
+        }
+    }
 }
 /// The picture before was another place or moment: all count as standing still. After `clear`, before `send`.
 pub fn Crew.forget(mut w: Crew) { w.old_rows.clear() ; w.old_seats.clear() ; w.old_shapes.clear() }

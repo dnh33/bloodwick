@@ -1,0 +1,270 @@
+/// The Grey Yard: small fast creatures that jump (`kit.Jumper`). They land on walls, on a car that drives, on somebody who walks, and on your own
+/// eye. A ring shows where, before they leave the ground. An example, not a game.
+///
+/// To see it: `orc new yard --from space`, put this file in place of all files in `yard/game/` but `package.blood` and `web.blood`, delete the
+/// plays in `yard/plays/`, then `orc open yard`. The mouse looks round, W A S D walk, a click knocks away what you look at, in the air too, and
+/// Space shakes off what sits on your eye.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const AHEAD: u32 = 2
+const BACK: u32 = 3
+const KNOCK: u32 = 4
+const SHAKE: u32 = 5
+
+const MANY: u64 = 4
+const TALL: f32 = 1.65
+/// What they can hold on to beside the level: numbers in the list of seats.
+const CAR: u64 = 1
+const MAN: u64 = 9
+const EYE: u64 = 10
+const HAT: u64 = 1
+/// On the lens, a little to the right.
+const LENS: kit.Perch = kit.Perch { seat: EYE, at: kit.Vec3 { x: 0.24, y: -0.05, z: -0.75 }, out: kit.Vec3 { x: 0.0, y: 0.0, z: 1.0 } }
+const CROWN: kit.Perch = kit.Perch { seat: MAN, at: kit.Vec3 { x: 0.0, y: 1.82, z: 0.0 } }
+const NECK: kit.Perch = kit.Perch { seat: MAN, at: kit.Vec3 { x: 0.0, y: 1.25, z: 0.17 }, out: kit.Vec3 { x: 0.0, y: 0.0, z: 1.0 } }
+
+pub struct Play {
+    seed: u64
+    steps: u64
+    me: kit.Walker
+    yaw: f32
+    tilt: f32
+    level: Vec<kit.Solid>
+    man: kit.Seat
+    imps: Vec<kit.Jumper>
+    /// Steps until each jumps again.
+    rests: Vec<u32>
+    /// How often each has jumped.
+    jumps: Vec<u32>
+    /// Landings: on what stands, on the car, on the man, on the eye.
+    landed: [u32; 4]
+    knocked: u32
+    /// Jumps with the hat.
+    carried: u32
+}
+
+/// The floor, the car, and what stands still. The order stays the same: it is their number as a seat.
+fn level_at(steps: u64) -> Vec<kit.Solid> {
+    let t = steps.to_f32() * kit.STEP
+    let all = [
+        kit.block(kit.vec3(0.0, -0.5, 0.0), kit.vec3(40.0, 1.0, 40.0)),
+        kit.block(kit.vec3(4.6 * (t * 0.6).sin(), 1.0, -6.5), kit.vec3(4.0, 0.9, 1.8)),
+        kit.block(kit.vec3(-4.8, 0.6, -2.6), kit.vec3(1.6, 1.2, 1.6)).facing(0.3),
+        kit.block(kit.vec3(4.3, 1.1, -2.6), kit.vec3(1.1, 2.2, 1.1)).facing(-0.2),
+        kit.block(kit.vec3(0.0, 1.1, -9.2), kit.vec3(5.0, 2.2, 1.2)),
+    ]
+    for w in kit.walls(15.0, 20.0, 4.0, 0.4) { all.push(w) }
+    all
+}
+/// He walks to and fro.
+fn man_at(steps: u64) -> kit.Seat {
+    let t = steps.to_f32() * kit.STEP * 0.5
+    kit.seat(kit.vec3(-1.6 + 1.6 * t.sin(), 0.0, -2.8), if t.cos() > 0.0 { -std.f32.HALF_PI } else { std.f32.HALF_PI })
+}
+fn Play.eye(g: Play) -> kit.Camera {
+    let from = g.me.at.plus(kit.UP.times(TALL))
+    kit.Camera { near: 0.05, ..kit.camera(from, from.plus(kit.way_of(g.yaw, g.tilt)), 64.0) }
+}
+fn Play.seats(g: Play) -> Vec<kit.Seat> {
+    let all = kit.seats(g.level)
+    all.push(g.man)
+    all.push(g.eye().seat())
+    all
+}
+/// Where the next jump goes: now and then the man or the eye, else some place that it sees and that nothing hides.
+fn Play.goal(g: Play, i: u64, seats: [kit.Seat]) -> Option<kit.Perch> {
+    let (j, r) = (g.imps[i], kit.dice(g.seed + g.steps, "jump $i"))
+    let turn = g.jumps[i].to_u64() + i
+    let taken = g.imps.any { o => o.perch.seat == EYE && o.does != .Falls }
+    if turn % 5 == 4 && !taken && j.can_reach(LENS, seats, g.level) { return .Some(LENS) }
+    if turn % 3 == 2 && j.on() != .Some(MAN) {
+        let goal = if (g.imps.any { o => o.holds == .Some(HAT) }) { NECK } else { CROWN }
+        if j.can_reach(goal, seats, g.level) { return .Some(goal) }
+    }
+    for _ in 0..12u32 {
+        let way = kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(-0.35, 0.5), r.range_f32(-1.0, 1.0))
+        let .Some(h) = kit.ray(j.at, way).first(g.level, 9.0) else { continue }
+        let goal = kit.perch(seats, h.which, h.at, h.normal)
+        // in front of whoever looks on, not behind his back
+        if h.far > 2.0 && h.at.z < 1.0 && h.at.y < 3.7 && j.can_reach(goal, seats, g.level) { return .Some(goal) }
+    }
+    .None
+}
+/// Which of them a knock along this ray meets first.
+fn Play.met(g: Play, r: kit.Ray, far: f32) -> Option<u64> {
+    let limbs: Vec<kit.Limb> = []
+    for j in g.imps { limbs.push(j.limb()) }
+    // a hand's breadth beside it counts, too
+    if kit.first_limb(limbs, r.from, r.point(far), 0.12) is .Some(met) { .Some(met.limb) } else { .None }
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The Grey Yard")
+            .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
+            .action("knock", ["Mouse0"]).action("shake", ["Space"]).mouse(.Look)
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, _detail: u32) -> Self {
+        let g = Play {
+            seed, steps: 0, me: kit.walker(kit.vec3(0.0, 0.0, 3.0)), yaw: 0.0, tilt: -0.08, level: level_at(0), man: man_at(0),
+            imps: [], rests: [], jumps: [], landed: [0, 0, 0, 0], knocked: 0, carried: 0,
+        }
+        for i in 0..MANY {
+            let j = kit.jumper(kit.vec3(i.to_f32() * 2.0 - 3.5, 0.4, -1.5 - (i % 2).to_f32() * 3.6))
+            j.radius = 0.19
+            j.speed = 8.0
+            j.warns = 30
+            // who steps aside in the last part of a flight is missed
+            j.follows = 0.7
+            g.imps.push(j)
+            g.rests.push(40 + i.to_u32() * 35)
+            g.jumps.push(0)
+        }
+        g
+    }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        g.steps += 1
+        g.level = level_at(g.steps)
+        g.man = man_at(g.steps)
+        g.yaw -= i.now.look_x
+        g.tilt = (g.tilt + i.now.look_y).clamp(-1.3, 1.3)
+        g.me.steer.speed = 3.0
+        g.me.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.yaw), false, false, g.level)
+        let seats = g.seats()
+        let eye = g.eye()
+        if i.pressed(KNOCK) {
+            let r = kit.ray(eye.at, eye.ahead)
+            let far = if r.first(g.level, 30.0) is .Some(h) { h.far } else { 30.0 }
+            if g.met(r, far) is .Some(n) {
+                if g.imps[n].does == .Flies { g.knocked += 1 }
+                g.imps[n].hit(r.way.times(7.0).plus(kit.UP.times(2.0)))
+                // it lets go of the hat, and the man has it again
+                g.imps[n].holds = .None
+                g.rests[n] = 90
+                s.play(.Hit, kit.How {})
+            }
+        }
+        for n in 0..g.imps.len() {
+            if i.pressed(SHAKE) && g.imps[n].on() == .Some(EYE) { g.imps[n].hit(eye.ahead.times(5.0).plus(kit.UP.times(2.0))) }
+            if g.imps[n].does == .Sits {
+                if g.rests[n] > 0 { g.rests[n] -= 1 } else if g.goal(n, seats) is .Some(goal) { let _ = g.imps[n].jump(goal, seats) }
+            }
+            // one that was knocked over the wall comes back from above
+            if g.imps[n].at.y < -3.0 { g.imps[n].at = kit.vec3(0.0, 5.0, -4.0) ; g.imps[n].velocity = kit.Vec3 {} }
+            match g.imps[n].step(seats, g.level) {
+                .Leapt => {
+                    g.jumps[n] += 1
+                    if g.imps[n].holds.is_some() { g.carried += 1 }
+                    s.play(.Jump, kit.How { pitch: 1.6, loud: 0.4 })
+                }
+                .Landed => {
+                    let on = g.imps[n].on() ?? 0
+                    g.landed[if on == EYE { 3 } else if on == MAN { 2 } else if on == CAR { 1 } else { 0 }] += 1
+                    if g.imps[n].perch == CROWN { g.imps[n].holds = .Some(HAT) }
+                    let r = kit.dice(g.seed + g.steps, "rest $n")
+                    g.rests[n] = r.range_i32(25, 80).to_u32()
+                }
+                _ => {}
+            }
+        }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = g.eye()
+        p.sun = kit.vec3(0.55, 0.75, 0.6)
+        p.sky = kit.rgb(0x7F8790)
+        p.horizon = kit.rgb(0xB4B8BC)
+        p.clouds = 0.0
+        p.touch = 1.0
+        for i in 0..g.level.len() { p.solid(g.level[i], kit.rgb(if i == CAR { 0x6C7C8C } else if i == 0 { 0x8A8A88 } else { 0xA3A3A0 })) }
+        let car = g.level[CAR].seat()
+        p.box(car.point(kit.vec3(0.0, 0.52, 0.0)), kit.vec3(2.2, 0.14, 1.7), kit.rgb(0x56636F))
+        for x in [-1.3f32, 1.3] { for z in [-0.85f32, 0.85] { p.add(kit.Thing { shape: .Cylinder, at: car.point(kit.vec3(x, -0.6, z)), size: kit.vec3(0.8, 0.2, 0.8), turn: kit.turn_about(kit.RIGHT, std.f32.HALF_PI), color: kit.rgb(0x303234) }) } }
+        // the man, and his hat unless somebody has it
+        let grey = kit.rgb(0xC2C2BE)
+        p.box(g.man.point(kit.vec3(0.0, 1.12, 0.0)), kit.vec3(0.34, 0.62, 0.34), grey)
+        p.ball(g.man.point(kit.vec3(0.0, 1.62, 0.0)), 0.16, grey)
+        let swing = (g.steps.to_f32() * 0.12).sin() * 0.45
+        for side in [-1.0f32, 1.0] {
+            let hip = g.man.point(kit.vec3(side * 0.09, 0.82, 0.0))
+            limb(mut p, hip, g.man.point(kit.vec3(side * 0.09, 0.04, side * swing * 0.7)), 0.14, grey)
+            limb(mut p, g.man.point(kit.vec3(side * 0.24, 1.38, 0.0)), g.man.point(kit.vec3(side * 0.27, 0.80, -side * swing * 0.6)), 0.10, grey)
+        }
+        if !(g.imps.any { j => j.holds == .Some(HAT) }) { hat(mut p, g.man.point(kit.vec3(0.0, 1.76, 0.0)), g.man.turn) }
+        for j in g.imps {
+            draw_imp(mut p, j, p.camera.seat())
+            if j.lands() is .Some(l) { if j.perch.seat != EYE { ring(mut p, j, l) } else if g.steps / 6 % 2 == 0 { p.words.text(.Bottom, 0.0, 14.0, 6.0, kit.rgb(0xFF6A3A), "At you!") } }
+        }
+        p.words.box(.Middle, 0.0, 0.0, 0.8, 0.8, 0.4, kit.rgb(0xFFFFFF))
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.count("stands", g.landed[0].to_i64())
+        n.count("car", g.landed[1].to_i64())
+        n.count("man", g.landed[2].to_i64())
+        n.count("eye", g.landed[3].to_i64())
+        n.flag("on_eye", g.imps.any { j => j.on() == .Some(EYE) })
+        n.count("knocked", g.knocked.to_i64())
+        n.count("carried", g.carried.to_i64())
+        // the lowest of them: none ever gets through the floor
+        let low: f32 = 9.0
+        for j in g.imps { low = low.min(j.at.y) }
+        n.number("low", low)
+    }
+    /// Looks at the first one in the air and knocks.
+    fn auto(g: Self) -> Option<kit.Moves> {
+        for j in g.imps {
+            if j.does != .Flies { continue }
+            let way = j.at.minus(g.eye().at)
+            let (side, up) = (kit.turn_between(g.yaw, kit.yaw_of(way)), std.f32.atan2(way.y, way.level().length()) - g.tilt)
+            let near = side.abs() < 0.05 && up.abs() < 0.05
+            return .Some(kit.Moves { look_x: -side.clamp(-0.12, 0.12), look_y: up.clamp(-0.12, 0.12), held: if near && g.steps % 2 == 0 { kit.holding([KNOCK]) } else { 0 } })
+        }
+        .Some(kit.Moves { held: if g.steps % 60 == 0 { kit.holding([SHAKE]) } else { 0 } })
+    }
+}
+
+/// A bar between two places.
+fn limb(mut p: kit.Picture, from: kit.Vec3, to: kit.Vec3, thick: f32, color: kit.Color) {
+    p.add(kit.Thing { shape: .Cylinder, at: from.mix(to, 0.5), size: kit.vec3(thick, from.far_from(to), thick), turn: kit.standing(to.minus(from), kit.AHEAD), color })
+}
+fn hat(mut p: kit.Picture, at: kit.Vec3, turn: kit.Turn) {
+    let red = kit.rgb(0xB3362A)
+    p.add(kit.Thing { shape: .Cylinder, at, size: kit.vec3(0.44, 0.03, 0.44), turn, color: red })
+    p.add(kit.Thing { shape: .Cylinder, at: at.plus(turn.apply(kit.vec3(0.0, 0.08, 0.0))), size: kit.vec3(0.26, 0.15, 0.26), turn, color: red })
+}
+/// Low while it crouches, long while it flies, its legs under it or trailing behind.
+fn draw_imp(mut p: kit.Picture, j: kit.Jumper, lens: kit.Seat) {
+    let at = j.seen_on(EYE, lens, p.between)
+    let skin = kit.rgb(0x35322F)
+    let flat: f32 = match j.does { .Crouches => 0.62, .Flies | .Falls => 0.75, _ => 0.95 }
+    let long: f32 = match j.does { .Flies | .Falls => 1.45, _ => 1.05 }
+    let r = j.radius
+    let body = at.point(kit.vec3(0.0, -r * (1.0 - flat) * 0.8, 0.0))
+    p.add(kit.Thing { shape: .Ball, at: body, size: kit.vec3(r * 1.5, r * 1.5 * flat, r * 1.9 * long), turn: at.turn, color: skin })
+    for side in [-1.0f32, 1.0] {
+        p.add(kit.Thing { shape: .Ball, at: body.plus(at.turn.apply(kit.vec3(side * r * 0.33, r * 0.32, -r * 0.72 * long))), size: kit.vec3(0.05, 0.05, 0.05), color: kit.rgb(0xFFE9A0), glow: 1.5 })
+        for end in [-1.0f32, 1.0] {
+            let hip = body.plus(at.turn.apply(kit.vec3(side * r * 0.5, 0.0, end * r * 0.5)))
+            let foot = if j.on().is_some() { kit.vec3(side * r * 1.25, -r * 0.97, end * r * 0.95) } else { kit.vec3(side * r * 0.9, -r * 0.5, end * r * 0.6 + r * 1.3) }
+            let knee = kit.vec3(side * r * 1.3, r * 0.45 * flat, end * r * 0.8)
+            limb(mut p, hip, at.point(knee), 0.035, skin)
+            limb(mut p, at.point(knee), at.point(foot), 0.03, skin)
+        }
+    }
+    if j.holds == .Some(HAT) { hat(mut p, at.point(kit.vec3(0.0, r * 0.55, 0.02)), at.turn) }
+}
+/// Where it will land: a ring that closes until it is there, and dots along the way.
+fn ring(mut p: kit.Picture, j: kit.Jumper, l: kit.Landing) {
+    let color = kit.rgb(if j.does == .Flies { 0xFF3A1E } else { 0xFFB020 })
+    let turn = kit.standing(l.out, kit.AHEAD)
+    let on = l.at.plus(l.out.times(0.015))
+    let wide = 0.24 + 0.5 * (1.0 - l.share)
+    for k in 0..16u32 {
+        let t = kit.turn_about(kit.UP, k.to_f32() * std.f32.TAU / 16.0).then(turn)
+        p.add(kit.Thing { shape: .Box, at: on.plus(t.apply(kit.vec3(0.0, 0.0, -wide))), size: kit.vec3(wide * 0.3, 0.02, 0.06), turn: t, color, glow: 1.2, casts: false })
+    }
+    for k in 1..10u32 { if j.path(k.to_f32() / 10.0) is .Some(at) { p.add(kit.Thing { shape: .Ball, at, size: kit.vec3(0.05, 0.05, 0.05), color, glow: 1.2, casts: false }) } }
+}
