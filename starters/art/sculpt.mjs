@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { jpeg } from './jpeg.mjs';
+import { dress, sides } from './surfaces.mjs';
 
 const { sin, cos, abs, min, max, floor, hypot, sqrt, PI, round } = Math;
 export const tau = PI * 2;
@@ -117,15 +118,16 @@ function seen(tree, p, n, far) {
 export class Model {
   constructor(name) { this.name = name; this.stuffs = []; this.skins = []; this.others = []; }
 
-  /** A material without pictures. In its name stands what it is made of: `limestone`, `brass`, `sand`, `cloth`. */
-  stuff(name, { color = 0xffffff, rough = 0.6, metal = 0, glow = 0 } = {}) {
-    const s = { name, color: linear(hex(color)), rough, metal, glow, pos: [], nor: [], col: [], idx: [] };
+  /** A material whose colour stands in the corners. `surface`: one of surfaces.mjs, laid over it without a seam. Without one the
+   *  kit goes by its name: `limestone` and `leaves` get pictures of the kit's own, the others only a worked-out pattern. */
+  stuff(name, { color = 0xffffff, rough = 0.6, metal = 0, glow = 0, surface = null } = {}) {
+    const s = { name, color: linear(hex(color)), rough, metal, glow, surface, pos: [], nor: [], col: [], idx: [], given: new Set() };
     this.stuffs.push(s);
     const me = {
       s,
       corner(p, n, c) { s.pos.push(...p); s.nor.push(...n); s.col.push(...linear(c)); return s.pos.length / 3 - 1; },
-      /** One flat triangle. */
-      tri(a, b, c, ca, cb = ca, cc = ca, n = unit(cross(sub(b, a), sub(c, a)))) { const i = me.corner(a, n, ca); me.corner(b, n, cb); me.corner(c, n, cc); s.idx.push(i, i + 1, i + 2); },
+      /** One flat triangle. `n`: the way it is lit, for leaves and such that shouldn't look flat; it is kept as it is. */
+      tri(a, b, c, ca, cb = ca, cc = ca, n) { const own = n; n ??= unit(cross(sub(b, a), sub(c, a))); const i = me.corner(a, n, ca); if (own && hypot(...own) > 0.5) for (const k of [i, i + 1, i + 2]) s.given.add(k); me.corner(b, n, cb); me.corner(c, n, cc); s.idx.push(i, i + 1, i + 2); },
       quad(a, b, c, d, col, n) { me.tri(a, b, c, col, col, col, n); me.tri(a, c, d, col, col, col, n); },
       /** A surface over u and v, 0 to 1. `out`: a place inside, or a function that says which way is out. */
       sheet(at, nu, nv, paint = () => [1, 1, 1], out = at.middle) {
@@ -187,7 +189,7 @@ export class Model {
     if (ground !== null) for (const q of [[-99, 99, 99, 99, 99, -99], [-99, 99, 99, -99, -99, -99]]) tris.push(q[0], ground, q[1], q[2], ground, q[3], q[4], ground, q[5]);
     const tree = new Tree(Float32Array.from(tris));
     const doc = { asset: { version: '2.0', generator: 'ORC BLOOD starters/art', ...(plain && { extras: { plain } }) }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [] }], materials: [], accessors: [], bufferViews: [], buffers: [{ byteLength: 0 }] };
-    const chunks = []; let size = 0, count = 0;
+    const chunks = [], used = new Map(); let size = 0, count = 0;
     const bin = (b, target) => { const pad = -b.length & 3; doc.bufferViews.push({ buffer: 0, byteOffset: size, byteLength: b.length, ...(target ? { target } : {}) }); chunks.push(b, Buffer.alloc(pad)); size += b.length + pad; return doc.bufferViews.length - 1; };
     const access = (data, type, n, ints) => {
       const a = ints ? (data.length && data.reduce((m, v) => max(m, v), 0) < 65535 ? Uint16Array.from(data) : Uint32Array.from(data)) : Float32Array.from(data);
@@ -197,9 +199,12 @@ export class Model {
     };
     for (const s of this.stuffs) {
       if (!s.idx.length) continue;
+      straight(s);
       if (!s.glow) for (let i = 0; i < s.pos.length; i += 3) { const a = 1 - dark * (1 - seen(tree, s.pos.slice(i, i + 3), s.nor.slice(i, i + 3), far)); for (let c = 0; c < 3; c++) s.col[i + c] *= max(a, 0.36); }
       doc.materials.push({ name: s.name, pbrMetallicRoughness: { baseColorFactor: [...s.color, 1], roughnessFactor: s.rough, metallicFactor: s.metal }, ...(s.glow ? { emissiveFactor: s.color.map((v) => min(1, v * s.glow)) } : {}) });
-      doc.meshes[0].primitives.push({ attributes: { POSITION: access(s.pos, 'VEC3', 3), NORMAL: access(s.nor, 'VEC3', 3), COLOR_0: access(s.col.map((v) => min(v, 1)), 'VEC3', 3) }, indices: access(s.idx, 'SCALAR', 1, true), material: doc.materials.length - 1 });
+      const g = s.surface && sides(s.pos, s.idx, s.surface.each), of = (a) => (g ? g.from.flatMap((i) => a.slice(i * 3, i * 3 + 3)) : a);
+      if (g) dress(doc, doc.materials.at(-1), s.surface, bin, used);
+      doc.meshes[0].primitives.push({ attributes: { POSITION: access(of(s.pos), 'VEC3', 3), NORMAL: access(of(s.nor), 'VEC3', 3), COLOR_0: access(of(s.col).map((v) => min(v, 1)), 'VEC3', 3), ...(g && { TEXCOORD_0: access(g.uv, 'VEC2', 2) }) }, indices: access(g ? g.idx : s.idx, 'SCALAR', 1, true), material: doc.materials.length - 1 });
       count += s.idx.length / 3;
     }
     for (const k of this.skins) {
@@ -215,6 +220,20 @@ export class Model {
     fs.writeFileSync(path.resolve(import.meta.dirname, '..', starter, 'assets', `${this.name}.glb`), glb);
     console.log(this.name, count, 'triangles,', round(glb.length / 1024), 'KB');
   }
+}
+
+/** Where a surface folds sharply, the soft normal of a corner can look away from a triangle that hangs on it, or be none at all:
+ *  such a triangle gets corners of its own that look as it does. One without a surface is left out. */
+function straight(s) {
+  const at = (a, i) => a.slice(i * 3, i * 3 + 3), idx = [];
+  for (let i = 0; i < s.idx.length; i += 3) {
+    const t = s.idx.slice(i, i + 3), [a, b, c] = t.map((k) => at(s.pos, k)), face = cross(sub(b, a), sub(c, a)), n = unit(face);
+    if (hypot(...face) < 1e-10) continue;
+    if (t.every((k) => s.given.has(k) || dot(at(s.nor, k), n) > 0.05)) idx.push(...t);
+    else for (const k of t) { idx.push(s.pos.length / 3); s.pos.push(...at(s.pos, k)); s.nor.push(...n); s.col.push(...at(s.col, k)); }
+  }
+  const kept = [...new Set(idx)], now = new Map(kept.map((k, i) => [k, i]));
+  Object.assign(s, { pos: kept.flatMap((k) => at(s.pos, k)), nor: kept.flatMap((k) => at(s.nor, k)), col: kept.flatMap((k) => at(s.col, k)), idx: idx.map((k) => now.get(k)) });
 }
 
 /** One .glb out of its description and its data. */
