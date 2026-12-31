@@ -3,6 +3,7 @@
 // of others are, its front to +z. Everything in it comes from the numbers below.
 // Usage: node figure/files/make.mjs [OUT.glb] [--back] [--unbound] [--plain]     --back: its front to -z; --unbound: no mesh bound to the skeleton;
 //                                                                              --plain: no skeleton at all. Without OUT it writes strider.glb here.
+//        node figure/files/make.mjs OUT.glb --walks     with ankles, and a walk whose feet stand: down 0.6 of a round, and even in it
 //        node figure/files/make.mjs --check      whether strider.glb is what this makes
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,6 +26,22 @@ const CLIPS = {
   Stand: [3, [['chest', 0, 1.5, 0, 0], ['shoulder.L', 0, 2, 0.1, 0], ['shoulder.R', 0, 2, 0.3, 0], ['tail', 1, 9, 0, 0], ['tail.tip', 1, 12, 0.8, 0]]],
   Wave: [1.5, [['shoulder.R', 2, 0, 0, -140], ['elbow.R', 2, 28, 0, -20], ['hand.R', 2, 12, 0.1, 0]]],
 };
+// A walk by where the ankles are, not by angles: one second a round, the left foot comes down at 0.1, the right one at 0.6.
+if (has('--walks')) {
+  for (const [side, knee] of [['L', 11], ['R', 13]]) { const [x] = JOINTS[knee][2], [shoe] = JOINTS[knee][3].splice(1); JOINTS.push([`foot.${side}`, knee, [x, 8, 2], [[[0, -4, 7], shoe[1], shoe[2]]]]); }
+  const HALF = 32, thigh = [44, 2], shin = [40, 0], ahead = ([down, z]) => Math.atan2(z, down), long = Math.hypot, turns = { 'hip.L': [], 'knee.L': [], 'foot.L': [], 'hip.R': [], 'knee.R': [], 'foot.R': [] }, low = [];
+  for (let k = 0; k <= 40; k++) {
+    const sink = 6 - 1.5 * Math.cos((k / 40 - 0.35) * 4 * Math.PI);
+    low.push([0, -sink, 0]);
+    for (const [side, from] of [['L', 0.1], ['R', 0.6]]) {
+      const since = (k / 40 - from + 1) % 1, air = Math.max(since - 0.6, 0) / 0.4, z = since < 0.6 ? HALF - since / 0.6 * 2 * HALF : -HALF + (3 - 2 * air) * air * air * 2 * HALF;
+      const foot = [84 - sink - 13 * Math.sin(Math.PI * air), z + 2], far = Math.min(long(...foot), long(...thigh) + shin[0] - 0.01), tips = 0.5 * Math.sin(Math.PI * air) * (1 - air);
+      const bend = (one, other) => Math.acos((one * one + far * far - other * other) / (2 * one * far)), upper = ahead(thigh) - ahead(foot) - bend(long(...thigh), shin[0]), lower = bend(shin[0], long(...thigh)) - ahead(foot);
+      turns[`hip.${side}`].push(upper); turns[`knee.${side}`].push(lower - upper); turns[`foot.${side}`].push(tips - lower);
+    }
+  }
+  CLIPS.Walk = [1, [...Object.entries(turns).map(([joint, all]) => [joint, 0, all]), ['hips', 'moves', low], ['shoulder.L', 0, 20, 0.15, 0], ['shoulder.R', 0, 20, 0.65, 0], ['elbow.L', 0, 6, 0.15, -18], ['elbow.R', 0, 6, 0.65, -18], ['tail', 1, 10, 0.2, 0]]];
+}
 
 function make({ back, unbound, plain }) {
   const parts = [], accessors = [], views = [], turn = back ? -1 : 1, f = Math.fround;
@@ -64,15 +81,17 @@ function make({ back, unbound, plain }) {
     const bind = JOINTS.flatMap(([, , p]) => { const [x, y, z] = world(p); return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1]; });
     skins.push({ joints: JOINTS.map((_, i) => i), inverseBindMatrices: put(new Float32Array(bind), 'MAT4', 5126) });
     for (const [name, [seconds, tracks]] of Object.entries(CLIPS)) {
-      const KEYS = 17, input = put(Float32Array.from({ length: KEYS }, (_, k) => k / (KEYS - 1) * seconds), 'SCALAR', 5126, { min: [0], max: [f(seconds)] }), samplers = [], channels = [];
+      const KEYS = Array.isArray(tracks[0][2]) ? tracks[0][2].length : 17, input = put(Float32Array.from({ length: KEYS }, (_, k) => k / (KEYS - 1) * seconds), 'SCALAR', 5126, { min: [0], max: [f(seconds)] }), samplers = [], channels = [];
       for (const [joint, axis, much, when, always] of tracks) {
+        const node = JOINTS.findIndex(([n]) => n === joint), one = Array.isArray(much);
+        if (axis === 'moves') { samplers.push({ input, output: put(Float32Array.from(much.flatMap((m) => world(m.map((x, k) => x + JOINTS[node][2][k])))), 'VEC3', 5126), interpolation: 'LINEAR' }); channels.push({ sampler: samplers.length - 1, target: { node, path: 'translation' } }); continue; }
         const q = Array.from({ length: KEYS }, (_, k) => {
-          const half = (always + much * Math.sin((k % (KEYS - 1) / (KEYS - 1) + when) * 2 * Math.PI)) * Math.PI / 360, r = [0, 0, 0, Math.cos(half)];
+          const half = one ? much[k] / 2 : (always + much * Math.sin((k % (KEYS - 1) / (KEYS - 1) + when) * 2 * Math.PI)) * Math.PI / 360, r = [0, 0, 0, Math.cos(half)];
           r[axis] = Math.sin(half) * (axis === 1 ? 1 : turn);
           return r;
         }).flat();
         samplers.push({ input, output: put(new Float32Array(q), 'VEC4', 5126), interpolation: 'LINEAR' });
-        channels.push({ sampler: samplers.length - 1, target: { node: JOINTS.findIndex(([n]) => n === joint), path: 'rotation' } });
+        channels.push({ sampler: samplers.length - 1, target: { node, path: 'rotation' } });
       }
       animations.push({ name, samplers, channels });
     }

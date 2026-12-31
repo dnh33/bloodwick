@@ -4,7 +4,7 @@ namespace figure
 /// Which way it seems to face, along an axis: its feet reach further that way than its shins. None when that can't be told, for most four-legged
 /// ones for example. A long cape on the floor behind can fool it.
 pub fn Body.seems_to_face(b: Body) -> Option<model.Vec3> { b.faces(b.corners_at_rest()) }
-priv fn box_of(corners: [model.Vec3]) -> model.Box3 { let out = model.Box3 {} ; for p in corners { out.add(p) } ; out }
+fn box_of(corners: [model.Vec3]) -> model.Box3 { let out = model.Box3 {} ; for p in corners { out.add(p) } ; out }
 priv fn Body.faces(b: Body, corners: [model.Vec3]) -> Option<model.Vec3> {
     let all = box_of(corners)
     let tall = all.hi.y - all.lo.y
@@ -133,7 +133,7 @@ priv fn Body.treads(b: Body, c: u64, soles: [Vec<(u64, f32, model.Vec3)>]) -> Ve
 }
 priv fn lowest(tracks: [Vec<model.Vec3>]) -> f32 { let low = std.f32.MAX ; for now in tracks { for p in now { low = std.f32.min(low, p.y) } } ; low }
 /// For each sole the foot it belongs to, or NOWHERE.
-priv fn Body.feet_of(b: Body, soles: [Vec<(u64, f32, model.Vec3)>], tall: f32) -> Vec<u64> {
+fn Body.feet_of(b: Body, soles: [Vec<(u64, f32, model.Vec3)>], tall: f32) -> Vec<u64> {
     let places: Vec<model.Affine> = []
     b.model.places(b.model.rest_pose(), mut places)
     // the joint that holds each sole most
@@ -269,7 +269,7 @@ priv fn Body.between_by(b: Body, c: u64, soles: [Vec<(u64, f32, model.Vec3)>], t
 }
 /// So far from its place at rest a sole may be, in heights: a foot is about 0.15 long.
 priv const FLAT: f32 = 0.08
-priv fn spots(soles: [Vec<(u64, f32, model.Vec3)>], places: [model.Affine]) -> Vec<model.Vec3> {
+fn spots(soles: [Vec<(u64, f32, model.Vec3)>], places: [model.Affine]) -> Vec<model.Vec3> {
     let out: Vec<model.Vec3> = []
     for s in soles { let p = model.Vec3 {} ; for (j, share, at) in s { p = p.plus(places[j].point(at).times(share)) } ; out.push(p) }
     out
@@ -303,7 +303,7 @@ priv fn goes_by(tracks: [Vec<model.Vec3>], tall: f32) -> f32 {
     if mid > 0.05 && mid.is_finite() { mid } else { 0.0 }
 }
 /// Up to some hundred of the lowest corners at rest, each with its joints: their shares, and where it is in their axes.
-priv fn Body.soles(b: Body, all: [model.Vec3], box: model.Box3) -> Vec<Vec<(u64, f32, model.Vec3)>> {
+fn Body.soles(b: Body, all: [model.Vec3], box: model.Box3) -> Vec<Vec<(u64, f32, model.Vec3)>> {
     let low: Vec<(u64, u64, u64)> = []
     let under = box.lo.y + (box.hi.y - box.lo.y) * 0.035
     let first = 0u64
