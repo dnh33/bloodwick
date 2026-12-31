@@ -8,7 +8,7 @@ export class Once {
   /** `actions`: those of the game. `chosen(kind)`: whether the player wants to press it once. */
   constructor(actions, chosen) {
     const bits = (names) => actions.reduce((all, { name }, k) => (names.includes(name) ? all | 1 << k : all), 0);
-    Object.assign(this, { chosen, was: 0, on: 0, went: false, kinds: Object.entries(KINDS).map(([kind, names]) => [kind, bits(names)]).filter(([, b]) => b) });
+    Object.assign(this, { chosen, was: 0, on: 0, went: false, state: null, kinds: Object.entries(KINDS).map(([kind, names]) => [kind, bits(names)]).filter(([, b]) => b) });
     [this.crouch, this.run, this.lean] = Object.values(KINDS).map(bits);
     [this.ways, this.jump, this.anew] = [WAYS, ['jump'], ANEW].map(bits);
   }
@@ -31,6 +31,14 @@ export class Once {
     if (this.went && !walks) this.on &= ~run;
     this.went = walks;
     return (held & ~all) | this.on;
+  }
+  /** A new game, by whatever key: everybody stands. */
+  ends() { Object.assign(this, { on: 0, state: null }); }
+  /** After each step. `state()` gives what the game says it is, and is asked only while something is on: a game that is played again begins standing. */
+  after(state) {
+    if (!this.on) { this.state = null; return; }
+    const now = state(), anew = now === 'playing' && this.state !== null && this.state !== 'playing';
+    if (anew) this.ends(); else this.state = now;
   }
   /** Which actions it speaks for now. */
   get all() { return this.kinds.reduce((all, [kind, bits]) => (this.chosen(kind) ? all | bits : all), 0); }

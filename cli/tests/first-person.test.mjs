@@ -41,6 +41,11 @@ test('one press does what holding does, and what can\'t be at once ends each oth
   assert.deepEqual([hold('lean_left'), hold(), hold('lean_right'), hold(), hold('lean_right'), hold()], ['lean_left', 'lean_left', 'lean_right', 'lean_right', '', '']);
   // a new game begins standing, but not when the key that shoots is also the one for it
   assert.deepEqual([hold('crouch'), hold('fire', 'restart'), hold(), hold('restart'), hold()], ['crouch', 'crouch fire restart', 'crouch', 'restart', '']);
+  // nor when it is played again by any other key: the state says so. A pause or a place to walk before the game takes nothing away
+  const after = (...states) => { hold('crouch'); hold(); const seen = states.map((s) => { o.after(() => s); return hold(); }); if (seen.at(-1)) hold('crouch'), hold(); return seen; };
+  assert.deepEqual(after('playing', 'playing', 'lost', 'lost', 'playing'), ['crouch', 'crouch', 'crouch', 'crouch', '']);
+  assert.deepEqual(after('playing', 'playing'), ['crouch', 'crouch']);
+  assert.deepEqual(after('menu', 'menu'), ['crouch', 'crouch']);
   // a stick that is pushed a little walks, too
   assert.deepEqual([names(o.held(bit('run'), true)), names(o.held(0, true)), names(o.held(0))], ['run', 'run', '']);
   // whoever goes back to holding stands up, and nothing is changed for a game without any of it
@@ -169,6 +174,15 @@ test('crouching by one press, as the player chose it in the settings', () => pla
   await page.keyboard.press('F1'); await p.pass(3); await page.keyboard.press('F1'); await p.pass(10);
   assert.ok(await high() < stands - 0.5);
   assert.ok(Math.abs(await press() - stands) < 0.01, 'and up with the next press');
+  // his lantern burns out while he crouches, and the next game begins standing
+  assert.ok(await press() < stands - 0.5);
+  for (let n = 0; n < 12 && (await p.view()).state === 'playing'; n++) await p.pass(600);
+  assert.equal((await p.view()).state, 'lost');
+  await p.pass(60);
+  await page.keyboard.press('Enter');
+  await p.pass(40);
+  assert.equal((await p.view()).state, 'playing');
+  assert.ok(Math.abs(await high() - stands) < 0.01, 'a new game begins standing');
   assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('orc comfort'))), { crouch_once: true });
 }));
 
