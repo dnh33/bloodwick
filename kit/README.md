@@ -40,6 +40,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `breath.blood` | Running until one is out of breath, and getting it back | `kit.breath(10.0)`, `g.breath.step(wants_to_run)`, `g.breath.share()` |
 | `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
+| `cues.blood` | What happens when, counted in steps: once or going round | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
