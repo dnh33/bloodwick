@@ -28,8 +28,9 @@ looks?.replaceSync(`
   iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; pointer-events: none; }
   :host([state="playing"]) iframe, :host([bare]) iframe { opacity: 1; pointer-events: auto; }
   :host([quiet]) iframe { pointer-events: none; }
+  :host([asks]) iframe { opacity: 1; pointer-events: auto; }
   .cover { position: absolute; inset: 0; transition: opacity 0.4s, visibility 0.4s; }
-  :host([state="playing"]) .cover, :host([bare]) .cover { opacity: 0; visibility: hidden; }
+  :host([state="playing"]) .cover, :host([bare]) .cover, :host([asks]) .cover { opacity: 0; visibility: hidden; }
   ::slotted(img), ::slotted(picture), ::slotted(video) { display: block; width: 100%; height: 100%; object-fit: cover; }
   @media (prefers-reduced-motion: reduce) { .cover { transition: none; } }`);
 
@@ -118,6 +119,7 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
     this.#rests = false;
     this.#last = -1;
     this.removeAttribute('bare');
+    this.removeAttribute('asks');
     for (const done of [...this.#open.values()]) done(null);
   }
   #is(state) { this.#state = state; if (this.isConnected || this.hasAttribute('state')) this.setAttribute('state', state); }
@@ -125,6 +127,8 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
   #fails(why) {
     if (this.#state === 'failed') return;
     this.#is('failed');
+    this.removeAttribute('asks');
+    this.#send();      // whoever waits for an answer gets that one
     this.#free?.();
     this.#free = null;
     // The game says itself what is wrong, and what whoever sees it can do. Where the page has nothing of its own to show, that is seen.
@@ -139,6 +143,9 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
     this.#send();
     const is = said?.state;
     if (is) {
+      // The game waits for the visitor, such as for a keyboard on a phone: that has to be seen and touched, and nobody else waits for it.
+      this.toggleAttribute('asks', is.asks === true);
+      if (is.asks) { this.#free?.(); this.#free = null; }
       if (is.is === 'loading' && is.part !== this.#last) this.#tell('progress', this.#last = is.part);
       if (is.is === 'playing' && this.#state !== 'playing') {
         this.removeAttribute('bare');
@@ -203,7 +210,7 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
       const refused = (await this.#ask({ set: all }, 1000))?.refused;
       if (refused) { const out = new Set(refused.map((r) => r.name)); for (const [k, v] of Object.entries(all)) if (!out.has(k)) this.#given[k] = v; for (const [names, d] of done) d(refused.filter((r) => !r.name || names.includes(r.name))); continue; }
       this.#wants = { all: { ...all, ...this.#wants?.all }, done: [...done, ...(this.#wants?.done ?? [])] };
-      if (!this.#frame?.isConnected) break;
+      if (!this.#frame?.isConnected && this.#state !== 'failed') break;
       await new Promise((d) => { setTimeout(d, 50); });
     }
     this.#busy = false;

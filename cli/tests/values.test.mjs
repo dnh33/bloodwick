@@ -194,7 +194,12 @@ test('made to measure: a play sets values, and a page of another site does it th
     const around = () => [page.replace('src="publish/"', `src="${games}/?level=low&seed=1"`), 'text/html'], shop = await serve((p) => (p === '/' ? around() : shows(p))), stranger = await serve((p) => p === '/' && around());
     const example = fs.readFileSync(path.join(REPO, 'docs/examples/made-to-measure.blood'), 'utf8');
     assert.ok(example.includes('.listens_to("https://www.example.com")'));
-    fs.writeFileSync(path.join(to, 'game/game.blood'), example.replace('https://www.example.com', shop));
+    // for the part about embed.js it also has a key, a sound that Space rings, and, when ?keys asks for it, a page of its own without anything for fingers
+    const ringing = [['https://www.example.com', shop], ['kit.about("Made to Measure")', 'kit.about("Made to Measure").action("ring", ["Space"]).sound("bell", kit.Tone { like: .Break })'], ['fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { g.steps += 1 }', 'fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.steps += 1 ; if i.pressed(0) { s.play(.Own(0), kit.How {}) } }']];
+    for (const [was] of ringing) assert.ok(example.includes(was), was);
+    fs.writeFileSync(path.join(to, 'game/game.blood'), ringing.reduce((t, [was, is]) => t.replace(was, is), example));
+    fs.mkdirSync(path.join(to, 'assets/page'));
+    fs.writeFileSync(path.join(to, 'assets/page/page.js'), "export default async ({ params }) => (params.has('keys') ? { look: { x: 1, y: 1 }, live() {}, held: () => [], show() {}, touch: false } : null);\n");
 
     const played = JSON.parse(orc(to, 'play', 'sizes', 'wrong', 'none', '--json').stdout);
     assert.deepEqual(played.plays.map((p) => p.verdict), ['pass', 'fail', 'fail'], JSON.stringify(played.problems));
@@ -253,6 +258,7 @@ test('made to measure: a play sets values, and a page of another site does it th
     shows = (p) => (p === '/blog' ? blog : p === '/embed.js' && own);
     const text = await browser.newPage({ viewport: { width: 640, height: 400 } }), heard = [];
     await text.addInitScript(() => { if (location.search.includes('card=none')) Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined }); });
+    await text.addInitScript(() => { const Real = window.AudioContext; window.AudioContext = class extends Real { constructor(...a) { super(...a); window.heardBy = this; } }; });
     text.on('console', (m) => heard.push(m.text()));
     text.on('pageerror', (e) => heard.push(e.message));
     const is = (id, state) => text.waitForFunction(([i, s]) => document.getElementById(i).state === s, [id, state], { timeout: 240000 }), scene = (id, work) => text.evaluate(([i, w]) => new Function('s', `return ${w}`)(document.getElementById(i)), [id, work]);
@@ -262,6 +268,11 @@ test('made to measure: a play sets values, and a page of another site does it th
     assert.equal(text.frames().length, 2);
     assert.deepEqual(await scene('party', "s.set({ guests: 900, floor: 'tile' })"), [{ name: 'guests', why: 'guests goes from 0 to 200' }]);
     assert.equal((await scene('party', 's.values()')).find((v) => v.name === 'floor').now, 'tile');
+    // Space begins its sound, which is there while it is seen
+    await text.locator('#party').click();
+    await text.keyboard.press('Space');
+    for (let i = 0; i < 100 && await text.frames()[1].evaluate(() => window.heardBy?.state) !== 'running'; i++) await rest(100);
+    assert.equal(await text.frames()[1].evaluate(() => window.heardBy?.state), 'running');
     await scene('dinner', 's.scrollIntoView()');
     await is('dinner', 'playing');
     assert.deepEqual((await scene('dinner', 's.values()')).map((v) => v.now), [6, 6, 0.78, 8, 'stone', '#7a2020', true], 'what was set before it was there');
@@ -270,6 +281,8 @@ test('made to measure: a play sets values, and a page of another site does it th
     const steps = (k) => text.frames()[k].evaluate(() => new Promise((done) => { let n = 0; const was = GPUQueue.prototype.submit; GPUQueue.prototype.submit = function (...a) { n += 1; return was.apply(this, a); }; setTimeout(() => { GPUQueue.prototype.submit = was; done(n); }, 3000); }));
     await rest(1000);
     assert.equal(await steps(1), 0, 'out of sight it draws nothing');
+    const sounds = (k) => text.frames()[k].evaluate(() => window.heardBy?.state);
+    assert.equal(await sounds(1), 'suspended', 'and its sound stops, though a browser asks it for no picture any more');
     assert.ok(await steps(2) > 0);
     await scene('dinner', 's.pause()');
     await rest(1000);
@@ -288,6 +301,19 @@ test('made to measure: a play sets values, and a page of another site does it th
     assert.match(gone, /no WebGPU/);
     assert.deepEqual(await scene('party', 's.set({ guests: 1 })'), [{ name: '', why: 'the scene has failed' }]);
     assert.ok(await text.locator('#party .soon').isVisible(), 'and what stands between the tags is seen');
+    // an address that is none: also who asked before that was known gets an answer
+    assert.deepEqual(await text.evaluate(() => { const s = document.createElement('orc-scene'); s.setAttribute('src', 'https://'); const said = s.set({ guests: 1 }); document.querySelector('h1').after(s); s.scrollIntoView(); return Promise.race([said, new Promise((d) => { setTimeout(d, 5000, 'nothing'); })]); }), [{ name: '', why: 'the scene has failed' }]);
     assert.deepEqual(heard.filter((t) => !/target origin provided .* does not match the recipient/.test(t) && !/WebGPU/.test(t)), []);
+    await text.close();
+
+    // On a phone a game for keys says so and waits for a tap. That is seen and can be tapped, and the other scene doesn't wait for it.
+    const phone = await (await browser.newContext({ viewport: { width: 640, height: 900 }, hasTouch: true, isMobile: true })).newPage();
+    shows = (p) => p === '/embed.js' ? own : p === '/blog' && [`<!doctype html><meta name="viewport" content="width=device-width"><script type="module" src="embed.js"></script><orc-scene id="a" src="${games}/?level=low&keys"></orc-scene><orc-scene id="b" quiet src="${games}/?level=low&keys"></orc-scene>`, 'text/html'];
+    await phone.goto(`${shop}/blog`);
+    await phone.waitForFunction(() => [...document.querySelectorAll('orc-scene')].every((s) => s.hasAttribute('asks')), null, { timeout: 120000 });
+    const inA = phone.frames().find((f) => f.parentFrame() && !f.url().includes('none'));
+    assert.match(await inA.locator('#stop h1').textContent(), /needs a keyboard/);
+    await phone.locator('#a').tap();
+    await phone.waitForFunction(() => document.querySelector('#a').state === 'playing' && !document.querySelector('#a').hasAttribute('asks'), null, { timeout: 240000 });
   } finally { await browser?.close(); for (const s of servers) s.close(); throwAway(at); }
 });
