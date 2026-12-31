@@ -134,6 +134,14 @@ test "drops hang from an end that looks at the ground, whichever way that was, a
         if far == (down.y < 0.0) { assert many > 0 && lowest > 0.0 && lowest < 0.03 } else { assert many == 0 }
     }
 }
+test "blood has skin to run on as far as its longest thread, a third of a metre down on a man" {
+    let b = sleeved()?
+    let a = b.apart(b.lies(), [at_mast(1.53, false)], [true, false])
+    let lowest: f32 = 0.0
+    for c in a.fresh { if c.tissue == .Stain { lowest = std.f32.max(lowest, 1.53 - c.rest.y) } }
+    // it is 1.95 high, and a man 1.75
+    assert lowest > 0.32 * 1.95 / 1.75
+}
 test "every place of a body has its bone, and nothing of it lies outside the skin" {
     let all: [Place; 8] = [.Arm, .Forearm, .Hand, .Finger, .Thigh, .Shin, .Neck, .Trunk]
     for i in 0..8u64 {
