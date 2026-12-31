@@ -50,11 +50,8 @@ fn Cast.cuts_of(mut c: Cast, r: u64, nth: u32, a: kit.Actor, ball: Option<(kit.V
     let (size, rest) = (g.figure.size, figure.Figure.new(g.body))
     let splits: Vec<figure.Split> = []
     for x in a.cuts {
-        let joint = g.body.joint(x.joint)
         // `Cast.knows` has said it already
-        if !joint.is_there() || !(size > 0.0) { continue }
-        let on = bones.spot(rest, g.body, joint, a.front)
-        splits.push(figure.Split { joint, at: m3(on.at.plus(on.turn.apply(x.at).times(1.0 / size))), out: m3(on.turn.apply(x.out).unit()), far: x.far, bones: x.bones })
+        if bones.split_of(g.body, rest, size, a.front, x) is .Some(s) { splits.push(s) }
     }
     if splits.is_empty() { return }
     let mesh = c.cuts.shelf.view_of().find_index { m => m.role == r && alike(m.splits, splits, g.tall) } ?? c.cuts.shelf.len()
@@ -66,7 +63,7 @@ priv fn alike(a: [figure.Split], b: [figure.Split], tall: f32) -> bool {
     if a.len() != b.len() { return false }
     for i in 0..a.len() {
         let (x, y) = (a[i], b[i])
-        if x.joint != y.joint || x.far != y.far || x.bones != y.bones || x.at.minus(y.at).length() > tall * 0.0001 || x.out.dot(y.out) < 0.99999 { return false }
+        if x.joint != y.joint || x.far != y.far || x.place != y.place || x.at.minus(y.at).length() > tall * 0.0001 || x.out.dot(y.out) < 0.99999 { return false }
     }
     true
 }

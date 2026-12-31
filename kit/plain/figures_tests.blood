@@ -510,9 +510,10 @@ test "a shape that an actor has changes what is drawn, and one that its file doe
 // --- the same joints for the rules (package bones) ---
 
 /// The post's bones as `orc bones` brings them into a game.
-fn post_bones() -> bones.Bones {
+fn post_bones() -> bones.Bones { bones_of_a_post().limb("root", "arm", 0.1).limb("arm", "hand", 0.05) }
+fn bones_of_a_post() -> bones.Bones {
     let body = figure.of(a_guest()) catch { _ => { assert false ; return bones.from_bytes("post.glb", []) } }
-    bones.from_text("post.glb", std.enc.base64_str(bones.pack(body).view_of(), .Standard)).limb("root", "arm", 0.1).limb("arm", "hand", 0.05)
+    bones.from_text("post.glb", std.enc.base64_str(bones.pack(body).view_of(), .Standard))
 }
 /// Two seconds and more of all that an actor can do with its joints: clips that fade, an arm over the body, looks, a stance between two moments, turns.
 fn acts(mut a: kit.Actor, k: u32) {

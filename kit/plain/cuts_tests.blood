@@ -2,7 +2,7 @@ namespace plain
 
 /// The post without its hand: a cut in the middle of its arm. The hand is to its right, which is +x for the kit.
 priv fn handless(tall: f32, at: kit.Vec3) -> kit.Actor { let a = post(tall, at) ; a.cut(kit.Cut { joint: "arm", at: kit.vec3(tall * 0.125, 0.0, 0.0), out: kit.vec3(1.0, 0.0, 0.0) }) ; a }
-priv fn cut_bones() -> bones.Bones { post_bones().comes_off(2) }
+priv fn cut_bones() -> bones.Bones { post_bones().comes_off(.Forearm) }
 /// The places of all corners that are drawn with this pipeline from buffers with corners of the painter's own, in the file's units.
 priv fn places_drawn(all: [Command], pipeline: u32) -> Vec<model.Vec3> {
     let (out, on, corners, indices, skins): (Vec<model.Vec3>, bool, u32, u32, u32) = ([], false, 0, 0, 0)
@@ -152,6 +152,34 @@ test "a piece begins exactly where the limb was, and keeps what was cut off it b
     s.cast.pose(mut turned, mut s.p)
     let there = s.spot(0, "arm", v3(0.0, 0.0, 0.0))
     assert close_to(kit.vec3(there.x + was.from.x, there.y, there.z + was.from.z), kit.vec3(q.at.x * 2.0, was.from.y, q.at.z * 2.0))
+}
+test "a cut through the trunk takes the arm that begins above it, hand and all, and leaves one below: the same for the rules and the picture" {
+    for (along, arm_goes) in [(0.4f32, true), (0.7, false)] {
+        let (s, a) = (a_stage(0), post(2.0, kit.Vec3 {}))
+        let b = post_bones().limb("root", "hat", 0.1).comes_off(.Trunk)
+        a.step(kit.Vec3 {}, kit.AHEAD)
+        let before = b.limbs(a)
+        let .Some(q) = b.cut(mut a, kit.Met { limb: 2, along, way: 0.0, at: kit.Vec3 {}, out: kit.UP }, kit.Vec3 {}) else { assert false ; return }
+        assert b.has(a, "hand") != arm_goes && !b.has(a, "hat") && b.has(a, "root")
+        // the part of the trunk; and where the arm goes, that, its beginning and all of it
+        assert q.limbs().len() == if arm_goes { 3u64 } else { 1 }
+        let limbs = b.limbs(a)
+        assert limbs[1].from.is_finite() != arm_goes && (arm_goes || limbs[0].to == before[0].to)
+        let picture = kit.Picture.new()
+        picture.held(a, "hand", kit.Thing { shape: .Ball, at: kit.Vec3 {} })
+        s.cast.pose(mut picture, mut s.p)
+        assert picture.things.is_empty() == arm_goes
+        let _ = s.shows(with([a]))
+        // the hat's part comes first, then the trunk's, then that of the arm with its hand
+        assert s.cast.cuts.shelf[0].left[2].whole[1] == if arm_goes { 0 } else { 3 }
+    }
+}
+test "a neck so short that every place is near its beginning comes off at the last of them" {
+    let a = post(2.0, kit.Vec3 {})
+    a.step(kit.Vec3 {}, kit.AHEAD)
+    let b = bones_of_a_post().limb("arm", "hand", 0.45).comes_off(.Neck)
+    let met = kit.Met { limb: 0, along: 0.1, way: 0.0, at: kit.Vec3 {}, out: kit.UP }
+    assert b.cut(mut a, met, kit.Vec3 {}).is_some() && a.cuts.len() == 1
 }
 test "a limb that nobody said comes off stays on" {
     let (b, a) = (post_bones(), post(2.0, kit.Vec3 {}))

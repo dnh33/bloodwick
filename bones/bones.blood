@@ -17,8 +17,8 @@ namespace bones
 @derive(Copy, Eq, Show)
 pub struct Spot { pub at: kit.Vec3, pub turn: kit.Turn }
 
-/// `off`: how many bones one sees where it is cut through; 0: it never comes off.
-priv struct Pair { from: figure.Joint, to: figure.Joint, thick: f32, off: u32 = 0, by: kit.Vec3 = kit.Vec3 {} }
+/// `off`: what one sees where it is cut through; none: it never comes off.
+priv struct Pair { from: figure.Joint, to: figure.Joint, thick: f32, off: Option<kit.Flesh> = .None, by: kit.Vec3 = kit.Vec3 {} }
 
 /// The bones of one file, for all actors that show it.
 pub struct Bones {
@@ -44,11 +44,11 @@ pub fn Bones.ball(move b: Bones, joint: str, at: kit.Vec3, thick: f32) -> Bones 
     b.pairs.push(Pair { from: b.named(joint), to: b.named(joint), thick, by: at })
     b
 }
-/// The limb named last can be cut through, every few centimetres, and what hangs on it comes off: `cut`. `bones`: how many one sees in there, 2 in a lower
-/// arm or a lower leg.
-pub fn Bones.comes_off(move b: Bones, bones: u32) -> Bones {
+/// The limb named last can be cut through, every few centimetres, and what hangs on it comes off: `cut`. `through`: which part of a body it
+/// is, for its bones and muscles, as `.comes_off(.Forearm)`.
+pub fn Bones.comes_off(move b: Bones, through: kit.Flesh) -> Bones {
     assert !b.pairs.is_empty()
-    b.pairs[b.pairs.len() - 1].off = std.num.max(bones, 1)
+    b.pairs[b.pairs.len() - 1].off = .Some(through)
     b
 }
 /// A name that the file doesn't have is a mistake in the game: it stops there. `orc check` finds it before, where it stands as plain text.
@@ -72,14 +72,19 @@ pub fn Bones.limbs(mut b: Bones, who: kit.Actor) -> Vec<kit.Limb> {
         if p.by != (kit.Vec3 {}) { let on = spot(b.figure, b.body, p.from, who.front) ; let mid = on.at.plus(on.turn.apply(p.by)) ; out.push(kit.limb(mid, mid, p.thick)) ; continue }
         out.push(kit.limb(place(b.figure, p.from), place(b.figure, p.to), p.thick))
     }
-    if !who.cuts.is_empty() { for i in 0..out.len() { out[i] = b.left(who, i, out[i]) } }
+    if !who.cuts.is_empty() {
+        let (none, shares) = (std.f32.NAN, b.shares(who))
+        for i in 0..out.len() {
+            if shares[i] <= 0.0 { out[i] = kit.Limb { from: kit.vec3(none, none, none), to: kit.vec3(none, none, none), thick: 0.0 } } else if shares[i] < 1.0 { out[i].to = out[i].from.mix(out[i].to, shares[i]) }
+        }
+    }
     out
 }
 /// Which of its limbs a blow or a shot meets first on its way from one place to another, as `kit.first_limb`.
 /// `along` is that of the whole limb, also where a part of it is gone.
 pub fn Bones.first(mut b: Bones, who: kit.Actor, from: kit.Vec3, to: kit.Vec3, thick: f32) -> Option<kit.Met> {
     let .Some(met) = kit.first_limb(b.limbs(who), from, to, thick) else { return .None }
-    if b.cut_on(who, met.limb) is .Some(k) { met.along *= k }
+    met.along *= b.shares(who)[met.limb]
     .Some(met)
 }
 

@@ -251,7 +251,7 @@ fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32) -
     let .Some(r) = c.stand_up(by, between) else { return .None }
     let g = c.roles[r].guest[0]
     let joint = g.body.joint(name)
-    if !joint.is_there() || bones.gone(g.body, by, joint) { return .None }
+    if !joint.is_there() || bones.gone(g.body, g.figure.size, by, joint) { return .None }
     let spot = bones.spot(g.figure, g.body, joint, by.front)
     // what hangs has the figure's way and is upright
     .Some((spot.at, if hangs { kit.turn_about(kit.UP, by.seen(between).yaw) } else { spot.turn }))

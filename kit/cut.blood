@@ -11,9 +11,13 @@ pub struct Cut {
     pub out: Vec3
     /// That end is what is left, and the body is gone.
     pub far: bool = false
-    /// How many bones one sees in it: two in a lower arm and in a lower leg.
-    pub bones: u32 = 1
+    /// What one sees in it.
+    pub flesh: Flesh = .Arm
 }
+/// Which part of a body a cut goes through. Each has its bones, muscles, sinews and vessels where a human body has them, and its skin and fat as thick. For
+/// an animal take the nearest. `Trunk` is flesh with a spine.
+@derive(Copy, Eq)
+pub enum Flesh { Arm, Forearm, Hand, Finger, Thigh, Shin, Neck, Trunk }
 /// Takes off what this figure has beyond the cut. More cuts take off more, on the same limb too. `cuts.clear()` makes it whole again.
 pub fn Actor.cut(mut a: Actor, c: Cut) { note(mut a.joints, c.joint) ; a.cuts.push(c.clone()) }
 fn odd_cut(c: Cut) -> bool { !c.at.is_finite() || !c.out.is_finite() || !(c.out.length() > 0.000001) }
