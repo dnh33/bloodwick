@@ -174,7 +174,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- Small splashes of blood (`kit.Mark`, on walls and on figures) had runs that began with a straight, level edge beside the splash. Now each run begins round. Nothing to change in `game/`.
+- Splashes of blood (`kit.Mark`, on walls and on figures), small ones above all, had runs that began with a straight, level edge beside the splash. Now each run begins round, and on a splash that grows it comes bit by bit instead of at once. Nothing to change in `game/`.
 - With `p.touch`, a sun or a lamp that only grazes skin or wax left dark patches with hard edges in its glow, like holes. Now the small shadows fade out where the light comes in that flat. The edge of the sun's shade on skin, hair and cloth was grainy, because the glow was switched on and off there; now it goes with the shade. Nothing to change in `game/`.
 - The white shine on hair was always so narrow that each short piece of a strand was all bright or dark, and hair in the sun showed flat dashes. Now it goes by the material's roughness: up to 0.3 it is as before, rougher hair has a wider and weaker one. Nothing to change in `game/`; make the hair's material smoother if it should gleam as sharply as it did.
 - A lamp close to a wall or a ceiling threw a dark strip with one straight edge on it, beside the next corner, where nothing stands. It came with `casts` and, more faintly, with a `flame`. Now it is gone, and real shadows are as they were. Nothing to change in `game/`; a game that moved its lamps away from the walls for it can put them back.

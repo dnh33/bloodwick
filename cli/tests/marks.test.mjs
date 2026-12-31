@@ -75,7 +75,7 @@ test('blood lies on wall and cloth, on every level, and changes nothing beside i
       for (let i = 0; i < air.length; i++) most = Math.max(most, Math.abs(air[i] - bare.pixels[i]));
       assert.ok(most <= 6, `${level}: a mark that lies on nothing changed a dot by ${most} of 255`);
     }
-    // small ones run from round beginnings: they all begin at one height, below the middle, and with straight edges a whole row of dots would turn red there at once
+    // small ones run from round beginnings: they begin a little below the middle, and with straight edges a whole row of dots would turn red there at once
     const near = marked(...[3, 9, 11, 20].map((seed, i) => `at: kit.vec3(${(i * 0.12 - 0.18).toFixed(2)}, 1.0, 0.0), wide: 0.10, high: 0.16, wet: 0.8, seed: ${seed}`))
       .replace('kit.vec3(0.0, 1.0, 3.0), kit.vec3(0.0, 1.0, 0.0), 45.0', 'kit.vec3(0.0, 1.0, 0.42), kit.vec3(0.0, 1.0, 0.0), 45.0');
     const { width, height, each, pixels } = see(near, 'low'), red = (x, y) => pixels[(y * width + x) * each] > pixels[(y * width + x) * each + 1] * 1.4;
