@@ -14,7 +14,7 @@ import { admits, runs } from './room.mjs';
 import { options, print, stopped, tell } from './say.mjs';
 export { me, quoted } from './say.mjs';
 import { ONLY_HERE, TYPES } from './stage.mjs';
-import { Timekeeper } from './timekeeper.mjs';
+import { Timekeeper } from '../web/timekeeper.js';
 
 export const help = `orc open [FOLDER] [--together] [--no-browser] [--port N] [--json]
   Play the game in your own browser: builds it, serves it on this computer only, and says its address.

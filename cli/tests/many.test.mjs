@@ -2,7 +2,7 @@
 // game, the house's messages come to all in the same step, and nobody gets in or changes anything who shouldn't.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Timekeeper } from '../lib/timekeeper.mjs';
+import { Timekeeper } from '../web/timekeeper.js';
 import { Many } from '../web/many.js';
 import { APART, GIVE, HELLO, MARKED, MOST_WHOLE, NO, PART, PRESSES, Reader, VERSION, Writer, nobody, readTurn, sum, writeTurn } from '../web/turns.js';
 
@@ -283,6 +283,13 @@ test('messages that no player would send end the connection and change nothing',
   g.receive(new Writer(HELLO).u8(VERSION).text('b').text('').done());
   for (let k = 0; k < 300; k++) g.receive(new Writer(MARKED).u32(0).u32(k).done());
   assert.equal(out.at(-1)[0], NO, 'too many messages');
+});
+test('a long message is written right wherever in it the room runs out', () => {
+  for (let before = 245; before < 260; before++) {
+    const w = new Writer().bytes(new Uint8Array(before)).u8(1).u16(2).u32(3).u64(4n).f32(0.5), r = new Reader(w.done());
+    r.bytes(before);
+    assert.deepEqual([r.u8(), r.u16(), r.u32(), r.u64(), r.f32(), r.over], [1, 2, 3, 4n, 0.5, true]);
+  }
 });
 test('a turn is written and read the same, and only what is new takes room', () => {
   let was = nobody(16).seats, read = was;

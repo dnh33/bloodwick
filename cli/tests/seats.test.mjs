@@ -14,7 +14,7 @@ import { throwAway } from '../lib/cache.mjs';
 import { room } from '../lib/room.mjs';
 import { Game } from '../web/game.js';
 import { Many } from '../web/many.js';
-import { Timekeeper } from '../lib/timekeeper.mjs';
+import { Timekeeper } from '../web/timekeeper.js';
 
 const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs');
 const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-seats-')), to = path.join(at, 'four');

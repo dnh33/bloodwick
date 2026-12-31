@@ -23,8 +23,8 @@ let server, base, long, old;
 /** What wrangler.json says, as workerd wants it. The limits of `rooms.mjs` that are waited for are shorter here; everything else is the file as it is. */
 function config(port, vars, disk, more) {
   const how = JSON.parse(read('cli/rooms/wrangler.json')), q = JSON.stringify;
-  const files = { 'cli/rooms/rooms.mjs': read('cli/rooms/rooms.mjs'), 'cli/lib/timekeeper.mjs': read('cli/lib/timekeeper.mjs'), 'cli/web/turns.js': read('cli/web/turns.js') };
-  const at = 'cli/lib/timekeeper.mjs', sat = 'const SAT = 600;';
+  const files = { 'cli/rooms/rooms.mjs': read('cli/rooms/rooms.mjs'), 'cli/web/timekeeper.js': read('cli/web/timekeeper.js'), 'cli/web/turns.js': read('cli/web/turns.js') };
+  const at = 'cli/web/timekeeper.js', sat = 'const SAT = 600;';
   assert.ok(files[at].includes(sat));
   files[at] = files[at].replace(sat, 'const SAT = 60;');
   for (const [is, becomes] of [['const LOADS = 2 * MINUTE;', 'const LOADS = 4 * SECOND;'], ['const EMPTY = MINUTE;', 'const EMPTY = 2 * SECOND;'], ['HELLO_IN = 10 * SECOND, DEAD = 30 * SECOND, AWAY = 5 * MINUTE;', 'HELLO_IN = 2 * SECOND, DEAD = 3 * SECOND, AWAY = 5 * SECOND;'], ['const FLOODED = MINUTE,', 'const FLOODED = 3 * SECOND,'], ...more]) {

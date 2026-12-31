@@ -11,14 +11,18 @@ export const SIGN = '<meta name="generator" content="orc publish --one-file">';
 const fault = (what) => { throw new Error(`the page can't be put into one file: ${what}. This is a fault of orc, please report it`); };
 const replaced = (s, from, to) => { if (s.split(from).length !== 2) fault(`"${from}" stands there ${s.split(from).length - 1} times`); return s.replace(from, () => to); };
 
+const IMPORTS = /^import \{([^}]+)\} from '\.\/([\w-]+\.js)';$/gm;
 /** A script of the page and all that it imports as plain text, each file once and before whoever needs it. */
-export function joined(name, read, done = new Set()) {
+export function joined(name, read, done = new Set(), gives = new Map()) {
   if (done.has(name)) return '';
   done.add(name);
   let before = '';
-  const code = read(name).replace(/^import \{([^}]+)\} from '\.\/([\w-]+\.js)';$/gm, (_, what, from) => { before += joined(from, read, done); return `const {${what.replace(/ as /g, ': ')}} = files['${from}'];`; });
-  const names = [...code.matchAll(/^export (?:async )?(?:const|let|class|function) (\w+)/gm)].map((m) => m[1]), body = code.replace(/^export (?=(?:async )?(?:const|let|class|function) )/gm, '');
+  const code = read(name).replace(IMPORTS, (_, what, from) => { before += joined(from, read, done, gives); return `const {${what.replace(/ as /g, ': ')}} = files['${from}'];`; });
+  // several plain numbers may stand in one line: export const A = 1, B = 1 << 4;
+  const names = [...code.matchAll(/^export (?:async )?(?:const|let|class|function) (\w+)(?:( = [\w\s.<]+(?:, \w+ = [\w\s.<]+)+);)?/gm)].flatMap((m) => [m[1], ...(m[2] ?? '').split(',').slice(1).map((n) => n.trim().split(' ')[0])]), body = code.replace(/^export (?=(?:async )?(?:const|let|class|function) )/gm, '');
   if (/^\s*(?:import|export)\b/m.test(body)) fault(`${name} imports or exports in a way that isn't known here`);
+  gives.set(name, names);
+  for (const [, what, from] of read(name).matchAll(IMPORTS)) for (const n of what.split(',').map((w) => w.trim().split(' as ')[0]).filter(Boolean)) if (!gives.get(from).includes(n)) fault(`${name} takes ${n} from ${from}, which doesn't give it`);
   return `${before}files['${name}'] = (() => {\n${body}\nreturn { ${names.join(', ')} };\n})();\n`;
 }
 const START = "'use strict';\nconst files = {};\n";
@@ -120,7 +124,7 @@ export function oneFile(folder) {
     const whole = bytes(f), small = zlib.gzipSync(whole, { level: 9 }), packed = small.length < whole.length * 0.95;
     return `<script type="text/plain" data-file="${attribute(f)}"${packed ? ' data-packed' : ''}${outside?.has(f) ? ' data-named' : ''}>${(packed ? small : whole).toString('base64')}</script>`;
   });
-  const workers = Object.fromEntries(['worker', 'sound-worker'].map((n) => [n, START + joined(`${n}.js`, read)]));
+  const workers = Object.fromEntries(['worker', 'sound-worker', 'clock'].map((n) => [n, START + joined(`${n}.js`, read)]));
   const licences = /<h1>[\s\S]*(?=<\/html>)/.exec(read('licences.html'))?.[0] ?? fault('the page of licences has no beginning');
   let page = read('index.html');
   page = replaced(page, '<link rel="license" href="licences.html">', `${SIGN}\n<link rel="license" href="#licences">`);

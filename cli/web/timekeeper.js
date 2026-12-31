@@ -4,7 +4,7 @@
 //   const guest = keeper.comes({ send(bytes), close() });      for each connection; then guest.receive(bytes), and guest.leaves() at its end
 //   keeper.tells('lift 3');                                     from the house around the game, never from a player: the game gets it with the next step
 //   keeper.advance(seconds);                                    often, some sixty times a second
-import { APART, GIVE, HELLO, MARK, MARKED, MOST_PRESSES, MOST_SEATS, MOST_TEXT, MOST_TOLD, MOST_WHOLE, NO, NONE, PART, PIECE, PRESSES, Reader, STEPS, TURNS, VERSION, WELCOME, WHOLE, Writer, nobody, readPress, sum, writeTurn } from '../web/turns.js';
+import { APART, GIVE, HELLO, MARK, MARKED, MOST_PRESSES, MOST_SEATS, MOST_TEXT, MOST_TOLD, MOST_WHOLE, NO, NONE, PART, PIECE, PRESSES, Reader, STEPS, TURNS, VERSION, WELCOME, WHOLE, Writer, nobody, readPress, sum, writeTurn } from './turns.js';
 
 /** Whoever sat somewhere for so many steps has the seat kept: else one could take them all by coming again and again. */
 const SAT = 600;
@@ -27,11 +27,12 @@ const MOST_LIST = 24e6;
 export class Timekeeper {
   /** `build`: a text that says which game it is; who has another one isn't let in. Without it the first one who comes says it. `each`: so many steps go in one message, a part of 60 without a rest. `most`: when the list has more
    *  bytes than this, nobody comes in any more. `keeps`: for so many steps a seat that was left is only for whoever comes with the same secret, when they
-   *  sat there for a while and others still play. `bars(guest, who)`: asked before somebody gets a seat; a text that it gives is why they get none. */
-  constructor({ seed, many, build, each = 3, most = MOST_LIST, keeps = 0, bars = () => null }) {
+   *  sat there for a while and others still play. `after`: it goes on where another timekeeper left off, from what a Follower has: see direct.js.
+   *  `messages`: so many one may send in a second. `bars(guest, who)`: asked before somebody gets a seat; a text that it gives is why they get none. */
+  constructor({ seed, many, build, each = 3, most = MOST_LIST, keeps = 0, messages = MOST_MESSAGES, after = null, bars = () => null }) {
     if (!(Number.isInteger(many) && many >= 1 && many <= MOST_SEATS)) throw new RangeError(`a game has 1 to ${MOST_SEATS} seats, and not ${many}`);
     if (!(Number.isInteger(each) && each >= 1 && MARK % each === 0)) throw new RangeError(`${MARK} steps can't be sent ${each} at a time`);
-    Object.assign(this, { seed: BigInt.asUintN(64, BigInt(seed)), many, build, each, most, keeps, bars });
+    Object.assign(this, { seed: BigInt.asUintN(64, BigInt(seed)), many, build, each, most, keeps, messages, bars });
     this.seats = Array.from({ length: many }, () => ({ who: null, guest: null, came: 0, left: 0 }));
     this.guests = new Set();
     this.now = 0; this.clock = 0; this.last = nobody(many);
@@ -42,6 +43,12 @@ export class Timekeeper {
     this.asked = null;           // whom the timekeeper has asked for the whole game, and what has come of it
     this.sent = 0; this.house = []; this.marks = new Map(); this.judged = new Set();
     this.stats = { late: 0, bad: 0, apart: 0, bytes: 0, wholes: 0 };
+    if (after) {
+      const { from, list, whole, held, last, sat } = after;
+      Object.assign(this, { from, list: [...list], whole, held, last: { seats: last, told: [] }, long: list.reduce((n, b) => n + b.length, 0), now: from + list.length, sent: from + list.length });
+      // whoever sat there has the seat kept as after a break
+      sat.forEach((who, k) => { if (who) this.seats[k] = { who, guest: null, came: this.now - SAT, left: this.now }; });
+    }
   }
   /** Something that the game is told in the next step. False when it can't be: too long, or too much for one second. */
   tells(text) {
@@ -49,8 +56,10 @@ export class Timekeeper {
     this.house.push(text);
     return true;
   }
-  comes(line) {
-    const guest = { line, seat: null, queue: new Map(), newest: -1, held: 0, late: null, heard: 0, messages: 0, over: false, mended: -MENDED,
+  /** `who`: whoever brings the line knows who it is, and what somebody says of it counts for nothing. `trusted`: this machine's game is the right one,
+   *  whatever the others say, for it is the timekeeper's own. */
+  comes(line, { who = null, trusted = false } = {}) {
+    const guest = { line, who, trusted, seat: null, queue: new Map(), newest: -1, held: 0, late: null, heard: 0, messages: 0, over: false, mended: -MENDED,
       receive: (bytes) => this.receive(guest, bytes), leaves: () => this.leaves(guest) };
     this.guests.add(guest);
     return guest;
@@ -72,7 +81,7 @@ export class Timekeeper {
   }
   receive(guest, bytes) {
     if (guest.over) return;
-    if (++guest.messages > MOST_MESSAGES) { this.stats.bad++; this.refuses(guest, 'too many messages'); return; }
+    if (++guest.messages > this.messages) { this.stats.bad++; this.refuses(guest, 'too many messages'); return; }
     try {
       const r = new Reader(bytes), what = r.u8();
       if (what === HELLO && guest.seat === null) this.greets(guest, r);
@@ -88,10 +97,12 @@ export class Timekeeper {
   }
   greets(guest, r) {
     if (r.u8() !== VERSION) return this.refuses(guest, 'another version of the engine');
-    const build = r.text(MOST_TEXT), who = r.text(64);
+    const build = r.text(MOST_TEXT), said = r.text(64), who = guest.who ?? said;
     this.build ??= build;
     if (build !== this.build) return this.refuses(guest, 'another version of the game');
-    if (this.long > this.most) return this.refuses(guest, 'the game has gone on for too long for anybody to come in');
+    // whoever sat here when it was taken over isn't new
+    const knows = guest.trusted || (guest.who && this.seats.some((s) => s.who === guest.who));
+    if (this.long > this.most && !knows) return this.refuses(guest, 'the game has gone on for too long for anybody to come in');
     const why = this.bars(guest, who);
     if (why) return this.refuses(guest, why);
     // the same one again: the old connection may not know yet that it is dead
@@ -179,8 +190,11 @@ export class Timekeeper {
     for (const k of this.judged) if (k + PATIENCE < this.now) this.judged.delete(k);
     const there = this.there(at), votes = new Map();
     for (const g of there) if (said.has(g)) votes.set(said.get(g), [...votes.get(said.get(g)) ?? [], g]);
-    // More than half of all who were there, or nobody knows who is right: then all are told, and nobody gets another's game
-    const [right, guests] = [...votes].find(([, who]) => who.length * 2 > there.length) ?? [];
+    // More than half of all who were there, or nobody knows who is right: then all are told, and nobody gets another's game. But where one is trusted only
+    // that one counts, and nobody is told anything as long as it says nothing.
+    const sure = there.find((g) => g.trusted);
+    if (sure && !said.has(sure)) return;
+    const [right, guests] = sure ? [said.get(sure), [sure]] : [...votes].find(([, who]) => who.length * 2 > there.length) ?? [];
     if (votes.size > 1) for (const [mark, who] of votes) if (mark !== right) for (const g of who) { this.stats.apart++; g.line.send(new Writer(APART).u32(at).done()); if (right) this.mends(g); }
     if (!right || at % WHOLE) return;
     const long = Number(right.split(' ')[1]);

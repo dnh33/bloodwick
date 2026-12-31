@@ -179,6 +179,7 @@ The cross and the lantern are two scripts of about 40 and 25 lines, drawn by thi
 | On a phone | Every game plays with two thumbs on a phone held sideways, without a line for it: a stick, buttons, pause, words that say "Tap", and a card that asks to turn the phone |
 | Gamepad and keys | A gamepad works in every game by itself, slow walking on the stick too. F1 lets the player change each key, and the words on the screen follow |
 | Comfort | Larger words, a dark ground behind them and less motion, and how fast and which way round the view turns, in the settings of every game |
+| Friends | Up to eight play one game over the internet without a server: one hosts in the browser, and the others come in by a text that they copy. When the host goes, somebody else's machine goes on |
 | First person | One part for mouse, walking, running, jumping, crouching and camera, without a step's delay, a starter that begins with it, and `orc check` measures that up is up |
 | A page of its own | A game can bring its own page for words, menus, pause and touch, and lighter files for phones |
 | P and F9 | How fast a game runs, and what each part of a picture costs on your computer |

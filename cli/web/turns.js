@@ -22,11 +22,12 @@ export class Writer {
     this.n += n;
     return this.n - n;
   }
-  u8(x) { this.v.setUint8(this.room(1), x); return this; }
-  u16(x) { this.v.setUint16(this.room(2), x, true); return this; }
-  u32(x) { this.v.setUint32(this.room(4), x, true); return this; }
-  u64(x) { this.v.setBigUint64(this.room(8), x, true); return this; }
-  f32(x) { this.v.setFloat32(this.room(4), x, true); return this; }
+  // first the room, then the view: a longer one has another
+  u8(x) { const at = this.room(1); this.v.setUint8(at, x); return this; }
+  u16(x) { const at = this.room(2); this.v.setUint16(at, x, true); return this; }
+  u32(x) { const at = this.room(4); this.v.setUint32(at, x, true); return this; }
+  u64(x) { const at = this.room(8); this.v.setBigUint64(at, x, true); return this; }
+  f32(x) { const at = this.room(4); this.v.setFloat32(at, x, true); return this; }
   bytes(b) { const at = this.room(b.length); this.b.set(b, at); return this; }
   text(t) { const b = new TextEncoder().encode(t); return this.u16(b.length).bytes(b); }
   done() { return this.b.slice(0, this.n); }

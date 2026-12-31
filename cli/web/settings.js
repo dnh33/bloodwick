@@ -33,9 +33,10 @@ export class Settings {
   waits = null;       // somebody chooses a key: the next one that is pressed goes there and does nothing else
   /** `pads`: pad.js. `comfort`: comfort.js. `calms`: the game can be told of less motion. `looks`: its view is turned by hand. `own`: the game's own page has fingers turn it. `fingers()`: whether it is played by touch, where there are
    *  no keys to change. `progress`: what goes into a link, { guest(), link(), earlier(), back() }. `turns(on)`: it was opened or closed. `used(pad)`: what was pressed last, a key or the mouse, or a pad.
-   *  `once`: what the game has that can be held or pressed once, of KINDS in once.js. `kinds`: the kinds of sound the game has; `sounds()`: one of them was made louder or quieter. */
-  constructor(keys, pads, comfort, { calms = false, looks = false, own = false, progress = null, fingers = () => false, turns = () => {}, used = () => {}, once = [], kinds = [], sounds = () => {} } = {}) {
-    Object.assign(this, { keys, pads, comfort, calms, looks, own, progress, fingers, turns, used, once, kinds, sounds });
+   *  `once`: what the game has that can be held or pressed once, of KINDS in once.js. `kinds`: the kinds of sound the game has; `sounds()`: one of them was made louder or quieter.
+   *  `friends()`: opens what friends are invited with, null for a game that isn't for many. */
+  constructor(keys, pads, comfort, { calms = false, looks = false, own = false, progress = null, fingers = () => false, turns = () => {}, used = () => {}, once = [], kinds = [], sounds = () => {}, friends = null } = {}) {
+    Object.assign(this, { keys, pads, comfort, calms, looks, own, progress, fingers, turns, used, once, kinds, sounds, friends });
     addEventListener('keydown', (e) => {
       const takes = () => { e.preventDefault(); e.stopPropagation(); }, way = { ArrowUp: -1, ArrowDown: 1 }[e.code];
       if (!e.repeat) used(false);
@@ -114,6 +115,7 @@ export class Settings {
     this.rows = this.fingers() ? [] : this.keys.list().filter((a) => a.first.length || a.keys.length).map(({ name }) => { const b = make('button'); b.onclick = () => this.changes(name, b); return [name, b]; });      // what has none only the page can hold
     const rows = make('div', 'rows');
     rows.append(...this.rows.map(([, b]) => b));
+    if (this.friends) { const b = eases.appendChild(make('button', '', 'Play with friends')); b.onclick = () => { this.shows(false); this.friends(); }; }
     box.append(make('h1', '', 'Settings'), eases, ...(this.progress ? [this.shares(foot)] : []), ...(this.rows.length ? [make('h2', '', 'Keys'), rows] : []), foot);
     this.writes();
     box.showModal();
