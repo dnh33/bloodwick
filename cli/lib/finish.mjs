@@ -15,9 +15,9 @@ const BRIGHT = 0.2;
 const wordsOf = (name) => name.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').toLowerCase().split(/[^a-z]+/).filter(Boolean), named = (name, any, last = []) => { const w = wordsOf(name); return w.some((x) => any.includes(x)) || last.includes(w.at(-1)); };
 const FREE = [['glass', 'leaf', 'leaves'], ['ice', 'water', 'oil']];
 /** The engine lays pictures of its own on what is called so (kit/plain/surfaces.blood). */
-const LAID = ['limestone', 'sandstone', 'leaf', 'leaves', 'foliage'];
+const LAID = /limestone|sandstone|(^|[^a-z])(leaf|leaves|foliage)/i;
 /** Strands are as fine as their relief would be. */
-const STRANDS = ['hair', 'hairs'];
+const STRANDS = /(^|[^a-z])hair/i;
 /** Wet, or as thin as a sheet however it curls: there light finds nothing in the real one either. */
 const SLICK = ['eyeball', 'eyeballs', 'paper', 'page', 'pages', 'parchment', 'feather', 'feathers'];
 
@@ -57,7 +57,7 @@ export function finish(glb, flat) {
   const skins = flat.pieces.map((piece) => {
     const m = json.materials?.[piece.made.material] ?? {}, p = m.pbrMetallicRoughness ?? {}, name = readable(m.name ?? ''), color = pictures(p.baseColorTexture), rough = pictures(p.metallicRoughnessTexture), relief = pictures(m.normalTexture);
     const lit = !m.emissiveTexture && Math.max(0, ...(Array.isArray(m.emissiveFactor) ? m.emissiveFactor : [])) >= BRIGHT;
-    return { ...piece, name, color, rough, relief, area: areas.slice(piece.first, piece.first + piece.many).reduce((n, x) => n + x, 0), free: lit || m.alphaMode === 'BLEND' || named(name, ...FREE), laid: named(name, LAID), strands: named(name, STRANDS), smooth: named(name, SLICK), uses: [p.baseColorTexture, p.metallicRoughnessTexture, m.normalTexture] };
+    return { ...piece, name, color, rough, relief, area: areas.slice(piece.first, piece.first + piece.many).reduce((n, x) => n + x, 0), free: lit || m.alphaMode === 'BLEND' || named(name, ...FREE), laid: LAID.test(name), strands: STRANDS.test(name.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')), smooth: named(name, SLICK), uses: [p.baseColorTexture, p.metallicRoughnessTexture, m.normalTexture] };
   });
   const solid = skins.filter((s) => !s.free), all = solid.reduce((n, s) => n + s.area, 0); const whole = skins.reduce((n, s) => n + s.area, 0), share = (list) => list.reduce((n, s) => n + s.area, 0) / (all || 1);
   const notes = json.asset?.extras ?? {}, bad = (where, what, fix) => problems.push({ where, what, fix }), plain = reasonIn(json), poor = plain && wrongReason(plain);
@@ -69,13 +69,13 @@ export function finish(glb, flat) {
 
   const pictured = solid.filter((s) => s.color || s.laid), bare = solid.filter((s) => !s.color && !s.laid);
   if ([...known.values()].some((k) => k && !k.seen)) unchecked.push('what some of its pictures show: they are of a kind that is only looked at by eye');
-  const looks = pictured.filter((s) => s.color?.seen).flatMap((s) => places(glb, s, areas, all)), eased = Math.min(1, Math.max(0, Number(notes.eased) || 0)), alike = one(looks, 4) / all, same = Math.max(0, alike - eased), edges = knives(flat, skins, glb);
+  const looks = pictured.filter((s) => s.color?.seen).flatMap((s) => places(glb, s, areas, all)), eased = Math.min(1, Math.max(0, Number(notes.eased) || 0)), alike = one(looks, 4) / all, same = eased < 0.95 ? Math.max(0, alike - eased) / (1 - eased) : 0, edges = knives(flat, skins, glb);
   // Engine surfaces bring their relief; an eye is smooth; and of what can't be read nobody says that it is missing.
   const smooth = looks.filter((x) => x.relief < 1.5 && !x.smooth).reduce((n, x) => n + x.area, 0) / all - eased, painted = share(pictured) - eased;
   const size = sub(flat.box.hi, flat.box.lo), sheet = Math.min(...size) < Math.max(...size) * SHEET;
   if (share(bare) > BARE) bad('surface', `${percent(share(bare))} of it has no picture on it, only a colour: ${names(bare)}`, 'Make it with orc make, which bakes colour, wear and relief into pictures: engine/docs/models.md. In another program: unwrap it and bake them.');
   else if (same > SAME) bad('surface', `its pictures show the same colour on ${percent(same)} of it, and nothing else`, 'Give the material a second colour, wear on its edges and dirt in its corners, each with a cause.');
-  else if (one(looks.filter((x) => !x.smooth), Infinity) / all > SAME) hints.push({ where: 'surface', what: 'its pictures show one colour nearly everywhere, and only their relief tells its places apart', fix: 'New paint may be so. Anything old has a second colour, wear and dirt.' });
+  else if (eased < 0.5 && one(looks.filter((x) => !x.smooth), Infinity) / all > SAME) hints.push({ where: 'surface', what: 'its pictures show one colour nearly everywhere, and only their relief tells its places apart', fix: 'New paint may be so. Anything old has a second colour, wear and dirt.' });
   if (painted > 0.2 && smooth > painted * SMOOTH && !sheet && !pictured.some((s) => s.relief) && flat.triangles.length >= DENSE && edges.hollow > ROUGH) hints.push({ where: 'relief', what: 'it has no picture for its relief, and its triangles hold it themselves', fix: 'It costs a game many triangles. Bake them into a normal picture on a lighter model.' });
   else if (painted > 0.2 && smooth > painted * SMOOTH && !sheet) bad('relief', `on ${percent(smooth / painted)} of what has a picture light finds no relief: ${pictured.some((s) => s.relief) ? 'its picture for that is empty' : 'there is no picture for that'}`, 'Sculpt it, and bake the fine shape into a normal picture. orc make does both, with sculpt() on each part.');
   if (edges.share > KNIFE && edges.long > 1) bad('edges', `${percent(edges.share)} of its edges are as sharp as a knife`, 'Nothing real has such edges: they catch no light. Round them off, or sculpt() the part, which wears them.');

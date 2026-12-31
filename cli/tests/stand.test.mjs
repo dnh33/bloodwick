@@ -34,6 +34,11 @@ test('a figure and a stiff model in the light of the space starter, during a pla
   assert.ok(!fs.readFileSync(path.join(at, 'game/web.blood'), 'utf8').includes('Stand'), 'the game itself stays as it is');
 });
 
+test('a file without a list of scenes is let down, too', async () => {
+  const m = await standing(glb([block([-1, -1, -1], [1, 1, 1])], (j) => { delete j.scenes; delete j.scene; }), 1.75);
+  assert.deepEqual([m.lo[1], m.hi[1]], [0, 2]);
+});
+
 test('whatever a model\'s own zero is, its lowest point stands on the floor', async () => {
   for (const low of [-2.5, 0, 1.25]) {
     const m = await standing(glb([block([-1, low, -1], [1, low + 3, 1])]), 1.75);
