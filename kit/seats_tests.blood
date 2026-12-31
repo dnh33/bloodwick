@@ -1,0 +1,99 @@
+namespace kit
+
+const STRIKE: u32 = 0
+/// Counts what each seat did, and who sat there.
+struct Yard { hits: Vec<u32>, held: Vec<u32>, there: Vec<bool>, me: u32, plain: u32 }
+impl Game for Yard {
+    fn about() -> About { about("Yard").action("hit", ["Space"]).number("wide", 0.0, 1.0, 0.5).seats(4) }
+    fn meshes(_level: u32) -> Vec<Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { Yard { hits: [0], held: [0], there: [false], me: 0, plain: 0 } }
+    fn seats(mut g: Self, many: u32) { g.hits = [0 for _ in 0..many] ; g.held = [0 for _ in 0..many] ; g.there = [false for _ in 0..many] }
+    fn step(mut g: Self, i: Input, mut s: Sound) { g.plain += 1 ; g.step_all(i.alone(1), mut s) }
+    fn step_all(mut g: Self, all: Seats, mut s: Sound) {
+        for k in 0..all.many() {
+            let (i, n) = (all.at(k), k.to_u64())
+            g.there[n] = all.there(k)
+            if i.pressed(STRIKE) { g.hits[n] += 1 ; s.theirs(k + 1, vec3(k.to_f32(), 0.0, 0.0)) ; s.play(.Hit, How {}) }
+            if i.holds(STRIKE) { g.held[n] += 1 }
+        }
+    }
+    fn draw(_g: Self, mut _p: Picture) {}
+    fn state(_g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) { n.count("me", g.me.to_i64()) ; n.count("hits", g.hits[g.me.to_u64()].to_i64()) }
+    fn auto(_g: Self) -> Option<Moves> { .None }
+    fn seen_by(g: Self, seat: u32) -> Option<Self> { .Some(Yard { hits: g.hits.clone(), held: g.held.clone(), there: g.there.clone(), me: seat, plain: g.plain }) }
+}
+fn hits() -> Moves { Moves { held: holding([STRIKE]) } }
+
+test "each seat has its own presses, and a held key is pressed once" {
+    let r = run_for_many<Yard>(1, 4, 0)
+    for _ in 0..3u32 { r.sits(0, Moves {}) ; r.sits(2, hits()) ; r.sits(3, Moves {}) ; r.step(Moves {}) }
+    assert r.game.hits == [0, 0, 1, 0] && r.game.held == [0, 0, 3, 0] && r.game.there == [true, false, true, true] && r.game.plain == 0
+}
+test "whoever isn't named has left, and presses anew when back" {
+    let r = run_for_many<Yard>(1, 2, 0)
+    r.sits(1, hits()) ; r.step(Moves {})
+    r.step(Moves {})
+    assert r.game.there == [false, false] && r.game.held == [0, 1]
+    r.sits(1, hits()) ; r.step(Moves {})
+    assert r.game.there == [false, true] && r.game.hits == [0, 2]
+}
+test "what the machine's own player presses counts only on a seat" {
+    let r = run_for_many<Yard>(1, 2, 1)
+    r.step(hits())
+    assert r.game.hits == [0, 0]
+}
+test "there are 16 seats at most and one at least, and none beyond them" {
+    assert Seats.of(0).many() == 1 && Seats.of(16).many() == 16 && Seats.of(17).many() == 16 && Seats.of(4294967295).many() == 16
+    let a = Seats.of(3)
+    assert !a.sits(3, hits()) && !a.sits(4294967295, hits()) && a.sits(2, hits())
+    assert !a.there(3) && !a.at(3).holds(STRIKE) && a.at(2).pressed(STRIKE) && !a.there(1) && !a.at(4294967295).holds(STRIKE)
+    let r = run_for_many<Yard>(1, 3, 0)
+    r.sits(3, hits()) ; r.step(Moves {})
+    assert r.game.hits == [0, 0, 0] && r.problem().is_empty()
+}
+test "alone it is a game for many with one in it" {
+    let r = run<Yard>(1, 0)
+    r.step(hits()) ; r.step(hits())
+    assert r.game.hits == [1] && r.game.there == [true] && r.game.plain == 2
+    let a = Input { now: hits(), before: 0, step: 7 }.alone(4)
+    assert a.many() == 4 && a.at(0).pressed(STRIKE) && a.at(0).step == 7 && !a.there(1)
+}
+test "every machine has the same mark, whoever looks, and one press more is another" {
+    let all = [run_for_many<Yard>(5, 4, k) for k in 0..4u32]
+    for k in 0..4u64 { all[k].sits(3, hits()) ; all[k].step(Moves {}) }
+    for k in 1..4u64 { assert all[k].mark() == all[0].mark() }
+    assert all[3].numbers().contains("me 3\nhits 1\n") && all[1].numbers().contains("me 1\nhits 0\n")
+    all[2].sits(3, Moves {}) ; all[2].step(Moves {}) ; all[2].sits(3, hits()) ; all[2].step(Moves {})
+    assert all[2].mark() != all[0].mark()
+}
+test "one's own sound is near, and all the others hear it from there" {
+    let r = run_for_many<Yard>(1, 4, 0)
+    r.sits(2, hits()) ; r.step(Moves {})
+    assert r.sound.lines_for(2) == "play hit 1 1\n"
+    for k in [0u32, 1, 3] { assert r.sound.lines_for(k) == "play hit 1 1 2 0 0 12\n" }
+    r.step(Moves {})
+    for k in 0..4u32 { assert r.sound.lines_for(k).is_empty() }
+}
+test "a room and a channel are for whose doing it is, or for all" {
+    let s = Sound.new(about("t").echo("hall", Hall { wide: 4.0, high: 3.0, deep: 4.0 }))
+    s.for_many(3)
+    s.theirs(3, Vec3 {}) ; s.room(.Own(0), Around {}) ; s.mix(.Music, 0.0)
+    assert s.lines_for(0).is_empty() && s.lines_for(1).is_empty() && s.lines_for(2) == "room hall 0.5 20000\nmix music 0\n"
+    s.theirs(0, Vec3 {}) ; s.room(.Own(0), Around { wet: 1.0 })
+    assert s.lines_for(0) == "room hall 1 20000\n" && s.lines_for(1) == s.lines_for(0) && !s.lines_for(2).contains("hall 1 ")
+}
+test "a game that was put by has its seats with it, and nobody saves or sets anything in one for many" {
+    let r = run_for_many<Yard>(1, 2, 1)
+    r.sits(0, hits()) ; r.step(Moves {})
+    let kept = r.clone()
+    r.sits(0, Moves {}) ; r.step(Moves {}) ; r.sits(0, hits()) ; r.step(Moves {})
+    assert r.game.hits == [2, 0]
+    r.back_to(kept)
+    // still held from the step before, so it isn't pressed again
+    r.sits(0, hits()) ; r.step(Moves {})
+    assert r.game.hits == [1, 0] && r.seat == 1 && r.steps == 2 && !r.set(0, 0.9) && r.save().is_empty()
+}
+test "about tells how many, and a game for one says nothing of it" {
+    assert Yard.about().json().contains("\"seats\":4") && !about("Plain").json().contains("seats")
+}

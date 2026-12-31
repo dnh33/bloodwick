@@ -1,0 +1,79 @@
+/// A game for many, up to 16 at once: each has a seat, 0 to 15, and every machine plays the whole game with all that is pressed on all seats.
+///
+///     kit.about("The Yard").seats(4)                                      // in `about`: so many at most
+///     fn seats(mut g: Self, many: u32) { g.all = [..] }                   // so many it is this time
+///     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.step_all(i.alone(4), mut s) }      // one alone, the others are the game's
+///     fn step_all(mut g: Self, all: kit.Seats, mut s: kit.Sound) {
+///         for k in 0..all.many() {
+///             if all.there(k) { g.moves(k, all.at(k)) } else { g.goes_by_itself(k) }
+///         }
+///     }
+///     fn seen_by(g: Self, seat: u32) -> Option<Self> { let own = g.clone() ; own.me = seat ; .Some(own) }
+///
+/// `all.at(k)` is an `Input` like any other: `i.pressed(HIT)`, `g.all[k].step(all.at(k), level)`. In `step_all` nothing may ask who looks.
+/// Seats are gone through in their order, and somebody has to be first: where it matters, let all move, and only then all hit.
+namespace kit
+
+/// So many can play one game at once.
+pub const MOST_SEATS: u32 = 16
+
+/// What is pressed on all seats in one step.
+pub struct Seats { priv all: Vec<Seated> = [], priv step: u64 = 0 }
+@derive(Copy, Eq, Show)
+priv struct Seated { now: Moves = Moves {}, before: u32 = 0, there: bool = false }
+
+/// So many seats, 1 to 16, and nobody on them yet.
+pub fn Seats.of(many: u32) -> Seats {
+    let all: Vec<Seated> = []
+    for _ in 0..std.num.clamp(many, 1, MOST_SEATS) { all.push(Seated {}) }
+    Seats { all, step: 1 }
+}
+/// How many there are, taken or not. 0 in a game that isn't for many.
+pub fn Seats.many(a: Seats) -> u32 { a.all.len().to_u32() }
+/// Whether somebody plays there. If not, the game does, by rules of its own, or leaves the seat empty. It may change in any step.
+pub fn Seats.there(a: Seats, seat: u32) -> bool { seat < a.many() && a.all[seat.to_u64()].there }
+/// What is pressed there. Nothing where nobody is.
+pub fn Seats.at(a: Seats, seat: u32) -> Input {
+    if seat >= a.many() { return Input { step: a.step } }
+    let s = a.all[seat.to_u64()]
+    Input { now: s.now, before: s.before, step: a.step }
+}
+/// Somebody is there in the coming step and does this. Whoever isn't named again in a step has left. False: there is no such seat.
+pub fn Seats.sits(mut a: Seats, seat: u32, now: Moves) -> bool {
+    if seat >= a.many() { return false }
+    a.all[seat.to_u64()].now = now
+    a.all[seat.to_u64()].there = true
+    true
+}
+/// The step is over: what was held counts as held before, and every seat waits to be named again. Whoever sits down presses all anew.
+pub fn Seats.passes(mut a: Seats) {
+    for k in 0..a.all.len() { a.all[k] = Seated { before: a.all[k].now.held } }
+    a.step += 1
+}
+/// Somebody alone in a game for many: on seat 0, with nobody on the others.
+pub fn Input.alone(i: Input, many: u32) -> Seats {
+    let a = Seats.of(many)
+    a.all[0] = Seated { now: i.now, before: i.before, there: true }
+    a.step = i.step
+    a
+}
+
+/// So many can play it at once, 2 to 16: see seats.blood.
+pub fn About.seats(move a: About, many: u32) -> About { a.seats = many ; a }
+
+/// A game for many, from its beginning, seen from this seat. The players' pictures may be made differently, so nobody's `level` counts.
+pub fn run_for_many<G: Game + std.Storable>(seed: u64, many: u32, seat: u32) -> Run<G> {
+    let r = run<G>(seed, 2)
+    r.all = Seats.of(many)
+    r.seat = seat
+    r.together = true
+    r.sound.for_many(r.all.many())
+    r.game.seats(r.all.many())
+    r
+}
+/// For the host: what somebody on this seat does in the next step. A seat that isn't named before a step has nobody on it.
+pub fn Run.sits<G: Game>(mut r: Run<G>, seat: u32, now: Moves) {
+    let mine = now
+    r.note(mend_moves(mut mine))
+    let _ = r.all.sits(seat, mine)
+}
