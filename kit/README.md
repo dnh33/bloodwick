@@ -99,6 +99,8 @@ p.camera = g.gun.seen(eye, p.between)
 - **The short stop on a hit** is `kit.Impact`: `g.hit.lands(0.3)` in the step of the hit is three steps, 1.0 is six. Through somebody's eyes only the world waits, for a view that sticks feels broken: `if g.hit.step(i).is_some() { move the ones that were hit }`, and draw them with `g.hit.between(p)`. Seen from outside everything waits: `let .Some(i) = g.hit.step(i) else { return }` first in `step`, which keeps what is pressed meanwhile, and `p.camera = g.hit.seen(eye, mut p)` in `draw`, which shakes, too.
 - Not in it: smoke from the barrel, bullets that take time to fly (`first_ball` does those), and shadows from the flash. A shell sees only the floor where it lands and the wall in its way.
 
+A whole one: [The Grey Range](https://github.com/dnh33/bloodwick/blob/main/docs/examples/grey-range.blood).
+
 ## Two players
 
 Say in `fn pairs` that the game becomes one for two, read the second player's presses in `step` as `i.other` (`i.turned()` is the input with the two changed over, so rules for one serve both), and give in `fn seen_by` the game as the second player has it: then `draw`, `numbers` and `auto` need to know only one player. `s.theirs(1, at)` before a player's own sounds, and `s.theirs(0, ..)` after them, lets the friend hear them from where that player stands, and `inner: true` in a `kit.How` keeps a sound to whoever it belongs to. In `step` nothing may ask who looks. The page needs a connection between the two: see "Two players" in `cli/CONTRACT.md`. A game that leaves `pairs` and `seen_by` away is for one, and pays nothing.
