@@ -428,6 +428,7 @@ for k in 0..g.wolves.len() {
 
 - `looks(k)` is where number `k` faces: where it goes, turning softly, and at rest as it came. `arrived(k)` is true for who stands there: play its clip for standing.
 - When one is gone, call `g.herd.leave(k)` together with taking it out of your list. New ones go to the end.
+- In a save: `g.herd.save(mut s, "herd")`, and `g.herd.load(s, "herd", 12)` in the game's `load`, for at most 12 of them. `start` makes the map, so tell it again in `load` which doors are shut.
 - Who has somebody close ahead slows down, so a crowd goes through a door one after another and comes after a running hero more slowly than one alone.
 - Walkers with goals or maps of their own keep apart by `let room = kit.apart_all(0.4, places)`, once in a step, and `way.plus(room[k]).at_most(1.0)`. Take all places before anybody moves.
 - A whole one, with a table, a ramp, steps and a door that shuts before three walkers: [Find the Way](https://github.com/dnh33/bloodwick/blob/main/docs/examples/find-the-way.blood).

@@ -135,10 +135,10 @@ test "who is gone takes only their own memory along, and a save brings all of it
     for _ in 0..30u32 { let _ = p.step(w, places) }
     assert p.arrived(0) && p.arrived(1) && !p.arrived(2)
     let s = Save.new(1)
-    p.save("herd", mut s)
+    p.save(mut s, "herd")
     let q = herd(0.4)
     let .Some(read) = read_save(std.bytes.of_str(s.whole()), 1) else { assert false ; return }
-    q.load("herd", 10, read)
+    assert q.load(read, "herd", 10) && !q.load(read, "nothing", 10) && !q.load(read, "herd", 1)
     assert q.arrived(1) && !q.arrived(2) && q.looks(2) == p.looks(2)
     let look = p.looks(2)
     p.leave(0)
