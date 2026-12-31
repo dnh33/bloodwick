@@ -801,7 +801,9 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   var c = vec3f(0.0);
   var mirror = vec3f(0.0);
   var painted_so = s;
-  for (var i = 0; i < select(1, 2, pane && !ink); i++) {
+  for (var i = 0; i < select(1, 2, pane); i++) {
+    // (not in the loop's own count: a different one for every dot made the shader start a third slower)
+    if (i == 1 && ink) { break; }
     let got = lit(painted_so, into, even, view, p.place, sunny);
     if (i == 0) { c = got; } else { mirror = got; }
     painted_so.albedo = vec3f(0.0);
