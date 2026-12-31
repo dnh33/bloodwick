@@ -1,0 +1,61 @@
+/// Things that one looks through with a surface of the game's own (`Thing.clear`): water, ice, a jelly. They are drawn after all that is solid,
+/// and their surface can ask for the picture and the depth behind them (behind.wgsl). A game without any makes none of this.
+namespace plain
+
+const CLEAR_COPY: u32 = 686
+const CLEAR_LIGHT: u32 = 687
+/// Their shaders have numbers two higher.
+priv const CLEAR_SHADERS: u32 = 2
+/// The light and the depth of all that is solid.
+const CLEAR_BEHIND: u32 = 232
+const CLEAR_DEPTH: u32 = 233
+const CLEAR_COPY_GROUP: u32 = 269
+/// As OPEN_GROUPS, with the picture behind where the sky stands and its depth in place of this picture's own: so it takes no more places.
+const CLEAR_GROUPS: u32 = 276
+
+/// Whether one looks through this thing. Without a surface of its own there is nobody to say what is seen.
+fn Painter.is_clear(p: Painter, t: kit.Thing) -> bool { t.clear && t.own.is_some() && !p.skin.is_empty() && !t.unseen }
+fn clear_text() -> str { thing_text().replace("const CLEAR = false;", "const CLEAR = true;") }
+fn Painter.prepare_clear(mut p: Painter) {
+    if p.clear_ready { return }
+    p.clear_ready = true
+    p.out.shader(CLEAR_COPY + CLEAR_SHADERS, COPIED_WGSL)
+    p.out.shader(CLEAR_LIGHT + CLEAR_SHADERS, p.lamps_in(for_level(p.told_screens(with_own(clear_text(), p.skin, p.level)), p.level)))
+    p.out.pipeline(CLEAR_COPY, render.Pipeline { shader: CLEAR_COPY + CLEAR_SHADERS, layouts: [DUSTY_LAYOUT], targets: [.Rgba16Float], depth: .Some(.Always), cull: 0 })
+    p.out.pipeline(CLEAR_LIGHT, render.Pipeline { shader: CLEAR_LIGHT + CLEAR_SHADERS, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.GreaterEqual), depth_write: false })
+}
+fn Painter.clear_pictures(mut p: Painter) {
+    let use = render.SAMPLED | render.TARGET
+    p.out.texture(CLEAR_BEHIND, p.inner.0, p.inner.1, 1, 1, .Rgba16Float, use)
+    p.out.texture(CLEAR_DEPTH, p.inner.0, p.inner.1, 1, 1, .Depth32, use)
+}
+fn Painter.clear_groups(mut p: Painter, floor: u32) {
+    for n in 0..2u32 {
+        let all = p.seen_by(CLEAR_BEHIND, floor, n)
+        for i in 0..all.len() { if all[i].1 == DEPTH { all[i].1 = CLEAR_DEPTH } }
+        p.out.group(CLEAR_GROUPS + n, SEEN_LAYOUT, all)
+    }
+}
+/// Keeps what is there, then lays the clear things over it, the nearest alone where several stand one behind another. From then on the depth and
+/// the movement are theirs, so that air, smoke and glass know them. It ends the pass of the light and leaves one like it open.
+fn Painter.paint_clear(mut p: Painter, draws: [Draw], balls: [Ball], eye: Look, turn: u32) {
+    p.out.end_pass()
+    p.out.pass(1, [render.ColorTarget { texture: CLEAR_BEHIND, clear: .Some([0.0, 0.0, 0.0, 1.0]) }], .Some(render.DepthTarget { texture: CLEAR_DEPTH, clear: .Some(0.0) }))
+    p.out.use_pipeline(CLEAR_COPY)
+    p.out.use_group(0, CLEAR_COPY_GROUP)
+    p.out.draw(3, 1, 0, 0)
+    p.out.end_pass()
+    p.out.pass(1, [render.ColorTarget { texture: NORMALS }], .Some(render.DepthTarget { texture: DEPTH }))
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_pipeline(PIPELINES + FORM)
+    p.out.vertices(1, THINGS, 0)
+    for d in draws { if d.clear { p.draw_seen(d, d.count, balls, eye, false) } }
+    p.out.end_pass()
+    p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
+    p.out.use_pipeline(CLEAR_LIGHT)
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_group(1, p.light.group())
+    p.out.use_group(3, CLEAR_GROUPS + turn)
+    p.out.vertices(1, THINGS, 0)
+    for d in draws { if d.clear { p.draw_seen(d, d.count, balls, eye, true) } }
+}
