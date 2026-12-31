@@ -42,10 +42,11 @@ priv const SINKS: f32 = 5.0
 /// Also those of `kit.FirstPerson`.
 priv const BROW: f32 = 0.12
 
-/// One step, before the walker's. Whoever begins, or is put somewhere, where one can't stand is down at once.
+/// One step, before the walker's. A walker without a height yet has the right one at once, so he is down where one can't stand: at the
+/// start, and after `hero.tall = 0.0` for somebody who was put elsewhere.
 pub fn Crouch.step(mut c: Crouch, mut hero: Walker, pressed: bool, held: bool, solids: [Solid]) {
     c.wants = if c.toggles { c.wants != pressed } else { held }
-    let first = c.now <= 0.0
+    let first = c.now <= 0.0 || hero.tall <= 0.0
     if first { hero.tall = c.low }
     // Asked in every step, for a ceiling may come down. A jump that ends at one is no reason to crouch.
     let room = hero.has_room(if hero.on_ground() { c.tall + 0.01 } else { c.tall }, solids)
