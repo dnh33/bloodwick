@@ -393,6 +393,7 @@ for k in 0..g.wolves.len() {
 - When one is gone, call `g.herd.leave(k)` together with taking it out of your list. New ones go to the end.
 - Who has somebody close ahead slows down, so a crowd goes through a door one after another and comes after a running hero more slowly than one alone.
 - Walkers with goals or maps of their own keep apart by `let room = kit.apart_all(0.4, places)`, once in a step, and `way.plus(room[k]).at_most(1.0)`. Take all places before anybody moves.
+- A whole one, with a table, a ramp, steps and a door that shuts before three walkers: [Find the Way](https://github.com/dnh33/bloodwick/blob/main/docs/examples/find-the-way.blood).
 
 ## Not in it
 Things that stack, and ground made of triangles to walk on (`kit.ground` is only drawn).
