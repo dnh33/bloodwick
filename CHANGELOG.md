@@ -31,6 +31,7 @@ For those who change the engine: whoever changes something that a game notices w
 - The page now uses the P key: it shows and hides how fast the game runs. A game that asks for `KeyP` gets both, so give its action another key.
 - A page gave every visitor the seed 1. Now each visit gets a seed of its own, so `start` is told another `seed` each time. `?seed=`, `orc see`, `orc play` and written plays are as before. A game that wants the same start for everyone uses a fixed number there instead of `seed`, in `fn start`.
 - A page without `?level=` drew on `medium`. Now it draws on `high`, with more lamps and finer surfaces and more work for the graphics card, and `start` is told level 2, not 1. `?level=medium` gives what it was; the size of the light still follows the speed.
+- Smooth metal, glass and a clear layer under the open sky took the sky's blue twice: a mirror was bluer than the sky it showed, chrome was blue and brass green on its shaded side. Now they show the sky once, in its own colour. In a closed `p.room` nothing changes. Nothing to change in `game/`; look at a picture of a game with metal outdoors, and take back what you did against the blue, such as a warmer `color`.
 
 ### New
 
