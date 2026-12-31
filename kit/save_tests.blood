@@ -126,3 +126,80 @@ test "what can't be kept is told with its name, the first of all" {
         assert s.whole() == want
     }
 }
+
+/// Keeps its level, and says in `.saves` whatever the test wants: see the three below.
+struct Keeps { level: i64, half: i64 }
+impl Game for Keeps {
+    fn about() -> About { about("Keeps").saves("kept", 2) }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Keeps { level: 1, half: 0 } }
+    fn step(mut g: Self, i: Input, mut s: Sound) { g.level += 1 }
+    fn draw(g: Self, mut p: Picture) {}
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) { n.count("level", g.level) }
+    fn auto(g: Self) -> Option<Moves> { .None }
+    fn save(g: Self, mut s: Save) { s.count("level", g.level) }
+    fn load(mut g: Self, s: Saved) -> bool {
+        g.half = 1
+        let .Some(n) = s.count("level", 1, 9) else { return false }
+        g.level = n
+        true
+    }
+}
+/// Writes a save, and its `about` names none.
+struct Unsaid { x: u32 }
+impl Game for Unsaid {
+    fn about() -> About { about("Unsaid") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Unsaid { x: 1 } }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) {}
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+    fn save(g: Self, mut s: Save) { s.count("x", 1) }
+}
+test "a game goes on where it was, and saving changes nothing" {
+    let r = run<Keeps>(1, 1)
+    for _ in 0..4u64 { r.step(Moves {}) }
+    let text = r.save()
+    assert text == "orc-save 1 2\nlevel 5\nend 1\n" && r.save() == text && r.game.level == 5
+    let again = run<Keeps>(1, 1)
+    assert again.load(std.bytes.of_str(text)) && again.game.level == 5 && again.save() == text
+    // once it has made a step it is another game
+    again.step(Moves {})
+    assert !again.load(std.bytes.of_str(text)) && again.game.level == 6
+}
+test "a game may refuse, and what isn't a save never gets to it" {
+    let r = run<Keeps>(1, 1)
+    assert !r.load(std.bytes.of_str("orc-save 1 2\nlevel 99\nend 1\n")) && r.game.half == 1
+    let s = run<Keeps>(1, 1)
+    for text in ["", "level 5", "orc-save 1 3\nlevel 5\nend 1\n"] { assert !s.load(std.bytes.of_str(text)) }
+    assert s.game.half == 0 && s.game.level == 1
+}
+test "a game that says nothing of saves keeps nothing, and one that forgot to say so is told" {
+    let (none, unsaid) = (run<Tiny>(1, 1), run<Unsaid>(1, 1))
+    assert none.save().is_empty() && !none.load(std.bytes.of_str("orc-save 1 1\na 1\nend 1\n"))
+    assert unsaid.save() == "wrong - about\n" && !unsaid.load(std.bytes.of_str("orc-save 1 1\nx 1\nend 1\n"))
+    assert Keeps.about().json() == r#"{"name":"Keeps","mouse":"none","actions":[],"saves":"kept"}"#
+    assert about("A").saves("a", 0).json().ends_with("\"saves\":\"\"}") && about("A").saves("", 1).json().ends_with("\"saves\":\"\"}")
+}
+
+struct Clash { x: u32 }
+fn Clash.save(g: Clash) -> u32 { g.x }
+fn Clash.load(mut g: Clash, x: u32) { g.x = x }
+impl Game for Clash {
+    fn about() -> About { about("Clash") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Clash { x: 1 } }
+    fn step(mut g: Self, i: Input, mut s: Sound) { g.load(g.save() + 1) }
+    fn draw(g: Self, mut p: Picture) {}
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+test "a game with its own save and load still uses them" {
+    let r = run<Clash>(1, 1)
+    r.step(Moves {})
+    assert r.game.x == 2 && r.save().is_empty()
+}

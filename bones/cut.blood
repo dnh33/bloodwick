@@ -35,7 +35,7 @@ pub fn Bones.cut(mut b: Bones, mut who: kit.Actor, met: kit.Met, blow: kit.Vec3)
     // a neck may be so short that every place is too near: then it is the one farthest out
     let s = if share is .Some(k) { k } else if last is .Some(k) { k } else { return .None }
     let back = start.turn.back()
-    let on = kit.Cut { joint: b.body.name_of(p.from), at: back.apply(bone.times(s * size)), out: back.apply(bone.unit()), flesh: through }
+    let on = kit.Cut { joint: b.body.name_of(p.from), at: back.apply(bone.times(s * size)), out: back.apply(bone.unit()), flesh: through, down: spot(b.figure, b.body, p.from, who.front).turn.back().apply(kit.vec3(0.0, -1.0, 0.0)) }
     let .Some(here) = split_of(b.body, rest, size, who.front, on) else { return .None }
     let whole = b.limbs(who)
     let limbs: Vec<kit.Limb> = []
@@ -75,7 +75,7 @@ pub fn split_of(b: figure.Body, rest: figure.Figure, size: f32, front: kit.Vec3,
     let joint = b.joint(c.joint)
     if !joint.is_there() || !(size > 0.0) { return .None }
     let on = spot(rest, b, joint, front)
-    .Some(figure.Split { joint, at: m3(on.at.plus(on.turn.apply(c.at).times(1.0 / size))), out: m3(on.turn.apply(c.out).unit()), far: c.far, place: place_of(c.flesh), front: m3(front.level().unit_or(kit.vec3(0.0, 0.0, 1.0))) })
+    .Some(figure.Split { joint, at: m3(on.at.plus(on.turn.apply(c.at).times(1.0 / size))), out: m3(on.turn.apply(c.out).unit()), far: c.far, place: place_of(c.flesh), down: m3(if c.down.length() > 0.001 { on.turn.apply(c.down).unit() } else { kit.vec3(0.0, -1.0, 0.0) }), front: m3(front.level().unit_or(kit.vec3(0.0, 0.0, 1.0))) })
 }
 priv fn place_of(t: kit.Flesh) -> figure.Place {
     match t { .Arm => .Arm, .Forearm => .Forearm, .Hand => .Hand, .Finger => .Finger, .Thigh => .Thigh, .Shin => .Shin, .Neck => .Neck, .Trunk => .Trunk }

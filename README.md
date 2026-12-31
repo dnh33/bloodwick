@@ -188,7 +188,7 @@ Everything here is a plan, without dates. Some of it already runs in the first t
 | The mind | One dial for fear, fever and trance. Shadows have a will of their own, walls breathe, flames burn into your sight and drift, one figure falls out of step with time, stains gather into a face at the edge of sight. Players can turn each of these down |
 | The room | Blood, soot and frost spread, and blood stays on whoever moves. Lamps light drips, ash and flies. Figures show in mirrors |
 | For makers | A haunted room to begin from, and a way to look at one effect alone |
-| A full engine | Doors, chains, things that fall and break, many rooms, something that hunts you through them, and saved games |
+| A full engine | Doors, chains, things that fall and break, many rooms, and something that hunts you through them |
 
 ## What comes from the original
 The rest, and that is most of it: the command `orc`, the kit, the starters Slipstream and Sun Court, the way games are tested by playing them, the sculptor, the guide to looks, stone, leaves and mist. That work is by OrcDev and those who help there. For the engine as they mean it, and for its news, go to [the original](https://github.com/TheOrcDev/orc-blood).
@@ -224,7 +224,7 @@ Games have models, figures that move by the clips in their file, light and shado
 - **At most four flames throw soft shadows at once.** Up to twelve lamps more can throw simpler ones, with an edge that is the same everywhere.
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **Neither starter is a horror game.** One is a space flight, the other a sunny court. For now your agent has to build the haunted house itself.
-- There are no saved games, no open landscape, and nothing that falls and stacks.
+- There is no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on
