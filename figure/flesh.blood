@@ -1,0 +1,232 @@
+/// The two ends of a cut: what anatomy.blood says lies there, as a shape. The flesh is a net from the skin's edge to the middle, higher where a muscle is
+/// full, and the bones stand in it, broken off unevenly. What is finer than a few millimetres is the shader's.
+namespace figure
+
+/// The end of a cut: its middle, its two directions as the anatomy has them, how far it reaches that way, and how many millimetres of a grown man 1 is.
+@derive(Copy)
+struct End { split: Split, mid: model.Vec3, x: model.Vec3, y: model.Vec3, across: f32, deep: f32, mm: f32, one: f32 }
+/// Rows of the net from the skin's edge to the middle.
+priv const ROWS: [f32; 10] = [1.0, 0.985, 0.96, 0.92, 0.86, 0.76, 0.64, 0.50, 0.35, 0.18]
+/// Corners round a bone, and how far blood runs down on skin at most, in millimetres.
+priv const SIDES: u64 = 22
+priv const RUNS: f32 = 330.0
+
+/// `body`: the middle of the whole body. An arm is seen from its palm: whether it hangs or is stretched out, that looks to the body or down.
+fn end_of(r: Ring, s: Split, body: model.Vec3, tall: f32) -> End {
+    let mid = model.Vec3 {}
+    for p in r.points { mid = mid.plus(p.rest) }
+    mid = mid.over(r.points.len().to_f32())
+    let inward = model.Vec3 { x: body.x - mid.x, y: 0.0, z: body.z - mid.z }.minus(s.front.times(body.minus(mid).dot(s.front))).normalized()
+    let down = model.Vec3 { y: -1.0 }
+    let palm = inward.plus(down)
+    let (up, side) = match s.place { .Arm => (s.front, palm), .Forearm => (palm, s.front.negated()), .Hand => (palm, s.front.negated()), .Finger => (palm, s.front.negated()), _ => (s.front, inward) }
+    let (y, other) = (level(up, s.out), across(s.out))
+    y = if y.length() > 0.1 { y.normalized() } else { other.1 }
+    let x = level(side, s.out)
+    x = x.minus(y.times(x.dot(y)))
+    x = if x.length() > 0.02 { x.normalized() } else { s.out.cross(y).normalized() }
+    let (wide, high): (f32, f32) = (0.0, 0.0)
+    for p in r.points { let d = p.rest.minus(mid) ; wide = std.f32.max(wide, d.dot(x).abs()) ; high = std.f32.max(high, d.dot(y).abs()) }
+    let one = std.f32.max(tall / 1750.0, 1.0e-9)
+    let (wide, high) = (std.f32.max(wide, one), std.f32.max(high, one))
+    End { split: s, mid, x, y, across: wide, deep: high, mm: (wide * high).sqrt() / one, one }
+}
+/// The part of it that lies across `out`.
+fn level(v: model.Vec3, out: model.Vec3) -> model.Vec3 { v.minus(out.times(v.dot(out))) }
+priv fn End.way(e: End) -> model.Vec3 { if e.split.far { e.split.out.negated() } else { e.split.out } }
+/// Where a place of the section is.
+priv fn End.at(e: End, x: f32, y: f32, high: f32) -> model.Vec3 { e.mid.plus(e.x.times(x * e.across)).plus(e.y.times(y * e.deep)).plus(e.way().times(high * e.one)) }
+/// The same place on the face that the cut goes by: a plane with the unevenness of `tears`.
+priv fn End.torn(e: End, at: model.Vec3) -> model.Vec3 {
+    let d = level(at.minus(e.split.at), e.split.out)
+    e.split.at.plus(d).minus(e.split.out.times(tears(d, e.one)))
+}
+priv fn End.tells(e: End, c: Fresh, tissue: Tissue, x: f32, y: f32, z: f32) -> Fresh {
+    let t = c
+    t.tissue = tissue
+    t.spot = [x, y, z]
+    t.mm = e.mm
+    t.place = e.split.place
+    t
+}
+/// How high the flesh stands there, in millimetres: muscles draw back, each as it likes, and are full in their middle, and fat swells under the skin.
+priv fn End.high(e: End, x: f32, y: f32) -> f32 {
+    let (s, r) = (e.split.place.section(), (x * x + y * y).sqrt())
+    let depth = (1.0 - r) * e.mm - s.skin
+    let fat = s.fat[0] * y.max(0.0) + s.fat[1] * x.max(0.0) + s.fat[2] * (-y).max(0.0) + s.fat[3] * (-x).max(0.0)
+    let swells = 1.4 * (depth / 1.5).clamp(0.0, 1.0)
+    if depth < fat { return swells }
+    let (best, second, own, tone): (f32, f32, u64, f32) = (1.0e6, 1.0e6, 0, 0.0)
+    for i in s.first..s.first + s.many {
+        let p = PARTS[i]
+        if p[5] != MUSCLE { continue }
+        let (si, co, dx, dy) = (p[4].sin(), p[4].cos(), x - p[0], y - p[1])
+        let (u, v) = ((dx * co + dy * si) / p[2], (dy * co - dx * si) / p[3])
+        let d = ((u * u + v * v).sqrt() - 1.0) * (0.5 * p[2].min(p[3]) + 0.5 * (p[2] * p[3]).sqrt())
+        if d < best { second = best ; best = d ; own = i ; tone = p[6] } else if d < second { second = d }
+    }
+    if best > 1.0e5 { return swells }
+    let rim = ((second - best) * 0.5 * e.mm).min(depth - fat)
+    let full = 1.0 - (-rim / (2.2 + 3.0 * tone)).exp()
+    std.f32.max(swells * (1.0 - full) - 0.6 * (1.0 - full) + full * (e.mm / 50.0).clamp(0.4, 1.5) * (3.6 * (tone - 0.25) + uneven(own) * 1.8 + 1.4), 0.3)
+}
+/// Closes a ring: the flesh, and the bones in it.
+fn flesh_on(r: Ring, e: End, p: Piece, mut soup: Vec<Tri>) {
+    // as many corners round it as its muscles need, all on the edge that is there
+    let (round, starts): (Vec<Fresh>, Vec<u64>) = ([], [])
+    let (n, wanted) = (r.points.len(), (e.mm * 1.5).clamp(24.0, 72.0))
+    let long: f32 = 0.0
+    for i in 0..n { long += r.points[i].rest.minus(r.points[(i + 1) % n].rest).length() }
+    for i in 0..n {
+        let (a, b) = (r.points[i], r.points[(i + 1) % n])
+        let parts = std.num.max((a.rest.minus(b.rest).length() / long * wanted + 0.5).to_u32(), 1)
+        starts.push(round.len())
+        for k in 0..parts { round.push(if k == 0 { a } else { between(a, b, k.to_f32() / parts.to_f32()) }) }
+    }
+    starts.push(round.len())
+    let n = round.len()
+    let mid = round[0]
+    for i in 1..n { mid = between(mid, round[i], 1.0 / (i + 1).to_f32()) }
+    let way = e.way()
+    let ways: Vec<(f32, f32)> = []
+    for c in round { let d = c.rest.minus(e.mid) ; let (x, y) = (d.dot(e.x) / e.across, d.dot(e.y) / e.deep) ; let l = (x * x + y * y).sqrt().max(0.0001) ; ways.push((x / l, y / l)) }
+    let rows: Vec<Vec<Fresh>> = []
+    for out in ROWS {
+        rows.push([{
+            let (x, y) = (ways[i].0 * out, ways[i].1 * out)
+            let at = round[i].rest
+            if out < 1.0 {
+                // it follows the tear, so that no other skin within it looks out, as a neck that is stuck into a trunk
+                at = e.torn(e.mid.lerp(at, out)).plus(way.times(e.high(x, y) * e.one)).plus(at.minus(e.torn(at)).times(((out - 1.0) * 30.0).exp()))
+            }
+            let c = between(mid, round[i], out)
+            c.rest = at
+            e.tells(c, .Flesh, x, y, 0.0)
+        } for i in 0..n])
+    }
+    let last = mid
+    last.rest = e.torn(e.mid).plus(way.times(e.high(0.0, 0.0) * e.one))
+    last = e.tells(last.moved(p, last.rest, way), .Flesh, 0.0, 0.0, 0.0)
+    // the way round of the ring is as chance had it
+    let turns: f32 = 0.0
+    for i in 0..n { let (a, b) = (round[i].rest.minus(e.mid), round[(i + 1) % n].rest.minus(e.mid)) ; turns += a.cross(b).dot(way) }
+    let done: Vec<Vec<Fresh>> = []
+    for k in 0..rows.len() {
+        done.push([{
+            let round_ = rows[k][(i + 1) % n].rest.minus(rows[k][(i + n - 1) % n].rest)
+            let in_ = (if k + 1 < rows.len() { rows[k + 1][i].rest } else { last.rest }).minus(rows[std.num.max(k, 1) - 1][i].rest)
+            let normal = round_.cross(in_)
+            if normal.dot(way) < 0.0 { normal = normal.negated() }
+            rows[k][i].moved(p, rows[k][i].rest, if normal.length() > 0.0 { normal.normalized().plus(way.times(4.0)).normalized() } else { way })
+        } for i in 0..n])
+    }
+    for i in 0..n {
+        let j = (i + 1) % n
+        for k in 1..done.len() - 1 { quad(r.part, done[k][i], done[k][j], done[k + 1][j], done[k + 1][i], turns > 0.0, mut soup) }
+        let k = done.len() - 1
+        fan(r.part, done[k][i], done[k][j], last, turns > 0.0, mut soup)
+    }
+    // the skin has only its own corners on the edge: so none of these may lie between two of them, or the light shines through the crack
+    for i in 0..starts.len() - 1 {
+        let (from_, to) = (starts[i], starts[i + 1])
+        let (a, b, half) = (done[0][from_], done[0][to % n], (from_ + to) / 2)
+        for k in from_..to { fan(r.part, if k < half { a } else { b }, done[1][k], done[1][(k + 1) % n], turns < 0.0, mut soup) }
+        fan(r.part, a, b, done[1][half], turns > 0.0, mut soup)
+    }
+    drops_on(r, e, round, p, mut soup)
+    let s = e.split.place.section()
+    for i in s.first..s.first + s.many { if PARTS[i][5] == BONE || PARTS[i][5] == SPONGY { bone_on(r.part, i, e, mid, p, mut soup) } }
+}
+/// Blood gathers at the lowest places of an edge that looks down, and hangs there.
+priv fn drops_on(r: Ring, e: End, round: [Fresh], p: Piece, mut soup: Vec<Tri>) {
+    let (down, n) = (e.split.down, round.len())
+    if e.way().dot(down) < 0.25 { return }
+    let low: f32 = -1.0e9
+    for c in round { low = std.f32.max(low, c.rest.dot(down)) }
+    let (x, y) = across(down)
+    for i in 0..n {
+        let c = round[i]
+        // in thirds, so that two never touch
+        if i % 3 != 1 || uneven(i * 7 + 3) < -0.1 || low - c.rest.dot(down) > (6.0 + e.mm * 0.25) * e.one { continue }
+        let (wide, long) = ((1.7 + 0.8 * uneven(i)) * e.one, (6.0 + 5.0 * uneven(i + 5)) * e.one)
+        let top = c.rest.lerp(e.mid, 1.2 * e.one / std.f32.max(c.rest.minus(e.mid).length(), e.one * 2.0)).minus(down.times(1.5 * e.one))
+        // a thin neck and a full round end
+        let shape: [(f32, f32); 7] = [(0.0, 0.75), (0.25, 0.42), (0.5, 0.5), (0.72, 0.9), (0.86, 1.0), (0.96, 0.62), (1.0, 0.0)]
+        for k in 0..6u64 { for j in 0..8u64 {
+            let corner: Vec<Fresh> = [{
+                let (a, s) = ((j + (if q == 1 || q == 2 { 1 } else { 0 })).to_f32() * std.f32.TAU / 8.0, shape[k + q / 2])
+                let out = x.times(a.cos()).plus(y.times(a.sin()))
+                e.tells(c.moved(p, top.plus(down.times(s.0 * long)).plus(out.times(s.1 * wide)), out.plus(down.times((s.0 - 0.8) * 4.0)).normalized()), .Drop, 1.0, 0.0, 0.0)
+            } for q in 0..4u64]
+            quad(r.part, corner[0], corner[1], corner[2], corner[3], x.cross(y).dot(down) < 0.0, mut soup)
+        } }
+    }
+}
+/// A bone that is broken through. On the body it stands out, for the flesh drew back from it; the other end has it short.
+priv fn bone_on(part: u64, which: u64, e: End, mid: Fresh, p: Piece, mut soup: Vec<Tri>) {
+    // a spine is sawn or hacked through, a long bone snaps
+    let high = (if e.split.far || PARTS[which][5] == SPONGY && e.split.place != .Shin { 1.0 } else { 2.4 + 0.8 * uneven(which) }).min(e.mm * 0.16)
+    let turned = e.x.cross(e.y).dot(e.way()) > 0.0
+    // how far out in the bone, and how high: 1 is where it broke, below 0 is deep in the flesh
+    let rows: [(f32, f32); 5] = [(1.0, -1.0), (1.0, 0.94), (0.94, 1.0), (0.5, 0.97), (0.0, 0.8)]
+    for i in 0..SIDES {
+        let j = (i + 1) % SIDES
+        for k in 0..3 {
+            let (a, b) = (rows[k], rows[k + 1])
+            quad(part, on_bone(e, which, mid, p, i, a.0, a.1, high), on_bone(e, which, mid, p, j, a.0, a.1, high), on_bone(e, which, mid, p, j, b.0, b.1, high), on_bone(e, which, mid, p, i, b.0, b.1, high), turned, mut soup)
+        }
+        let (a, c, d) = (on_bone(e, which, mid, p, i, 0.5, 0.97, high), on_bone(e, which, mid, p, j, 0.5, 0.97, high), on_bone(e, which, mid, p, 0, 0.0, 0.8, high))
+        fan(part, a, c, d, turned, mut soup)
+    }
+}
+/// The `i`th corner round a bone. Where it broke is a slope with some splinters.
+priv fn on_bone(e: End, which: u64, mid: Fresh, p: Piece, i: u64, out: f32, up: f32, high: f32) -> Fresh {
+    let b = PARTS[which]
+    let (si, co, a) = (b[4].sin(), b[4].cos(), i.to_f32() * std.f32.TAU / SIDES.to_f32())
+    let (u, v) = (a.cos() * b[2], a.sin() * b[3])
+    let (x, y) = (b[0] + (u * co - v * si) * out, b[1] + (v * co + u * si) * out)
+    let broke = high * (1.0 + 0.28 * (a + which.to_f32()).cos() + 0.16 * uneven(i * 3 + which))
+    let side = e.x.times(u * co - v * si).plus(e.y.times(v * co + u * si)).normalized()
+    let normal = if out > 0.99 { if up > 0.9 { side.plus(e.way().times(0.35)).normalized() } else { side } } else if out > 0.9 { side.times(0.5).plus(e.way()).normalized() } else { e.way() }
+    e.tells(mid.moved(p, e.at(x, y, if up < 0.0 { -6.0 } else { broke * up }), normal), .Bone, x, y, if up < 0.0 { 0.0 } else { broke * up })
+}
+fn fan(part: u64, a: Fresh, b: Fresh, c: Fresh, as_it_is: bool, mut soup: Vec<Tri>) { soup.push(Tri { part, c: if as_it_is { [a, b, c] } else { [b, a, c] } }) }
+fn quad(part: u64, a: Fresh, b: Fresh, c: Fresh, d: Fresh, as_it_is: bool, mut soup: Vec<Tri>) {
+    fan(part, a, b, c, as_it_is, mut soup)
+    fan(part, a, c, d, as_it_is, mut soup)
+}
+/// -1 to 1, the same for the same number.
+priv fn uneven(i: u64) -> f32 { ((i * 2654435761 % 4294967296 >> 12) % 2001).to_f32() / 1000.0 - 1.0 }
+
+// --- blood on the skin beside it ---
+
+/// The skin near a cut once more, a hair above itself. Where it lies below the cut the blood runs down on it, elsewhere it only wets the edge.
+fn stain(t: Tri, e: End, p: Piece, tall: f32, mut soup: Vec<Tri>) {
+    let (out, near) = (t, false)
+    for i in 0..3u64 {
+        let c = t.c[i]
+        let d = c.rest.minus(e.mid)
+        // into what is left
+        let along = -d.dot(e.way()) / e.one
+        let (x, y) = (d.dot(e.x) / e.across, d.dot(e.y) / e.deep)
+        let beyond = std.f32.max((x * x + y * y).sqrt() - 1.0, 0.0) * e.mm
+        let far = (along * along + beyond * beyond).sqrt()
+        // straight away from the edge, and how much of that is down
+        let round = e.x.times(x * e.across).plus(e.y.times(y * e.deep))
+        let away = e.way().times(-std.f32.max(along, 0.0)).plus(if round.length() > 0.0 { round.normalized().times(beyond) } else { model.Vec3 {} })
+        let falls = if far > 0.5 { away.normalized().dot(e.split.down) } else { -e.way().dot(e.split.down) }
+        let under = if round.length() > 0.0 { round.normalized().dot(e.split.down) } else { 0.0 }
+        let runs = std.f32.max(falls, under * 0.4).clamp(-1.0, 1.0)
+        if far < 24.0 + std.f32.max(runs, 0.0) * RUNS && c.normal.length() > 0.0 { near = true }
+        out.c[i] = e.tells(c, .Stain, x, y, far)
+        out.c[i].runs = runs
+        out.c[i].at = c.at.plus(lifted(c, p, tall * 0.00025))
+    }
+    if near { soup.push(out) }
+}
+/// So far along its normal, by the file's own axes there.
+priv fn lifted(c: Fresh, p: Piece, far: f32) -> model.Vec3 {
+    let m = p.joints[c.joints[0]]
+    let long = along(m, c.normal).length()
+    if long > 0.0 { c.normal.times(far / long) } else { model.Vec3 {} }
+}

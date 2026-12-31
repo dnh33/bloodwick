@@ -4,6 +4,8 @@ namespace plain
 
 priv const FLESH_SHADER: u32 = 649
 priv const FLESH_PIPELINE: u32 = 658
+/// The blood on the skin: it lies on what is there, and lets it through where it is thin.
+priv const BLOOD_PIPELINE: u32 = 659
 /// A mesh that nobody was drawn with for so many pictures is thrown away.
 priv const FORGOTTEN: u32 = 300
 
@@ -16,14 +18,84 @@ struct CutOne { role: u64, nth: u32, mesh: u64, casts: bool, ball: Option<(kit.V
 fn cut_open(picture: kit.Picture) -> bool { !picture.pieces.is_empty() || picture.actors.find_index({ a => !a.cuts.is_empty() }) is .Some(_) }
 fn flesh_text() -> str {
     let text = figure_text()
-        .replace("// MORE OF A POINT", "// where in the cut it is, and what of it: flesh_at\n  @location(14) spot: vec4f,")
-        .replace("// RESTS", "let what = floor((-shine.b - 1.0) * 0.5);\n  out.spot = vec4f(-shine.r - 4.0, -shine.g - 4.0, -shine.b - 1.0 - what * 2.0, what);")
-        .replace("// OWN", r#"let raw = raw_at(p.spot, length(fwidth(p.spot.xy)));
-  s.normal = bumped(normalize(p.normal), across, down, clamp(dpdx(raw.high), -most, most), clamp(dpdy(raw.high), -most, most));
-  if (raw.cover < 0.5) { discard; }
+        .replace("// MORE OF A POINT", "// where in the section it is (its edge is 1), how far from the cut or how high, and what of it\n  @location(14) spot: vec4f,\n  // how many millimetres 1 is, how the blood runs, and through what the cut goes\n  @location(15) limb: vec3f,")
+        .replace("// RESTS", r#"let code = floor(-shine.b - 1.0);
+  let what = floor(code / 16.0);
+  let mm = floor(-uv.y - 1.0);
+  out.uv = vec2f(uv.x, -1.0);
+  out.spot = vec4f(-shine.r - 20.0, -shine.g - 20.0, (-shine.b - 1.0 - floor((code - what * 16.0) * 0.5) * 2.0 - what * 16.0) * 250.0, what);
+  out.limb = vec3f(mm * 0.1, (-uv.y - 1.0 - mm) * 2.5 - 1.0, floor((code - what * 16.0) * 0.5));"#)
+        .replace("// OWN", r#"let mm = p.limb.x;
+  let place = u32(p.limb.z + 0.5);
+  let seed = p.limb.z * 7.3 + floor(mm) * 0.37;
+  let q_x = dpdx(p.spot.xy); let q_y = dpdy(p.spot.xy);
+  let dot_mm = max(length(q_x), length(q_y)) * mm;
+  let seen_mm = 400.0 * (length(across) + length(down));
+  let square = abs(q_x.x * q_y.y - q_x.y * q_y.x);
+  // metres to a millimetre here: a child's arm is the same picture, smaller
+  let metre = clamp(sqrt(length(cross(across, down)) / max(square, 1e-12)) / mm, 0.0004, 0.004);
+  let far_x = dpdx(p.spot.z); let far_y = dpdy(p.spot.z);
+  var raw: Raw;
+  var slope = vec2f(0.0);
+  // a steep rim that looks away from the light mirrors the sky, and that would draw a pale line round everything
+  var calm = 1.0;
+  if (p.spot.w > 2.5) { raw = hangs(); }
+  else if (p.spot.w > 1.5) {
+    // its slope is reckoned, not told from one dot to the next: that would make steps of a thread's shine
+    let thick = deep(p.spot.xy, p.spot.z, mm, p.limb.y, seed, seen_mm);
+    raw = bleeds(thick, p.spot.xy, p.spot.z, mm, p.limb.y, seed, seen_mm);
+    let e = clamp(seen_mm * 0.5, 0.15, 1.5);
+    let by_far = (rise(deep(p.spot.xy, p.spot.z + e, mm, p.limb.y, seed, seen_mm)) - raw.high) / e;
+    let round = vec2f(-p.spot.y, p.spot.x) / max(dot(p.spot.xy, p.spot.xy), 1e-6);
+    let by_turn = (rise(deep(p.spot.xy + round * dot(p.spot.xy, p.spot.xy) * e / mm, p.spot.z, mm, p.limb.y, seed, seen_mm)) - raw.high) * mm / e;
+    let ease = 1.0 / max(1.0, length(vec2f(by_far, by_turn / mm)) * 1.1);
+    calm = ease * mix(0.0, 1.0, smoothstep(-0.2, 0.3, p.limb.y));
+    slope = ease * vec2f(by_far * far_x + by_turn * dot(round, q_x), by_far * far_y + by_turn * dot(round, q_y));
+  }
+  else {
+    let up = normalize(p.normal).y;
+    raw = section(p.spot.xy, place, mm, seed, dot_mm, up);
+    if (dot_mm < 0.8) {
+      let e = max(dot_mm, 0.15);
+      let a = (section(p.spot.xy + vec2f(e / mm, 0.0), place, mm, seed, dot_mm, up).high - raw.high) * mm / e;
+      let b = (section(p.spot.xy + vec2f(0.0, e / mm), place, mm, seed, dot_mm, up).high - raw.high) * mm / e;
+      // no wall so steep that only its rim shines
+      let ease = 1.0 / max(1.0, length(vec2f(a, b)) / mm * 0.8);
+      // and one that looks at the ground sees no sky
+      calm = ease * ease * mix(0.5, 1.0, smoothstep(-0.7, 0.1, up));
+      slope = ease * vec2f(a * q_x.x + b * q_x.y, a * q_y.x + b * q_y.y);
+    }
+    if (p.spot.w > 0.5) { let side = bone_side(p.spot.xy * mm, p.spot.z / 250.0, seed); if (dot_mm < seen_mm * 0.5) { raw = side; } }
+  }
+  // relief finer than a pixel would only sparkle
+  let relief_ = metre * (1.0 - smoothstep(0.35, 1.5, select(dot_mm, seen_mm, p.spot.w > 1.5)) * 0.95);
+  let step_ = min(seen_mm * 0.0025, 0.002);
+  let up_x = slope.x * relief_; let up_y = slope.y * relief_;
+  s.normal = bumped(normalize(p.normal), across, down, clamp(up_x, -step_, step_), clamp(up_y, -step_, step_));
+  let rough_by = length(dpdx(s.normal)) + length(dpdy(s.normal));
   s.albedo = raw.color;
-  s.roughness = raw.rough;"#)
-    "$text\n$FLESH_WGSL"
+  s.roughness = min(sqrt(raw.rough * raw.rough + 0.10 * saturate(seen_mm * 0.25 - 0.15) + 0.25 * min(rough_by * rough_by, 0.5)), 1.0);
+  s.occlusion = select(clamp(0.66 + raw.high * 0.08, 0.25, 0.8), select(0.8, 0.25, p.spot.w > 2.5), p.spot.w > 1.5) * mix(0.25, 1.0, calm);
+  s.roughness = mix(max(s.roughness, 0.5), s.roughness, calm);"#)
+        .replace("vec3f(20000.0)), above);", "vec3f(20000.0)), select(above, raw.cover, p.spot.w > 1.5 && p.spot.w < 2.5));")
+    "$text\n${anatomy_text()}$FLESH_WGSL"
+}
+/// The table of package figure as the shader reads it.
+priv fn anatomy_text() -> str {
+    let (heads, fats, parts): (Vec<str>, Vec<str>, Vec<str>) = ([], [], [])
+    let places: [figure.Place; 8] = [.Arm, .Forearm, .Hand, .Finger, .Thigh, .Shin, .Neck, .Trunk]
+    for place in places {
+        let s = place.section()
+        heads.push("vec4f(${s.skin}, ${s.wide}, ${s.first}, ${s.first + s.many})")
+        fats.push("vec4f(${s.fat[0]}, ${s.fat[1]}, ${s.fat[2]}, ${s.fat[3]})")
+    }
+    for p in figure.PARTS { parts.push("vec4f(${p[0]}, ${p[1]}, ${p[2]}, ${p[3]}), vec4f(${p[4]}, ${p[5]}, ${p[6]}, 0.0)") }
+    "const SECTION = array<vec4f, 8>(${listed(heads)});\nconst FAT = array<vec4f, 8>(${listed(fats)});\nconst PARTS = array<vec4f, ${figure.PARTS.len() * 2}>(${listed(parts)});\n"
+}
+priv fn listed(all: [str]) -> str {
+    let out = ""
+    for x in all { out = if out.is_empty() { x.clone() } else { "$out, $x" } }
+    out
 }
 /// The shader, once: before the first pass, or behind the loading page.
 fn Cast.expects_cuts(mut c: Cast, mut p: Painter) {
@@ -31,7 +103,9 @@ fn Cast.expects_cuts(mut c: Cast, mut p: Painter) {
     c.cuts.ready = true
     p.out.shader(FLESH_SHADER, p.lamps_in(for_level(flesh_text(), p.level)))
     let before = p.seen.is_some()
-    p.out.pipeline(FLESH_PIPELINE, render.Pipeline { shader: FLESH_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: c.slots(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
+    for (id, thin) in [(FLESH_PIPELINE, false), (BLOOD_PIPELINE, true)] {
+        p.out.pipeline(id, render.Pipeline { shader: FLESH_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: c.slots(), targets: [.Rgba16Float], depth: .Some(if before || thin { .GreaterEqual } else { .Greater }), depth_write: !before && !thin, cull: 0, blend: if thin { 1 } else { 0 } })
+    }
 }
 fn Cast.clear_cuts(mut c: Cast, mut p: Painter) {
     c.cuts.now += 1
@@ -63,7 +137,7 @@ priv fn alike(a: [figure.Split], b: [figure.Split], tall: f32) -> bool {
     if a.len() != b.len() { return false }
     for i in 0..a.len() {
         let (x, y) = (a[i], b[i])
-        if x.joint != y.joint || x.far != y.far || x.place != y.place || x.at.minus(y.at).length() > tall * 0.0001 || x.out.dot(y.out) < 0.99999 { return false }
+        if x.joint != y.joint || x.far != y.far || x.place != y.place || x.at.minus(y.at).length() > tall * 0.0001 || x.out.dot(y.out) < 0.99999 || x.down.dot(y.down) < 0.999 { return false }
     }
     true
 }
@@ -107,8 +181,11 @@ priv fn new_corner(mut out: std.bytes.Bytes, mut skin: std.bytes.Bytes, f: figur
     } else {
         let code = kit.Stuff.Skin.code().to_f32()
         let (color, rough) = plainly(f.tissue)
-        let kind: f32 = if f.tissue == .Flesh { 0.0 } else if f.tissue == .Bone { 1.0 } else { 2.0 }
-        for x in [-1.0 - code, -1.0, color[0], color[1], color[2], packed(rough, code), -4.0 - f.spot[0].clamp(-3.9, 3.9), -4.0 - f.spot[1].clamp(-3.9, 3.9), -1.0 - kind * 2.0 - f.spot[2].clamp(0.0, 1.99), 0.0] { out.push_u32_le(x.to_bits()) }
+        // a tenth of a millimetre before the point, behind it how the blood runs
+        let limb = -1.0 - (f.mm.clamp(0.1, 1500.0) * 10.0).floor() - (f.runs.clamp(-1.0, 1.0) + 1.0) * 0.4
+        let z = if f.tissue == .Bone { (f.spot[2] / 10.0).clamp(0.0, 1.0) } else { (f.spot[2] / 250.0).clamp(0.0, 1.99) }
+        let kind: f32 = if f.tissue == .Flesh { 0.0 } else if f.tissue == .Bone { 1.0 } else if f.tissue == .Drop { 3.0 } else { 2.0 }
+        for x in [-1.0 - code, limb, color[0], color[1], color[2], packed(rough, code), -20.0 - f.spot[0].clamp(-19.0, 19.0), -20.0 - f.spot[1].clamp(-19.0, 19.0), -1.0 - kind * 16.0 - f.place.code().to_f32() * 2.0 - z, 0.0] { out.push_u32_le(x.to_bits()) }
     }
     for j in f.joints { skin.push_byte(j.to_u8()) }
     for w in f.shares { skin.push_u16_le((w * 65535.0 + 0.5).to_u32().to_u16()) }
@@ -129,13 +206,14 @@ fn Cast.uncut(c: Cast, role: u64, first: u32, many: u32) -> Vec<(u32, u32)> {
 /// Those that lost something, each by itself, with the pipeline that is set. `lit`: with the pictures of what they are made of; `last`: in the picture
 /// itself, where flesh has its own shader.
 fn Cast.draw_cuts(c: Cast, lit: bool, last: bool, shadow: bool, only: Option<(Look, kit.Vec3)>, mut p: Painter) {
-    for raw in [false, true] {
-        if raw && !last { continue }
-        if raw && !c.cuts.on.is_empty() {
+    for raw in 0..3 {
+        if raw > 0 && !last { continue }
+        if raw == 1 && !c.cuts.on.is_empty() {
             p.out.use_pipeline(FLESH_PIPELINE)
             p.out.use_group(0, FIGURE_GROUP)
             p.out.use_group(2, NO_PICTURES)
         }
+        if raw == 2 && !c.cuts.on.is_empty() { p.out.use_pipeline(BLOOD_PIPELINE) }
         for o in c.cuts.on {
             if shadow && !o.casts { continue }
             if only is .Some(l) { if o.ball is .Some(b) { if !l.0.sees(body(b.0, b.1, l.1)) { continue } } }
@@ -146,7 +224,7 @@ fn Cast.draw_cuts(c: Cast, lit: bool, last: bool, shadow: bool, only: Option<(Lo
                 if part.kind != g.kind { continue }
                 let l = m.left[k]
                 k += 1
-                if !raw {
+                if raw == 0 {
                     if lit && l.whole[1] + l.skin[1] > 0 {
                         let set: Option<u64> = if part.material is .Some(i) { g.sets[i] } else { .None }
                         p.out.use_group(2, if set is .Some(s) { p.sets[s].group } else { NO_PICTURES })
@@ -163,9 +241,9 @@ fn Cast.draw_cuts(c: Cast, lit: bool, last: bool, shadow: bool, only: Option<(Lo
                 p.out.vertices(0, m.corners, 0)
                 p.out.vertices(1, m.skin, 0)
                 p.out.vertices(2, c.crew.list(), part.bare)
-                if raw {
-                    // the blood lies next to the flesh in the list
-                    if l.flesh[1] + l.stain[1] > 0 { p.out.draw(l.flesh[1] + l.stain[1], 1, l.flesh[0], o.nth) }
+                if raw > 0 {
+                    let run = if raw == 1 { l.flesh } else { l.stain }
+                    if run[1] > 0 { p.out.draw(run[1], 1, run[0], o.nth) }
                     continue
                 }
                 if l.skin[1] > 0 { p.out.draw(l.skin[1], 1, l.skin[0], o.nth) }
