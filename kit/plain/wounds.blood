@@ -29,7 +29,8 @@ fn wounded_text() -> str {
     out.rest_out = still[1];
   }"#)
         .replace("// MARKS", "$laid\n  $MARK_ON_IT")
-    "$text\n$STAIN_WGSL\n$WOUNDS_WGSL"
+    let on_body = ON_BODY_WGSL.replace("body_marks", "figure_looks")
+    "$text\n$STAIN_WGSL\n$on_body\n$WOUNDS_WGSL"
 }
 
 fn WoundRoom.clear(mut w: WoundRoom) { w.any = false ; w.bodies.clear() ; w.marks.clear() }
@@ -54,8 +55,7 @@ fn Cast.wears(mut c: Cast, r: u64, a: kit.Actor, mut p: Painter) {
             if !joint.is_there() { continue }
             let on = bones.spot(rest, c.roles[r].guest[0].body, joint, a.front)
             let turn = m.mark.turn.tidy().then(on.turn)
-            let (at, right, up, paint) = (on.at.times(body.size).plus(on.turn.apply(m.mark.at)), turn.apply(kit.RIGHT), turn.apply(kit.UP), color_of(m.mark).light())
-            for x in [at.x, at.y, at.z, stain_of(m.mark), right.x, right.y, right.z, m.mark.wide * 0.5, up.x, up.y, up.z, m.mark.high * 0.5, m.mark.deep.max(0.001), m.mark.wet.clamp(0.0, 1.0), m.mark.runs.clamp(0.0, 1.0), m.mark.much.clamp(0.0, 1.0), paint.x, paint.y, paint.z, (m.mark.seed % 65536).to_f32()] { c.wounds.marks.push(x) }
+            for x in mark_rows(m.mark, on.at.times(body.size).plus(on.turn.apply(m.mark.at)), turn) { c.wounds.marks.push(x) }
             body.many += 1
         }
         if body.many > 0 { c.wounds.any = true }

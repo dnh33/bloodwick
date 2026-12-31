@@ -1,0 +1,43 @@
+/// Marks that a thing wears: blood, cuts, soot that go along with it and bend with its joints. For a body whose joints the game sets itself (`p.bones`),
+/// a door, a mask. A figure of `p.actor` keeps its own: `Actor.mark`.
+///
+///     g.hurt.hit(arm, .Some(bones[1]), kit.Mark { at: met.at, turn: kit.facing(met.out), wide: 0.12, high: 0.2, deep: 0.08 }, 4.0, 60.0)
+///     g.hurt.step()                       // once in every step
+///     p.add_worn(arm, g.hurt)             // in place of `p.add(arm)`
+namespace kit
+
+/// What one thing wears. The game keeps one for each thing that can be hurt.
+pub struct Worn { pub marks: Vec<WornMark> = [] }
+/// `mark` lies on the thing as it was made: `at` in metres from its middle, before its turn, its joints and its poses move it, and by its own axes.
+/// `grows` and `dries` as in `BodyMark`.
+pub struct WornMark { pub mark: Mark, pub grows: f32 = 0.0, pub dries: f32 = 0.0 }
+/// The marks of one thing of a picture, by its number there.
+pub struct WornBy { pub thing: u64, pub marks: Vec<Mark> }
+
+/// Lays a mark on it, given as it lies on the thing as it was made. The ninth takes the place of the oldest.
+pub fn Worn.mark(mut w: Worn, m: Mark, grows: f32, dries: f32) {
+    if w.marks.len() >= MOST_ON_BODY { w.marks = w.marks[w.marks.len() + 1 - MOST_ON_BODY..].to_vec() }
+    w.marks.push(WornMark { mark: begun(m, grows, dries), grows, dries })
+}
+/// The same for a mark given as it lies in the world now, as for `p.mark`: where a blow met the thing. `bone`: the joint whose skin was met, for a thing with
+/// `bones`. It has to be the thing and the joint of this very step.
+pub fn Worn.hit(mut w: Worn, t: Thing, bone: Option<Bone>, m: Mark, grows: f32, dries: f32) {
+    let back = t.turn.tidy().back()
+    let at = back.apply(m.at.minus(t.at))
+    let turn = m.turn.tidy().then(back)
+    let size = vec3(t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
+    if bone is .Some(b) {
+        let out = b.turn.tidy().back()
+        // a joint's places are in the model's own metres, before the thing's size
+        at = b.rest.plus(out.apply(vec3(at.x / size.x, at.y / size.y, at.z / size.z).minus(b.at))).stretched(size)
+        turn = turn.then(out)
+    }
+    w.mark(Mark { at, turn, ..m.clone() }, grows, dries)
+}
+/// One step: they spread and dry.
+pub fn Worn.step(mut w: Worn) { for i in 0..w.marks.len() { grow(mut w.marks[i].mark, w.marks[i].grows, w.marks[i].dries) } }
+/// The thing with what it wears.
+pub fn Picture.add_worn(mut p: Picture, t: Thing, w: Worn) {
+    if !w.marks.is_empty() { p.worn.push(WornBy { thing: p.things.len(), marks: [m.mark.clone() for m in w.marks] }) }
+    p.things.push(t)
+}
