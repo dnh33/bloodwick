@@ -283,8 +283,19 @@ There are `.number`, `.whole`, `.choice`, `.flag` and `.color`, 64 values at mos
 | `{ orc: 1, id, set: { door_width: 0.9, wood: 'walnut' } }` | `{ orc: 1, id, refused: [] }`, or `[{ name, why }]` for each that it left out; the rest counts |
 | `{ orc: 1, id, ask: 'values' }` | `{ orc: 1, id, values: [{ name, kind, low, high, of, first, now }] }` |
 | `{ orc: 1, id, ask: 'numbers' }` | `{ orc: 1, id, numbers: { state: 'playing', .. } }`, `null` while it has none |
+| `{ orc: 1, id, ask: 'state' }` | `{ orc: 1, id, state: { is, part, rests, why } }`. `is` is `loading` (with `part`, 0 to 1), `playing` or `failed` (with `why`, a sentence for a person) |
+| `{ orc: 1, id, rest: true }` | The same. The game stands still, draws nothing and is silent until `rest: false`. A game for two goes on |
 
-`id` is a number or a short text of yours. The game answers only once its files are there, so ask until it does. [`docs/examples/made-to-measure.html`](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.html) has a function to copy that does all this, and [`made-to-measure.blood`](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.blood) is its game.
+`id` is a number or a short text of yours. `state` and `rest` are answered from the first moment on, also by a game without values. The others are answered only once the game's files are there, so ask until it does. [`docs/examples/made-to-measure.html`](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.html) has a function to copy that does all this, and [`made-to-measure.blood`](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.blood) is its game.
+
+**The short way:** `embed.js`, which `orc publish` puts beside the game, does all of this and is one line in any page:
+
+```html
+<script type="module" src="game/embed.js"></script>
+<orc-scene src="game/"><img src="cover.jpg" alt="A door in a white wall"></orc-scene>
+```
+
+What stands between the tags is seen until the game draws, and where it can't. It loads when the visitor comes near, one after the other where a page has several, and rests while nobody sees it. `await scene.set({ door_width: 0.9 })` gives what was left out, also when it is called before the game is there; `scene.values()`, `scene.numbers()`, `scene.pause()` and `scene.play()` do as they say; `progress`, `ready` and `failed` are its events. With `quiet` the mouse, fingers and keys stay with the page. It is 16 to 9 unless your styles say otherwise. The head of `embed.js` has the whole list, and [`docs/examples/on-a-page.html`](https://github.com/dnh33/bloodwick/blob/main/docs/examples/on-a-page.html) is a page with two. A game on another site has to name the page's site, as below. Each scene is a game of its own with its own memory on the graphics card: a few on a page are fine, not dozens.
 
 **Who may, and what gets in:**
 

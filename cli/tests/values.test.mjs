@@ -110,6 +110,25 @@ test('only the page around the frame is heard, and only from a site that the gam
   for (const nowhere of ['null', undefined, 'file://']) { const b = run(nowhere, []); for (const o of ['null', 'undefined', undefined, 'file://']) assert.equal(b.say(o), 0, `${nowhere} ${o}`); }
 });
 
+test('a page hears how far the game is and lets it rest from the first moment on, and only one that may', () => {
+  const parent = { postMessage: (data, to) => sent.push([data, to]) }, sent = [], rests = [], told = [];
+  let hears = null, values = null, pages = null;
+  const w = { origin: 'https://games.example.com', parent, addEventListener: (_, f) => { hears = f; }, removeEventListener() {} };
+  listen(() => values, () => pages, { told: (t) => told.push(t), numbers: () => ({ score: 3 }), state: () => ({ is: 'loading', part: 0.25 }), rest: (on) => rests.push(on), w, now: () => 0 });
+  const say = (origin, data) => { sent.length = 0; hears({ origin, data: { orc: 1, id: 1, ...data }, source: parent }); return sent[0]?.[0]; };
+  assert.deepEqual(say('https://games.example.com', { ask: 'state' }), { orc: 1, id: 1, state: { is: 'loading', part: 0.25 } });
+  assert.equal(say('https://games.example.com', { set: { guests: 7 } }), undefined, 'nothing is there that it could set, and it isn\'t told that it did');
+  assert.equal(say('https://shop.example.com', { ask: 'state' }), undefined, 'nobody knows yet whom it listens to');
+  assert.equal(told.length, 0, 'and so nobody is called a stranger');
+  pages = ABOUT.pages;
+  assert.ok(say('https://shop.example.com', { rest: true }).state);
+  assert.equal(say('https://evil.example.com', { rest: true }), undefined);
+  for (const odd of ['true', 1, null, {}]) assert.equal(say('https://shop.example.com', { rest: odd }), undefined);
+  assert.deepEqual([rests, told.length], [[true], 1]);
+  values = new Values(toy());
+  assert.deepEqual(say('https://shop.example.com', { set: { guests: 7 } }).refused, []);
+});
+
 test('what a play sets after its last step is in that step\'s picture, and what waits for something is not cut short', () => {
   const after = (text, steps, at = 99) => {
     const game = { steps: 0, puts: [], held: () => 0, value: (name, word) => ({ name, number: Number(word) }), put(name, number) { this.puts.push([this.steps, number]); }, told() { return { score: this.steps >= at ? 1 : 0 }; }, step() { this.steps += 1; } };
@@ -157,6 +176,7 @@ expect room = 120
 `;
 test('made to measure: a play sets values, and a page of another site does it through a frame', async () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-values-')), from = path.join(at, 'from'), to = path.join(at, 'measure'), servers = [];
+  let shows = () => null;
   const orc = (cwd, ...args) => spawnSync(process.execPath, [ORC, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ORC_WARM: '2' } });
   const serve = (answer) => new Promise((done) => { const s = http.createServer((ask, a) => { const f = answer(new URL(ask.url, 'http://x').pathname); a.writeHead(f ? 200 : 404, { 'content-type': f?.[1] ?? 'text/plain' }); a.end(f?.[0]); }); servers.push(s); s.listen(0, '127.0.0.1', () => done(`http://127.0.0.1:${s.address().port}`)); });
   let browser = null;
@@ -171,7 +191,7 @@ test('made to measure: a play sets values, and a page of another site does it th
     // the shop is a site of its own, and the game names it
     const kinds = { html: 'text/html', js: 'text/javascript', wasm: 'application/wasm', ttf: 'font/ttf' }, page = fs.readFileSync(path.join(REPO, 'docs/examples/made-to-measure.html'), 'utf8');
     const games = await serve((p) => { const f = path.join(to, 'publish', p.endsWith('/') ? `${p}index.html` : p); return fs.existsSync(f) && [fs.readFileSync(f), kinds[f.split('.').pop()]]; });
-    const around = () => [page.replace('src="publish/"', `src="${games}/?level=low&seed=1"`), 'text/html'], shop = await serve((p) => p === '/' && around()), stranger = await serve((p) => p === '/' && around());
+    const around = () => [page.replace('src="publish/"', `src="${games}/?level=low&seed=1"`), 'text/html'], shop = await serve((p) => (p === '/' ? around() : shows(p))), stranger = await serve((p) => p === '/' && around());
     const example = fs.readFileSync(path.join(REPO, 'docs/examples/made-to-measure.blood'), 'utf8');
     assert.ok(example.includes('.listens_to("https://www.example.com")'));
     fs.writeFileSync(path.join(to, 'game/game.blood'), example.replace('https://www.example.com', shop));
@@ -224,5 +244,50 @@ test('made to measure: a play sets values, and a page of another site does it th
     assert.ok(warned.some((t) => t.includes(`.listens_to("${stranger}")`)), warned.join('\n'));
     await rest(1000);
     assert.equal(await other.evaluate(() => 'ready' in document.documentElement.dataset), false, 'it never gets an answer');
+    await other.close();
+    await view.close();
+
+    // embed.js: two scenes in one ordinary page, on the shop's site and with the game's files on the other one
+    const ordinary = fs.readFileSync(path.join(REPO, 'docs/examples/on-a-page.html'), 'utf8').replaceAll('src="publish/"', `src="${games}/?level=low&seed=1"`);
+    const blog = [ordinary.replace('src="publish/embed.js"', 'src="embed.js"'), 'text/html'], own = [fs.readFileSync(path.join(to, 'publish/embed.js')), 'text/javascript'];
+    shows = (p) => (p === '/blog' ? blog : p === '/embed.js' && own);
+    const text = await browser.newPage({ viewport: { width: 640, height: 400 } }), heard = [];
+    await text.addInitScript(() => { if (location.search.includes('card=none')) Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined }); });
+    text.on('console', (m) => heard.push(m.text()));
+    text.on('pageerror', (e) => heard.push(e.message));
+    const is = (id, state) => text.waitForFunction(([i, s]) => document.getElementById(i).state === s, [id, state], { timeout: 240000 }), scene = (id, work) => text.evaluate(([i, w]) => new Function('s', `return ${w}`)(document.getElementById(i)), [id, work]);
+    await text.goto(`${shop}/blog`);
+    await is('party', 'playing');
+    assert.equal(await scene('dinner', 's.state'), 'waiting', 'what is far down has not begun to load');
+    assert.equal(text.frames().length, 2);
+    assert.deepEqual(await scene('party', "s.set({ guests: 900, floor: 'tile' })"), [{ name: 'guests', why: 'guests goes from 0 to 200' }]);
+    assert.equal((await scene('party', 's.values()')).find((v) => v.name === 'floor').now, 'tile');
+    await scene('dinner', 's.scrollIntoView()');
+    await is('dinner', 'playing');
+    assert.deepEqual((await scene('dinner', 's.values()')).map((v) => v.now), [6, 6, 0.78, 8, 'stone', '#7a2020', true], 'what was set before it was there');
+    assert.equal((await scene('dinner', 's.numbers()')).room, 36, 'and its first picture has it');
+    // the one that nobody sees stands still, and goes on when it is seen again
+    const steps = (k) => text.frames()[k].evaluate(() => new Promise((done) => { let n = 0; const was = GPUQueue.prototype.submit; GPUQueue.prototype.submit = function (...a) { n += 1; return was.apply(this, a); }; setTimeout(() => { GPUQueue.prototype.submit = was; done(n); }, 3000); }));
+    await rest(1000);
+    assert.equal(await steps(1), 0, 'out of sight it draws nothing');
+    assert.ok(await steps(2) > 0);
+    await scene('dinner', 's.pause()');
+    await rest(1000);
+    assert.equal(await steps(2), 0);
+    await scene('dinner', 's.play()');
+    await scene('party', 's.scrollIntoView()');
+    await rest(1000);
+    assert.ok(await steps(1) > 0, 'seen again it draws');
+    if (process.env.ORC_KEEP) fs.writeFileSync(`${process.env.ORC_KEEP}-page.png`, await text.screenshot({ timeout: 120000 }));
+    // taken out and put back it is as it was set
+    await text.evaluate(() => { const s = document.querySelector('#party'); document.querySelector('h1').after(s); });
+    await is('party', 'playing');
+    assert.equal((await scene('party', 's.values()')).find((v) => v.name === 'floor').now, 'tile');
+    // a card that is lost, and an address with nothing there
+    const [, gone] = await Promise.all([is('party', 'failed'), scene('party', "new Promise((d) => { s.addEventListener('failed', (e) => d(e.detail), { once: true }); s.setAttribute('src', s.src.replace('?', '?card=none&')); })")]);
+    assert.match(gone, /no WebGPU/);
+    assert.deepEqual(await scene('party', 's.set({ guests: 1 })'), [{ name: '', why: 'the scene has failed' }]);
+    assert.ok(await text.locator('#party .soon').isVisible(), 'and what stands between the tags is seen');
+    assert.deepEqual(heard.filter((t) => !/target origin provided .* does not match the recipient/.test(t) && !/WebGPU/.test(t)), []);
   } finally { await browser?.close(); for (const s of servers) s.close(); throwAway(at); }
 });

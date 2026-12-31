@@ -85,7 +85,7 @@ function serve(game, now, port) {
     if (!file) return send(404, 'text/plain', 'there is no such file');
     let body;
     try { body = fs.readFileSync(file); } catch { return send(404, 'text/plain', 'the file is just gone'); }
-    if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm)).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
+    if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm), '', now.pages).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
     return send(200, TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', body);
   });
   const say = (event, data = '') => { for (const l of listeners) l.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
@@ -125,7 +125,7 @@ export async function open(argv, { json = false } = {}) {
   const first = await make();
   if (!first.module) return { verdict: 'fail', problems: first.problems, lines: ['The game doesn\'t build or doesn\'t begin, so there is nothing to play yet.'] };
   if (named.together && !first.about.seats) throw stopped('this game is not for many', 'Say in `about` how many can play it at once, .seats(4), and write `fn seats` and `fn step_all`: see "Many players" in engine/kit/README.md.');
-  const { about } = first, now = { wasm: first.bytes, name: about.name }, made = await serve(game, now, port);
+  const { about } = first, now = { wasm: first.bytes, name: about.name, pages: about.pages ?? [] }, made = await serve(game, now, port);
   ({ server } = made);
   // another build is another game, and begins anew
   const meets = (seats) => { now.keeper = new Timekeeper({ seed: crypto.getRandomValues(new Uint32Array(1))[0], many: seats }); };
@@ -163,6 +163,7 @@ export async function open(argv, { json = false } = {}) {
       now.wasm = r.bytes;
       now.name = r.about.name;
       if (named.together) meets(r.about.seats ?? 1);
+      now.pages = r.about.pages ?? [];
     }
     tell('the page begins anew');
     made.say('built');
