@@ -54,7 +54,9 @@ fn runs_from(u: f32, v: f32, r: f32, wide: f32, long: f32, seed: u32) -> f32 {
     let line = thick * (1.0 - 0.45 * saturate(t)) + thick * 1.6 * exp(-max(v - from_, 0.0) / 0.014) - abs(u - mid - bent_);
     // it stops in a drop
     let end = vec2f(u - mid - bent_, (v - from_ - len) * 0.6);
-    most = max(most, max(select(line, -1.0, t < 0.0 || t > 1.0), thick * 1.45 - length(end)));
+    // and begins round: a small splash may not reach that far, and a straight edge would show
+    let begun = select(-1.0, thick * 2.6 - length(vec2f(u - mid - bent_, (v - from_) * 0.8)), t < 0.0);
+    most = max(most, max(max(select(line, -1.0, t < 0.0 || t > 1.0), begun), thick * 1.45 - length(end)));
   }
   return most;
 }
