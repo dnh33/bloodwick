@@ -45,6 +45,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `save.blood` | What will be there again at the next visit, as text. No game is asked for it yet | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | A bag with a grid, and things that turn in it | `kit.pack_grid(8, 5)`, `bag.auto_place(kind, 3, 2, 1)`, `bag.at(col, row)`, `bag.move_item(id, col, row, turned)` |
 | `status.blood` | Effects that last a while: cold, poison, haste | `g.fx.apply(kit.Effect { tag: COLD, left: 90 })`, `g.fx.strength(COLD)`, `g.fx.step()` |
+| `trail.blood` | Footprints and wheel tracks | `kit.trail(64, 720)`, `g.tracks.stamp(at, way, tag, left)`, `g.tracks.marks()`, `g.tracks.seen_by(eyes, at, yaw, level)` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -179,6 +180,22 @@ if g.fx.step().contains(COLD) { g.warm = true }                                 
 ```
 
 The same tag again: `.Refresh` keeps the longer time and the greater strength, `.Stack` adds both up to `max_steps` and `max_strength`, `.Ignore` leaves the first one alone. Up to 64 tags at once. `fx.save` and `fx.load` wait for saves in `kit.Game`.
+
+## Footprints
+
+`kit.trail(64, 720)` keeps up to 64 prints for 720 steps each. In `step`:
+
+```blood
+g.tracks.step()
+if in_mud { g.tracks.coat(MUD, 4) }                     // the next four prints are of mud, each a little fainter
+if g.hero.on_ground() && g.hero.at.far_from(g.last) > 0.7 {
+    if g.tracks.stamp(g.hero.at, g.hero.steer.velocity, 0, g.left) { g.left = !g.left }
+    g.last = g.hero.at
+}
+if g.tracks.seen_by(g.eyes, g.guard, g.guard_yaw, g.level) is .Some(print) { g.memory.told(print.at, .Sight) }
+```
+
+Draw `g.tracks.marks()`, the oldest first. `strength` fades with age and with the coat. `clear()` wipes all.
 
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad.
