@@ -1,0 +1,149 @@
+/// What came off a figure and lies about: a hand, a lower arm. Package `bones` makes one where a blow met a limb (`Bones.cut`), and a game keeps and
+/// steps it like everything else:
+///
+///     if g.bones.cut(mut g.man, met, blow) is .Some(piece) { g.pieces.push(piece) }
+///     for i in 0..g.pieces.len() { g.pieces[i].step(g.level) ; let _ = g.pieces[i].kick(g.feet, 0.2, g.velocity) }
+///     for q in g.pieces { p.piece(q) }                      // in `draw`
+///
+/// For what it meets it is a few balls along its limbs, so it lies down along the floor, leans on a wall and falls down a hole.
+namespace kit
+
+pub struct Piece {
+    /// The figure as it stood in that moment, with cuts that leave only this piece of it. It is never stepped again.
+    pub who: Actor
+    /// Its middle, and how it is turned since that moment.
+    pub at: Vec3
+    pub turn: Turn = Turn {}
+    /// Metres a second, and radians a second about an axis.
+    pub velocity: Vec3 = Vec3 {}
+    pub spin: Vec3 = Vec3 {}
+    pub gravity: f32 = 9.8
+    /// How much of its speed it keeps when it hits something, and how much what it slides on holds it.
+    pub bounce: f32 = 0.18
+    pub grip: f32 = 0.6
+    /// It lies still. A kick wakes it, and so does what it lies on when that goes.
+    pub rests: bool = false
+    /// Its limbs as they were in that moment, from its middle on.
+    priv limbs: Vec<Limb>
+    /// Where that was.
+    priv from: Vec3
+    /// How far it lies out from its middle, on the average.
+    priv reach: f32
+    priv was_at: Vec3
+    priv was_turn: Turn = Turn {}
+    /// Steps in which it hardly moved.
+    priv calm: u32 = 0
+}
+/// `limbs`: where its limbs are in the world. None when there isn't any.
+pub fn piece(who: Actor, limbs: [Limb]) -> Option<Piece> {
+    if limbs.is_empty() { return .None }
+    let (at, reach) = (Vec3 {}, 0.0f32)
+    for l in limbs { at = at.plus(l.from).plus(l.to) }
+    at = at.times(0.5 / limbs.len().to_f32())
+    for l in limbs { reach += (l.from.far_from(at) + l.to.far_from(at)) * 0.5 / limbs.len().to_f32() + l.thick / limbs.len().to_f32() }
+    if !at.is_finite() || !reach.is_finite() { return .None }
+    .Some(Piece { who: who.clone(), at, limbs: [Limb { from: l.from.minus(at), to: l.to.minus(at), thick: l.thick } for l in limbs], from: at, reach: reach.max(0.01), was_at: at })
+}
+/// Its limbs where they are now: `kit.first_limb` tells whether a blow or a foot meets it.
+pub fn Piece.limbs(q: Piece) -> Vec<Limb> { [Limb { from: q.at.plus(q.turn.apply(l.from)), to: q.at.plus(q.turn.apply(l.to)), thick: l.thick } for l in q.limbs] }
+
+/// Changes its speed as if something hit it there with this much, metres a second, and wakes it.
+pub fn Piece.push(mut q: Piece, at: Vec3, way: Vec3) {
+    if !at.is_finite() || !way.is_finite() { return }
+    q.rests = false
+    q.calm = 0
+    q.velocity = q.velocity.plus(way)
+    q.spin = q.spin.plus(at.minus(q.at).cross(way).times(1.0 / (q.reach * q.reach * 0.6)))
+    let most: f32 = 25.0
+    if q.spin.length() > most { q.spin = q.spin.unit().times(most) }
+}
+/// A foot, or anything round that goes with `velocity`, pushes it out of its way. Whether it touched it.
+pub fn Piece.kick(mut q: Piece, at: Vec3, radius: f32, velocity: Vec3) -> bool {
+    if at.far_from(q.at) > radius + q.reach * 3.0 { return false }
+    let .Some(met) = first_limb(q.limbs(), at, at, radius) else { return false }
+    let out = met.at.minus(at).unit_or(q.at.minus(at).unit_or(UP))
+    // no faster than what pushes it
+    let more = velocity.dot(out) - q.velocity.dot(out)
+    if more > 0.05 { q.push(met.at, velocity.unit().times(more).plus(UP.times(more * 0.25))) }
+    true
+}
+
+pub fn Piece.step(mut q: Piece, level: [Solid]) {
+    q.was_at = q.at
+    q.was_turn = q.turn
+    for i in 0..q.who.marks.len() { q.who.marks[i].step() }
+    // only what is near, for every end asks it
+    let far = q.velocity.length() * STEP + q.gravity.abs() * STEP * STEP
+    let solids = [s for s in level if s.nearest(q.at).far < far + q.reach * 4.0]
+    if q.rests && !q.touches(solids, 0.004).is_empty() { return }
+    q.rests = false
+    q.velocity.y -= q.gravity * STEP
+    let held = q.touches(solids, far + q.spin.length() * STEP * q.reach * 2.0 + 0.004)
+    let fast = [q.moves(t).dot(t.out) for t in held]
+    // all at once, or what lies on two ends would rock for ever: each touch gives and takes back until they agree
+    for _ in 0..10 { for i in 0..held.len() { q.settle(mut held[i], fast[i]) } }
+    // its middle goes through nothing, whatever came between
+    let way = q.velocity.length() * STEP
+    if ray(q.at, q.velocity).first_ball(q.limbs[0].thick * 0.3, solids, way) is .Some(h) { way = h.far }
+    q.at = q.at.plus(q.velocity.unit_or(UP).times(way))
+    let turns = q.spin.length()
+    if turns > 0.0001 { q.turn = q.turn.then(turn_about(q.spin.times(1.0 / turns), turns * STEP)).tidy() }
+    // flesh doesn't roll far
+    let lies = held.view_of().find_index({ t => t.pressed > 0.0 }).is_some()
+    if lies { q.spin = q.spin.times(0.95) }
+    if lies && q.velocity.length() + turns * q.reach < 0.06 { q.calm += 1 } else { q.calm = 0 }
+    if q.calm > 12 { q.rests = true ; q.velocity = Vec3 {} ; q.spin = Vec3 {} }
+}
+/// Where it touches something, or may within this step: the place from its middle on, the way out, how far it is still, and how much was pressed so far.
+@derive(Copy)
+priv struct Touch { on: Vec3, out: Vec3, gap: f32, pressed: f32 = 0.0, dragged: Vec3 = Vec3 {} }
+/// For what it meets it is balls: both ends of each limb, and the middle.
+priv fn Piece.touches(q: Piece, solids: [Solid], within: f32) -> Vec<Touch> {
+    let out: Vec<Touch> = []
+    for l in q.limbs { for k in [0.0f32, 0.5, 1.0] {
+        let b = q.turn.apply(l.from.mix(l.to, k))
+        for s in solids {
+            let n = s.nearest(q.at.plus(b))
+            if n.far - l.thick < within { out.push(Touch { on: b.minus(n.normal.times(l.thick)), out: n.normal, gap: n.far - l.thick }) }
+        }
+    } }
+    out
+}
+priv fn Piece.moves(q: Piece, t: Touch) -> Vec3 { q.velocity.plus(q.spin.cross(t.on)) }
+/// How much of a push there goes into turning it.
+priv fn Piece.gives(q: Piece, t: Touch, way: Vec3) -> f32 { let arm = t.on.cross(way) ; 1.0 + arm.dot(arm) / (q.reach * q.reach * 0.6) }
+priv fn Piece.pushed(mut q: Piece, t: Touch, much: Vec3) {
+    q.velocity = q.velocity.plus(much)
+    q.spin = q.spin.plus(t.on.cross(much).times(1.0 / (q.reach * q.reach * 0.6)))
+}
+/// `came`: how fast it came towards it at the beginning of the step, below 0.
+priv fn Piece.settle(mut q: Piece, mut t: Touch, came: f32) {
+    // as fast as brings it just there, or slowly out of what it is in; what hits hard bounces
+    let may = if t.gap > 0.0 { -t.gap / STEP } else { (-t.gap - 0.0005).max(0.0).min(0.01) * 0.2 / STEP }
+    if came < -0.6 && came * STEP < -t.gap { may = may.max(-came * q.bounce) }
+    let pressed = (t.pressed + (may - q.moves(t).dot(t.out)) / q.gives(t, t.out)).max(0.0)
+    q.pushed(t, t.out.times(pressed - t.pressed))
+    t.pressed = pressed
+    let slides = q.moves(t).minus(t.out.times(q.moves(t).dot(t.out)))
+    if !(slides.length() > 0.00001) { return }
+    let drag = t.dragged.minus(slides.times(1.0 / q.gives(t, slides.unit())))
+    let most = pressed * q.grip
+    if drag.length() > most { drag = drag.unit_or(UP).times(most) }
+    q.pushed(t, drag.minus(t.dragged))
+    t.dragged = drag
+}
+
+/// Where a piece is between two steps, for whoever paints it: the place its middle had when it came off, where that is now, its turn since then, and so far
+/// it reaches from its middle.
+@derive(Copy)
+pub struct SeenPiece { pub from: Vec3, pub at: Vec3, pub turn: Turn, pub round: f32 }
+pub fn Piece.seen(q: Piece, between: f32) -> SeenPiece {
+    let k = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }
+    let round: f32 = 0.0
+    // a hand is flat, and wider than the balls it is for the floor
+    for l in q.limbs { round = round.max(l.from.length() + l.thick * 2.0).max(l.to.length() + l.thick * 2.0) }
+    SeenPiece { from: q.from, at: q.was_at.mix(q.at, k), turn: q.was_turn.mix(q.turn, k), round: round + 0.06 }
+}
+/// Shows a piece. With `less_gore` none is drawn, and every figure is whole.
+pub fn Picture.piece(mut p: Picture, q: Piece) { p.pieces.push(q.clone()) }
+fn odd_piece(q: Piece) -> bool { !(q.at.is_finite() && q.was_at.is_finite() && q.turn.x.is_finite() && q.turn.y.is_finite() && q.turn.z.is_finite() && q.turn.w.is_finite()) || !q.who.odd().is_empty() }

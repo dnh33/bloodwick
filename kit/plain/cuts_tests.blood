@@ -1,0 +1,193 @@
+namespace plain
+
+/// The post without its hand: a cut in the middle of its arm. The hand is to its right, which is +x for the kit.
+priv fn handless(tall: f32, at: kit.Vec3) -> kit.Actor { let a = post(tall, at) ; a.cut(kit.Cut { joint: "arm", at: kit.vec3(tall * 0.125, 0.0, 0.0), out: kit.vec3(1.0, 0.0, 0.0) }) ; a }
+priv fn cut_bones() -> bones.Bones { post_bones().comes_off(.Forearm) }
+/// The places of all corners that are drawn with this pipeline from buffers with corners of the painter's own, in the file's units.
+priv fn places_drawn(all: [Command], pipeline: u32) -> Vec<model.Vec3> {
+    let (out, on, corners, indices, skins): (Vec<model.Vec3>, bool, u32, u32, u32) = ([], false, 0, 0, 0)
+    for c in all {
+        if c.code == OP_USE { on = c.words[0] == pipeline }
+        if !on { continue }
+        if c.code == 15 && c.words[0] == 0 { corners = c.words[1] }
+        if c.code == 16 { indices = c.words[0] }
+        if c.code != OP_DRAW && c.code != OP_DRAW_INDEXED { continue }
+        for w in all { if w.code == OP_WRITE_BUFFER && w.words[0] == corners { for i in 0..c.words[0].to_u64() {
+            let k = c.words[2].to_u64() + i
+            if c.code == OP_DRAW_INDEXED { let own: Option<u64> = .None ; for x in all { if x.code == OP_WRITE_BUFFER && x.words[0] == indices { own = .Some(x.words[3 + k].to_u64()) } } ; if own is .Some(n) { k = n } else { continue } }
+            out.push(v3(std.f32.from_bits(w.words[3 + k * 16]), std.f32.from_bits(w.words[4 + k * 16]), std.f32.from_bits(w.words[5 + k * 16])))
+        } } }
+    }
+    out
+}
+
+test "figures that lost nothing give the card the same commands as if nobody ever had, also after somebody did" {
+    for level in 0..3u32 {
+        let (never, once) = (a_stage(level), a_stage(level))
+        let bare = [post(1.8, kit.vec3(0.0, 0.0, 0.0)), post(1.2, kit.vec3(1.0, 0.0, 0.0))]
+        for round in 0..2 {
+            assert all_same(never.shows(with(bare)), once.shows(with(bare)))
+            if round > 0 { break }
+            let _ = never.shows(with(bare))
+            let _ = once.shows(with([handless(1.8, kit.Vec3 {}), bare[1].clone()]))
+        }
+        assert never.p.wrong.is_empty() && once.p.wrong.is_empty()
+    }
+}
+test "the first cut may come at any time and on any level: all is made before the passes, once, and given back when nobody has it" {
+    for level in 0..3u32 {
+        let s = a_stage(level)
+        let made = Set.new<u32>()
+        let most = 0u64
+        for k in 0..320u32 {
+            let who = if k == 0 || k > 4 { post(1.8, kit.Vec3 {}) } else { handless(1.8, kit.vec3(k.to_f32(), 0.0, 0.0)) }
+            let all = s.shows(with([who]))
+            if k < 9 { made_outside_passes(all) }
+            for c in all {
+                if one_of(c.code, [1u32, 8, 11]) && (c.words[0] == FLESH_SHADER || c.words[0] == FLESH_PIPELINE || c.words[0] >= 2000) { assert made.insert(c.words[0]) }
+                if c.code == OP_FREE && c.words[0] >= 2000 { let _ = made.remove(c.words[0]) }
+            }
+            if made.len() > most { most = made.len() }
+        }
+        assert s.p.wrong.is_empty() && s.cast.cuts.ready && s.cast.cuts.shelf.is_empty()
+    }
+}
+test "in the light, before it and in the shadow the hand is gone from the body and there alone in the piece" {
+    let far = handless(2.0, kit.Vec3 {})
+    far.cuts[0].far = true
+    let .Some(q) = kit.piece(far, [kit.limb(kit.vec3(0.25, 1.1, 0.0), kit.vec3(0.5, 1.1, 0.0), 0.05)]) else { assert false ; return }
+    for (what, piece) in [(0u32, false), (1, false), (2, false), (0, true), (1, true), (2, true)] {
+        let s = a_stage(2)
+        let picture = with([])
+        if piece { picture.piece(q) } else { picture.actor(handless(2.0, kit.Vec3 {})) }
+        let at = places_drawn(s.shows(move picture), FIGURE_PIPELINES + what)
+        assert !at.is_empty() && s.p.wrong.is_empty()
+        // the file has the hand at -x, 50 units from its middle, and the cut at 25
+        for p in at { if piece { assert p.x <= -24.99 } else { assert p.x >= -25.01 } }
+        if piece { assert at.view_of().find_index({ p => p.x < -49.0 }).is_some() }
+    }
+}
+test "a flame draws the shadow of a piece on the side where it lies, and none of what throws none" {
+    for casts in [true, false] {
+        let s = a_stage(1)
+        let (body, lost) = (handless(2.0, kit.vec3(3.0, 0.0, 0.0)), handless(2.0, kit.Vec3 {}))
+        body.casts = casts
+        lost.casts = casts
+        lost.cuts[0].far = true
+        let .Some(q) = kit.piece(lost, [kit.limb(kit.vec3(0.25, 1.1, 0.0), kit.vec3(0.5, 1.1, 0.0), 0.05)]) else { assert false ; return }
+        q.at = kit.vec3(-3.0, 0.9, 0.0)
+        q.rests = true
+        q.gravity = 0.0
+        for _ in 0..2 { q.step([]) }
+        let on: Vec<u32> = []
+        for round in 0..2 {
+            let picture = with([body.clone()])
+            picture.piece(q)
+            picture.lamps.push(kit.Lamp { at: kit.vec3(0.0, 0.9, 0.0), color: kit.rgb(0xFFC080), reach: 8.0, casts: true })
+            on.clear()
+            let (side, ours) = (99u32, false)
+            for c in s.shows(move picture) {
+                if c.code == OP_PASS { side = if c.words[c.words.len() - 4] == SMALL_CUBES { c.words[c.words.len() - 3] } else { 99 } }
+                if c.code == OP_USE { ours = c.words[0] == FIGURE_LAMP_PIPELINE }
+                // new corners, which only a cut has
+                if c.code == OP_DRAW && ours && !on.contains(side) { on.push(side) }
+            }
+        }
+        on.sort()
+        assert if casts { on.len() == 2 && on[0] == 0 && on[1] == 1 } else { on.is_empty() }
+    }
+}
+test "a head is met as a ball where no second joint is" {
+    let (b, a) = (post_bones().ball("hat", kit.vec3(0.0, 0.1, 0.0), 0.15), post(2.0, kit.Vec3 {}))
+    a.step(kit.Vec3 {}, kit.AHEAD)
+    let .Some(met) = b.first(a, kit.vec3(0.0, 2.1, 2.0), kit.vec3(0.0, 2.1, -2.0), 0.01) else { assert false ; return }
+    assert met.limb == 2 && close_to(b.limbs(a)[2].from, kit.vec3(0.0, 2.1, 0.0))
+}
+test "what the lost hand held is gone with it, for the picture and for the rules" {
+    let (s, b) = (a_stage(0), cut_bones())
+    let q = kit.Picture.new()
+    q.held(handless(1.8, kit.Vec3 {}), "hand", kit.Thing { shape: .Ball, at: kit.Vec3 {} })
+    q.held(post(1.8, kit.Vec3 {}), "hand", kit.Thing { shape: .Ball, at: kit.Vec3 {} })
+    s.cast.pose(mut q, mut s.p)
+    assert q.things.len() == 1 && s.p.wrong.is_empty()
+    assert !b.has(handless(1.8, kit.Vec3 {}), "hand") && b.has(handless(1.8, kit.Vec3 {}), "arm") && b.has(post(1.8, kit.Vec3 {}), "hand")
+}
+test "a blow takes the nearest cut, the next one takes the next, and the same blows do the same" {
+    let run: fn() -> Vec<(f32, kit.Vec3, kit.Turn)> = { =>
+        let (b, a, out): (bones.Bones, kit.Actor, Vec<(f32, kit.Vec3, kit.Turn)>) = (cut_bones(), post(2.0, kit.Vec3 {}), [])
+        a.step(kit.Vec3 {}, kit.AHEAD)
+        for x in [0.42f32, 0.42, 0.2, 0.2] {
+            let (from, to) = (kit.vec3(x, 3.0, 0.0), kit.vec3(x, 0.0, 0.0))
+            let .Some(met) = b.first(a, from, to, 0.01) else { out.push((-1.0, kit.Vec3 {}, kit.Turn {})) ; continue }
+            let .Some(q) = b.cut(mut a, met, kit.vec3(0.3, 1.0, -1.0)) else { out.push((-2.0, kit.Vec3 {}, kit.Turn {})) ; continue }
+            for _ in 0..200 { q.step([kit.block(kit.vec3(0.0, -0.5, 0.0), kit.vec3(9.0, 1.0, 9.0))]) }
+            out.push((b.limbs(a)[1].to.x, q.at, q.turn))
+        }
+        out
+    }
+    let (one, two) = (run(), run())
+    assert one == two
+    // half a metre of arm has nine cuts, one every 5.6 cm: the same blow again meets the end of what is left and takes the next
+    for (k, x) in [(0u64, 0.4167f32), (1, 0.3611), (2, 0.1944), (3, 0.1389)] { assert (one[k].0 - x).abs() < 0.001 }
+}
+test "a piece begins exactly where the limb was, and keeps what was cut off it before" {
+    let (s, b) = (a_stage(0), cut_bones())
+    let a = post(2.0, kit.vec3(3.0, 0.5, -1.0))
+    a.play("Raise")
+    for _ in 0..40 { a.step(kit.vec3(3.0, 0.5, -1.0), kit.vec3(1.0, 0.0, 0.3)) }
+    let hit: fn(f32) -> kit.Met = { along => kit.Met { limb: 1, along, way: 0.0, at: kit.Vec3 {}, out: kit.UP } }
+    let _ = b.cut(mut a, hit(0.9), kit.Vec3 {})
+    let was = b.limbs(a)[1]
+    let .Some(q) = b.cut(mut a, hit(0.3), kit.Vec3 {}) else { assert false ; return }
+    assert a.cuts.len() == 1 && q.who.cuts.len() == 2 && close_to(q.limbs()[0].to, was.to)
+    let picture = with([])
+    picture.piece(q)
+    s.cast.pose(mut picture, mut s.p)
+    assert close_to(s.spot(0, "arm", v3(0.0, 0.0, 0.0)), was.from)
+    // turned by a half about its middle, all of it has gone to the other side
+    q.turn = kit.turn_about(kit.UP, std.f32.PI)
+    for _ in 0..2 { q.rests = true ; q.gravity = 0.0 ; q.step([]) }
+    let turned = with([])
+    turned.piece(q)
+    s.cast.pose(mut turned, mut s.p)
+    let there = s.spot(0, "arm", v3(0.0, 0.0, 0.0))
+    assert close_to(kit.vec3(there.x + was.from.x, there.y, there.z + was.from.z), kit.vec3(q.at.x * 2.0, was.from.y, q.at.z * 2.0))
+}
+test "a cut through the trunk takes the arm that begins above it, hand and all, and leaves one below: the same for the rules and the picture" {
+    for (along, arm_goes) in [(0.4f32, true), (0.7, false)] {
+        let (s, a) = (a_stage(0), post(2.0, kit.Vec3 {}))
+        let b = post_bones().limb("root", "hat", 0.1).comes_off(.Trunk)
+        a.step(kit.Vec3 {}, kit.AHEAD)
+        let before = b.limbs(a)
+        let .Some(q) = b.cut(mut a, kit.Met { limb: 2, along, way: 0.0, at: kit.Vec3 {}, out: kit.UP }, kit.Vec3 {}) else { assert false ; return }
+        assert b.has(a, "hand") != arm_goes && !b.has(a, "hat") && b.has(a, "root")
+        // the part of the trunk; and where the arm goes, that, its beginning and all of it
+        assert q.limbs().len() == if arm_goes { 3u64 } else { 1 }
+        let limbs = b.limbs(a)
+        assert limbs[1].from.is_finite() != arm_goes && (arm_goes || limbs[0].to == before[0].to)
+        let picture = kit.Picture.new()
+        picture.held(a, "hand", kit.Thing { shape: .Ball, at: kit.Vec3 {} })
+        s.cast.pose(mut picture, mut s.p)
+        assert picture.things.is_empty() == arm_goes
+        let _ = s.shows(with([a]))
+        // the hat's part comes first, then the trunk's, then that of the arm with its hand
+        assert s.cast.cuts.shelf[0].left[2].whole[1] == if arm_goes { 0 } else { 3 }
+    }
+}
+test "a neck so short that every place is near its beginning comes off at the last of them" {
+    let a = post(2.0, kit.Vec3 {})
+    a.step(kit.Vec3 {}, kit.AHEAD)
+    let b = bones_of_a_post().limb("arm", "hand", 0.45).comes_off(.Neck)
+    let met = kit.Met { limb: 0, along: 0.1, way: 0.0, at: kit.Vec3 {}, out: kit.UP }
+    assert b.cut(mut a, met, kit.Vec3 {}).is_some() && a.cuts.len() == 1
+}
+test "a limb that nobody said comes off stays on" {
+    let (b, a) = (post_bones(), post(2.0, kit.Vec3 {}))
+    a.step(kit.Vec3 {}, kit.AHEAD)
+    let .Some(met) = b.first(a, kit.vec3(0.4, 3.0, 0.0), kit.vec3(0.4, 0.0, 0.0), 0.01) else { assert false ; return }
+    assert b.cut(mut a, met, kit.Vec3 {}).is_none() && a.cuts.is_empty()
+}
+test "the flesh's shader has all its pieces" {
+    let on = flesh_text()
+    for piece in ["@location(14) spot: vec4f", "out.spot = vec4f(-shine.r", "let raw = raw_at(p.spot", "fn raw_at("] { assert on.contains(piece) }
+}

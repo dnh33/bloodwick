@@ -41,6 +41,8 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
 | `smoke.blood` | Smoke that curls and fog that lies, lit by flames | `p.smoke(g.seed, "wick", wick, kit.Smoke { age })`, `p.fog(g.seed, "floor", at, size, kit.Fog {})` |
 | `ease.blood` | Curves for a movement, and the short way from one turn to another | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
+| `crouch.blood` | Crouching, low ceilings, and eyes that go down with the head | `g.crouch.step(mut g.hero, i.pressed(CROUCH), i.holds(CROUCH), g.level)`, `g.crouch.pace(g.hero)`, `g.crouch.eyes(p.between)` |
+| `first_person.blood` | Looking out of the hero's eyes: steps, landing, crouching, low ceilings | `g.eyes.step(g.hero, i.now.look_x, i.now.look_y, g.level)`, `p.camera = g.eyes.seen(p.between, p.calm)`, `g.eyes.ray()` |
 | `breath.blood` | Running until one is out of breath, and getting it back | `kit.breath(10.0)`, `g.breath.step(wants_to_run)`, `g.breath.share()` |
 | `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
@@ -62,7 +64,7 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 
 - **Move the solids first, then the walker, then the camera.** Keep the order of the list from step to step: the walker remembers by number what it stands on, and goes along with it.
 - **`draw` begins with an empty picture every time** and can't change the game.
-- **The walker is a ball** of radius 0.4 m that stands on its feet. It goes up and down steps of up to 0.2 m (half its radius) by itself, stands still on slopes of up to 45 degrees, and doesn't feel a ceiling higher than 0.8 m.
+- **The walker is a ball** of radius 0.4 m that stands on its feet. It goes up and down steps of up to 0.2 m (half its radius) by itself, stands still on slopes of up to 45 degrees, and doesn't feel a ceiling higher than 0.8 m, unless it has a height: see "Jumping and crouching".
 - **Nothing is too thin or too fast**: the walker, `kit.slide` and `first_ball` look at the whole way, so they pass through nothing that stands still, and no lift carries anybody through a wall. Only something that moves by itself more than a radius in a step (24 m/s) can jump over a walker that isn't standing on it.
 - **The camera needs the solids at once**: `kit.follow(feet, level)`, and `eye.jump_to(feet, level)` after somebody was put elsewhere. So not even the first picture is behind a wall.
 - **A number that is infinite or none** (0 / 0) never gets to the graphics card. What had it is left out of the picture, and `orc_problem` says what it was and in which step. A solid or a ray with such a number touches nothing.
@@ -168,6 +170,27 @@ if !p.calm { p.camera = g.gun.seen(p.camera, p.between) }      // what shakes, s
 ```
 
 A `kit.Scene` has a `calm` of its own, in which no shot moves. Join the two in `draw`, before `seen` and `focused`: `let film = kit.Scene { calm: g.film.calm || p.calm, ..g.film }`.
+
+## Jumping and crouching
+Players expect Space to jump and C to crouch, in every game where somebody walks:
+
+```blood
+.action("jump", ["Space"]).action("crouch", ["KeyC"])              // in `about`. A gamepad has A and B for them, a phone two buttons
+```
+```blood
+g.crouch.step(mut g.hero, i.pressed(CROUCH), i.holds(CROUCH), g.level)          // every step, before the hero. `crouch: kit.crouch()` in `start`
+let want = kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.yaw)
+g.hero.step(want.times(g.crouch.pace(g.hero)), i.pressed(JUMP), i.holds(JUMP), g.level)
+```
+
+- `kit.Crouch` gives the hero a height: 1.75 m standing, 1.05 m crouching (`tall`, `low`). So it bumps its head in a jump, a low ceiling or a beam stops it, and it goes on below that when it crouches. Without `kit.Crouch` a walker stays the ball that it was. Look through the level once when you switch it on: doors need 1.8 m now.
+- **Nobody stands up into a ceiling.** Who lets go of the key below something low stays down until there is room; `g.crouch.kept` is true meanwhile, for a word to the player.
+- Eyes of your own stand at `g.hero.at.y + g.crouch.eyes(p.between)`. They go down with the head and are never in a ceiling.
+- **Ready eyes:** `kit.FirstPerson` is the camera for all of this. It goes down with whoever crouches, dips after a fall (`landed` says how fast it was, `stepped` that a foot came down, for the sounds), glides up steps instead of jerking, and moves a little with the walking, which `p.calm` leaves out. `g.eyes.ray()` is what one aims at, without any of that. `g.eyes.hand(..)` holds a thing before the eyes. In `start`: `kit.first_person(hero, level)`.
+- A whole one, with a pit, a duct, steps and a ledge: [The Low Way](https://github.com/dnh33/bloodwick/blob/main/docs/examples/low-way.blood).
+- `g.crouch.toggles = true`: one press goes down, the next up again. Put that into the game's own options, for whoever can't hold a key.
+- **Not Ctrl.** A browser closes the page for Ctrl and W, which is crouching and going ahead, and no page can stop that. Leave Space to the jump, and give talking, using and shooting other keys.
+- Up onto a ledge goes whoever jumps high enough, 1.3 m (`hero.steer.jump_high`). Nobody pulls himself up by the hands.
 
 ## On a phone
 Every game can be played by touch, on a phone held sideways, without a line for it. Actions on W A S D or the arrows are a stick under the left thumb, the one on `Mouse0`, `Space` or `Enter` is the large button under the right one, the others are smaller buttons beside it, `restart` lies behind the pause sign, and a tap on the title begins. Three things are left to the game:
@@ -422,6 +445,31 @@ p.add_worn(arm, g.hurt)             // in `draw`, in place of `p.add(arm)`
 - The rest is as on figures: eight on one thing, `grows`, `dries`, `less_gore`, and one with `much: 0.0` and `stain: .Soot` in the first picture makes the shader ready. A thing that is coated, frosted, creased or has a surface of its own (`own`) needs another shader each, so give the mark to one of those too.
 - Not on glass, on hair as thin as a ribbon, or on a thing that shows a small picture (`screen`).
 
+### Parts that come off
+```blood
+// in the struct `bones: bones.Bones, pieces: Vec<kit.Piece>`, and in `start`: what can be cut through, and which part of a body it is
+bones: fox_bones().limb("shoulder.R", "elbow.R", 0.06).comes_off(.Arm).limb("elbow.R", "hand.R", 0.045).comes_off(.Forearm).ball("head", kit.vec3(0.0, 0.1, 0.0), 0.11),
+
+// in `step`: a blow that met something, as above. The last number is how it sends the piece off, metres a second
+if g.bones.first(g.fox, tip_was, tip, 0.01) is .Some(met) { if g.bones.cut(mut g.fox, met, kit.vec3(1.0, 1.5, 0.0)) is .Some(piece) { g.pieces.push(piece) } }
+for i in 0..g.pieces.len() { g.pieces[i].step(g.level) ; let _ = g.pieces[i].kick(g.feet, 0.2, g.velocity) }
+
+// in `draw`
+for q in g.pieces { p.piece(q) }
+```
+The blow takes the limb off at the nearest of its cuts, which lie about every five centimetres, with all that hangs on it. Flesh and bone close both ends. The next blow on the same limb takes the next piece, up to its beginning. The file needs nothing ready for it, and the same blows do the same in every replay.
+- **What falls** is a `kit.Piece`: it hits walls and the floor, slides, comes to rest and falls on when what it lies on goes, down a hole too. `level` is the list of solids that a `Walker` gets. `kick` is a foot, or anything round, that walks into it; `push` is a blow. `piece.limbs()` with `kit.first_limb` tells whether something meets it. Take the oldest out of the list when there are many: each costs as much to draw as a figure of its own.
+- **What is gone is gone for the rules:** no blow meets it, and what its hand held is no longer drawn. `g.bones.has(g.fox, "hand.R")` says whether a joint is still on it: ask it before the hand strikes or shoots, and let what it held fall.
+- **The body stands on** without its legs or its head, and plays its clips. That it falls or dies is the game's rule: `if !g.bones.has(g.fox, "foot.L") { .. }`.
+- **Fingers** are limbs too: `.limb("index.R", "index.tip.R", 0.01).comes_off(.Finger)`.
+- **A round part** without a second joint, as a head, is a `ball` for blows. For it to come off, name the neck, from "neck" to "head", with `comes_off`.
+- **Skin and cloth:** flesh closes what has a material whose name begins with `skin`, and a sleeve or a trouser leg round it stays open. In a figure without such a material it closes the innermost shell round the bone. Hair and a chin that hang on the head go with the head.
+- **A cut of your own,** at any place and at any slant, without a blow: `g.fox.cut(kit.Cut { joint: "elbow.R", at: .., out: .. })`, by the axes of `p.held`: metres from the joint, on the bone, and the way towards the end that goes. It makes no piece. `g.fox.cuts.clear()` makes the figure whole again.
+- **Less gore:** with `p.less_gore = true` every figure is drawn whole, no piece is drawn, and the rules stay as they are.
+- **Ready behind the loading page:** the first cut needs a shader of its own. In a `place`, draw the figure once with a cut, as `a.cut(kit.Cut { joint: "hand.R", out: kit.AHEAD })` on a clone.
+- **What it costs:** each cut makes two meshes once. That took 5 to 18 ms with a figure of 26,000 triangles, so it can be a picture that comes late: a short stop on the hit (`kit.Impact`) hides it. After that a figure that lost something is drawn by itself, and no longer in one go with others of its file. A picture in which nobody lost anything is drawn as before. Not timed on a graphics card yet.
+- **Not in it:** bodies whose joints the game sets itself (`p.bones`), blood that spurts or runs on the ground (lay a `kit.Mark` there), and a limb that hangs by a thread.
+
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:
 ```blood
@@ -489,8 +537,15 @@ p.add(kit.Thing { shape: .Box, at, size: kit.vec3(2.2, 0.04, 0.64), covering: .S
 - A whole one, with a script that makes its pictures: [Pictures Of Your Own](https://github.com/dnh33/bloodwick/blob/main/docs/examples/own-pictures.blood).
 
 **A surface of your own:** for what `stuff` hasn't, a game writes the surface itself, in WGSL: `fn surface() -> str { SURFACE }` in its `impl kit.Game`, beside `meshes`, with a text that has `fn surface(o: Own) -> Own { .. }`. Things with `own: .Some(n)` go through it, `n` from 0 to 14 is `o.which`, and it comes on top of their `stuff`, colour and pictures. A whole one: [A Surface Of Your Own](https://github.com/dnh33/bloodwick/blob/main/docs/examples/own-surface.blood).
-- It is told `o.place` (where in the world, metres), `o.within` (the same from the thing's own middle), `o.view` and `o.far` (the way to the eye), `o.pixel` (metres that one pixel covers), `o.even` (the normal without relief), `o.to_sun` and `o.sunlight` (with the shadows taken off), `o.time`, `o.seed`, `o.level`, `o.tells`, eight numbers that the game puts into `p.tells`, and `o.mark`, the number that `mark` left at this place of a `kit.ground`.
+- It is told `o.place` (where in the world, metres), `o.within` (the same from the thing's own middle), `o.uv` (where the point lies in a model's pictures, or the two numbers that `m.uv(corner, u, v)` gave a corner of your own shape, such as how far along a stream and across it), `o.view` and `o.far` (the way to the eye), `o.pixel` (metres that one pixel covers), `o.even` (the normal without relief), `o.to_sun` and `o.sunlight` (with the shadows taken off), `o.time`, `o.seed`, `o.level`, `o.tells`, eight numbers that the game puts into `p.tells`, and `o.mark`, the number that `mark` left at this place of a `kit.ground`.
 - It gives back `o` with other values in `color`, `rough`, `metal`, `normal`, `high` (metres that it stands out: relief without working out a slope), `open` (light from everywhere, 0 to 1), `glow` (light of its own) and `soft` (light wanders in it, as in snow). Lamps, shadows, mirrors and haze then do with it what they do with everything.
+- **Water and ice that one looks through:** a thing with `own: .Some(n), clear: true` is drawn after all that is solid, and its surface can ask what lies behind it. `let b = behind(o, normal, 1.33);` looks through it where its normal is `normal`, bent as by water (1.31 ice, 1.0 not at all): `b.color` is the light from there, `b.deep` how many metres of it lie between, `b.place` where that is in the world. Give the light back in `through`, tinted by the depth: `out.through = b.color * exp(-b.deep * vec3f(1.5, 0.45, 0.3));`. If you say nothing, `through` is what stands straight behind. `clear` says how much of it is looked through, 1 all, 0 none, and the rest is paint in `color`: foam is `clear` 0 and white, ice that turns blue with depth is blue paint and less `clear` the deeper it is. A whole one: [Water And Ice You Look Through](https://github.com/dnh33/bloodwick/blob/main/docs/examples/clear-water.blood).
+  - It throws a shadow like any thing: `casts: false` for water, or its bed lies in the dark.
+  - Behind it one sees solid things, figures, hair, the sky and the sea. Glass, signs, smoke, flames and other clear things are missing there: of several, one behind another, only the nearest is drawn. Don't put a flame behind ice yet.
+  - It may stand in the sea of `p.sea`, as a floe does: it has a waterline, and what is under water is seen through the water.
+  - What the picture doesn't show can't be seen through it either, such as the back of a stone that stands in the water: there the ground beside it goes on.
+  - In a room's mirror, a polished floor and the small pictures of `.views` it is a solid thing of `color`: there `o.clear` is 0 from the start, so write `out.clear = o.clear * ..`. `coat`, `frost`, `covering`, marks and `screen` don't show on it. A model's glass and hair stay glass and hair.
+  - A picture with any copies the light and the depth of the whole picture once, however many there are, and has room for the copies. How long that takes hasn't been measured on a card.
 - Begin the names of its helpers with `my_`, so that none is ever the engine's. What is finer than `o.pixel` has to fade out, or it flickers. No `discard`, no `dpdx` and no `textureSample` in it: they aren't allowed at that place. It changes how a surface looks and not its outline.
 - `orc check` and `orc see` name the line of a mistake in it. It costs only where such a thing is seen, and a game without the text has the same shaders as before.
 - The text comes from the game's program alone, before there is a page or another player. So never build it out of anything else. What a page may change goes through "Values that a page sets" and from there into `p.tells`.

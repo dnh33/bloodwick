@@ -1,0 +1,148 @@
+namespace kit
+
+fn hall() -> Vec<Solid> { [block(vec3(0.0, -0.5, 0.0), vec3(40.0, 1.0, 40.0))] }
+/// A ceiling whose lower side is `high`, from z = -2 to -6.
+fn under(high: f32) -> Vec<Solid> {
+    let level = hall()
+    level.push(block(vec3(0.0, high + 1.0, -4.0), vec3(40.0, 2.0, 4.0)))
+    level
+}
+struct Someone { hero: Walker, crouch: Crouch }
+fn someone(at: Vec3) -> Someone { Someone { hero: walker(at), crouch: Crouch {} } }
+fn Someone.goes(mut s: Someone, want: Vec3, jump: bool, crouch: bool, level: [Solid], steps: u64) {
+    for n in 0..steps {
+        s.crouch.step(mut s.hero, crouch && n == 0, crouch, level)
+        s.hero.step(want.times(s.crouch.pace(s.hero)), jump && n == 0, jump, level)
+    }
+}
+
+test "whoever stands is stopped by a low ceiling, whoever crouches goes on, and nobody stands up below it" {
+    let level = under(1.3)
+    let s = someone(Vec3 {})
+    s.goes(AHEAD, false, false, level, 90)
+    assert s.hero.at.z > -2.0 && s.hero.at.z < -1.4 && s.hero.on_ground() && s.hero.bumped
+    s.goes(AHEAD, false, true, level, 60)
+    assert s.hero.at.z < -3.0 && s.crouch.down && !s.crouch.kept
+    // the key is let go, but there is no room
+    s.goes(Vec3 {}, false, false, level, 60)
+    assert s.crouch.down && s.crouch.kept && near(s.hero.tall, 1.05)
+    s.goes(AHEAD, false, false, level, 150)
+    assert s.hero.at.z < -6.3 && !s.crouch.down && near(s.hero.tall, 1.75)
+}
+test "a walker without a height goes through as before" {
+    let level = under(1.0)
+    let w = walker(Vec3 {})
+    for _ in 0..120u64 { w.step(AHEAD, false, false, level) }
+    assert w.at.z < -6.0
+}
+test "a jump below a ceiling ends at it, and comes down at once" {
+    let level = under(2.2)
+    let s = someone(vec3(0.0, 0.0, -4.0))
+    s.goes(Vec3 {}, false, false, level, 5)
+    let top: f32 = 0.0
+    let long_in_air = 0u32
+    for n in 0..60u64 {
+        s.crouch.step(mut s.hero, false, false, level)
+        s.hero.step(Vec3 {}, n == 0, true, level)
+        assert !s.crouch.down
+        top = top.max(s.hero.at.y)
+        if !s.hero.on_ground() { long_in_air += 1 }
+    }
+    assert (top - 0.45).abs() < 0.02 && long_in_air < 25 && s.hero.on_ground() && s.hero.at.y.abs() < 0.001
+}
+test "a jump goes up onto a ledge, also crouched, and steps are gone up as before" {
+    let level = hall()
+    level.push(block(vec3(0.0, 0.5, -4.0), vec3(8.0, 1.0, 4.0)))
+    level.push(block(vec3(6.0, 0.09, -4.0), vec3(2.0, 0.18, 4.0)))
+    for low in [false, true] {
+        let s = someone(vec3(0.0, 0.0, -1.0))
+        s.goes(Vec3 {}, false, low, level, 20)
+        for n in 0..40u64 { s.crouch.step(mut s.hero, false, low, level) ; s.hero.step(AHEAD, n == 0, true, level) }
+        assert near(s.hero.at.y, 1.0) && s.hero.on_ground()
+    }
+    let s = someone(vec3(6.0, 0.0, -1.0))
+    s.goes(AHEAD, false, false, level, 40)
+    assert near(s.hero.at.y, 0.18) && s.hero.at.z < -3.0
+}
+test "nothing at the height of the chest lets the body through, and nobody stands on it" {
+    let level = hall()
+    level.push(block(vec3(0.0, 1.2, -3.0), vec3(8.0, 0.1, 0.1)))
+    let s = someone(Vec3 {})
+    s.goes(AHEAD, false, false, level, 120)
+    assert s.hero.at.z > -2.7 && s.hero.at.y.abs() < 0.001 && s.hero.on_ground()
+    // and fast, from above too
+    let f = someone(vec3(0.0, 9.0, -2.8))
+    f.goes(Vec3 {}, false, false, level, 200)
+    assert f.hero.on_ground() && f.hero.at.is_finite()
+}
+test "crouching is slower on the ground and never in the air, and one press can be enough" {
+    let level = hall()
+    let s = someone(Vec3 {})
+    s.crouch.toggles = true
+    s.crouch.step(mut s.hero, true, true, level)
+    s.crouch.step(mut s.hero, false, false, level)
+    assert s.crouch.down
+    s.hero.step(Vec3 {}, false, false, level)
+    assert s.crouch.pace(s.hero) == 0.45
+    s.hero.step(Vec3 {}, true, true, level)
+    assert s.crouch.pace(s.hero) == 1.0
+    s.crouch.step(mut s.hero, true, true, level)
+    assert !s.crouch.down
+}
+test "the eyes go down with the head, without a leap, and stay below what hangs over them" {
+    let level = under(1.3)
+    let s = someone(Vec3 {})
+    s.goes(Vec3 {}, false, false, level, 1)
+    assert near(s.crouch.eyes(0.0), 1.63) && near(s.crouch.eyes(1.0), 1.63)
+    let last = s.crouch.eyes(1.0)
+    for _ in 0..90u64 {
+        s.goes(AHEAD, false, true, level, 1)
+        assert near(s.crouch.eyes(0.0), last) && last - s.crouch.eyes(1.0) < 0.09
+        last = s.crouch.eyes(1.0)
+        if s.hero.at.z < -1.9 && s.hero.at.z > -6.1 { assert s.hero.at.y + last < 1.3 }
+    }
+    assert near(last, 0.93)
+}
+test "whoever begins where it is low is down from the first step, and a ceiling that comes down is met" {
+    let s = someone(vec3(0.0, 0.0, -4.0))
+    s.goes(Vec3 {}, false, false, under(1.2), 1)
+    assert s.crouch.kept && near(s.hero.tall, 1.05)
+    let t = someone(vec3(0.0, 0.0, -4.0))
+    for n in 0..200u64 { t.goes(Vec3 {}, false, false, under((2.2 - n.to_f32() * 0.01).max(1.2)), 1) }
+    assert t.crouch.kept && t.hero.on_ground() && t.hero.at.y.abs() < 0.01 && t.hero.at.z.abs() > 3.9
+}
+test "the same presses give the same body, to the bit" {
+    let level = under(1.5)
+    let (a, b) = (someone(Vec3 {}), someone(Vec3 {}))
+    for n in 0..400u64 {
+        let (way, jump, low) = (vec3((n.to_f32() * 0.05).sin(), 0.0, -0.4), n % 50 == 7, n % 90 > 50)
+        a.goes(way, jump, low, level, 1)
+        b.goes(way, jump, low, level, 1)
+    }
+    assert a.hero == b.hero && a.crouch == b.crouch
+}
+test "in rooms full of odd blocks and beams a body gets into nothing and through no floor" {
+    for seed in 0..24u64 {
+        let r = dice(seed, "clutter")
+        let level = hall()
+        for w in walls(9.0, 9.0, 6.0, 0.3) { level.push(w) }
+        for _ in 0..22u64 {
+            let size = vec3(r.range_f32(0.1, 2.5), r.range_f32(0.1, 1.2), r.range_f32(0.1, 2.5))
+            let at = vec3(r.range_f32(-4.0, 4.0), r.range_f32(0.2, 3.0), r.range_f32(-4.0, 4.0))
+            // the place where it begins is free
+            if at.level().length() > 2.4 { level.push(block(at, size).facing(r.range_f32(0.0, 3.0))) }
+        }
+        let s = someone(Vec3 {})
+        let way = AHEAD
+        for n in 0..900u64 {
+            if n % 40 == 0 { way = AHEAD.turned(r.range_f32(0.0, 6.28)) }
+            s.goes(way, n % 70 == 11, n % 160 > 90, level, 1)
+            let (feet, top) = (s.hero.at.y + 0.4, s.hero.at.y + s.hero.tall - 0.4)
+            for k in 0..=4u32 {
+                let middle = vec3(s.hero.at.x, feet + (top - feet) * k.to_f32() * 0.25, s.hero.at.z)
+                for b in level { if b.push_out(middle, 0.4) is .Some(p) { if p.deep > 0.06 { assert "" == "room $seed, step $n: ${p.deep} deep, ${s.hero}" } } }
+            }
+        }
+        assert s.hero.at.y > -0.001
+    }
+}
