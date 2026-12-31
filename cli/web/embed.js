@@ -159,6 +159,7 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
       if (this.#since !== null && is.since !== this.#since) { this.#anew(); this.#is('loading'); }
       this.#since = is.since;
       this.#mute = false;
+      this.#from = performance.now();      // silence counts from here: a first picture may keep a game busy for seconds
     }
     this.#send();
     if (is) {
