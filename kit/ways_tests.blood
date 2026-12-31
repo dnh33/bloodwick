@@ -354,3 +354,84 @@ test "who crawls gets under a table, a person goes round it, and a giant isn't l
     giant.lead_to(goal)
     assert one.far(from).is_some() && giant.far(from).is_none()
 }
+
+priv fn same_routes(mut w: Ways, solids: [Solid], goal: Vec3) {
+    let fresh = ways(solids, 0.4)
+    w.lead_to(goal)
+    fresh.lead_to(goal)
+    for z in -5i32..5 { for x in -32i32..32 {
+        let at = vec3(x.to_f32() * 0.5 + 0.25, 0.0, z.to_f32() * 0.5 + 0.25)
+        assert w.far(at) == fresh.far(at) && w.from(at) == fresh.from(at)
+    } }
+}
+
+test "ways updates rejoin field seams after a breach or a new barricade" {
+    let floor = block(vec3(0.0, -0.5, 0.0), vec3(32.0, 1.0, 5.0))
+    let wall = block(vec3(3.0, 1.0, 0.0), vec3(0.5, 2.0, 3.0))
+    let w = ways([floor, wall], 0.4)
+    let (start, goal) = (RIGHT.times(-13.0), RIGHT.times(13.0))
+    w.lead_to(goal)
+    let detour = w.far(start) ?? 0.0
+    assert w.remove_solid(1)
+    assert w.far(start).is_none() && w.from(start) == Vec3 {}
+    same_routes(mut w, [floor], goal)
+    assert (w.far(start) ?? detour) < detour
+    assert w.add_solid(wall) == .Some(2)
+    same_routes(mut w, [floor, wall], goal)
+    assert w.far(start) == .Some(detour)
+    let moved = block(vec3(-10.0, 1.0, 0.0), vec3(0.4, 2.0, 5.0))
+    assert w.replace_solid(2, moved)
+    same_routes(mut w, [floor, moved], goal)
+    assert w.far(start).is_none()
+}
+
+test "ways updates break a bridge and keep the indices after it" {
+    let size = vec3(4.0, 1.0, 2.0)
+    let a = block(vec3(-4.0, -0.5, 0.0), size)
+    let b = block(vec3(0.0, -0.5, 0.0), size)
+    let c = block(vec3(4.0, -0.5, 0.0), size)
+    let bad = ball(vec3(std.f32.NAN, 0.0, 0.0), 1.0)
+    let w = ways([bad, a, b, c], 0.4)
+    let goal = RIGHT.times(4.0)
+    w.lead_to(goal)
+    assert !w.remove_solid(0) && !w.remove_solid(4) && !w.replace_solid(4, a)
+    assert !w.replace_solid(2, bad) && w.add_solid(bad).is_none()
+    assert w.far(goal.times(-1.0)).is_some()
+    assert w.remove_solid(2) && !w.remove_solid(2)
+    same_routes(mut w, [a, c], goal)
+    assert w.far(goal.times(-1.0)).is_none() && w.far(goal).is_some()
+    assert w.remove_solid(3)
+}
+
+test "ways updates toggle a door 200 times with bounded spot storage" {
+    let floor = floor_of(6.0)
+    let door = block(vec3(0.0, 1.0, 0.0), vec3(0.4, 2.0, 6.0))
+    let (start, goal) = (RIGHT.times(-2.0), RIGHT.times(2.0))
+    let w = ways([floor, door], 0.4)
+    let open = ways([floor], 0.4)
+    open.lead_to(goal)
+    w.lead_to(goal)
+    assert w.far(start).is_none()
+    for _ in 0..200u32 {
+        assert w.remove_solid(1)
+        w.lead_to(goal)
+        assert w.far(start) == open.far(start) && w.from(start) == open.from(start)
+        assert w.replace_solid(1, door)
+        w.lead_to(goal)
+        assert w.far(start).is_none() && w.from(start) == Vec3 {}
+        assert w.dead_spots <= 2048 && w.spots.len() <= 2048 + 256
+    }
+}
+
+priv fn takes_nothing(mut w: Ways) {
+    let floor = floor_of(8.0)
+    assert !w.replace_solid(0, floor) && !w.remove_solid(0)
+    assert w.add_solid(floor).is_none() && w.add_solid(ball(Vec3 {}, 0.0)).is_none()
+    w.lead_to(Vec3 {})
+    assert w.far(Vec3 {}).is_none()
+}
+test "a map laid of nothing takes no solid, for it has no edges" {
+    let (none, odd) = (ways([], 0.4), ways([ball(vec3(std.f32.NAN, 0.0, 0.0), 1.0)], 0.4))
+    takes_nothing(mut none)
+    takes_nothing(mut odd)
+}

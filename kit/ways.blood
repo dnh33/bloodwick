@@ -31,6 +31,8 @@ pub struct Ways {
     priv solids: Vec<Solid>
     /// The box of each: most of them are out of reach by that alone.
     priv boxes: Vec<(Vec3, Vec3)>
+    priv alive: Vec<bool> = []
+    priv dead_spots: u64 = 0
     priv radius: f32
     priv tall: f32
     priv cell: f32
@@ -66,7 +68,7 @@ priv const BESIDE: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1)
 /// For a slanting step: the two straight ones beside it.
 priv const CORNERS: [(u64, u64); 4] = [(0, 2), (1, 2), (0, 3), (1, 3)]
 
-/// The ways through these solids for somebody of this radius.
+/// The ways through these solids for somebody of this radius. Use replace_solid, remove_solid or add_solid for occasional changes inside the map.
 /// Solids that move belong into a list of their own, or they stand in the way for ever where they stand now.
 pub fn ways(solids: [Solid], radius: f32) -> Ways { ways_for(solids, radius, TALL) }
 /// The same for somebody who isn't as tall as a person: `kit.ways_for(level, 0.3, 0.6)` for one that crawls under tables, 2.4 for a giant.
@@ -106,6 +108,114 @@ pub fn ways_for(solids: [Solid], radius: f32, tall: f32) -> Ways {
 }
 priv fn fields_in(metres: f32, wide: f32) -> u32 { (metres / wide).ceil().clamp(1.0, MOST_WAY_FIELDS.to_f32()).to_u32() }
 priv fn field_at(metres: f32, wide: f32) -> u32 { (metres / wide).floor().clamp(0.0, 1.0e6).to_u32() }
+
+/// Invalidate the seam on the other side too. Even a cached missing link may now lead somewhere.
+priv fn Ways.unjoin(mut w: Ways, x: i32, z: i32) {
+    let (a, b) = w.spots_in(x, z)
+    // beside checks the first entry and computes all eight links together.
+    for i in a..b { w.spots[i.to_u64()].to[0] = UNASKED }
+}
+
+priv fn Ways.release(mut w: Ways, x: u32, z: u32) {
+    let f = (z * w.across + x).to_u64()
+    if !w.fields[f].laid { return }
+    let side = SIDE.to_i32()
+    let (left, top) = ((x * SIDE).to_i32(), (z * SIDE).to_i32())
+    for i in -1i32..=side {
+        w.unjoin(left + i, top - 1)
+        w.unjoin(left + i, top + side)
+    }
+    for i in 0..side {
+        w.unjoin(left - 1, top + i)
+        w.unjoin(left + side, top + i)
+    }
+    let end = w.fields[f].first[(SIDE * SIDE).to_u64()]
+    w.dead_spots += (end - w.fields[f].first[0]).to_u64()
+    w.fields[f].laid = false
+    w.fields[f].first.clear()
+}
+
+/// Visit only the fields under this solid, with an extra cell for links across the seam.
+priv fn Ways.change_fields(mut w: Ways, index: u64, add: bool) {
+    let (a, b) = w.solids[index].bounds()
+    let wide = w.cell * SIDE.to_f32()
+    let more = w.radius + w.cell + 0.5
+    let margin = w.radius + 2.0 * w.cell + 0.5
+    if b.x + margin < w.from_x || b.z + margin < w.from_z { return }
+    let x1 = field_at(a.x - margin - w.from_x, wide)
+    let z1 = field_at(a.z - margin - w.from_z, wide)
+    let x2 = std.num.min(w.across, field_at(b.x + margin - w.from_x, wide) + 1)
+    let z2 = std.num.min(w.deep, field_at(b.z + margin - w.from_z, wide) + 1)
+    for z in z1..z2 { for x in x1..x2 {
+        w.release(x, z)
+        let f = (z * w.across + x).to_u64()
+        if !add {
+            w.fields[f].solids.retain { k => k != index.to_u32() }
+        } else if b.x + more >= w.from_x && b.z + more >= w.from_z {
+            // Keep exactly the same candidates and tie order as a freshly laid map.
+            if x < field_at(a.x - more - w.from_x, wide) || x > field_at(b.x + more - w.from_x, wide) { continue }
+            if z < field_at(a.z - more - w.from_z, wide) || z > field_at(b.z + more - w.from_z, wide) { continue }
+            w.fields[f].solids.push(index.to_u32())
+            w.fields[f].solids.sort_by { (i: u32, j: u32) -> std.Ordering => i.cmp(j) }
+        }
+    } }
+    if w.dead_spots > 2048 {
+        w.spots.clear()
+        for f in mut w.fields { f.laid = false ; f.first.clear() }
+        w.dead_spots = 0
+    }
+}
+
+/// Only maps with changes need to remember which indices are still in use.
+priv fn Ways.begin_change(mut w: Ways) {
+    w.forget()
+    if w.alive.is_empty() {
+        for s in w.solids {
+            let (a, b) = s.bounds()
+            w.alive.push(a.is_finite() && b.is_finite())
+        }
+    }
+}
+
+/// Reuse the original index, even for a door previously removed.
+pub fn Ways.replace_solid(mut w: Ways, index: u64, solid: Solid) -> bool {
+    let (a, b) = solid.bounds()
+    // a map laid of nothing has no edges, so nothing can stand in it
+    if w.fields.is_empty() || index >= w.solids.len() || !a.is_finite() || !b.is_finite() { return false }
+    w.begin_change()
+    if w.alive[index] { w.change_fields(index, false) }
+    w.solids[index] = solid
+    w.boxes[index] = (a, b)
+    w.alive[index] = true
+    w.change_fields(index, true)
+    true
+}
+
+pub fn Ways.remove_solid(mut w: Ways, index: u64) -> bool {
+    if index >= w.solids.len() || (!w.alive.is_empty() && !w.alive[index]) { return false }
+    let (a, b) = w.solids[index].bounds()
+    if !a.is_finite() || !b.is_finite() { return false }
+    w.begin_change()
+    w.change_fields(index, false)
+    w.alive[index] = false
+    true
+}
+
+/// Append inside the current map. To extend its edges build a new map.
+pub fn Ways.add_solid(mut w: Ways, solid: Solid) -> Option<u64> {
+    let (a, b) = solid.bounds()
+    let index = w.solids.len()
+    if w.fields.is_empty() || index >= NO_SPOT.to_u64() || !a.is_finite() || !b.is_finite() { return .None }
+    let wide = w.cell * SIDE.to_f32()
+    if a.x < w.from_x || b.x > w.from_x + w.across.to_f32() * wide { return .None }
+    if a.z < w.from_z || b.z > w.from_z + w.deep.to_f32() * wide { return .None }
+    w.begin_change()
+    w.solids.push(solid)
+    w.boxes.push((a, b))
+    w.alive.push(true)
+    w.change_fields(index, true)
+    .Some(index)
+}
 
 /// How much room a body standing there has, from its middle to what is nearest within a radius and a cell, and which way leads away from that. Low things that one steps over
 /// don't count.
