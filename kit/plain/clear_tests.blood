@@ -1,0 +1,123 @@
+/// Things that one looks through (clear.blood): who pays for them, what is made when, and that what lies behind is kept before they are drawn.
+namespace plain
+
+fn is_clears(id: u32) -> bool { one_of(id, [CLEAR_COPY, CLEAR_LIGHT, CLEAR_COPY + 2, CLEAR_LIGHT + 2, CLEAR_BEHIND, CLEAR_DEPTH, CLEAR_COPY_GROUP, CLEAR_GROUPS, CLEAR_GROUPS + 1]) }
+fn clear_painter(level: u32) -> Painter {
+    let p = Painter.new(level)
+    p.own_surface("fn surface(o: Own) -> Own { return o; }")
+    p.prepare([])
+    p
+}
+/// `n` clear boxes and a solid one of the same shape and surface.
+fn clear_picture(n: u64) -> kit.Picture {
+    let q = a_picture()
+    for i in 0..n { q.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, i.to_f32(), 0.0), own: .Some(1), clear: true }) }
+    q.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, 1.0), own: .Some(1) })
+    q
+}
+test "a picture without clear things gives the card the same commands as if there were none, also after some" {
+    for level in 0..3u32 {
+        let (never, once) = (clear_painter(level), clear_painter(level))
+        for round in 0..2 {
+            let a = painted(mut never, clear_picture(0), 640, 360)
+            assert all_same(a, painted(mut once, clear_picture(0), 640, 360))
+            for c in a { if one_of(c.code, [1u32, 3, 4, 8, 9, 10, 11, 13]) { assert !is_clears(c.words[0]) } }
+            if round > 0 { break }
+            painted(mut never, clear_picture(0), 640, 360)
+            painted(mut once, clear_picture(2), 640, 360)
+        }
+        assert never.wrong.is_empty() && once.wrong.is_empty()
+    }
+}
+priv fn place_in(used: [u32], id: u32) -> u64 { used.find_index({ u => u == id }) ?? 999 }
+test "what is solid is drawn first, then kept, and the clear things after it, once in the depth and once in the light" {
+    let p = clear_painter(1)
+    let used = [w[0] for w in of(painted(mut p, clear_picture(2), 640, 360), OP_USE)]
+    let places = [place_in(used, id) for id in [OWN_LIGHT, PIPELINES + SKY, CLEAR_COPY, CLEAR_LIGHT]]
+    assert places[0] < places[1] && places[1] < places[2] && places[2] < places[3] && places[3] < 999
+    // of the four other boxes and the ball none is drawn with it
+    let (many, on) = (0u32, false)
+    for c in painted(mut p, clear_picture(2), 640, 360) {
+        if c.code == OP_USE { on = c.words[0] == CLEAR_LIGHT }
+        if c.code == OP_PASS { on = false }
+        if on && c.code == OP_DRAW_INDEXED { many += c.words[1] }
+    }
+    assert many == 2 && p.wrong.is_empty()
+}
+test "clear things may come, go and be of any kind: all is made before the passes, once, and given back" {
+    for level in 0..3u32 {
+        let p = clear_painter(level)
+        let made = Set.new<u32>()
+        for n in 0..10u64 {
+            let q = clear_picture(n % 3)
+            if n == 4 { q.room = a_rich_picture().room ; q.polish = .Some(kit.Polish {}) }
+            if n == 5 { q.add(kit.Thing { shape: .Ball, at: kit.Vec3 {}, own: .Some(0), clear: true, coat: 1.0, frost: 0.5 }) }
+            let all = painted(mut p, q, if n < 7 { 640 } else { 360 }, 480)
+            made_outside_passes(all)
+            for c in all {
+                if one_of(c.code, [1u32, 4, 8, 9, 10, 11]) && is_clears(c.words[0]) { assert made.insert(c.words[0]) }
+                if c.code == OP_FREE && is_clears(c.words[0]) { assert made.remove(c.words[0]) }
+            }
+        }
+        assert p.wrong.is_empty() && made.len() == 9
+    }
+}
+test "the first picture has it ready, and one without a surface of its own is told" {
+    let p = clear_painter(1)
+    p.expects(clear_picture(1))
+    for c in painted(mut p, clear_picture(1), 640, 360) { if one_of(c.code, [8u32, 11]) { assert !is_clears(c.words[0]) } }
+    let q = a_picture()
+    q.things[0].clear = true
+    painted(mut p, q, 640, 360)
+    assert p.wrong.contains("is `clear`, but has no surface")
+}
+test "what is clear in a hand is ready before the first picture too, and the sea that a floe stands in" {
+    let p = clear_painter(1)
+    let q = a_picture()
+    q.sea = .Some(kit.Sea { level: -1.0 })
+    q.held(kit.actor("post.glb", 1.0, kit.Vec3 {}), "hand", kit.Thing { shape: .Box, at: kit.Vec3 {}, own: .Some(1), clear: true })
+    p.out.clear()
+    p.expects(q)
+    let made = [w[0] for w in of(read(p.out.bytes()), OP_PIPELINE)]
+    for id in [CLEAR_COPY, CLEAR_LIGHT, CLEAR_SEA] { assert one_of(id, made) }
+}
+test "the sea lies over the clear things that stand in it, once more and only there" {
+    assert sea_again().contains("var depth_seen") && sea_again().contains("textureLoad(depth_seen")
+    for level in 0..3u32 {
+        let p = clear_painter(level)
+        for (n, under) in [(0u64, true), (2, true), (2, false)] {
+            let q = clear_picture(n)
+            q.sea = .Some(kit.Sea { level: if under { -1.0 } else { 100.0 } })
+            let all = painted(mut p, q, 640, 360)
+            made_outside_passes(all)
+            let used = [w[0] for w in of(all, OP_USE)]
+            assert one_of(CLEAR_SEA, used) == (n > 0 && under)
+            if n > 0 && under { assert place_in(used, PIPELINES + SEA) < place_in(used, CLEAR_COPY) && place_in(used, CLEAR_LIGHT) < place_in(used, CLEAR_SEA) }
+        }
+        assert p.wrong.is_empty()
+    }
+}
+test "a model that is all glass isn't clear and is told, one with something solid is" {
+    let square: [(f32, f32); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    let pane = paint([0.6, 0.7, 0.8], 0.1, 0.0, [0.0, 0.0, 0.0])
+    pane.alpha = .Blend
+    let p = clear_painter(1)
+    let corners: [u32; 6] = [0, 1, 2, 0, 2, 3]
+    p.model(0, a_shape(square, move corners.to_vec(), move pane))
+    p.model(1, a_shape(square, move corners.to_vec(), paint([0.6, 0.7, 0.8], 0.1, 0.0, [0.0, 0.0, 0.0])))
+    for (n, clear) in [(0u64, false), (1, true)] {
+        let q = a_picture()
+        q.add(kit.Thing { shape: .Model(n.to_u32()), at: kit.Vec3 {}, own: .Some(1), clear: true })
+        p.wrong = ""
+        painted(mut p, q, 640, 360)
+        assert p.uses.clear == clear && p.wrong.contains("all glass or hair") == !clear
+    }
+}
+test "only the shader of clear things looks behind, and `behind` stands in every text that has the game's own" {
+    let own = "fn surface(o: Own) -> Own { return o; }"
+    let clear = with_own(clear_text(), own, 1)
+    assert clear.contains("const CLEAR = true;") && !clear.contains("const CLEAR = false;")
+    for text in [with_own(thing_text(), own, 1), with_own(coated_text(), own, 1)] { assert text.contains("const CLEAR = false;") && text.split("fn behind(").len() == 2 && text.split("fn straight_behind(").len() == 2 }
+    // for a game with views the last thing told is still the screen
+    assert with_screen_told(clear).contains("s.soft, seen_screen));")
+}

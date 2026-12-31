@@ -58,6 +58,8 @@ const THIN = false;
 const COATED = false;
 // And in those for what a game's own surface picture lies on (covered.wgsl).
 const COVERED = false;
+// And in the one for what one looks through (clear.blood). There `sky_seen` holds the picture behind it, and `depth_seen` how far that is.
+const CLEAR = false;
 // Whether there are small shadows and truer metal at all. False in the shaders of the lowest level (for_level in plain.blood).
 const FINER = true;
 
@@ -643,7 +645,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // only snow lets light wander in it (one_light, and direct_light of package sun)
   s.soft = select(0.0, 1.0, kind == SNOW);
   let there = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
-  let seen = select(there, 1.0, THIN || frame.room_mid.w > 0.5);
+  let seen = select(there, 1.0, THIN || CLEAR || frame.room_mid.w > 0.5);
   // how much of the pixel is covered by what this lies in front of, itself included
   let cover = select(1.0, there, THIN);
   s.occlusion = more.r * seen;

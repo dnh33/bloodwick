@@ -80,7 +80,7 @@ fn with_screen(wgsl: str) -> str {
 }
 /// For a game with views its own surfaces are told what the picture on them shows: `o.screen`, black where there is none.
 fn with_screen_told(wgsl: str) -> str {
-    let out = wgsl.replace("  soft: f32,\n}", "  soft: f32,\n  // the light of the small picture on it (`Thing.screen`), black without one. `glow` begins as it\n  screen: vec3f,\n}").replace("shine_of_its_own, s.soft));", "shine_of_its_own, s.soft, seen_screen));")
+    let out = wgsl.replace("  soft: f32,\n}", "  soft: f32,\n  // the light of the small picture on it (`Thing.screen`), black without one. `glow` begins as it\n  screen: vec3f,\n}").replace(", s.soft));", ", s.soft, seen_screen));")
     if out.contains("var<private> seen_screen") { out } else { "${out}var<private> seen_screen: vec3f;\n" }
 }
 /// What `look_through` asked for, if it can be drawn.
