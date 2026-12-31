@@ -1,6 +1,6 @@
 # Many players in one game
 
-Up to 16 people, or fewer with the game itself on the other seats, in one place for a while. It works on one computer with one command, and over the internet with a small server of your own.
+Up to 16 people, or fewer with the game itself on the other seats, in one place for a while. It works on one computer with one command, and over the internet in two ways: [without a server](#without-a-server), where one of the friends hosts in the browser, or with [a small server of your own](#rooms-in-the-internet).
 
 ## How it works
 Every machine plays the **whole game**. Only what is pressed travels: a **timekeeper** gathers it, closes sixty steps a second, and gives everybody the same list. The same list gives the same game, to the bit, so nothing in the world has to be sent, and a crowd of creatures costs no more than an empty room. Each machine plays a little ahead, so that its own player's presses show at once, and mends what it guessed wrong of the others.
@@ -79,6 +79,47 @@ line.onclose = () => many.left();                       // the game goes on, by 
 
 The server of `orc open --together` lets in only its own pages, so a page of yours is best opened from it.
 
+## Without a server
+One of the friends **hosts**: the timekeeper runs in that browser window, and up to seven others have a line straight to it (WebRTC). It costs nothing and needs no account, and no server sees anything of the game.
+
+A game with `.seats(..)` and no page of its own has a screen for it already: "Play with friends" in the settings (F1), or `?friends` behind the address.
+
+1. The host writes who comes and gets **one text for all of them**, a link of some 150 to 600 signs.
+2. Each friend opens the link, says who they are, and gets an answer of about 130 signs, which goes **back to the host**.
+3. The host puts the answers in, one by one or a whole chat at once, and a second later all are in the game.
+
+So for three friends that is one message out and three back, in any chat. It can't be fewer without a server in between: each browser has to learn a secret of the other before the two can speak, and nobody else is there to pass it on. After that nothing has to be copied any more, whatever breaks, as long as the window stays open.
+
+- **An invitation** is good as long as the host's window is open and hosts. Each name in it is good for one friend, once. Whoever loads the page again needs a new one: a page can't keep a line. They come back as somebody new and sit in the first seat that is free, so it may be another figure in the game.
+- **The friends need the same game**, so publish it somewhere, or send all of them the same file from `orc publish --one-file`, which opens by a double click. In such a file there is no link, and one puts the invitation in under "I was invited". `orc open` is for this computer alone.
+- **The host's machine** plays and sends to all others, which is little: a few kilobytes a second for each. In a game without `fn whole` (above) nobody new gets in any more once the list of what was pressed is over 8 MB: after an hour of busy play with four, or half an hour with eight. Its window may be hidden, but not closed.
+
+**When somebody goes.** When a guest's line breaks, a new one is made through the others. When the host goes, the player who has been there longest goes on with the timekeeper: at once when the host's window was closed, after some five to twelve seconds when it only fell silent. All have their seats and the game as it was. A host whose lid was shut finds the others when it wakes, if it slept no longer than about half a minute; after that it needs an invitation from whoever hosts now. When the host and whoever would take over go at the same moment the game is over for the rest, and after some 25 seconds they are told so. When the players are cut into two parts for a while, each part plays on, and when they hear each other again there is one game: the old host's, or else that of one of the two who took over. That is so as long as their lines come back. **When all lines of the host die for good** there are two games: the host plays on alone, and the others with whoever took over. Both are told so, and one needs a new invitation from the other. So it is with only two players whose line dies.
+
+**What is asked of others.** A computer at home doesn't know what its address looks like from outside. A public helper (STUN) tells it: here that is `stun.cloudflare.com`, which [Cloudflare calls free and unlimited](https://developers.cloudflare.com/realtime/turn/faq/). It learns the network address of each player and that they ask, and nothing of the game or of who plays with whom. It is asked when somebody hosts or joins, and now and then as long as the window waits or plays. Another helper, or none, is a setting: `friends({ stun: null })`, or "We are all in one home" on the screen. In one home it works without. Some home and guest networks keep their computers apart, and there it doesn't.
+
+**What it can't do.** Some networks let no line through from outside: many mobile networks, companies, schools. When both sides have such a network they can't reach each other. A relay (TURN) in between would help, but everything goes through it, so somebody pays for it; there is none here. Then one of the two can try another network, or you use a room (below), which works everywhere. How many pairs of homes that is we haven't measured: so far it has been tried between windows on one computer only, with a made-up network that was slow, lost packets, and had routers that let nobody in. Nobody has played over it between two homes or on a phone yet.
+
+**Whom one has to trust.**
+- **The host can cheat.** The timekeeper runs there, so whoever hosts with a changed program can press for others or give them another game. Play with friends.
+- **A guest can't**, any more than with a server. A guest only sends what is pressed on the own seat. The host knows each one by a certificate that nobody can borrow, its own game is the right one whatever others say of theirs, and too much or nonsense ends the line. Whoever sits there can be sent away, and doesn't come back with the same window. What nobody can keep out is somebody who floods the host's own internet line from outside: they know its address.
+- **Whoever takes over** is a guest whom the host has chosen, and a host from then on: also one who can cheat. Already as the chosen one they can bring in somebody who has no invitation, whom the host can send away. The others go there only when they themselves have lost the host. The first host goes there only when more than half of the others say so, and when it slept or heard nothing from anybody. Somebody who took over goes back to the host before, or of two who took over to one of them, when these say that they host. Whom a host has chosen can say so without need, too, and get the game from somebody who took over, though not from the first host. Whoever says so and lets nobody in has held up the game for some twenty seconds, a minute at most, and isn't believed again for a minute, then two, and so on.
+- **All see each other's network address**, as in any call from browser to browser. It tells roughly where somebody lives, so invite only people who may know that. It stands in the invitation and the answer, too: don't post them where everybody reads.
+
+**Your own page** gets the same as `live({ friends })` and makes its own screen:
+
+```js
+const f = friends({ say });                             // stun: null asks no helper, stun: 'stun:stun.example.com:3478' another one
+// whoever hosts
+await f.hosts();                                        // plays at once, and the others come in later
+const text = await f.invites(['Ann', 'Ben']);           // send it to both, best as a link: `${location.origin}${location.pathname}#${text}`
+const { came, wrong } = await f.takes(answers);         // names that will be there in a second, and sentences to show
+// a friend
+const it = f.reads(text);                               // { names }, or { no: why } to show, or null when there is no invitation in it
+const answer = await f.joins(text, 0);                  // the first name's way in; send it back, and the game begins when the host has taken it
+```
+`say(what, more)` tells how it goes: `in` seat; `here` with `[{ seat, me, host }]` whenever somebody comes or goes; `lost`, the host is silent; `back`; `unreached` with a name, whose answer came and whose line didn't within half a minute; `apart`, this machine had another game than most and gets the right one; `hosts`, this window hosts now and can invite; `moved`, somebody else does; `no` why, it is over here. `f.hosting`, `f.sendsAway(seat)` and `f.tells(text)`, a message from the house, are the host's. `f.leaves()` says goodbye, and `many.end()` after it is a game for one again. `friends-panel.js` is a whole such screen.
+
 ## Rooms in the internet
 `cli/rooms` is a server for friends who are far apart: a [Cloudflare Worker](https://developers.cloudflare.com/workers/) that runs one timekeeper for each room. It knows no game, so it serves any. It has run in Cloudflare's own program on one computer and in nothing else so far: nobody has yet played over it between two houses or on a phone's network.
 
@@ -138,7 +179,7 @@ Whether twenty messages count as one for the free plan's daily limit too, Cloudf
 **What it can't do.** A room has 128 MB of memory at most, and the list of what was pressed grows in it. A game that gives itself whole (`fn whole`, above) begins that list anew every half minute; of two players, one with a changed program can keep the room from it. For one that doesn't, nobody new gets in after about an hour of busy play with four, and after an hour and a half or so the room is full and ends. The house can't say anything to the game there (`tells`) without a change to `rooms.mjs`.
 
 ## A server of another kind
-`cli/lib/timekeeper.mjs` has no clock and no connection in it, so any server can run it: call `comes` for each connection, `receive` for each message, `advance` with the seconds that went by, some sixty times a second, and `tells`. `cli/lib/room.mjs` is that for this computer, `cli/rooms/rooms.mjs` for the internet, and both show what a server has to refuse.
+`cli/web/timekeeper.js` has no clock and no connection in it, so any server can run it: call `comes` for each connection, `receive` for each message, `advance` with the seconds that went by, some sixty times a second, and `tells`. `cli/lib/room.mjs` is that for this computer, `cli/rooms/rooms.mjs` for the internet, and both show what a server has to refuse.
 
 ## What it can't do yet
 - **More than 16 in one game.** More people are more games side by side, each with a timekeeper.

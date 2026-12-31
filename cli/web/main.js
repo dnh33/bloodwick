@@ -8,6 +8,8 @@ import { Keys } from './keys.js';
 import { Once } from './once.js';
 import { Pads, TURN } from './pad.js';
 import { LEVELS, Player } from './play.js';
+import { Friends } from './friends.js';
+import { FriendsPanel } from './friends-panel.js';
 import { Many } from './many.js';
 import { Pair } from './pair.js';
 import { invited } from './invited.js';
@@ -352,6 +354,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   /** Whether a pad was used last: the words say so then, and what lay there for fingers goes. */
   const used = (pad) => { if (keys.pad === pad) return; keys.pad = pad; if (pad) touch?.use(false); game.hands(pad ? 2 : touch?.on ? 1 : 0); };
   let locked = false;      // the mouse was held when the settings came
+  let panel = null;        // what friends are invited with, on a page that isn't the game's own
   const progress = !game.about.link || (!keeper && guest === null) ? null : {
     guest: () => solo && guest !== null,
     /** { href } or { why }. Of a game for two there is none, and of what is only looked at it is the link that was opened. */
@@ -376,8 +379,8 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   };
   const has = CHANNELS.filter((c) => game.sounds.some((s) => !s.echo && (s.channel ?? 'effects') === c)), louder = () => sound?.chosen(comfort.loudIn(has));
   const once = new Once(actions, (kind) => comfort.once(kind)), state = () => /^state (\w+)/.exec(game.numbersText())?.[1];
-  const settings = new Settings(keys, pads, comfort, { progress, once: once.has, kinds: has, sounds: louder, calms: game.i.has('orc_calm'), looks: mouse === 'look', own: !!own?.turned, fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
-  const halted = () => !!(own?.paused || settings.open);
+  const settings = new Settings(keys, pads, comfort, { progress, once: once.has, kinds: has, sounds: louder, friends: own || !game.seats || mouse === 'point' ? null : () => panel.shows(true), calms: game.i.has('orc_calm'), looks: mouse === 'look', own: !!own?.turned, fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
+  const halted = () => !!(own?.paused || settings.open || panel?.open);
   /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
   const padded = () => {
     const now = pads.poll(document.hidden || !document.hasFocus());
@@ -655,9 +658,20 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     line.onmessage = ({ data }) => ours?.receive(new Uint8Array(data));
     line.onclose = () => { if (ours && ours.many === pair) away('The line to the game is gone.'); else if (!ours) console.warn('orc: there is no timekeeper here, so one plays alone'); };
   };
+  /** Friends without a server: one hosts in this very page, and the others have a line straight to it (friends.js). */
+  const beats = (does) => {
+    const w = worker('clock');
+    w.onmessage = () => safely(does);
+    return () => w.terminate();
+  };
+  const friends = (how) => new Friends({ ...how, many, beats });
+  if (!own && many.can) {
+    panel = new FriendsPanel({ friends, many, turns(on) { none(); look.fill(0); if (on && document.pointerLockElement === canvas) document.exitPointerLock(); }, home: linkable(location.href) ? location.origin + location.pathname : null,
+      ends: (why) => stop('This window is no longer in the game', `The game says: ${why}.`, 'Play on my own') });
+  }
   /** For the game's own page: a screen of its own for the keys, or ours. */
   const chooses = { list: () => keys.list(), change: (name, code) => keys.change(name, code), set: (name, codes) => keys.set(name, codes), shared: (name, code) => keys.shared(name, code), reset: () => keys.reset(), next: () => settings.next(), label: (name) => keys.label(name), get pad() { return keys.pad; } };
-  own?.live({ sound: sound ?? { loud() {} }, two, many, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; }, loud: comfort.loudIn(has) }, resume: take, locked: () => document.pointerLockElement === canvas });
+  own?.live({ sound: sound ?? { loud() {} }, two, many, friends, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; }, loud: comfort.loudIn(has) }, resume: take, locked: () => document.pointerLockElement === canvas });
   listen(values, game.pages, { told: (text) => console.warn(text), numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
@@ -778,6 +792,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     if (!running) return;
     cover.end();
     if (params.has('together') && many.can) joins();
+    else panel?.begins(params.has('friends'));
     // From here on a program that is made stops the picture while the card works on it. A test can ask for none: window.orcLate.
     host.late = window.orcLate = [];
     const push = host.late.push.bind(host.late);
