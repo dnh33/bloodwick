@@ -1,0 +1,247 @@
+/// Walking on what is tilted: ramps, valleys, ridges, banked corridors, and slopes too steep to stand on.
+namespace kit
+
+priv const Z: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 1.0 }
+fn flat() -> Solid { block(vec3(0.0, -0.5, 0.0), vec3(200.0, 1.0, 200.0)) }
+fn stood(at: Vec3, level: [Solid]) -> Walker {
+    let w = walker(at)
+    for _ in 0..30u64 { w.step(Vec3 {}, false, false, level) }
+    w
+}
+/// How far the walker's ball is out of what is nearest: a radius, if it stands there and is in nothing.
+fn room_left(w: Walker, level: [Solid]) -> f32 {
+    let least: f32 = 1000.0
+    for s in level { least = least.min(s.nearest(w.body().middle).far) }
+    least
+}
+/// A ramp of so many degrees from z = -5 on, ten metres of way seen from above, and a flat top behind it.
+fn up_and_over(slope: f32, thick: f32) -> Vec<Solid> {
+    let high = 10.0 * degrees(slope).tan()
+    [flat(), ramp(vec3(0.0, 0.0, -5.0), vec3(0.0, high, -15.0), 6.0, thick), block(vec3(0.0, high - 0.5, -20.0), vec3(6.0, 1.0, 10.0))]
+}
+
+test "up a ramp, over its top and down again without a hop or a halt" {
+    for slope in [10.0f32, 30.0, 44.0] {
+        for thick in [0.05f32, 0.3, 2.0] {
+            for push in [0.1f32, 1.0] {
+                for aslant in [0.0f32, 0.15] {
+                    let level = up_and_over(slope, thick)
+                    let high = 10.0 * degrees(slope).tan()
+                    let w = stood(vec3(0.0, 0.0, -4.0), level)
+                    let steps = 0u64
+                    // so slowly only over the foot and a part of the way
+                    let end: f32 = if push < 1.0 { -8.0 } else { -18.0 }
+                    while w.at.z > end && steps < 1500 {
+                        w.step(way_of(aslant, 0.0).times(push), false, false, level)
+                        steps += 1
+                        assert w.on_ground() && !w.bumped && room_left(w, level) > 0.399
+                        if steps > 15 { assert (w.steer.velocity.level().length() - 6.0 * push).abs() < 0.01 }
+                    }
+                    assert w.at.z <= end
+                    if push == 1.0 { assert (w.at.y - high).abs() < 0.001 }
+                    while w.at.z < -4.0 && steps < 3000 {
+                        w.step(way_of(aslant, 0.0).times(-push), false, false, level)
+                        steps += 1
+                        assert w.on_ground() && !w.bumped && room_left(w, level) > 0.399
+                    }
+                    assert w.at.z >= -4.0 && w.at.y.abs() < 0.001
+                }
+            }
+        }
+    }
+}
+test "standing on a ramp is standing" {
+    for slope in [5.0f32, 20.0, 30.0, 40.0, 44.0] {
+        for yaw in [0.0f32, 0.7, 2.6] {
+            let level = [block(vec3(50.0, 7.0, -80.0), vec3(20.0, 0.3, 20.0)).turned(turn_about(RIGHT, degrees(slope))).facing(yaw)]
+            let w = stood(vec3(50.0, 7.6, -80.0), level)
+            assert w.on_ground()
+            let at = w.at
+            for _ in 0..600u64 { w.step(Vec3 {}, false, false, level) ; assert w.on_ground() }
+            assert w.at.far_from(at) < 0.002
+        }
+    }
+}
+test "too steep to stand on: one slides down, and neither runs nor jumps up there" {
+    for slope in [46.0f32, 50.0, 60.0, 80.0] {
+        let high = 8.0
+        let level = [flat(), ramp(vec3(0.0, 0.0, -5.0), vec3(0.0, high, -5.0 - high / degrees(slope).tan()), 6.0, 0.5)]
+        // put down half way up
+        let middle = vec3(0.0, 4.0, -5.0 - 4.0 / degrees(slope).tan())
+        let w = walker(middle.plus(shows(level[1], UP).times(0.4)).minus(UP.times(0.4)))
+        let last = w.at.y
+        for i in 0..300u64 {
+            w.step(Vec3 {}, false, false, level)
+            assert w.at.y <= last + 0.0001 && room_left(w, level) > 0.399
+            if w.at.y > 0.5 { assert !w.on_ground() }
+            last = w.at.y
+        }
+        assert w.on_ground() && w.at.y.abs() < 0.001
+        // against it from the ground, running and jumping all the time
+        let v = stood(vec3(0.0, 0.0, -3.0), level)
+        let top: f32 = 0.0
+        for i in 0..900u64 {
+            v.step(AHEAD, i % 20 == 0, true, level)
+            top = top.max(v.at.y)
+        }
+        assert top < 2.2
+        let u = stood(vec3(0.0, 0.0, -3.0), level)
+        for _ in 0..300u64 { u.step(AHEAD, false, false, level) ; assert u.at.y < 0.05 && u.on_ground() }
+        assert u.bumped
+    }
+}
+/// Two ramps with their feet (or their tops) along the line x = 0, which itself rises by `climb` degrees ahead.
+fn fold_of(slope: f32, climb: f32) -> Vec<Solid> {
+    let all: Vec<Solid> = []
+    for side in [1.0f32, -1.0] {
+        // the plate's top goes through the middle of the world, out to one side
+        let turn = turn_about(Z, degrees(slope) * side).then(turn_about(RIGHT, degrees(climb)))
+        let plate = block(Vec3 {}, vec3(30.0, 0.4, 60.0)).turned(turn)
+        all.push(plate.moved_to(shows(plate, vec3(15.0 * side, -0.2, 0.0))))
+    }
+    all
+}
+test "in a valley and on a ridge one gets on at every heading" {
+    for slope in [10.0f32, 30.0, 40.0, -10.0, -30.0] {
+        for climb in [0.0f32, 15.0] {
+            let level = fold_of(slope, climb)
+            for k in 0..24u64 {
+                let way = way_of(k.to_f32() * std.f32.TAU / 24.0 + 0.01, 0.0)
+                let w = stood(way.times(-3.0).plus(UP.times(5.0)), level)
+                for _ in 0..120u64 { w.step(Vec3 {}, false, false, level) }
+                assert w.on_ground()
+                let from = w.at
+                for _ in 0..60u64 {
+                    w.step(way, false, false, level)
+                    assert w.on_ground() && room_left(w, level) > 0.399
+                }
+                // a second at six metres each, less what the start takes
+                assert w.at.minus(from).level().length() > 5.5
+            }
+        }
+    }
+}
+test "between two slopes too steep one comes to rest, and can jump again" {
+    let level = fold_of(60.0, 0.0)
+    let w = walker(vec3(0.5, 4.0, 0.0))
+    for _ in 0..400u64 { w.step(Vec3 {}, false, false, level) ; assert room_left(w, level) > 0.399 }
+    let at = w.at
+    for _ in 0..300u64 { w.step(Vec3 {}, false, false, level) }
+    assert w.on_ground() && w.at.far_from(at) < 0.01 && at.x.abs() < 0.01
+    w.step(Vec3 {}, true, true, level)
+    assert w.steer.jumped
+}
+test "under a ceiling that comes down one stops, and goes along it" {
+    // the floor rises by twenty degrees, the ceiling is flat
+    let level = [block(vec3(0.0, -0.2, 0.0), vec3(40.0, 0.4, 40.0)).turned(turn_about(RIGHT, degrees(20.0))), block(vec3(0.0, 3.0, 0.0), vec3(60.0, 1.0, 60.0))]
+    let w = stood(vec3(0.0, 1.0, 0.0), level)
+    for _ in 0..240u64 { w.step(AHEAD, false, false, level) ; assert room_left(w, level) > 0.399 }
+    let at = w.at
+    assert w.bumped && at.y > 1.4
+    for _ in 0..60u64 { w.step(vec3(0.7, 0.0, -0.7), false, false, level) ; assert room_left(w, level) > 0.399 }
+    assert w.at.x > at.x + 3.0 && (w.at.y - at.y).abs() < 0.05
+}
+/// A corridor 3 m wide that climbs ahead and is rolled to one side: floor, right wall, left wall.
+fn corridor(climb: f32, roll: f32) -> Vec<Solid> {
+    let turn = turn_about(Z, degrees(roll)).then(turn_about(RIGHT, degrees(climb)))
+    let all: Vec<Solid> = []
+    for (at, size) in [(vec3(0.0, -0.5, 0.0), vec3(5.0, 1.0, 80.0)), (vec3(2.0, 1.5, 0.0), vec3(1.0, 5.0, 80.0)), (vec3(-2.0, 1.5, 0.0), vec3(1.0, 5.0, 80.0))] {
+        let part = block(Vec3 {}, size).turned(turn)
+        all.push(part.moved_to(shows(part, at)))
+    }
+    all
+}
+test "in a corridor that climbs and leans one goes on along both walls" {
+    for climb in [0.0f32, 15.0, 30.0, -25.0] {
+        for roll in [0.0f32, 12.0, 25.0, -25.0] {
+            let level = corridor(climb, roll)
+            // into the right wall and into the left one, at a flat angle and at a steep one
+            for aslant in [0.4f32, -0.4, 1.0, -1.0] {
+                let w = stood(vec3(0.0, 0.8, 0.0), level)
+                for _ in 0..60u64 { w.step(way_of(aslant, 0.0), false, false, level) }
+                assert w.on_ground() && w.bumped
+                let from = w.at
+                for _ in 0..120u64 {
+                    w.step(way_of(aslant, 0.0), false, false, level)
+                    assert w.on_ground() && room_left(w, level) > 0.399
+                }
+                // two seconds: what is left of six metres a second along the wall, or near it
+                assert w.at.minus(from).level().length() > 12.0 * aslant.cos() * 0.6
+            }
+        }
+    }
+}
+test "off the side of a ramp one falls, and against its side one stops" {
+    let level = up_and_over(30.0, 5.0)
+    let w = stood(vec3(0.0, 0.0, -4.0), level)
+    for _ in 0..80u64 { w.step(AHEAD, false, false, level) }
+    assert w.at.y > 2.0
+    for _ in 0..90u64 { w.step(RIGHT, false, false, level) ; assert room_left(w, level) > 0.399 }
+    assert w.at.y.abs() < 0.001 && w.at.x > 5.0
+    for _ in 0..120u64 { w.step(RIGHT.times(-1.0), false, false, level) ; assert room_left(w, level) > 0.399 }
+    assert w.at.y.abs() < 0.001 && (w.at.x - 3.4).abs() < 0.01 && w.bumped
+}
+test "a deck that tilts past forty-five degrees lets one slide" {
+    let deck = block(vec3(0.0, -0.5, 0.0), vec3(30.0, 1.0, 30.0))
+    let w = stood(Vec3 {}, [deck])
+    let left_at: f32 = 0.0
+    for i in 1..=600u64 {
+        let tilt = i.to_f32() * 0.1
+        let now = [deck.turned(turn_about(Z, degrees(tilt)))]
+        w.step(Vec3 {}, false, false, now)
+        assert room_left(w, now) > 0.399
+        if left_at == 0.0 && !w.on_ground() { left_at = tilt }
+    }
+    assert left_at > 44.9 && left_at < 46.5 && w.at.x < -2.0
+}
+test "somebody lost among tilted solids never ends up inside one" {
+    let r = std.rand.seeded(6)
+    let level = room(12.0, 12.0, 30.0, 0.05)
+    for _ in 0..45u64 {
+        let at = vec3(r.range_f32(-6.0, 6.0), r.range_f32(0.0, 2.0), r.range_f32(-6.0, 6.0))
+        let (x, y, z) = (r.range_f32(0.05, 3.0), r.range_f32(0.05, 1.0), r.range_f32(0.05, 3.0))
+        let turn = turn_about(vec3(r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0)).unit_or(UP), r.range_f32(-3.1, 3.1))
+        level.push(if r.range_f32(0.0, 1.0) < 0.6 { block(at, vec3(x, y, z)).turned(turn) } else { cylinder(at, x * 0.4, y * 3.0).turned(turn) })
+    }
+    let w = walker(vec3(0.0, 6.0, 0.0))
+    for _ in 0..200u64 { w.step(Vec3 {}, false, false, level) }
+    let yaw: f32 = 0.0
+    w.steer.speed = 25.0
+    w.steer.jump_high = 1.8
+    for i in 0..6000u64 {
+        if i % 40 == 0 { yaw = r.range_f32(-3.1, 3.1) }
+        w.step(way_of(yaw, 0.0), i % 55 == 0, true, level)
+        assert w.at.is_finite() && w.at.x.abs() < 5.62 && w.at.z.abs() < 5.62 && w.at.y > -0.01
+        assert room_left(w, level) > 0.39
+    }
+}
+/// How far the middle of the head's round is from the roof.
+fn head_room(w: Walker, roof: Solid) -> f32 { roof.nearest(w.at.plus(UP.times(w.tall - w.radius))).far }
+test "somebody with a height goes up a ramp too, and a ceiling that leans stops his head" {
+    let level = up_and_over(30.0, 0.3)
+    let w = stood(vec3(0.0, 0.0, -4.0), level)
+    w.tall = 1.75
+    for _ in 0..200u64 { w.step(AHEAD, false, false, level) ; assert w.on_ground() && !w.bumped }
+    assert w.at.z < -15.0 && (w.at.y - 10.0 * degrees(30.0).tan()).abs() < 0.001
+    // the lower side of this one comes down ahead
+    let attic = [flat(), block(vec3(0.0, 2.0, -5.0), vec3(8.0, 0.2, 12.0)).turned(turn_about(RIGHT, degrees(-25.0)))]
+    let v = stood(vec3(0.0, 0.0, 0.0), attic)
+    v.tall = 1.75
+    for _ in 0..240u64 { v.step(AHEAD, false, false, attic) ; assert v.on_ground() && head_room(v, attic[1]) > 0.39 }
+    assert v.bumped && v.at.y.abs() < 0.001 && v.at.z < -1.0
+    let at = v.at
+    for _ in 0..60u64 { v.step(vec3(0.7, 0.0, -0.7), false, false, attic) ; assert head_room(v, attic[1]) > 0.39 }
+    assert v.at.x > at.x + 3.0 && (v.at.z - at.z).abs() < 0.05
+}
+test "eyes on a ramp rise with the feet, and don't lag as over steps" {
+    let level = up_and_over(30.0, 0.3)
+    let w = stood(vec3(0.0, 0.0, -4.0), level)
+    let eyes = first_person(w, level)
+    let high = eyes.ray().from.y - w.at.y
+    for _ in 0..100u64 {
+        w.step(AHEAD, false, false, level)
+        eyes.step(w, 0.0, 0.0, level)
+        if w.at.z < -7.0 { assert (eyes.seen(1.0, true).at.y - w.at.y - high).abs() < 0.03 }
+    }
+    assert w.at.y > 1.5
+}
