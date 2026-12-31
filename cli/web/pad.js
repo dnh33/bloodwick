@@ -2,7 +2,7 @@
 // knows which button is which, and a throttle that lies in its middle would turn the view for ever.
 import { BUTTONS } from './keys.js';
 
-const DEAD = 0.15;                   // of a stick's way; worn ones don't come back to the middle
+const DEAD = 0.27;                   // of a stick's way: a worn one rests this far from the middle (Microsoft's own limits are 0.24 and 0.27)
 const ON = 0.5, OFF = 0.35;          // a stick as a key: two limits, or it would flutter between them
 const PULL = 0.3;                    // of a trigger's way
 export const TURN = [3, 2];          // radians a second at the end of the right stick's way, across and up
@@ -17,8 +17,9 @@ export function smooth(x, y, fine = 1) {
 
 export class Pads {
   /** `ask` gives what navigator.getGamepads gives. */
-  constructor(ask) { this.ask = ask; this.down = new Set(); this.look = [0, 0]; this.walk = [0, 0]; this.sony = false; this.there = false; }
-  /** What changed since the last time: { pressed, released }. `look` is the right stick, right and up, -1 to 1, and `walk` the left one. With `asleep` nothing is held. */
+  constructor(ask) { this.ask = ask; this.down = new Set(); this.look = [0, 0]; this.walk = [0, 0]; this.sony = false; this.there = false; this.plays = false; }
+  /** What changed since the last time: { pressed, released }. `look` is the right stick, right and up, -1 to 1, and `walk` the left one. `plays`: somebody has
+   *  it in his hands, which a stick that rests a little beside its middle doesn't say. With `asleep` nothing is held. */
   poll(asleep = false) {
     let all = [];
     // a page in somebody else's frame may not ask
@@ -26,6 +27,7 @@ export class Pads {
     const now = new Set();
     let look = [0, 0], walk = [0, 0];
     this.there = all.length > 0;
+    this.plays = false;
     for (const p of all) {
       BUTTONS.forEach((name, i) => { const b = p.buttons[i]; if (b && (b.pressed || b.value > PULL)) now.add(name); });
       const [x = 0, y = 0, u = 0, v = 0] = p.axes, way = (name, much) => { if (much > (this.down.has(name) ? OFF : ON)) now.add(name); };
@@ -33,6 +35,7 @@ export class Pads {
       const [a, b] = smooth(u, v, 1.8), [c, d] = smooth(x, y);
       if (a || b) look = [a, -b];
       if (c || d) walk = [c, -d];
+      if (now.size || Math.hypot(u, v) > ON) this.plays = true;
       if (a || b || c || d || p.buttons.some((k) => k.pressed)) this.sony = /054c|sony|dualshock|dualsense|playstation/i.test(p.id);
     }
     const pressed = [...now].filter((c) => !this.down.has(c)), released = [...this.down].filter((c) => !now.has(c));

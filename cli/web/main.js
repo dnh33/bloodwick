@@ -326,14 +326,16 @@ function live({ game, host, module, build, letters, words }, cover) {
   const padded = () => {
     const now = pads.poll(document.hidden || !document.hasFocus());
     keys.how.sony = pads.sony;
-    if (now.pressed.length || pads.look.some((x) => x) || pads.walk.some((x) => x)) used(true);
+    if (pads.plays) used(true);
     now.released.forEach(up);
     for (const c of settings.pad(now.pressed)) if (keys.known.has(c)) { down(c); sound?.wake(); }
     // A stick that is still held after a pause goes on; a button wants to be pressed anew.
     for (const c of pads.down) if (c.startsWith('PadStick')) pressed.add(c);
   };
+  /** Ctrl, Alt or the system's key is down, and the game doesn't have it itself: the browser's own shortcut. */
+  const browsers = (e) => [['ctrlKey', 'Control'], ['altKey', 'Alt'], ['metaKey', 'Meta']].some(([is, key]) => e[is] && !keys.known.has(`${key}Left`) && !keys.known.has(`${key}Right`));
   addEventListener('keydown', (e) => {
-    if (halted() || e.ctrlKey || e.metaKey || e.altKey || !keys.known.has(e.code)) return;
+    if (halted() || browsers(e) || !keys.known.has(e.code)) return;
     touch?.use(false);
     e.preventDefault();
     if (!e.repeat) down(e.code);
