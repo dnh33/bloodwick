@@ -1,6 +1,6 @@
 # Many players in one game
 
-Up to 16 people, or fewer with the game itself on the other seats, in one place for a while. It works on one computer so far; a server for the internet is not built yet, and what it needs stands at the end.
+Up to 16 people, or fewer with the game itself on the other seats, in one place for a while. It works on one computer with one command, and over the internet with a small server of your own.
 
 ## How it works
 Every machine plays the **whole game**. Only what is pressed travels: a **timekeeper** gathers it, closes sixty steps a second, and gives everybody the same list. The same list gives the same game, to the bit, so nothing in the world has to be sent, and a crowd of creatures costs no more than an empty room. Each machine plays a little ahead, so that its own player's presses show at once, and mends what it guessed wrong of the others.
@@ -79,8 +79,63 @@ line.onclose = () => many.left();                       // the game goes on, by 
 
 The server of `orc open --together` lets in only its own pages, so a page of yours is best opened from it.
 
+## Rooms in the internet
+`cli/rooms` is a server for friends who are far apart: a [Cloudflare Worker](https://developers.cloudflare.com/workers/) that runs one timekeeper for each room. It knows no game, so it serves any. It has run in Cloudflare's own program on one computer and in nothing else so far: nobody has yet played over it between two houses or on a phone's network.
+
+What a page can ask of it:
+
+| | |
+|---|---|
+| `POST /open` with `{ many, build, everybody }`, all three as you like | Makes a room: `{ code, key }`. The code is for friends, the key only for whoever opened it. `many` is how many seats, `build` which game (`many.build`) |
+| `POST /lets?code=CODE` with `{ key, everybody: true }` | Shows the room to strangers, or with `false` no longer: `{ everybody }` |
+| `GET /list` | The rooms that everybody may see: `[{ code, here, many }]`, a hundred at most, the full ones last |
+| WebSocket `/in?code=CODE` | The timekeeper of that room, for `many.begin` as above |
+
+What it refuses it answers with `{ no: 'why' }`, and on the WebSocket the page hears it by `say('no', why)`: "all seats are taken", "another version of the game", "there is no such room, or it has ended" and others, all to be shown as they are.
+
+```js
+const rooms = 'https://rooms.example.workers.dev';
+const { code, key, no } = await (await fetch(`${rooms}/open`, { method: 'POST', body: JSON.stringify({ many: 4, build: many.build }) })).json();
+if (no) show(no);                                         // show: your page's own
+else friends.href = `${location.origin}${location.pathname}#${code}`;      // behind a # it goes to no server
+const line = new WebSocket(`${rooms.replace('http', 'ws')}/in?code=${code}`);
+```
+
+**A room is over** one minute after the last one left, and its code leads nowhere then. Nothing of a game is kept, so it is also over when the server restarts, as it does with each new version of it. Whoever loads the page again within that minute has their seat back.
+
+**Try it on your computer.** It needs Node and no account:
+```sh
+cd cli/rooms
+npx wrangler@4.177.0 dev --var SITES:http://127.0.0.1:8080      # the address that your page has
+```
+
+**Put it online.** It lies in your own Cloudflare account then, and anybody can reach it. Write into `SITES` in `wrangler.json` the sites that your game is played on, such as `https://game.example.com`, with a space between two; with none it lets nobody in. Then `npx wrangler@4.177.0 deploy`. The other settings there:
+
+| | |
+|---|---|
+| `SEATS` 4 | Most seats of a room, up to 16. The game's own `.seats` has to allow as many |
+| `MOST_ROOMS` 50, `ROOMS_EACH` 3 | Rooms at once, in all and for each address |
+| `HOURS` 12 | Then a room ends, whoever is in it |
+| `KNOCKS` 30, `LOOKS` 60 | How often one address may open, join or change a room in a minute, and how often ask for the list. Cloudflare counts this in each of its places by itself, and not to the last one |
+
+**What it keeps out.** Pages of other sites; whoever guesses codes (there are a million million, and a few tries a minute); messages that are too long, too many or nonsense; whoever only holds a line open (ten seconds without a seat, thirty without a sign of life, five minutes without playing, as in a hidden tab). An address is kept as long as its room and no longer. A program that is no browser can say it comes from your site, so `SITES` keeps out other pages and not everybody. And whoever has a room's code may play in it: there is no way yet to send somebody away.
+
+**What it costs**, from [Cloudflare's](https://developers.cloudflare.com/durable-objects/platform/pricing/) [own pages](https://developers.cloudflare.com/workers/platform/pricing/) on 31 December 2026; look again before you rely on it. A room with somebody in it takes 461 GB-seconds an hour, however many are in it. Somebody who plays sends 21 messages a second, twenty of which count as one request: 3,780 an hour. An empty room takes nothing.
+
+| | Free plan | Paid plan, from $5 a month |
+|---|---|---|
+| Time | 13,000 GB-seconds a day: 28 hours of rooms | 400,000 a month: 868 hours of rooms. Then $12.50 for each million: about half a cent an hour |
+| Requests | 100,000 a day: 26 hours of players, so four friends for six and a half hours | 1 million a month: 264 hours of players. Then $0.15 for each million: about a twentieth of a cent an hour for each player |
+| When it is used up | Nothing works until midnight UTC, and nothing is charged | It goes on and is charged, each begun million whole, up to a [spending limit](https://developers.cloudflare.com/durable-objects/platform/spend-management/) if you set one |
+
+Whether twenty messages count as one for the free plan's daily limit too, Cloudflare's page doesn't say outright. If not, the requests of a day are used up after 79 minutes of one player. On the paid plan 50 rooms of four, full day and night, would come to about $300 a month: set a spending limit, and `MOST_ROOMS` as low as you need.
+
+**What it can't do.** A room has 128 MB of memory at most, and the list of what was pressed grows in it: after an hour and a half or so of busy play it is full, and the room ends. The house can't say anything to the game there (`tells`) without a change to `rooms.mjs`.
+
+## A server of another kind
+`cli/lib/timekeeper.mjs` has no clock and no connection in it, so any server can run it: call `comes` for each connection, `receive` for each message, `advance` with the seconds that went by, some sixty times a second, and `tells`. `cli/lib/room.mjs` is that for this computer, `cli/rooms/rooms.mjs` for the internet, and both show what a server has to refuse.
+
 ## What it can't do yet
-- **The internet.** `cli/lib/timekeeper.mjs` has no clock and no connection in it, so any server can run it: call `comes` for each connection, `receive` for each message, `advance` with the seconds that went by, some sixty times a second, and `tells`. `cli/lib/room.mjs` is that for this computer, and shows what a server has to refuse. Who may come in at all is the server's to say.
 - **More than 16 in one game.** More people are more games side by side, each with a timekeeper.
 - **Hide something.** Every machine has the whole game, so whoever looks into theirs can see all of it.
 
