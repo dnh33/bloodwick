@@ -31,6 +31,8 @@ struct Guest {
     body: figure.Body
     /// Posed anew for every actor: it keeps nothing.
     figure: figure.Figure
+    /// Its legs, once one of its kind strides or stands on its feet.
+    feet: Vec<figure.Feet> = []
     /// Its lowest point at rest, and how tall it is, in the file's own units.
     low: f32
     tall: f32
@@ -267,7 +269,11 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     c.poses += 1
     .Some(r)
 }
-priv fn Guest.pose(mut g: Guest, s: kit.Seen, front: kit.Vec3) { bones.stand(mut g.figure, g.body, g.low, g.tall, s, front) }
+priv fn Guest.pose(mut g: Guest, s: kit.Seen, front: kit.Vec3) {
+    if s.feet.is_none() { bones.stand(mut g.figure, g.body, g.low, g.tall, s, front) ; return }
+    if g.feet.is_empty() { g.feet.push(g.body.feet(g.body.legs())) }
+    bones.stand_on(mut g.figure, g.body, mut g.feet[0], g.low, g.tall, s, front)
+}
 /// `moved`: for a piece that came off, where it is now.
 priv fn Cast.put(mut c: Cast, a: kit.Actor, between: f32, moved: Option<kit.SeenPiece>, mut p: Painter) {
     let .Some(r) = c.stand_up(a, between) else { return }
