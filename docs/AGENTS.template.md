@@ -16,6 +16,7 @@ orc check [--quick | --tests] [--json]   # full check, --quick (types and rules,
 orc see [play] [--strip 12] [--at 7.6s]  # shot, strip, or --film, from that time on -> .orc/see/; --no-words, --json
 orc see --from 0,20,30 --to 0,0,0        # free camera shot (never changes game numbers)
 orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6   # several moments and cameras: ONE run, one browser start; review a scene like this
+orc see win --at 3s --phone              # as on a phone held sideways: the stick, the buttons and the words for two thumbs
 orc see win --film --for 5s --level low  # a film; says how long it takes, and what is there stays playable when it is ended early
 orc see win --film --sound               # with everything the game asks to be heard, mixed at the end
 orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, watch numbers and how often a sound began
@@ -68,6 +69,7 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
    An opponent of stone or metal, such as a golem, a statue or a robot, you can make yourself, with joints and movements: the same guide says how. People and animals you can't: take a file with a skeleton, or keep them covered, and say so.
 2. Then the ground and where things meet it, light and air, signs and words.
 3. Look at large pictures (`orc see win --at 2s --at 9s --size 1440x810`), name the three things that look most like a beginner's work, mend them, and look again until there are none.
+4. The same on a phone: `orc see --phone` for the title, the game and the end. Every game is played there too, by a stick and buttons that the page makes out of your actions. The words have to say what a thumb does ("Tap to begin", by `p.words.hands`), nothing important may lie under a thumb, and small text has to be read at arm's length. "On a phone" in `engine/kit/README.md` has the few lines for it.
 
 ## Folder layout
 

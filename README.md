@@ -108,6 +108,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
 | `p.polish` | A polished floor mirrors what stands on it, softer the rougher it is. With `wet` there are puddles and damp stone on it |
 | `p.touch` | Small shadows where things touch, so that a finger or a book doesn't seem to float |
+| `p.mark` | Blood, soot, scratches and writing that stay on walls, cloth and floors, wet or dry |
 | `coat` | A clear layer over a thing: wet stone, lacquer, sweat on skin |
 | `smooth` | A perfectly even surface, for a product or a clean studio, without the wear that everything else gets |
 | `p.true_shine` | Rough metal keeps all its light, and fine relief doesn't sparkle |
@@ -172,6 +173,7 @@ The cross and the lantern are two scripts of about 40 and 25 lines, drawn by thi
 | Models | A picture that several models share is loaded once, and many large pictures no longer end a game while it loads |
 | Drawing | Large meshes are drawn in patches, and what the camera can't see is left out |
 | `orc check` | Also reads the shaders for maths that an iPhone may work out differently |
+| On a phone | Every game plays with two thumbs on a phone held sideways, without a line for it: a stick, buttons, pause, words that say "Tap", and a card that asks to turn the phone |
 | A page of its own | A game can bring its own page for words, menus, pause and touch, and lighter files for phones |
 | P and F9 | How fast a game runs, and what each part of a picture costs on your computer |
 
@@ -181,7 +183,7 @@ Everything here is a plan, without dates. Some of it already runs in the first t
 | | |
 |---|---|
 | The mind | One dial for fear, fever and trance. Shadows have a will of their own, walls breathe, flames burn into your sight and drift, one figure falls out of step with time, stains gather into a face at the edge of sight. Players can turn each of these down |
-| The room | Blood, soot and frost mark a wall and spread. Lamps light drips, ash and flies. Figures show in mirrors |
+| The room | Blood, soot and frost spread, and blood stays on whoever moves. Lamps light drips, ash and flies. Figures show in mirrors |
 | For makers | A haunted room to begin from, and a way to look at one effect alone |
 | A full engine | Doors, chains, things that fall and break, many rooms, something that hunts you through them, saved games and a gamepad |
 
@@ -214,11 +216,12 @@ Games have models, figures that move by the clips in their file, light and shado
 ## What doesn't, yet
 - **Speed is hardly measured.** Our tests draw in software and say nothing about it, and `orc speed`, which measures on a real card, is new here. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
 - **The polished floor, the liquid, small shadows, the clear layer and the check for iPhones are new.** They haven't run on a real graphics card or an iPhone yet.
+- **The controls for two thumbs are new.** Both starters were played through by them in a simulated phone, not yet on a real one.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer, and we take over its changes for both.
 - **At most four flames throw soft shadows at once.** Up to twelve lamps more can throw simpler ones, with an edge that is the same everywhere.
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **Neither starter is a horror game.** One is a space flight, the other a sunny court. For now your agent has to build the haunted house itself.
-- There is no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
+- There is no gamepad, no saved games, no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on

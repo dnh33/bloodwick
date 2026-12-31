@@ -2,12 +2,12 @@
 /// Built purely from numbers in Blood so every browser and OS draws the exact same pixels without external font files.
 namespace plain
 
-priv const ATLAS_COLS: u32 = 16
+const ATLAS_COLS: u32 = 16
 priv const ATLAS_ROWS: u32 = 6
-priv const CELL_W: u32 = 24
-priv const CELL_H: u32 = 36
-priv const ATLAS_W: u32 = 384
-priv const ATLAS_H: u32 = 216
+const CELL_W: u32 = 24
+const CELL_H: u32 = 36
+const ATLAS_W: u32 = 384
+const ATLAS_H: u32 = 216
 
 /// Stroke half-width and SDF spread in isotropic cell units (cell is 2.0 wide by 3.0 high).
 priv const STROKE_R: f32 = 0.115
