@@ -184,6 +184,7 @@ pub fn HingeDoor.step_among(mut d: HingeDoor, bodies: [Solid]) {
     d.rattled = bolted && d.tugged && !d.tugged_before
     d.tugged_before = d.tugged
     if bolted {
+        d.went_shut = d.angle != 0.0
         d.angle = 0.0
         d.spin = 0.0
         d.target = .None
@@ -199,7 +200,8 @@ pub fn HingeDoor.step_among(mut d: HingeDoor, bodies: [Solid]) {
         d.hard = 0.0
         d.slammed = false
     }
-    d.stopped = stopped
+    // still, it is pressed on also in a step to which the look brought nothing
+    d.stopped = stopped || (d.stopped && (d.angle - before).abs() < 0.001)
     d.grasped = false
     d.pushed = 0.0
     d.held = 0.0

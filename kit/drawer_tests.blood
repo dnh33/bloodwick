@@ -72,7 +72,15 @@ test "a drawer that can't be becomes the nearest that can, and a locked one open
     d.locked = true
     let at = d.open()
     for _ in 0..60u32 { d.step([]) }
-    assert at > 0.0 && d.open() == at && !d.pull(0.5) && d.pull(-1.0)
+    assert at > 0.0 && d.open() == at && !d.pull(0.5)
+    // shut in the same moment in which it was locked, still running out
+    d.locked = false
+    assert d.pull(1.0)
+    for _ in 0..10u32 { d.step([]) }
+    d.locked = true
+    assert d.pull(-1.0)
+    for _ in 0..600u32 { d.step([]) }
+    assert d.open() == 0.0
 }
 
 test "a drawer stops at the corner of a crate that stands askew" {

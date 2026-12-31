@@ -66,7 +66,10 @@ pub fn Drawer.step(mut d: Drawer, bodies: [Solid]) {
     d.hard = 0.0
     d.went_shut = false
     d.met = .None
-    if d.locked && (d.goal > d.value || d.speed > 0.0) { d.drop() }
+    if d.locked {
+        d.goal = d.goal.min(d.value)
+        d.speed = d.speed.min(0.0)
+    }
     let (from, far) = (d.value, d.travel.length())
     // a pull of 42 N, less 14 N for the runners, which help to stop it
     let (drive, brake) = (28.0 / (d.kg * far), 22.0 / (d.kg * far))
