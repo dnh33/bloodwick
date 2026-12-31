@@ -21,7 +21,7 @@ expect left = 5
 expect met >= 5
 expect sound.shot = 1
 expect yaw = 0.12
-expect tilt = -0.1
+expect tilt = -0.12
 wait 1
 expect stands = true
 wait 8

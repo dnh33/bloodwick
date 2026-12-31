@@ -2,19 +2,15 @@
 /// eye. A ring shows where, before they leave the ground. An example, not a game.
 ///
 /// To see it: `orc new yard --from space`, put this file in place of all files in `yard/game/` but `package.blood` and `web.blood`, delete the
-/// plays in `yard/plays/`, then `orc open yard`. The mouse looks round, W A S D walk, a click knocks away what you look at, in the air too, and
-/// Space shakes off what sits on your eye.
+/// plays in `yard/plays/`, then `orc open yard`. The mouse looks round, W A S D walk, Space jumps, C crouches, a click knocks away what
+/// you look at, in the air too, and F shakes off what sits on your eye.
 namespace game
 
-const LEFT: u32 = 0
-const RIGHT: u32 = 1
-const AHEAD: u32 = 2
-const BACK: u32 = 3
-const KNOCK: u32 = 4
-const SHAKE: u32 = 5
+/// `kit.Player` has the first ones: ahead, back, left, right, jump, crouch and run.
+const KNOCK: u32 = kit.OWN
+const SHAKE: u32 = kit.OWN + 1
 
 const MANY: u64 = 4
-const TALL: f32 = 1.65
 /// What they can hold on to beside the level: numbers in the list of seats.
 const CAR: u64 = 1
 const MAN: u64 = 9
@@ -28,9 +24,7 @@ const NECK: kit.Perch = kit.Perch { seat: MAN, at: kit.Vec3 { x: 0.0, y: 1.25, z
 pub struct Play {
     seed: u64
     steps: u64
-    me: kit.Walker
-    yaw: f32
-    tilt: f32
+    me: kit.Player
     level: Vec<kit.Solid>
     man: kit.Seat
     imps: Vec<kit.Jumper>
@@ -63,9 +57,10 @@ fn man_at(steps: u64) -> kit.Seat {
     let t = steps.to_f32() * kit.STEP * 0.5
     kit.seat(kit.vec3(-1.6 + 1.6 * t.sin(), 0.0, -2.8), if t.cos() > 0.0 { -std.f32.HALF_PI } else { std.f32.HALF_PI })
 }
+/// The eye as the creatures have it to land on.
 fn Play.eye(g: Play) -> kit.Camera {
-    let from = g.me.at.plus(kit.UP.times(TALL))
-    kit.Camera { near: 0.05, ..kit.camera(from, from.plus(kit.way_of(g.yaw, g.tilt)), 64.0) }
+    let look = g.me.eyes.ray()
+    kit.Camera { near: 0.05, ..kit.camera(look.from, look.from.plus(look.way), 64.0) }
 }
 fn Play.seats(g: Play) -> Vec<kit.Seat> {
     let all = kit.seats(g.level)
@@ -102,14 +97,17 @@ fn Play.met(g: Play, r: kit.Ray, far: f32) -> Option<u64> {
 
 impl kit.Game for Play {
     fn about() -> kit.About {
-        kit.about("The Grey Yard")
-            .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
-            .action("knock", ["Mouse0"]).action("shake", ["Space"]).mouse(.Look)
+        kit.about("The Grey Yard").first_person().action("knock", ["Mouse0"]).action("shake", ["KeyF"])
     }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(seed: u64, _detail: u32) -> Self {
+        let me = kit.player(kit.vec3(0.0, 0.0, 3.0), 0.0, level_at(0))
+        me.eyes.tilt = -0.08
+        me.eyes.lens = 64.0
+        me.walks = 3.0
+        me.runs = 4.5
         let g = Play {
-            seed, steps: 0, me: kit.walker(kit.vec3(0.0, 0.0, 3.0)), yaw: 0.0, tilt: -0.08, level: level_at(0), man: man_at(0),
+            seed, steps: 0, me, level: level_at(0), man: man_at(0),
             imps: [], rests: [], jumps: [], landed: [0, 0, 0, 0], knocked: 0, carried: 0,
         }
         for i in 0..MANY {
@@ -129,10 +127,7 @@ impl kit.Game for Play {
         g.steps += 1
         g.level = level_at(g.steps)
         g.man = man_at(g.steps)
-        g.yaw -= i.now.look_x
-        g.tilt = (g.tilt + i.now.look_y).clamp(-1.3, 1.3)
-        g.me.steer.speed = 3.0
-        g.me.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.yaw), false, false, g.level)
+        g.me.step(i, g.level)
         let seats = g.seats()
         let eye = g.eye()
         if i.pressed(KNOCK) {
@@ -172,7 +167,7 @@ impl kit.Game for Play {
         }
     }
     fn draw(g: Self, mut p: kit.Picture) {
-        p.camera = g.eye()
+        p.camera = kit.Camera { near: 0.05, ..g.me.seen(p) }
         p.sun = kit.vec3(0.55, 0.75, 0.6)
         p.sky = kit.rgb(0x7F8790)
         p.horizon = kit.rgb(0xB4B8BC)
@@ -218,7 +213,7 @@ impl kit.Game for Play {
         for j in g.imps {
             if j.does != .Flies { continue }
             let way = j.at.minus(g.eye().at)
-            let (side, up) = (kit.turn_between(g.yaw, kit.yaw_of(way)), std.f32.atan2(way.y, way.level().length()) - g.tilt)
+            let (side, up) = (kit.turn_between(g.me.eyes.yaw, kit.yaw_of(way)), std.f32.atan2(way.y, way.level().length()) - g.me.eyes.tilt)
             let near = side.abs() < 0.05 && up.abs() < 0.05
             return .Some(kit.Moves { look_x: -side.clamp(-0.12, 0.12), look_y: up.clamp(-0.12, 0.12), held: if near && g.steps % 2 == 0 { kit.holding([KNOCK]) } else { 0 } })
         }
