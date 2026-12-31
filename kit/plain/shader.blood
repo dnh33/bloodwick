@@ -3564,6 +3564,21 @@ fn pieces(p: vec3f) -> vec3f {
   return vec3f(sqrt(first), sqrt(second) - sqrt(first), own);
 }
 
+// As `cloudy` and as steep, but its hills stand anywhere and not on the corners of a grid: for relief on a flat even wall, where from close up
+// one would see the squares of the other one, and their edges as bright lines beside a lamp.
+fn rolling(p: vec3f) -> f32 {
+  let c = vec3i(floor(p));
+  let f = fract(p);
+  let k = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  var sum = 0.0;
+  for (var i = 0; i < 8; i++) {
+    let o = vec3i(i & 1, (i >> 1) & 1, i >> 2);
+    let w = mix(1.0 - k, k, vec3f(o));
+    sum += dot(three(c + o) * 2.0 - 1.0, f - vec3f(o)) * w.x * w.y * w.z;
+  }
+  return 0.5 + 0.66 * sum;
+}
+
 // Leaves that lie every which way over each other: how far inside the uppermost one (0 at its edge or between them), how near
 // its middle rib, and a chance for each. They lie along the surface, whose normal is `side`, or one would see them cut across
 // and round. None is longer than the cells that are looked at, so none is cut off.
@@ -3597,7 +3612,10 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
   let middle = cloudy(at * 6.3 + 5.0);
   var small = 0.5;
   var grit = 0.5;
-  if (many && near > 0.0) { small = mix(0.5, cloudy(at * 31.0), near); }
+  if (many && near > 0.0) {
+    if (kind == 0u) { small = rolling(at * 31.0); } else { small = cloudy(at * 31.0); }
+    small = mix(0.5, small, near);
+  }
   if (many && fine > 0.0) { grit = mix(0.5, chance(vec3i(floor(at * 260.0))), fine); }
   let spots = big * 0.5 + middle * 0.35 + small * 0.15 - 0.5;
   // the two axes that lie in this side
@@ -3845,7 +3863,7 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       // no paint is quite even
       // the brush leaves fine tears and a grain, and here and there it is rubbed smoother
       let rubbed = smoothstep(0.52, 0.72, big * 0.6 + middle * 0.4);
-      let skin = mix(0.5, cloudy(at * 74.0 + 3.0), fine);
+      let skin = mix(0.5, rolling(at * 74.0 + 3.0), fine);
       m.tint = vec3f(1.0 + spots * 0.17 + (skin - 0.5) * 0.09);
       m.rough = spots * 0.24 + (skin - 0.5) * 0.16 - rubbed * 0.14;
       m.high = (small - 0.5) * 0.0024 + (middle - 0.5) * 0.002 + (skin - 0.5) * 0.0011;
