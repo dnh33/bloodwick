@@ -188,6 +188,7 @@ g.hero.step(want.times(g.crouch.pace(g.hero)), i.pressed(JUMP), i.holds(JUMP), g
 - Eyes of your own stand at `g.hero.at.y + g.crouch.eyes(p.between)`. They go down with the head and are never in a ceiling.
 - **Ready eyes:** `kit.FirstPerson` is the camera for all of this. It goes down with whoever crouches, dips after a fall (`landed` says how fast it was, `stepped` that a foot came down, for the sounds), glides up steps instead of jerking, and moves a little with the walking, which `p.calm` leaves out. `g.eyes.ray()` is what one aims at, without any of that. `g.eyes.hand(..)` holds a thing before the eyes. In `start`: `kit.first_person(hero, level)`.
 - A whole one, with a pit, a duct, steps and a ledge: [The Low Way](https://github.com/dnh33/bloodwick/blob/main/docs/examples/low-way.blood).
+- **Somebody put elsewhere**, as after a fall: a new `kit.walker(place)`, or set `hero.at` and `hero.tall = 0.0`. Then `g.crouch.step(..)` as always, which gives him the right height there at once, low under something low, and after it `g.eyes.jump_to(g.hero, g.level)`.
 - `g.crouch.toggles = true`: one press goes down, the next up again. Put that into the game's own options, for whoever can't hold a key.
 - **Not Ctrl.** A browser closes the page for Ctrl and W, which is crouching and going ahead, and no page can stop that. Leave Space to the jump, and give talking, using and shooting other keys.
 - Up onto a ledge goes whoever jumps high enough, 1.3 m (`hero.steer.jump_high`). Nobody pulls himself up by the hands.
