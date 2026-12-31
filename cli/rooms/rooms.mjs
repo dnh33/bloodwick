@@ -8,21 +8,27 @@
 // What is refused answers {no: why}, and on a WebSocket with the timekeeper's own NO, so that the page can show it.
 import { DurableObject } from 'cloudflare:workers';
 import { Timekeeper } from '../lib/timekeeper.mjs';
-import { MOST_SEATS, MOST_TEXT, NO, Writer } from '../web/turns.js';
+import { MOST_SEATS, MOST_TEXT, NO, WELCOME, Writer } from '../web/turns.js';
 
 const SECOND = 1000, MINUTE = 60 * SECOND;
 /** A room that nobody is in ends after so long: time to load the page again. */
 const EMPTY = MINUTE;
 /** So long somebody may be there without a seat, without sending anything at all, and without playing: a hidden page sends, but presses nothing. */
 const HELLO_IN = 10 * SECOND, DEAD = 30 * SECOND, AWAY = 5 * MINUTE;
+/** Whoever has just come may be silent for longer: a page answers nothing until it has fetched the game and caught up. */
+const LOADS = 2 * MINUTE;
 /** The longest message in, as on one computer (lib/room.mjs). */
 const LONGEST = 1 << 16;
-/** What one room takes, from all and from one address: lines without a seat, and comings in a minute. Friends in one house have one address. */
-const DOOR = 8, OWN_DOOR = 3, COME = 60, OWN_COME = 20;
+/** What one room takes, from all and from one address: more lines without a seat than it has seats, and comings in a minute. Friends in one house have one
+ *  address, and may all come at once. Who was sent away stands at the door for as long as a line takes to close. */
+const DOOR = 8, OWN_DOOR = 1, COME = 60, OWN_COME = 20, CLOSES = 10 * SECOND;
 /** So many bytes may be on their way to those who come in: they wait in memory for whoever doesn't read. And so long may the list be that they get. */
 const WELCOMES = 60e6, LIST = 8e6;
-/** A line can only be asked to close. Whoever doesn't, and sends so much after that, ends the room: nothing less would stop them, and each message costs. */
-const DEAF = 4e6, EACH = 100;
+/** A line can only be asked to close. When so much was sent on such lines, or so many stay open, the room ends: nothing less would stop it, and each message
+ *  costs. */
+const DEAF = 4e6, EACH = 100, HELD = 100;
+/** So often a machine that reckons another game gets the right one again, once a minute at most. */
+const MENDS = 20;
 /** A seat that was left is kept for so many steps for whoever sat there. */
 const KEEPS = 3600;
 /** A Durable Object has 128 MB. A turn takes some 230 bytes more there than its own, measured in Node. */
@@ -80,25 +86,17 @@ export class Hall extends DurableObject {
 export class Room extends DurableObject {
   begins({ code, many, build }) {
     if (this.keeper) throw new Error(`the room ${code} is there already`);
-    Object.assign(this, { code, hours: number(this.env, 'HOURS', 1, 24), born: Date.now(), lines: new Map(), open: new Set(), came: [], told: 0, tells: 0 });
+    Object.assign(this, { code, hours: number(this.env, 'HOURS', 1, 24), born: Date.now(), lines: new Map(), open: new Set(), came: [], told: 0, tells: Date.now(), empty: Date.now(), after: 0 });
     this.keeper = new Timekeeper({ seed: crypto.getRandomValues(new BigUint64Array(1))[0], many, build, most: LIST, keeps: KEEPS });
-    this.rests();
-  }
-  /** Nobody is there. Only one thing is left to do, so that the clock costs nothing. */
-  rests() {
-    clearInterval(this.clock); clearInterval(this.watch); this.clock = null;
-    if (this.told) this.says(0);
-    this.end = setTimeout(() => this.ends(), EMPTY);
+    this.watch = setInterval(() => this.looks(), SECOND);      // from the first moment to the last, whoever comes and goes
   }
   wakes() {
-    clearTimeout(this.end);
     // Time stands still in a Worker while it works, and goes on with the next event. What goes by between two of them is right all the same.
     let was = Date.now();
     this.clock = setInterval(() => { const now = Date.now(); this.keeper.advance((now - was) / SECOND); was = now; }, 10);
-    this.watch = setInterval(() => this.looks(), SECOND);
   }
   ends(why) {
-    clearInterval(this.clock); clearInterval(this.watch); clearTimeout(this.end);
+    clearInterval(this.clock); clearInterval(this.watch);
     const { keeper } = this;
     this.keeper = null;
     if (why) for (const guest of [...keeper.guests]) keeper.refuses(guest, why);
@@ -120,12 +118,13 @@ export class Room extends DurableObject {
     this.comes(ws, who);
     return new Response(null, { status: 101, webSocket: page });
   }
+  get here() { return this.keeper.seats.filter((s) => s.guest).length; }
   /** Why nobody can come in just now. */
   full(who) {
     const now = Date.now(), open = [...this.open], own = (l) => l.who === who;
     // without a seat, or sent away and still not closed
-    const door = open.filter((l) => l.guest.over || l.guest.seat === null);
-    if (door.length >= DOOR || door.filter(own).length >= OWN_DOOR) return 'too many are at the door';
+    const door = open.filter((l) => (l.guest.over ? now - l.over < CLOSES : l.guest.seat === null)), { many } = this.keeper;
+    if (door.length >= many + DOOR || door.filter(own).length >= many + OWN_DOOR) return 'too many are at the door';
     this.came = this.came.filter((c) => now - c.at < MINUTE);
     const coming = open.filter((l) => l.guest.over || now - l.came < MINUTE).reduce((n, l) => n + l.bytes, this.welcome());
     if (this.came.length >= COME || this.came.filter(own).length >= OWN_COME || coming > WELCOMES) return 'too many came at once, try again in a minute';
@@ -135,26 +134,32 @@ export class Room extends DurableObject {
   /** So many bytes whoever comes in now gets. */
   welcome() { return this.keeper.long + (this.keeper.whole?.length ?? 0); }
   comes(ws, who) {
-    const line = { who, came: Date.now(), heard: Date.now(), bytes: this.welcome(), after: 0 };
+    const line = { who, came: Date.now(), heard: Date.now(), bytes: this.welcome(), welcomes: 0, says: 0, over: 0 };
     if (!this.lines.size) this.wakes();
     const guest = this.keeper.comes({
-      send(bytes) { try { ws.send(bytes); } catch { leaves(); } },
+      send(bytes) {
+        if (bytes[0] === WELCOME) { line.welcomes++; if (line.welcomes > 1) line.bytes += bytes.length; }
+        try { ws.send(bytes); } catch { leaves(); }
+      },
       close() { leaves(); shuts(ws, 1000); },
     });
     line.guest = guest;
     this.lines.set(guest, line); this.open.add(line);
     const leaves = () => {
       guest.leaves();
-      if (this.lines.delete(guest) && !this.lines.size && this.keeper) this.rests();
+      line.over ||= Date.now();
+      if (!this.keeper || !this.lines.delete(guest)) return;
+      if (guest.seat !== null && !this.here) this.empty = Date.now();
+      if (!this.lines.size) clearInterval(this.clock);
     };
     ws.addEventListener('message', ({ data }) => {
       if (guest.over) {
-        line.after += EACH + (data.length ?? data.byteLength);
-        if (line.after > DEAF && this.keeper) this.ends('somebody floods this room, and it is over');
+        this.after += EACH + (data.length ?? data.byteLength);
+        if (this.after > DEAF && this.keeper) this.ends(FLOOD);
         return;
       }
       if (typeof data === 'string' || data.byteLength > LONGEST) { this.keeper.refuses(guest, 'a message that nobody can read'); return; }
-      line.heard = Date.now();
+      line.heard = Date.now(); line.says++;
       guest.receive(new Uint8Array(data));
     });
     for (const e of ['close', 'error']) ws.addEventListener(e, () => { this.open.delete(line); leaves(); shuts(ws, 1000); });
@@ -163,16 +168,19 @@ export class Room extends DurableObject {
   looks() {
     const { keeper } = this, now = Date.now();
     if (now - this.born > this.hours * 60 * MINUTE || keeper.list.length * TURN + keeper.long > HEAVY) { this.ends('the room has been open for too long and is over'); return; }
+    if (!this.here && now - this.empty > EMPTY) { this.ends(NONE_SUCH); return; }
+    if ([...this.open].filter((l) => l.guest.over && now - l.over > CLOSES).length > HELD) { this.ends(FLOOD); return; }
     for (const [guest, line] of [...this.lines]) {
-      if (guest.seat === null ? now - line.came > HELLO_IN : now - line.heard > DEAD) keeper.refuses(guest, 'nothing was heard from you');
+      if (guest.seat === null ? now - line.came > HELLO_IN : now - line.heard > (line.says > 1 ? DEAD : LOADS)) keeper.refuses(guest, 'nothing was heard from you');
       else if (guest.seat !== null && (keeper.now - guest.heard) / 60 * SECOND > AWAY) keeper.refuses(guest, 'you were away for too long');
+      else if (line.welcomes > MENDS) keeper.refuses(guest, 'this machine reckons another game than the others');
     }
-    const here = keeper.seats.filter((s) => s.guest).length;
+    const { here } = this;
     if (here !== this.told || now - this.tells >= TELLS) this.says(here);
   }
 }
 /** Where the Worker tells a room who asks. Whatever a page writes there is written over. */
-const WHO = 'orc-who', NONE_SUCH = 'there is no such room, or it has ended';
+const WHO = 'orc-who', NONE_SUCH = 'there is no such room, or it has ended', FLOOD = 'somebody floods this room, and it is over';
 const hall = (env) => env.HALL.getByName('hall');
 const shuts = (ws, code) => { try { ws.close(code); } catch { /* it is shut already */ } };
 const refuses = (ws, why) => { ws.send(new Writer(NO).text(why).done()); shuts(ws, 1000); };

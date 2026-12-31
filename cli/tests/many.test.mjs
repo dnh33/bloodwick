@@ -294,3 +294,17 @@ test('a turn is written and read the same, and only what is new takes room', () 
   const still = Array(16).fill([3, 0, 0]), w = new Writer(); writeTurn(w, { seats: still, told: [] }, still);
   assert.equal(w.n, 4);
 });
+test('a seat is kept for whoever sat there a while, as long as others play', () => {
+  const keeper = new Timekeeper({ seed: 1n, many: 2, build: 'toy', keeps: 3600 });
+  const comes = (who) => { const g = keeper.comes({ send() {}, close() {} }); g.receive(new Writer(HELLO).u8(VERSION).text('toy').text(who).done()); return g; }, runs = (s) => { for (let k = 0; k < s * 4; k++) keeper.advance(0.25); };
+  const a = comes('a'); let b = comes('b');
+  runs(11); b.leaves();
+  assert.equal(comes('c').seat, null);
+  b = comes('b'); assert.equal(b.seat, 1);
+  runs(2); b.leaves();
+  const c = comes('c'); assert.equal(c.seat, 1);      // two seconds are no while
+  runs(11); c.leaves(); runs(61);
+  const d = comes('d'); assert.equal(d.seat, 1);      // and it isn't for ever
+  runs(11); d.leaves(); a.leaves();
+  assert.notEqual(comes('e').seat, null);             // nobody plays: whoever comes gets one
+});

@@ -6,6 +6,8 @@
 //   keeper.advance(seconds);                                    often, some sixty times a second
 import { APART, GIVE, HELLO, MARK, MARKED, MOST_PRESSES, MOST_SEATS, MOST_TEXT, MOST_TOLD, MOST_WHOLE, NO, NONE, PART, PIECE, PRESSES, Reader, STEPS, TURNS, VERSION, WELCOME, WHOLE, Writer, nobody, readPress, sum, writeTurn } from '../web/turns.js';
 
+/** Whoever sat somewhere for so many steps has the seat kept: else one could take them all by coming again and again. */
+const SAT = 600;
 /** Who has pressed nothing for so many steps has gone, until something comes again. */
 const SILENT = 180;
 /** So many steps ahead of time somebody may press, and so many messages one may send in a second. */
@@ -23,12 +25,13 @@ const MOST_LIST = 24e6;
 
 export class Timekeeper {
   /** `build`: a text that says which game it is; who has another one isn't let in. Without it the first one who comes says it. `each`: so many steps go in one message, a part of 60 without a rest. `most`: when the list has more
-   *  bytes than this, nobody comes in any more. `keeps`: for so many steps a seat that was left is only for whoever sat there and comes with the same secret. */
+   *  bytes than this, nobody comes in any more. `keeps`: for so many steps a seat that was left is only for whoever comes with the same secret, when they
+   *  sat there for a while and others still play. */
   constructor({ seed, many, build, each = 3, most = MOST_LIST, keeps = 0 }) {
     if (!(Number.isInteger(many) && many >= 1 && many <= MOST_SEATS)) throw new RangeError(`a game has 1 to ${MOST_SEATS} seats, and not ${many}`);
     if (!(Number.isInteger(each) && each >= 1 && MARK % each === 0)) throw new RangeError(`${MARK} steps can't be sent ${each} at a time`);
     Object.assign(this, { seed: BigInt.asUintN(64, BigInt(seed)), many, build, each, most, keeps });
-    this.seats = Array.from({ length: many }, () => ({ who: null, guest: null, left: 0 }));
+    this.seats = Array.from({ length: many }, () => ({ who: null, guest: null, came: 0, left: 0 }));
     this.guests = new Set();
     this.now = 0; this.clock = 0; this.last = nobody(many);
     // Every turn since step `from`, written, and the whole game before it. Whoever comes later begins there and plays the turns. Until there is a whole
@@ -62,8 +65,9 @@ export class Timekeeper {
   refuses(guest, why) { guest.line.send(new Writer(NO).text(why).done()); this.leaves(guest); guest.line.close(); }
   /** One's own seat again, or one that nobody had, or the one that was left first. */
   seatFor(who) {
+    const alone = !this.seats.some((s) => s.guest), kept = (s) => !alone && s.left - s.came >= SAT && this.now - s.left < this.keeps;
     const free = this.seats.map((s, k) => ({ ...s, k })).filter((s) => !s.guest);
-    return (free.find((s) => who && s.who === who) ?? free.find((s) => s.who === null) ?? free.filter((s) => this.now - s.left >= this.keeps).sort((a, b) => a.left - b.left)[0])?.k ?? null;
+    return (free.find((s) => who && s.who === who) ?? free.find((s) => s.who === null) ?? free.filter((s) => !kept(s)).sort((a, b) => a.left - b.left)[0])?.k ?? null;
   }
   receive(guest, bytes) {
     if (guest.over) return;
@@ -92,7 +96,7 @@ export class Timekeeper {
     if (old) this.refuses(old, 'you play somewhere else now');
     const k = this.seatFor(who);
     if (k === null) return this.refuses(guest, 'all seats are taken');
-    this.seats[k] = { who: who || null, guest, left: 0 };
+    this.seats[k] = { who: who || null, guest, came: this.now, left: 0 };
     guest.seat = k; guest.since = this.now; guest.heard = this.now; guest.newest = this.now - 1;
     this.welcomes(guest);
     return undefined;
