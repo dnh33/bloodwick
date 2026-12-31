@@ -43,6 +43,8 @@ pub struct Words {
     priv odd: bool = false
     /// The game writes with a font of its own, so the measures below don't hold. It is set once and stays.
     priv own_letters: bool = false
+    /// What somebody plays with now, so that the words can say `Tap` in place of `Press Space` (hands.blood).
+    pub hands: Hands = .Keys
 }
 
 pub fn Words.new() -> Words { Words { lines: "" } }

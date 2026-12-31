@@ -50,6 +50,16 @@ test('nothing before a key, then it plays; a loop that is not held any more ends
 test('never more than so many at once', async () => { const s = await ready(); s.wake(); for (let i = 0; i < 100; i++) s.hear('play hit 1 1\n', i, () => cam); assert.equal(s.voices.size, MOST); });
 test('a broken browser, no browser, a camera that throws: silence', async () => { for (const Context of [undefined, class { constructor() { throw Error('no'); } }]) { const s = await ready({ Context: Context ?? null }); s.wake(); s.hear('play hit 1 1\n', 1, () => cam); s.mute(); s.sleep(true); s.close(); } const s = await ready(); s.wake(); s.hear('play hit 1 1 1 2 3 25\n', 1, () => { throw Error('x'); }); });
 test('mute is kept, and a hidden page sleeps', async () => { const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }; const s = await ready({ store }); s.wake(); assert.equal(s.mute(), true); assert.equal((await ready({ store })).off, true); s.sleep(true); assert.equal(s.ctx.state, 'suspended'); });
+test('an iPhone whose switch is on silence plays it all the same, but not a muted game, and what a page chose stays', async () => {
+  const session = { type: 'auto' }, s = await ready({ session });
+  assert.equal(session.type, 'auto', 'nothing before the first key or touch');
+  s.wake(); assert.equal(session.type, 'playback');
+  s.mute(); assert.equal(session.type, 'auto');
+  s.mute(); assert.equal(session.type, 'playback');
+  const own = { type: 'play-and-record' }, o = await ready({ session: own });
+  o.wake(); o.mute(); o.mute(); assert.equal(own.type, 'play-and-record');
+  (await ready({ session: undefined })).wake();
+});
 test('the same step varies the same', () => { assert.equal(varied(7), varied(7)); for (let i = 0; i < 999; i++) assert.ok(Math.abs(varied(i) - 1) <= 0.03 + 1e-9); });
 
 test('twice in a step is once, the louder as it is heard from here', async () => {

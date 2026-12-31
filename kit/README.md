@@ -29,6 +29,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `liquid.blood` | A surface that ripples and gives way: a basin, a dark wall | `g.pool.push(x, z, 0.1, 1.2)`, `g.pool.step()`, `p.liquid(g.pool, thing)` |
 | `scene.blood` | A short scene told in shots, like a film: cuts, lenses, a pulled focus, a camera held by hand, cues on time, and a skip | `g.scene.step(i.pressed(SKIP))`, `p.camera = g.scene.seen(shots, p.camera, p.between)`, `p.cut = g.scene.cut(shots, p.between)` |
 | `lessons.blood` | A quick tutorial: each thing done once, in the game itself, with progress, skipping and help for whoever is stuck | `g.lessons.step(done, i.pressed(SKIP))`, `g.lessons.show(mut p.words, "Jump the gap", "Space", "Enter skips")` |
+| `hands.blood` | Where the actions lie under two thumbs on a phone, and what somebody plays with, for the words | `.thumb("go", .Main, "Boost")`, `p.words.hands == .Touch` |
 | `values.blood` | What a page around the game may set while it runs: sliders, choices, colours | `.number("door_width", 0.6, 1.8, 0.78)` in `about`, `g.door = v.number(DOOR)` in `set_from` |
 | `sound.blood`, `tone.blood` | What is heard: once, or for as long as a step says it | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
@@ -93,8 +94,17 @@ One is drawn a picture, the others keep what they showed; before the first time 
 - **A lamp at the lens, night:** `p.through = .Some(kit.Through { view: 0, camera, lamp: 1.0, night: true })`. `night` is grey with the dark lifted.
 - **Snow, lines, a dead channel:** give the screen thing a surface of the game's own (`own`). There `o.screen` is the light of its picture, black on a thing without one, and `o.glow` begins as that: `out.glow = o.screen * (0.8 + 0.2 * sin(o.within.y * 900.0 + o.time * 20.0));`. Mix in noise of your own where a channel opens.
 
+## On a phone
+Every game can be played by touch, on a phone held sideways, without a line for it. Actions on W A S D or the arrows are a stick under the left thumb, the one on `Mouse0`, `Space` or `Enter` is the large button under the right one, the others are smaller buttons beside it, `restart` lies behind the pause sign, and a tap on the title begins. Three things are left to the game:
+
+- **The words.** `p.words.hands` is `.Touch` on a phone, `.Keys` elsewhere and later `.Pad`: `if p.words.hands == .Touch { "Tap to begin" } else { "Space to begin" }`. Ask for it in `draw` alone. No rule can see it, so the same presses still give the same game.
+- **A better place or word** than the page's guess, in `about`: `.thumb("go", .Main, "Boost")`, `.thumb("map", .Menu, "")`, `.thumb("cheat", .Nowhere, "")`. An empty text means the action's name. Six letters fit well.
+- **Room.** Corners move inwards past the thumbs by themselves. A wide box at the lower edge doesn't: keep it below 110 wide, or higher up.
+
+Look at it with `orc see --phone`. How the page guesses in full stands in `cli/CONTRACT.md` of the engine, "Touch"; there is also how a game with a page of its own keeps, replaces or refuses the controls.
+
 ## Not in it
-Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch.
+Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:

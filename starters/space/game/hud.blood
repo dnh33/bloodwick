@@ -45,6 +45,13 @@ fn title(mut w: kit.Words, g: Play) {
     say(mut w, .Left, 9.4 + (1.0 - a) * 3.0, -15.0, 19.0, kit.rgb(WHITE), a, "SLIPSTREAM")
     say(mut w, .Left, 10.0, -3.0, 5.0, kit.rgb(DIM), b, "Follow the light through $GATES gates. Mind the rocks.")
     let y: f32 = 9.5
+    if w.hands == .Touch {
+        say(mut w, .Left, 10.0, y, 5.0, kit.rgb(WHITE), b, "Left thumb: steer")
+        say(mut w, .Left, 10.0, y + 7.5, 5.0, kit.rgb(WHITE), b, "Right thumb: hold to boost")
+        say(mut w, .Left, 10.0, y + 20.5, 7.4, kit.rgb(AMBER), c * breath(t), "Tap to fly")
+        if g.best > 0 { say(mut w, .Left, 10.0, y + 28.5, 4.8, kit.rgb(DIM), c, "Best ${clock(g.best)}") }
+        return
+    }
     key(mut w, 10.0, y, 6.0, "W", b)
     key(mut w, 17.0, y, 6.0, "A", b)
     key(mut w, 24.0, y, 6.0, "S", b)
@@ -87,14 +94,15 @@ fn flight_words(mut w: kit.Words, g: Play) {
     w.text(.BottomRight, 15.0, 8.2, 7.0, white, "${(f.speed * 30.0).to_u32()}")
     w.text(.BottomRight, 4.0, 9.0, 4.2, dim, "km/h")
     w.bar(.BottomRight, 4.0, 4.6, 40.0, 2.0, f.boost, blue.faded(k))
-    w.text(.BottomRight, 34.6, 9.0, 4.2, if f.boost > 0.25 && !f.pushing { white } else { dim }, "SPACE")
+    let touch = w.hands == .Touch
+    w.text(.BottomRight, 34.6, 9.0, 4.2, if f.boost > 0.25 && !f.pushing { white } else { dim }, if touch { "Boost" } else { "SPACE" })
     // what just happened
     if f.ticks < 95 {
         say(mut w, .Top, 0.0, 20.0, 6.0, kit.rgb(WHITE), come(f.ticks, 12, 20) * (1.0 - come(f.ticks, 75, 20)), "Follow the light")
         return
     }
     // what somebody hasn't found out yet, one thing at a time
-    let hint = if !f.steered { "W A S D or arrows to steer" } else if f.lit == 0 && f.boost > 0.55 && f.shields > 1 { "Hold SPACE to boost" } else { "" }
+    let hint = if !f.steered { if touch { "Drag your left thumb to steer" } else { "W A S D or arrows to steer" } } else if f.lit == 0 && f.boost > 0.55 && f.shields > 1 { if touch { "Hold your right thumb to boost" } else { "Hold SPACE to boost" } } else { "" }
     if !hint.is_empty() { say(mut w, .Top, 0.0, 29.5, 5.2, kit.rgb(WHITE), breath(f.ticks * 2), hint) }
     if f.note == .Nothing { return }
     let age = f.ticks - f.noted
@@ -146,7 +154,7 @@ fn result(mut w: kit.Words, g: Play) {
     row(mut w, 5.0, "Gates", "${f.score} / $GATES", c)
     row(mut w, 11.0, "Through the middle", "${f.clean}", c)
     row(mut w, 17.0, "Longest chain", "${f.longest}", c)
-    say(mut w, .Left, 14.0, 27.0, 6.0, kit.rgb(AMBER), d * breath(t), if won { "SPACE to fly again" } else { "SPACE to try again" })
+    say(mut w, .Left, 14.0, 27.0, 6.0, kit.rgb(AMBER), d * breath(t), if w.hands == .Touch { if won { "Tap to fly again" } else { "Tap to try again" } } else if won { "SPACE to fly again" } else { "SPACE to try again" })
 }
 fn row(mut w: kit.Words, y: f32, name: str, value: str, k: f32) {
     say(mut w, .Left, 14.0, y, 4.6, kit.rgb(DIM), k, name)
