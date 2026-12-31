@@ -14,7 +14,7 @@ import path from 'node:path';
 const root = path.join(import.meta.dirname, '..'), node = process.execPath, orc = path.join(root, 'cli/orc.mjs');
 const MACHINES = 4;                            // how many share orc's other tests
 // The longest of those, dealt out first so that no computer gets them all. Only the time hangs on this list, never whether a test runs.
-const SLOW = ['values', 'see', 'close-light', 'figures', 'open', 'still-room', 'short-film', 'card', 'surfaces', 'publish', 'play', 'upgrade', 'check'];
+const SLOW = ['values', 'see', 'close-light', 'faces', 'figures', 'open', 'still-room', 'short-film', 'card', 'surfaces', 'publish', 'play', 'upgrade', 'check'];
 // These take a computer each, or two: then the first runs the tests whose names match, and the second all the others.
 const LONG = { make: null, model: 'bones|clip|from anywhere' };
 const OLD = 'deb49f5';                         // version 0.1.0: a hash is in every clone, a tag isn't
