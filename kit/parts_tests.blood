@@ -99,6 +99,7 @@ test "a 25th action serializes cleanly so the host can name it" {
 }
 test "what a game asks for beside them comes last, and only when it asks" {
     assert about("A").mouse(.Point).json() == r#"{"name":"A","mouse":"point","actions":[]}"#
+    assert about("A").mouse(.Point).even().json() == r#"{"name":"A","mouse":"point","even":true,"actions":[]}"#
     assert about("A").font("a/b.ttf").json() == r#"{"name":"A","mouse":"none","actions":[],"font":"a/b.ttf"}"#
     assert about("A").own_font().is_none() && about("A").font("b.ttf").own_font() == .Some("b.ttf")
 }

@@ -1,6 +1,6 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { Game, STEPS } from './game.js';
+import { Game, STEPS, pointed } from './game.js';
 import { Host } from './host.js';
 import { Bench } from './bench.js';
 import { LEVELS, Player } from './play.js';
@@ -302,7 +302,7 @@ const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; th
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
 function live({ game, host, module, build, letters, words }, cover) {
-  const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
+  const keys = new Set(), taps = new Set(), { actions, mouse, even } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
   const look = [0, 0], point = [0, 0];
   let wheel = 0;
@@ -354,8 +354,7 @@ function live({ game, host, module, build, letters, words }, cover) {
   addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022 * (own?.look.x ?? 1); look[1] -= e.movementY * 0.0022 * (own?.look.y ?? 1); }
     near = true;
-    point[0] = e.clientX / innerWidth * 2 - 1;
-    point[1] = 1 - e.clientY / innerHeight * 2;
+    [point[0], point[1]] = pointed(e.clientX, e.clientY, innerWidth, innerHeight, even);
   });
   addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
@@ -448,9 +447,9 @@ function live({ game, host, module, build, letters, words }, cover) {
     let held = own ? game.held(own.held()) : 0;
     if (touch?.on) {
       held |= game.held(touch.held());
-      const [x, y] = touch.turned(), at = touch.pointed();
+      const [x, y] = touch.turned(), { at } = touch;
       look[0] += x * (own?.look.x ?? 1); look[1] += y * (own?.look.y ?? 1);
-      if (at) [point[0], point[1]] = at;
+      if (at) [point[0], point[1]] = pointed(at.x, at.y, innerWidth, innerHeight, even);
     }
     actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
     const turned = own?.turned?.();      // what a finger has turned since the last step

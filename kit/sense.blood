@@ -48,7 +48,17 @@ pub fn Eyes.sees(e: Eyes, at: Vec3, yaw: f32, who: Prey, solids: [Solid]) -> boo
     can_see(from, who.at.plus(UP.times(who.high * 0.9)), solids) || can_see(from, who.at.plus(UP.times(who.high * 0.5)), solids)
 }
 
-/// Light for game rules, from 0 to 1. Use the lamps in the game, independent of picture quality.
+/// The part of its light that a lamp with a cone sends to a place, as the picture draws it (kit/plain, `beam_of`). 1 for one that shines all around.
+priv fn Lamp.sends(l: Lamp, to: Vec3) -> f32 {
+    if !(l.aim.is_finite() && l.cone.is_finite() && l.soft.is_finite()) || l.aim.length() < 0.000001 || to.length() < 0.000001 { return 1.0 }
+    let half = degrees(l.cone.clamp(1.0, 350.0) * 0.5)
+    let edge = half.cos()
+    let quick = 1.0 / ((half * (1.0 - l.soft.clamp(0.0, 1.0))).cos() - edge).max((1.0 - edge).min(0.0001))
+    let k = ((l.aim.unit_or(UP).dot(to.unit()) - edge) * quick).clamp(0.0, 1.0)
+    k * k * (3.0 - 2.0 * k)
+}
+
+/// Light for game rules, from 0 to 1. A torch with an `aim` lights only who stands in its cone. Use the lamps in the game, independent of picture quality.
 pub fn lit_at(at: Vec3, ambient: f32, lamps: [Lamp], solids: [Solid]) -> f32 {
     if !at.is_finite() { return 0.0 }
     let light = if ambient.is_finite() { ambient.clamp(0.0, 1.0) } else { 0.0 }
@@ -60,7 +70,7 @@ pub fn lit_at(at: Vec3, ambient: f32, lamps: [Lamp], solids: [Solid]) -> f32 {
         if d >= lamp.reach || (lamp.casts && !can_see(lamp.at, at, solids)) { continue }
         let edge = d / lamp.reach
         let fall = d / 2.5
-        light += lamp.bright / (lamp.bright + fall * fall) * (1.0 - edge * edge)
+        light += lamp.bright / (lamp.bright + fall * fall) * (1.0 - edge * edge) * lamp.sends(at.minus(lamp.at))
     }
     light.min(1.0)
 }
