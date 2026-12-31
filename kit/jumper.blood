@@ -1,0 +1,325 @@
+/// Small fast creatures that jump: along a curve to a chosen spot, onto walls, roofs, cars, people and the camera itself. They hold on to what
+/// moves, can be hit in the air, and take along what they hold.
+///
+///     // in `step`, once everything else has moved: what they can hold on to. First the level, in its order, then whatever else there is
+///     let seats = kit.seats(g.level)
+///     seats.push(kit.seat(g.man, g.man_yaw))                                     // number g.level.len()
+///     seats.push(g.eye.seen(1.0).seat())                                         // and the one after it
+///     if ray.first(g.level, 12.0) is .Some(h) { g.imp.jump(kit.perch(seats, h.which, h.at, h.normal), seats) }
+///     match g.imp.step(seats, g.level) { .Landed => s.play(.Hit, kit.How {}), _ => {} }
+///
+/// It first crouches for `warns` steps. From then until it lands `lands()` tells where and when: draw something there, or nobody can step aside.
+namespace kit
+
+/// Something to hold on to, where it is and how it is turned in this step.
+@derive(Copy, Eq, Show)
+pub struct Seat { pub at: Vec3, pub turn: Turn = Turn {} }
+/// A place on a seat, by the seat's own axes, so it moves and turns along with it.
+@derive(Copy, Eq, Show)
+pub struct Perch {
+    /// Which of the seats. One that is no longer in the list lets go of whoever sits on it.
+    pub seat: u64
+    pub at: Vec3
+    /// Straight out of the surface.
+    pub out: Vec3 = UP
+}
+
+pub fn seat(at: Vec3, yaw: f32) -> Seat { Seat { at, turn: turn_about(UP, yaw) } }
+pub fn Solid.seat(s: Solid) -> Seat { seat(s.middle, s.yaw) }
+/// Its ahead is where the camera looks, so a place on the lens is about `kit.vec3(0.1, 0.0, -0.4)`, out `kit.vec3(0.0, 0.0, 1.0)`.
+pub fn Camera.seat(c: Camera) -> Seat { Seat { at: c.at, turn: standing(c.up, c.ahead) } }
+pub fn seats(solids: [Solid]) -> Vec<Seat> {
+    let all: Vec<Seat> = Vec.with_capacity(solids.len() + 4)
+    for s in solids { all.push(s.seat()) }
+    all
+}
+/// Where a place by its own axes is in the world.
+pub fn Seat.point(s: Seat, place: Vec3) -> Vec3 { s.at.plus(s.turn.apply(place)) }
+/// The perch at a place in the world, `out` straight out of the surface there: from a `Hit`, `which`, `at` and `normal`.
+pub fn perch(seats: [Seat], which: u64, at: Vec3, out: Vec3) -> Perch {
+    if which >= seats.len() { return Perch { seat: which, at, out } }
+    let (s, back) = (seats[which], seats[which].turn.back())
+    Perch { seat: which, at: back.apply(at.minus(s.at)), out: back.apply(out) }
+}
+/// The turn of something whose up (+y) points along `out` and whose ahead (-z) points along `way`, as far as `out` lets it.
+pub fn standing(out: Vec3, way: Vec3) -> Turn {
+    let up = out.unit_or(UP)
+    let side = UP.cross(up)
+    let raised = turn_about(side.unit_or(RIGHT), std.f32.atan2(side.length(), up.y))
+    let now = raised.apply(AHEAD)
+    let goal = way.minus(up.times(way.dot(up))).unit_or(now)
+    raised.then(turn_about(up, std.f32.atan2(up.dot(now.cross(goal)), now.dot(goal)))).tidy()
+}
+
+@derive(Copy, Eq, Show)
+pub enum Doing {
+    /// Holds on to its perch and goes along with it.
+    Sits
+    /// The same, about to jump.
+    Crouches
+    Flies
+    /// Off its curve: hit, or it missed. It holds on to the first solid that it meets, unless it is `limp`.
+    Falls
+    /// Limp and at rest.
+    Lies
+}
+/// What came to pass in a step.
+@derive(Copy, Eq, Show)
+pub enum Did {
+    Nothing
+    Leapt
+    /// On its goal, on what stood in the way, or on what ran into it: `on()` tells. A limp one has come to rest.
+    Landed
+    /// Its goal had moved away, or what it held on to is gone.
+    Slipped
+}
+/// Where a jump ends, as things stand now.
+@derive(Copy, Eq, Show)
+pub struct Landing {
+    /// On the surface, and straight out of it.
+    pub at: Vec3
+    pub out: Vec3
+    /// Steps until then, and how much of all of them is over, 0 to 1.
+    pub left: u32
+    pub share: f32
+}
+
+/// Set the first part as you like, at any time.
+@derive(Copy, Eq, Show)
+pub struct Jumper {
+    /// Its middle. For everything that meets it, it is a ball.
+    pub at: Vec3
+    /// Its up points out of what it sits on, its ahead the way it goes.
+    pub turn: Turn = Turn {}
+    pub radius: f32 = 0.15
+    /// Metres a second, measured straight from start to goal.
+    pub speed: f32 = 9.0
+    /// How high the curve rises over the straight line, as a share of its length.
+    pub arc: f32 = 0.25
+    /// So many steps it crouches before it jumps: the warning.
+    pub warns: u32 = 24
+    /// For this share of the flight the end of the curve still follows a goal that moves. 1: it never misses. 0.6: whoever steps aside
+    /// after that is missed.
+    pub follows: f32 = 1.0
+    /// So far its goal may have moved after that, metres, and it still gets hold.
+    pub grabs: f32 = 0.3
+    /// While it falls, metres a second, each second.
+    pub gravity: f32 = 18.0
+    /// Set it when it dies: it drops, bounces and lies there, and jumps no more.
+    pub limp: bool = false
+    /// What it carries, a number of the game's. It keeps it through jumps and falls until the game takes it away.
+    pub holds: Option<u64> = .None
+    /// Metres a second.
+    pub velocity: Vec3 = Vec3 {}
+    pub does: Doing = Doing.Falls
+    /// Where it sits, or where its jump goes.
+    pub perch: Perch = Perch { seat: 0, at: Vec3 {} }
+    priv was: Seat = Seat { at: Vec3 {} }
+    /// Its turn by the axes of the seat.
+    priv own: Turn = Turn {}
+    /// The curve: both its ends are middles of the ball, with the way out of the surface there.
+    priv from: Vec3 = Vec3 {}
+    priv from_out: Vec3 = UP
+    priv from_turn: Turn = Turn {}
+    /// It keeps the speed of what it jumped from.
+    priv drift: Vec3 = Vec3 {}
+    priv to: Vec3 = Vec3 {}
+    priv to_out: Vec3 = UP
+    priv gone: u32 = 0
+    priv steps: u32 = 1
+    /// Where it sat before the jump that it crouches for.
+    priv sat: Perch = Perch { seat: 0, at: Vec3 {} }
+}
+
+/// One in the air, which falls until it meets something. `settle` puts it somewhere at once.
+pub fn jumper(at: Vec3) -> Jumper { Jumper { at, was: Seat { at } } }
+/// Holds on there at once: at the start, or to somebody who got in its way.
+pub fn Jumper.settle(mut j: Jumper, on: Perch, seats: [Seat]) {
+    if on.seat >= seats.len() { return }
+    let s = seats[on.seat]
+    let out = s.turn.apply(on.out)
+    // what comes down on a wall head first looks up, not into it
+    let way = j.velocity.minus(out.times(j.velocity.dot(out)))
+    j.turn = standing(out, if way.length() > 0.5 { way } else { j.turn.apply(AHEAD) })
+    j.own = j.turn.then(s.turn.back())
+    j.perch = on
+    j.does = if j.limp { .Lies } else { .Sits }
+    j.at = s.point(on.at).plus(out.times(j.radius))
+}
+
+/// Begins a jump: it crouches now. Says no, and does nothing, unless it sits and the goal's seat is there.
+pub fn Jumper.jump(mut j: Jumper, goal: Perch, seats: [Seat]) -> bool {
+    if j.does != .Sits || j.limp || goal.seat >= seats.len() { return false }
+    j.sat = j.perch
+    j.perch = goal
+    j.does = .Crouches
+    j.gone = 0
+    j.aim(seats)
+    j.start()
+    true
+}
+/// Where the goal is now.
+priv fn Jumper.aim(mut j: Jumper, seats: [Seat]) {
+    if j.perch.seat >= seats.len() { return }
+    let s = seats[j.perch.seat]
+    j.to_out = s.turn.apply(j.perch.out).unit_or(UP)
+    j.to = s.point(j.perch.at).plus(j.to_out.times(j.radius))
+}
+priv fn Jumper.start(mut j: Jumper) {
+    j.from = j.at
+    j.from_out = j.turn.apply(UP)
+    j.from_turn = j.turn
+    // never so short that nobody sees it
+    j.steps = std.num.clamp(steps_of(j.from.far_from(j.to) / j.speed.max(0.1)), 6, 600)
+}
+/// The curve, 0 at its start and 1 at its end. From floor to floor it is the parabola of a throw. From a wall or a ceiling it leaves outwards
+/// first, and it comes to its goal from outside.
+priv fn Jumper.along(j: Jumper, k: f32) -> Vec3 {
+    let way = j.to.minus(j.from)
+    let bow = way.length() * j.arc.max(0.0) * 4.0 / 3.0
+    let a = j.from.plus(way.times(1.0 / 3.0)).plus(j.from_out.times(bow))
+    let b = j.to.minus(way.times(1.0 / 3.0)).plus(j.to_out.times(bow))
+    let r = 1.0 - k
+    j.from.times(r * r * r).plus(a.times(3.0 * r * r * k)).plus(b.times(3.0 * r * k * k)).plus(j.to.times(k * k * k))
+}
+/// Whether nothing solid stands in the way of a jump there, as everything stands now. It doesn't jump.
+pub fn Jumper.can_reach(j: Jumper, goal: Perch, seats: [Seat], solids: [Solid]) -> bool {
+    let t = j
+    t.does = .Sits
+    if !t.jump(goal, seats) { return false }
+    let from = t.from
+    for i in 1..=16u32 {
+        let to = t.along(i.to_f32() / 16.0)
+        // a little smaller than it is, for it touches what it leaves
+        if ray_to(from, to).first_ball(t.radius * 0.8, solids, from.far_from(to)) is .Some(h) {
+            return h.which == goal.seat && h.at.far_from(t.to) < t.radius * 2.0
+        }
+        from = to
+    }
+    true
+}
+
+/// One step. `seats`: as they are now, the level's first and in its order.
+pub fn Jumper.step(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Did {
+    j.was = Seat { at: j.at, turn: j.turn }
+    match j.does {
+        .Sits | .Lies => { let on = j.perch ; j.ride(on, seats, solids) }
+        .Crouches => {
+            let on = j.sat
+            let did = j.ride(on, seats, solids)
+            if did != .Nothing { return did }
+            j.aim(seats)
+            // it turns to where it will go
+            let faces = standing(j.turn.apply(UP), j.to.minus(j.at))
+            j.turn = j.turn.mix(faces, 0.25)
+            if j.sat.seat < seats.len() { j.own = j.turn.then(seats[j.sat.seat].turn.back()) }
+            j.start()
+            j.gone += 1
+            if j.gone < j.warns { return .Nothing }
+            j.drift = j.velocity
+            j.gone = 0
+            j.does = .Flies
+            .Leapt
+        }
+        .Flies => j.fly(seats, solids)
+        .Falls => j.fall(seats, solids)
+    }
+}
+/// Goes along with its seat, until that is gone or something else runs into it and takes it along.
+priv fn Jumper.ride(mut j: Jumper, on: Perch, seats: [Seat], solids: [Solid]) -> Did {
+    if on.seat >= seats.len() { j.does = .Falls ; return .Slipped }
+    let s = seats[on.seat]
+    j.at = s.point(on.at).plus(s.turn.apply(on.out).times(j.radius))
+    j.turn = j.own.then(s.turn).tidy()
+    j.velocity = j.at.minus(j.was.at).times(1.0 / STEP)
+    let .Some(h) = j.run_into(solids, .Some(on.seat)) else { return .Nothing }
+    j.settle(perch(seats, h.which, h.at, h.normal), seats)
+    .Landed
+}
+/// What has moved into it, and where that one's nearest surface is.
+priv fn Jumper.run_into(j: Jumper, solids: [Solid], but: Option<u64>) -> Option<Hit> {
+    for i in 0..solids.len() {
+        if but == .Some(i) { continue }
+        // less than that is only the edge of what it sits on or has just left
+        if solids[i].push_out(j.at, j.radius) is .Some(p) { if p.deep > j.radius * 0.5 { return .Some(Hit { far: 0.0, at: p.at, normal: p.way, which: i }) } }
+    }
+    .None
+}
+/// Moves by `go` until it meets something, or something has run into it.
+priv fn Jumper.go(mut j: Jumper, go: Vec3, solids: [Solid]) -> Option<Hit> {
+    let most = go.length()
+    j.velocity = go.times(1.0 / STEP)
+    if ray(j.at, go).first_ball(j.radius, solids, most) is .Some(h) {
+        j.at = j.at.plus(go.unit().times(h.far))
+        return .Some(h)
+    }
+    j.at = j.at.plus(go)
+    j.run_into(solids, .None)
+}
+priv fn Jumper.fly(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Did {
+    j.gone += 1
+    let k = j.gone.to_f32() / j.steps.to_f32()
+    if k <= j.follows { j.aim(seats) }
+    j.from = j.from.plus(j.drift.times(STEP))
+    if j.go(j.along(k).minus(j.at), solids) is .Some(h) {
+        j.settle(perch(seats, h.which, h.at, h.normal), seats)
+        return .Landed
+    }
+    j.turn = j.from_turn.mix(standing(j.to_out, j.velocity), soft(0.0, 1.0, k))
+    if j.gone < j.steps { return .Nothing }
+    let there = j.to
+    j.aim(seats)
+    if j.perch.seat >= seats.len() || j.to.far_from(there) > j.grabs { j.does = .Falls ; return .Slipped }
+    let on = j.perch
+    j.settle(on, seats)
+    .Landed
+}
+priv fn Jumper.fall(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Did {
+    let v = j.velocity.minus(UP.times(j.gravity * STEP)).at_most(40.0)
+    if j.limp { j.turn = j.turn.then(turn_about(UP.cross(v).unit_or(RIGHT), v.length() * STEP * 2.0)).tidy() }
+    let .Some(h) = j.go(v.times(STEP), solids) else { return .Nothing }
+    let into = v.dot(h.normal).min(0.0)
+    if j.limp && (into < -1.5 || h.normal.y < GROUND_NORMAL) {
+        // out of what ran into it, too
+        j.at = h.at.plus(h.normal.times(j.radius))
+        j.velocity = v.minus(h.normal.times(into * 1.35)).times(0.75)
+        return .Nothing
+    }
+    j.settle(perch(seats, h.which, h.at, h.normal), seats)
+    .Landed
+}
+
+/// Something hit it: it lets go or leaves its curve, and `push`, metres a second, comes on top of its speed. Several in one step add up.
+pub fn Jumper.hit(mut j: Jumper, push: Vec3) {
+    j.velocity = j.velocity.plus(push)
+    j.does = .Falls
+}
+/// For `kit.first_limb`, beside the limbs of everybody else who can be hit: all of its way in this step, for the picture shows it somewhere on it.
+pub fn Jumper.limb(j: Jumper) -> Limb { limb(j.was.at, j.at, j.radius) }
+/// Which of the seats it holds on to now.
+pub fn Jumper.on(j: Jumper) -> Option<u64> {
+    match j.does { .Sits | .Lies => .Some(j.perch.seat), .Crouches => .Some(j.sat.seat), .Flies | .Falls => .None }
+}
+/// Where its jump will end and when, from the crouch on.
+pub fn Jumper.lands(j: Jumper) -> Option<Landing> {
+    if j.does != .Crouches && j.does != .Flies { return .None }
+    let all = j.warns + j.steps
+    let done = if j.does == .Flies { j.warns + j.gone } else { j.gone }
+    .Some(Landing { at: j.to.minus(j.to_out.times(j.radius)), out: j.to_out, left: all - std.num.min(done, all), share: done.to_f32() / all.to_f32() })
+}
+/// The rest of its curve, from where it is (0) to where it lands (1): for a dotted line. `.None` when it isn't about to jump.
+pub fn Jumper.path(j: Jumper, k: f32) -> Option<Vec3> {
+    match j.does {
+        .Crouches => .Some(j.along(k))
+        .Flies => { let now = j.gone.to_f32() / j.steps.to_f32() ; .Some(j.along(now + (1.0 - now) * k)) }
+        _ => .None
+    }
+}
+/// Its place and turn between the last two steps. `.point(kit.vec3(0.0, 0.1, -0.2))` is where it holds something out ahead.
+pub fn Jumper.seen(j: Jumper, between: f32) -> Seat { Seat { at: j.was.at.mix(j.at, between), turn: j.was.turn.mix(j.turn, between) } }
+/// The same, but on this seat when it holds on to it. For the camera: `j.seen_on(EYE, p.camera.seat(), p.between)` stays still on the lens.
+pub fn Jumper.seen_on(j: Jumper, which: u64, seat: Seat, between: f32) -> Seat {
+    if j.on() != .Some(which) { return j.seen(between) }
+    let on = if j.does == .Crouches { j.sat } else { j.perch }
+    Seat { at: seat.point(on.at.plus(on.out.times(j.radius))), turn: j.own.then(seat.turn).tidy() }
+}
