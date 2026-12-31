@@ -395,6 +395,31 @@ p.add_worn(arm, g.hurt)             // in `draw`, in place of `p.add(arm)`
 - The rest is as on figures: eight on one thing, `grows`, `dries`, `less_gore`, and one with `much: 0.0` and `stain: .Soot` in the first picture makes the shader ready. A thing that is coated, frosted, creased or has a surface of its own (`own`) needs another shader each, so give the mark to one of those too.
 - Not on glass, on hair as thin as a ribbon, or on a thing that shows a small picture (`screen`).
 
+### Parts that come off
+```blood
+// in the struct `bones: bones.Bones, pieces: Vec<kit.Piece>`, and in `start`: what can be cut through, and how many bones one sees in there
+bones: fox_bones().limb("shoulder.R", "elbow.R", 0.06).comes_off(1).limb("elbow.R", "hand.R", 0.045).comes_off(2).ball("head", kit.vec3(0.0, 0.1, 0.0), 0.11),
+
+// in `step`: a blow that met something, as above. The last number is how it sends the piece off, metres a second
+if g.bones.first(g.fox, tip_was, tip, 0.01) is .Some(met) { if g.bones.cut(mut g.fox, met, kit.vec3(1.0, 1.5, 0.0)) is .Some(piece) { g.pieces.push(piece) } }
+for i in 0..g.pieces.len() { g.pieces[i].step(g.level) ; let _ = g.pieces[i].kick(g.feet, 0.2, g.velocity) }
+
+// in `draw`
+for q in g.pieces { p.piece(q) }
+```
+The blow takes the limb off at the nearest of its cuts, which lie about every five centimetres, with all that hangs on it. Flesh and bone close both ends. The next blow on the same limb takes the next piece, up to its beginning. The file needs nothing ready for it, and the same blows do the same in every replay.
+- **What falls** is a `kit.Piece`: it hits walls and the floor, slides, comes to rest and falls on when what it lies on goes, down a hole too. `level` is the list of solids that a `Walker` gets. `kick` is a foot, or anything round, that walks into it; `push` is a blow. `piece.limbs()` with `kit.first_limb` tells whether something meets it. Take the oldest out of the list when there are many: each costs as much to draw as a figure of its own.
+- **What is gone is gone for the rules:** no blow meets it, and what its hand held is no longer drawn. `g.bones.has(g.fox, "hand.R")` says whether a joint is still on it: ask it before the hand strikes or shoots, and let what it held fall.
+- **The body stands on** without its legs or its head, and plays its clips. That it falls or dies is the game's rule: `if !g.bones.has(g.fox, "foot.L") { .. }`.
+- **Fingers** are limbs too: `.limb("index.R", "index.tip.R", 0.01).comes_off(1)`.
+- **A round part** without a second joint, as a head, is a `ball` for blows. For it to come off, name the neck, from "neck" to "head", with `comes_off`.
+- **Skin and cloth:** flesh closes what has a material whose name begins with `skin`, and a sleeve or a trouser leg round it stays open. In a figure without such a material it closes the innermost shell round the bone. Hair and a chin that hang on the head go with the head.
+- **A cut of your own,** at any place and at any slant, without a blow: `g.fox.cut(kit.Cut { joint: "elbow.R", at: .., out: .. })`, by the axes of `p.held`: metres from the joint, on the bone, and the way towards the end that goes. It makes no piece. `g.fox.cuts.clear()` makes the figure whole again.
+- **Less gore:** with `p.less_gore = true` every figure is drawn whole, no piece is drawn, and the rules stay as they are.
+- **Ready behind the loading page:** the first cut needs a shader of its own. In a `place`, draw the figure once with a cut, as `a.cut(kit.Cut { joint: "hand.R", out: kit.AHEAD })` on a clone.
+- **What it costs:** each cut makes two meshes once. That took 5 to 18 ms with a figure of 26,000 triangles, so it can be a picture that comes late: a short stop on the hit (`kit.Impact`) hides it. After that a figure that lost something is drawn by itself, and no longer in one go with others of its file. A picture in which nobody lost anything is drawn as before. Not timed on a graphics card yet.
+- **Not in it:** bodies whose joints the game sets itself (`p.bones`), blood that spurts or runs on the ground (lay a `kit.Mark` there), and a limb that hangs by a thread.
+
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:
 ```blood
