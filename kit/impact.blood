@@ -28,14 +28,20 @@ pub struct Impact {
     priv hard: f32 = 0.0
     priv long: u32 = 0
     priv gone: u32 = 0
+    /// Each player's presses, the second one's for a game for two.
+    priv mine: Kept = Kept {}
+    priv theirs: Kept = Kept {}
+}
+/// What one player pressed and turned while all stood still.
+@derive(Copy, Eq, Show)
+priv struct Kept {
     /// What was held in the last step that the game saw. None before the first: then the host's word counts, or the key that began a new game
     /// would be pressed in it once more.
-    priv gave: Option<u32> = .None
-    /// What came while all stood still.
-    priv pressed: u32 = 0
-    priv look_x: f32 = 0.0
-    priv look_y: f32 = 0.0
-    priv wheel: f32 = 0.0
+    gave: Option<u32> = .None
+    pressed: u32 = 0
+    look_x: f32 = 0.0
+    look_y: f32 = 0.0
+    wheel: f32 = 0.0
 }
 
 /// Nothing was hit yet.
@@ -72,22 +78,28 @@ pub fn Impact.step(mut h: Impact, i: Input) -> Option<Input> {
     h.stood = h.still > 0
     if h.stood {
         h.still -= 1
-        if h.gave.is_none() { h.gave = .Some(i.before) }
-        h.pressed |= i.now.held & (i.before ^ std.u32.MAX)
-        h.look_x += i.now.look_x
-        h.look_y += i.now.look_y
-        h.wheel += i.now.wheel
+        h.mine.keeps(i.now, i.before)
+        h.theirs.keeps(i.other, i.other_before)
         return .None
     }
-    let held = i.now.held | h.pressed
-    let before = (h.gave ?? i.before) & (h.pressed ^ std.u32.MAX)
-    let now = Moves { held, look_x: i.now.look_x + h.look_x, look_y: i.now.look_y + h.look_y, wheel: i.now.wheel + h.wheel, ..i.now }
-    h.gave = .Some(held)
-    h.pressed = 0
-    h.look_x = 0.0
-    h.look_y = 0.0
-    h.wheel = 0.0
-    .Some(Input { now, before, ..i })
+    let (now, before) = h.mine.gives(i.now, i.before)
+    let (other, other_before) = h.theirs.gives(i.other, i.other_before)
+    .Some(Input { now, before, other, other_before })
+}
+priv fn Kept.keeps(mut k: Kept, now: Moves, before: u32) {
+    if k.gave.is_none() { k.gave = .Some(before) }
+    k.pressed |= now.held & (before ^ std.u32.MAX)
+    k.look_x += now.look_x
+    k.look_y += now.look_y
+    k.wheel += now.wheel
+}
+/// What came now with all that was kept, and what counts as held before.
+priv fn Kept.gives(mut k: Kept, now: Moves, before: u32) -> (Moves, u32) {
+    let held = now.held | k.pressed
+    let before = (k.gave ?? before) & (k.pressed ^ std.u32.MAX)
+    let all = Moves { held, look_x: now.look_x + k.look_x, look_y: now.look_y + k.look_y, wheel: now.wheel + k.wheel, ..now }
+    k = Kept { gave: .Some(held) }
+    (all, before)
 }
 
 /// `p.between` for what waits: it holds at the last step while all stands still, or it would tremble between that one and the step before.

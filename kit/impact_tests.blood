@@ -48,6 +48,15 @@ test "what is pressed while all stands still is pressed once afterwards, and the
     assert !after(out[4]).holds(HIT) && after(out[4]).let_go(HIT)
     assert !after(out[5]).pressed(HIT) && !after(out[5]).let_go(HIT)
 }
+test "in a game for two the other one's presses and turns wait just the same" {
+    let h = Impact {}
+    let _ = h.step(Input {})
+    h.lands(0.3)
+    for (now, before) in [(0u32, 0u32), (1, 0), (0, 1)] { assert h.step(Input { other: Moves { held: now, look_x: 0.1 }, other_before: before }).is_none() }
+    let (first, then) = (after(h.step(Input {})), after(h.step(Input {})))
+    assert first.turned().pressed(HIT) && !first.pressed(HIT) && (first.other.look_x - 0.3).abs() < 0.0001 && first.now.look_x == 0.0
+    assert then.turned().let_go(HIT) && !then.turned().holds(HIT) && then.other.look_x == 0.0
+}
 test "a game that begins anew with the key still down doesn't see it pressed again" {
     let h = Impact {}
     h.lands(0.3)
