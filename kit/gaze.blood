@@ -10,7 +10,7 @@
 namespace kit
 
 /// `way`: where they look now, one long. `from`: where the last jump began; `age`: seconds since then; `long`: how long it takes.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Gaze { pub way: Vec3 = AHEAD, pub from: Vec3 = AHEAD, pub age: f32 = 9.0, pub long: f32 = 0.0 }
 
 /// The fastest that eyes glide after something, radians a second, and how far behind they fall before they jump to it.

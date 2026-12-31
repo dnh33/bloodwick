@@ -20,7 +20,7 @@ pub fn steps_of(seconds: f32) -> u32 {
 }
 
 /// One timed event or span in a sequence, measured in integer steps.
-@derive(Eq, Show)
+@derive(Eq, Show, bind.Pack)
 pub struct Cue {
     pub name: str
     /// Step at which it fires (60 steps are one second). `at: 0` fires on step 1 (`0 -> 1`), `at: 1` on step 2 (`1 -> 2`),
@@ -33,7 +33,7 @@ pub struct Cue {
 }
 
 /// A cue that is active at the current step, with its raw and eased progress (0..1).
-@derive(Eq, Show)
+@derive(Eq, Show, bind.Pack)
 pub struct ActiveCue {
     pub cue: Cue
     pub raw: f32
@@ -41,7 +41,7 @@ pub struct ActiveCue {
 }
 
 /// Saved playback position of a `Cues` sequence, for checkpointing or rewind.
-@derive(Eq, Show)
+@derive(Eq, Show, bind.Pack)
 pub struct CuesState {
     pub at: u32
     pub emitted: Vec<u32>
@@ -49,6 +49,7 @@ pub struct CuesState {
 }
 
 /// A deterministic sequence of timed cues counted in integer steps.
+@derive(bind.Pack)
 pub struct Cues {
     /// Total length in steps.
     pub long: u32

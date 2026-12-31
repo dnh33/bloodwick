@@ -35,6 +35,7 @@ priv const DOUBT: u32 = 300
 priv const LONGEST_DOUBT: u32 = 18000
 priv const MOST_STEPS: u32 = 64
 
+@derive(bind.Pack)
 pub struct Pace {
     pub step: u32
     priv steps: u32

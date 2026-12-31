@@ -10,7 +10,7 @@
 namespace kit
 
 /// Who is looked for: its feet, and how high it is.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Prey {
     pub at: Vec3
     pub high: f32 = 1.7
@@ -19,7 +19,7 @@ pub struct Prey {
 }
 pub fn prey(at: Vec3) -> Prey { Prey { at } }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Eyes {
     /// How far they see, metres.
     pub far: f32 = 12.0
@@ -76,7 +76,7 @@ pub fn lit_at(at: Vec3, ambient: f32, lamps: [Lamp], solids: [Solid]) -> f32 {
 }
 
 /// A noise of this step: a step on gravel, a stone that falls, a shot.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Noise {
     pub at: Vec3
     /// How far one hears it in the open, metres. Behind something solid half as far.
@@ -89,14 +89,14 @@ pub fn Noise.reaches(n: Noise, at: Vec3, solids: [Solid]) -> bool {
     far <= n.loud * 0.5 || (far <= n.loud && can_see(n.at.plus(UP.times(0.1)), ear, solids))
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Awareness {
     Unaware
     /// It has noticed something, and isn't sure.
     Alert
     Aware
 }
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Source {
     Sight
     Sound
@@ -105,7 +105,7 @@ pub enum Source {
 }
 
 /// How sure somebody is that there is somebody, and where.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Memory {
     /// How much surer it gets in a second of seeing, and how much less sure in one without. At 1 it is aware.
     pub gain: f32 = 2.5

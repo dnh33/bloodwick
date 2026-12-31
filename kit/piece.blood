@@ -8,6 +8,7 @@
 /// For what it meets it is a few balls along its limbs, so it lies down along the floor, leans on a wall and falls down a hole.
 namespace kit
 
+@derive(bind.Pack)
 pub struct Piece {
     /// The figure as it stood in that moment, with cuts that leave only this piece of it. It is never stepped again.
     pub who: Actor

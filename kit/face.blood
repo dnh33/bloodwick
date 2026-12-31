@@ -44,6 +44,29 @@ pub struct Face {
     /// For how long each shape has been asked for less.
     priv idle: [f32; 8] = [0.0; 8]
 }
+/// The same as bytes, for `kit.packed`: by hand, for lists of a fixed length can't be packed by themselves.
+@derive(bind.Pack)
+priv struct FaceBytes { late: f32, creases: f32, blood: Spring, now: u32, springs: Vec<Spring>, numbers: Vec<f32> }
+impl bind.Pack for Face {
+    fn pack(x: Self, mut out: buf<u8>) {
+        let (springs, numbers) = (x.right.to_vec(), x.stays.to_vec())
+        for s in x.left { springs.push(s) }
+        for list in [x.wants, x.idle] { for n in list { numbers.push(n) } }
+        for list in x.went { for n in list { numbers.push(n) } }
+        bind.Pack.pack(FaceBytes { late: x.late, creases: x.creases, blood: x.blood, now: x.now, springs, numbers }, mut out)
+    }
+    fn unpack(bytes: [u8], mut r: bind.Reader) -> Self fails { std.Malformed } {
+        let b = bind.Pack.unpack<FaceBytes>(bytes, mut r)?
+        if b.springs.len() != 16 || b.numbers.len() != 24 + 8 * LONGEST.to_u64() || b.now >= LONGEST { fail std.Malformed { at: 0 } }
+        let f = Face { late: b.late, creases: b.creases, blood: b.blood, now: b.now }
+        for k in 0..8u64 {
+            f.right[k] = b.springs[k] ; f.left[k] = b.springs[8 + k]
+            f.stays[k] = b.numbers[k] ; f.wants[k] = b.numbers[8 + k] ; f.idle[k] = b.numbers[16 + k]
+            for i in 0..LONGEST.to_u64() { f.went[i][k] = b.numbers[24 + i * 8 + k] }
+        }
+        f
+    }
+}
 pub fn face(creases: f32) -> Face { Face { creases } }
 
 /// One step. `shapes`: how much of each it goes for, as `Thing.bends`. `flush`: 1 blushing or raging, 0 at rest, -1 drained of blood.

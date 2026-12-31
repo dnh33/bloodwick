@@ -7,7 +7,7 @@
 ///     p.motes(g.seed, "dust", hero, kit.vec3(12.0, 4.0, 12.0), 60, kit.rgb(0xFFE9C0), 1.0)
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Look {
     /// Bright and pointed; drawn out along the way it flies.
     Spark
@@ -20,7 +20,7 @@ pub enum Look {
 }
 
 /// One little picture that always faces the camera.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Sprite {
     pub look: Look = Look.Dust
     pub at: Vec3
@@ -40,7 +40,7 @@ pub struct Sprite {
     pub wild: f32 = 0.0
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Burst {
     pub look: Look = Look.Spark
     pub count: u32 = 24
@@ -61,7 +61,7 @@ pub struct Burst {
 pub fn Picture.sprite(mut p: Picture, s: Sprite) { p.sprites.push(s) }
 
 /// A fire, from the flame of a candle to a burning hall.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Fire {
     /// How long and how deep its bed is and how high it burns, metres.
     pub wide: f32 = 0.5

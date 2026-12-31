@@ -11,7 +11,7 @@
 /// A full bar takes 4 seconds to refill at the ordinary rate. After running out it fills at half speed until 35% is back.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Breath {
     /// Seconds of running when it is full.
     pub most: f32 = 10.0

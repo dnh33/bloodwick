@@ -10,12 +10,12 @@
 /// Package `bones` tells where the joints of an actor are. A blade that moves fast needs a few points along its edge, each with its own way.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Limb { pub from: Vec3, pub to: Vec3, pub thick: f32 }
 /// `thick`: metres from the line between the joints to the skin.
 pub fn limb(from: Vec3, to: Vec3, thick: f32) -> Limb { Limb { from, to, thick: if thick < 0.0 { 0.0 } else { thick } } }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Met {
     pub limb: u64
     /// Where along the limb, 0 at its first joint and 1 at its second.

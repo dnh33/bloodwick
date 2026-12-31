@@ -16,7 +16,7 @@
 /// `p.time` is the game's own to set: let it go on, so that sparks fly while the figures stand.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Impact {
     /// How much `seen` shakes: 1 as made, 0 not at all. It doesn't while `p.calm` is set.
     pub shakes: f32 = 1.0
@@ -33,7 +33,7 @@ pub struct Impact {
     priv theirs: Kept = Kept {}
 }
 /// What one player pressed and turned while all stood still.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 priv struct Kept {
     /// What was held in the last step that the game saw. None before the first: then the host's word counts, or the key that began a new game
     /// would be pressed in it once more.

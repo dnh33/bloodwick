@@ -10,7 +10,7 @@
 /// that is played, a sound that is held and an `.Own` that isn't there are silent, and `orc play` and `orc check` tell of them.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct How {
     /// 0 silent to 1 as loud as it was made.
     pub loud: f32 = 1.0
@@ -29,7 +29,7 @@ pub struct How {
 ///
 ///     steps: kit.Several,                                   // in `Play`; in `start`: kit.several(STEP, 12), where .Own(STEP) is the first of 12
 ///     s.play(g.steps.next(g.seed), kit.How { loud: 0.4 })
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Several { pub first: u32, pub many: u32, priv last: u32 = 0, priv count: u32 = 0 }
 pub fn several(first: u32, many: u32) -> Several { Several { first, many } }
 pub fn Several.next(mut v: Several, seed: u64) -> Like {
@@ -41,7 +41,7 @@ pub fn Several.next(mut v: Several, seed: u64) -> Like {
 }
 
 /// The room around the ears.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Around {
     /// How much of the room's answer is heard: 1 as such a room has it. Games mostly want less.
     pub wet: f32 = 0.5

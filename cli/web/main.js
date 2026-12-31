@@ -635,7 +635,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
       solo = false; crowd = 1; seat = 0; went = 0; begun_at.clear(); once.ends();
       const p = pair = new Many({ send, who, build, read: () => { const { held, look: [x, y] } = presses(); return [held, x, y]; },
         say: (what, more) => { if (what === 'no' && p === pair) { if (p.seat === null) two.end(); else two.left(); } say(what, more); },
-        game: { begin(how) { ({ many: crowd, seat } = how); game.many(how.seed, crowd, seat); }, keep: () => game.keep(), back: (n) => game.back(n), mark: (n) => game.mark(n), drop: (n) => game.drop(n),
+        game: { begin(how) { ({ many: crowd, seat } = how); game.many(how.seed, crowd, seat); }, keep: () => game.keep(), back: (n) => game.back(n), mark: (n) => game.mark(n), drop: (n) => game.drop(n), whole: () => game.whole(), from: (bytes, k) => game.from(bytes, k),
           // what was long ago, before one came or while the page slept, isn't heard any more
           step(turn, k, fresh) { game.stepAll(turn.seats, turn.told); if (p.running && k > p.sure - STEPS) hears(k, fresh); } } });
       return { stats: p.stats, many: p, receive: (bytes) => safely(() => { p.receive(bytes); if (p === pair && running && performance.now() - went > 90) goes(); }) };

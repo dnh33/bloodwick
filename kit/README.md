@@ -140,6 +140,13 @@ fn seen_by(g: Self, seat: u32) -> Option<Self> { .Some(Play { all: g.all.clone()
 - **In `step_all` nothing may ask who looks.** `mine` is only for `draw`, `numbers` and `auto`. Otherwise the machines go apart.
 - **Somebody is first in every loop.** So that no seat is better than another, find out what all want, move all, and only then let all blows of that step land.
 - `numbers` should tell all that counts, for every seat: that is what the machines compare.
+- **So that somebody can come later without a wait**, the game gives itself as bytes. Write `@derive(bind.Pack)` before `Play` and before each struct and enum of yours in it, and two lines; what the kit has for a game to keep can do it already. The game must be whole in it: what isn't in `Play` isn't there for whoever comes. Lists are `Vec`, for `[f32; 4]` can't be packed, and what never changes, such as a level, is better a function than a field: a megabyte is the most. Without this whoever comes later plays all from the beginning, unseen: a second or more for ten minutes, instead of a tenth.
+
+```
+fn whole(g: Self) -> Vec<u8> { kit.packed(g) }
+fn from_whole(bytes: [u8]) -> Option<Self> { kit.unpacked<Play>(bytes) }
+```
+
 - **To try it:** `orc open --together`, and open the address in several windows. Each has a seat, and one that closes leaves its seat to the game. It works on one computer only so far. How a page of your own joins stands in `cli/CONTRACT.md` of the engine, "Many players".
 - `all.told()` is what the house around the game says in a step, such as `lift 3`: from the program that runs the game for all, never from a player.
 - A whole one, with a pipe for each: [Grey Four](https://github.com/dnh33/bloodwick/blob/main/docs/examples/grey-four.blood).

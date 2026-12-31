@@ -12,10 +12,10 @@
 namespace kit
 
 /// Something to hold on to, where it is and how it is turned in this step.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Seat { pub at: Vec3, pub turn: Turn = Turn {} }
 /// A place on a seat, by the seat's own axes, so it moves and turns along with it.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Perch {
     /// Which of the seats. One that is no longer in the list lets go of whoever sits on it.
     pub seat: u64
@@ -51,7 +51,7 @@ pub fn standing(out: Vec3, way: Vec3) -> Turn {
     raised.then(turn_about(up, std.f32.atan2(up.dot(now.cross(goal)), now.dot(goal)))).tidy()
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Doing {
     /// Holds on to its perch and goes along with it.
     Sits
@@ -64,7 +64,7 @@ pub enum Doing {
     Lies
 }
 /// What came to pass in a step.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Jumped {
     Nothing
     Leapt
@@ -74,7 +74,7 @@ pub enum Jumped {
     Slipped
 }
 /// Where a jump ends, as things stand now.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Landing {
     /// On the surface, and straight out of it.
     pub at: Vec3
@@ -85,7 +85,7 @@ pub struct Landing {
 }
 
 /// Set the first part as you like, at any time.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Jumper {
     /// Its middle. For everything that meets it, it is a ball.
     pub at: Vec3

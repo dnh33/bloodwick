@@ -14,6 +14,7 @@ import { throwAway } from '../lib/cache.mjs';
 import { room } from '../lib/room.mjs';
 import { Game } from '../web/game.js';
 import { Many } from '../web/many.js';
+import { Timekeeper } from '../lib/timekeeper.mjs';
 
 const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs');
 const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-seats-')), to = path.join(at, 'four');
@@ -22,6 +23,7 @@ let module;
 const machine = (seat, many = 4, seed = 7n) => { const g = new Game(module, { seed: 1n, level: 0 }); g.many(seed, many, seat); return g; };
 /** What the player on this machine's seat would press. */
 const wants = (g) => { const a = g.auto(); return [a.held, Math.fround(a.look[0]), Math.fround(a.look[1])]; };
+const plays = (g) => ({ begin: ({ seed, many, seat }) => g.many(seed, many, seat), keep: () => g.keep(), back: (n) => g.back(n), drop: (n) => g.drop(n), mark: (n) => g.mark(n), whole: () => g.whole(), from: (b, k) => g.from(b, k), step: ({ seats, told }) => g.stepAll(seats, told) });
 const mark = (g) => { const kept = g.keep(), m = g.mark(kept); g.drop(kept); return m; };
 before(() => {
   const from = path.join(at, 'from');
@@ -82,13 +84,41 @@ test('a seat that the game hasn\'t is refused, and after it one can play alone a
   g.step();
   assert.equal(g.numbers().there0, true);
 });
+test('the whole game goes to another machine as bytes, and is the same game there from then on', () => {
+  const g = machine(0), late = machine(3), run = (all, n) => { for (let k = 0; k < n; k++) { const list = [0, 1, 2].map(() => wants(g)); for (const m of all) m.stepAll([...list, null]); } };
+  run([g], 1500);
+  const whole = g.whole();
+  assert.ok(whole.length > 100 && whole.length < 5000, `${whole.length} bytes`);
+  assert.equal(late.from(whole, 1500), true);
+  assert.equal(late.steps, 1500);
+  assert.deepEqual(late.whole(), whole);
+  run([g, late], 600);
+  assert.equal(mark(late), mark(g));
+  assert.deepEqual(late.whole(), g.whole());
+  assert.equal(late.numbers().seat, 3);
+  const was = mark(late);
+  for (const bad of [new Uint8Array(0), whole.slice(1), whole.slice(0, -1), new Uint8Array(300).fill(255)]) assert.equal(late.from(bad, 9), false);
+  assert.deepEqual([mark(late), late.steps, late.problem()], [was, 2100, '']);
+});
+test('whoever comes after a minute gets the whole game and what was pressed since, and all have one game', () => {
+  const keeper = new Timekeeper({ seed: 7, many: 4, build: 'four' }), all = [];
+  const comes = () => { const p = { g: new Game(module, { level: 0 }), got: [], said: [] }, guest = keeper.comes({ send: (b) => p.got.push(b), close() {} }); p.many = new Many({ build: 'four', read: () => wants(p.g), say: (...s) => p.said.push(s), send: (b) => guest.receive(b), game: plays(p.g) }); all.push(p); return p; };
+  const runs = (steps) => { for (let k = 0; k < steps; k++) { keeper.advance(1 / 60); for (const p of all) { for (const b of p.got.splice(0)) p.many.receive(b); p.many.advance(1 / 60); } } };
+  comes(); comes(); comes(); runs(3700);
+  assert.equal(keeper.from, 3600);
+  const late = comes(); runs(1);
+  assert.ok(late.many.ready && late.g.steps >= 3690);
+  runs(1900);
+  assert.deepEqual([keeper.from, keeper.stats.wholes, keeper.stats.apart, keeper.stats.bad], [5400, 3, 0, 0]);
+  for (const p of all) { assert.deepEqual(p.said, [['ready', p.many.seat]]); assert.equal(p.g.problem(), ''); }
+});
 /** Somebody who plays by a real connection. */
 function player(url, who) {
   const g = new Game(module, { level: 0 }), line = new WebSocket(url), p = { g, said: [], line };
   line.binaryType = 'arraybuffer';
   line.onopen = () => {
     p.many = new Many({ who, build: 'four', say: (...s) => p.said.push(s), send: (b) => { if (line.readyState === 1) line.send(b); }, read: () => wants(g),
-      game: { begin: ({ seed, many, seat }) => g.many(seed, many, seat), keep: () => g.keep(), back: (n) => g.back(n), drop: (n) => g.drop(n), mark: (n) => g.mark(n), step: ({ seats, told }) => g.stepAll(seats, told) } });
+      game: plays(g) });
     let was = performance.now();
     p.clock = setInterval(() => { const now = performance.now(); p.many.advance((now - was) / 1000); was = now; }, 16);
   };

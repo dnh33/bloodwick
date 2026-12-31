@@ -1,12 +1,13 @@
 // One player's side of a game for many. The machine plays ahead of the timekeeper, so that its own player's presses show at once. What the others do is
 // guessed until the list says it; where a guess was wrong the game goes back to the last step that is sure, and plays from there again.
 // Nothing in here knows of a page or of a connection.
-//   game: { begin({ seed, many, seat }), keep() a number for the game as it is now, back(number), drop(number), mark(number), step(turn, k, fresh) }
-//         `fresh`: this step is played for the first time
+//   game: { begin({ seed, many, seat }), keep() a number for the game as it is now, back(number), drop(number), mark(number), step(turn, k, fresh), whole() bytes, from(bytes, k) }
+//         `fresh`: this step is played for the first time. `whole`: all of the game as it is now, and `from` goes on from that, before step k, and says
+//         whether it could. Without the two, or with no bytes, whoever comes later plays all from the beginning
 //   read()  what is pressed here, [held, x, y], for a step to come. It must not change the game
 //   send(bytes)  a line on which all comes in its order
 // For every picture: advance(seconds). For every message: receive(bytes). At the end: close().
-import { APART, HELLO, MARK, MARKED, MOST_PRESSES, MOST_SEATS, NO, NONE, PRESSES, Reader, STEPS, TURNS, VERSION, WELCOME, Writer, nobody, readTurn, writePress } from './turns.js';
+import { APART, GIVE, HELLO, MARK, MARKED, MOST_PRESSES, MOST_SEATS, MOST_WHOLE, NO, NONE, PART, PIECE, PRESSES, Reader, STEPS, TURNS, VERSION, WELCOME, WHOLE, Writer, nobody, readTurn, sum, writePress } from './turns.js';
 
 const REACH = 45;       // most steps ahead of the list, then wait
 const LONG = 60;        // so many sure steps are kept before the game is put by anew, though no guess was wrong
@@ -21,7 +22,8 @@ export class Many {
     this.list = []; this.last = null;                 // the turns from `base` on that are sure
     this.used = new Map(); this.mine = new Map(); this.next = 0; this.sentTo = 0;
     this.early = []; this.rate = 1; this.deaf = 0;
-    this.stats = { fixes: 0, deepest: 0, ms: [], waits: 0, jumps: 0, marks: 0, bytes: 0, joined: null };
+    this.whole = null;                                // the last whole game that was told of, for whoever comes later
+    this.stats = { fixes: 0, deepest: 0, ms: [], waits: 0, jumps: 0, marks: 0, bytes: 0, whole: 0 };
     this.sends(new Writer(HELLO).u8(VERSION).text(build).text(who));
   }
   sends(w) { this.stats.bytes += w.n; this.send(w.done()); }
@@ -35,15 +37,24 @@ export class Many {
     const r = new Reader(bytes), what = r.u8();
     if (what === WELCOME) this.begins(r);
     else if (what === TURNS) this.takes(r);
+    else if (what === GIVE) this.gives(r.u32());
     else if (what === APART) this.say('apart', r.u32());
     else if (what === NO) { this.close(); this.say('no', r.text(1024)); }
   }
   begins(r) {
     if (r.u8() !== VERSION) { this.close(); this.say('no', 'another version of the engine'); return; }
-    const [seat, many, each, seed, behind] = [r.u8(), r.u8(), r.u8(), r.u64(), r.u32()];
+    const [seat, many, each, seed, behind, from] = [r.u8(), r.u8(), r.u8(), r.u64(), r.u32(), r.u32()];
     if (many < 1 || many > MOST_SEATS || seat >= many) throw new RangeError(`seat ${seat} of ${many}`);
     Object.assign(this, { seat, many, each, behind, last: nobody(many).seats });
+    // it can come again, when this machine was apart
+    if (this.kept !== null) this.game.drop(this.kept);
+    Object.assign(this, { kept: null, running: false, base: from, now: from, clock: 0, list: [], early: [], deaf: 0, rate: 1 });
+    this.used.clear(); this.mine.clear();
     this.game.begin({ seed, many, seat });
+    if (from) {
+      this.last = readTurn(r, this.last).seats;
+      if (!this.game.from?.(r.rest(), from)) { this.close(); this.say('no', 'the running game can\'t be read here'); return; }
+    }
     this.kept = this.game.keep();
     if (this.ready) this.starts();
   }
@@ -129,10 +140,24 @@ export class Many {
     if (wrong && now > sure) { const s = this.stats; s.fixes++; s.deepest = Math.max(s.deepest, now - sure); s.ms.push(performance.now() - t); if (s.ms.length > 600) s.ms.shift(); }
   }
   marks(k) {
-    const kept = this.game.keep();
     this.stats.marks++;
-    this.sends(new Writer(MARKED).u32(k).u32(this.game.mark(kept)));
+    const whole = k % WHOLE === 0 ? this.game.whole?.() : null;
+    if (whole?.length) {
+      if (whole.length > MOST_WHOLE && !this.stats.whole) this.say('large', whole.length);
+      this.stats.whole = whole.length;
+      this.whole = { k, whole };
+      this.sends(new Writer(MARKED).u32(k).u32(sum(whole)).u32(whole.length));
+      return;
+    }
+    const kept = this.game.keep();
+    this.sends(new Writer(MARKED).u32(k).u32(this.game.mark(kept)).u32(0));
     this.game.drop(kept);
+  }
+  /** Somebody will come later, and begins with this. */
+  gives(k) {
+    if (this.whole?.k !== k) return;
+    const { whole } = this.whole;
+    for (let at = 0; at < whole.length; at += PIECE) this.sends(new Writer(PART).u32(k).bytes(whole.subarray(at, at + PIECE)));
   }
 }
 const same = (a, b) => !a.told.length && !b.told.length && a.seats.every((s, k) => { const t = b.seats[k]; return s && t ? s[0] === t[0] && s[1] === t[1] && s[2] === t[2] : !s === !t; });

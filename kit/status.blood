@@ -1,7 +1,7 @@
 /// Timed effects, in tag order. Apply and read them before calling step.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum StackRule {
     /// The longer time and the greater strength of the two.
     Refresh
@@ -11,7 +11,7 @@ pub enum StackRule {
     Ignore
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Effect {
     /// Which effect it is: a number of the game's own.
     pub tag: u32
@@ -27,7 +27,7 @@ pub struct Effect {
     pub max_strength: f32 = 10.0
 }
 
-@derive(Eq, Show)
+@derive(Eq, Show, bind.Pack)
 pub struct Statuses { priv items: Vec<Effect> = [] }
 
 pub fn statuses() -> Statuses { Statuses {} }
