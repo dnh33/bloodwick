@@ -1,0 +1,188 @@
+namespace kit
+
+priv fn yard() -> Vec<Solid> { [block(vec3(0.0, -0.5, 0.0), vec3(40.0, 1.0, 40.0))] }
+/// Sits on the first solid, straight below that place.
+priv fn sitting(over: Vec3, level: [Solid]) -> Jumper {
+    let j = jumper(over)
+    for _ in 0..200u32 { if j.step(seats(level), level) == .Landed { return j } }
+    assert false
+    j
+}
+/// Steps until something comes to pass, 400 at most.
+priv fn till(mut j: Jumper, seats: [Seat], level: [Solid]) -> Did {
+    for _ in 0..400u32 { let d = j.step(seats, level) ; if d != .Nothing { return d } }
+    .Nothing
+}
+priv fn at_one(a: Vec3, b: Vec3) -> bool { a.far_from(b) < 0.001 }
+
+test "jumper: a turn stands on every surface and looks along its way" {
+    for out in [UP, UP.times(-1.0), RIGHT, AHEAD, vec3(0.6, 0.8, 0.0), vec3(0.0, -0.8, 0.6)] {
+        for way in [AHEAD, vec3(0.3, 0.2, 0.9), RIGHT.times(-3.0), UP] {
+            let t = standing(out, way)
+            assert at_one(t.apply(UP), out)
+            assert t.apply(AHEAD).dot(way) >= -0.0001 && t.apply(AHEAD).dot(out).abs() < 0.0001
+        }
+    }
+    let c = camera(vec3(1.0, 2.0, 3.0), vec3(4.0, 0.0, -3.0), 50.0)
+    assert at_one(c.seat().point(AHEAD), c.at.plus(c.ahead)) && at_one(c.seat().point(UP), c.at.plus(c.up))
+}
+
+test "jumper: it crouches, flies as high as it says and lands on the spot, on floor, wall, ceiling and roof" {
+    let level = yard()
+    level.push(block(vec3(5.0, 2.0, 0.0), vec3(1.0, 4.0, 10.0)))       // a wall
+    level.push(block(vec3(0.0, 4.5, 0.0), vec3(20.0, 1.0, 20.0)))      // a ceiling
+    level.push(block(vec3(0.0, 0.75, -6.0), vec3(3.0, 1.5, 2.0)))      // a roof
+    let all = seats(level)
+    for (n, at, out) in [(0u64, vec3(-6.0, 0.0, 2.0), UP), (1u64, vec3(4.5, 2.0, 1.0), RIGHT.times(-1.0)), (2u64, vec3(1.0, 4.0, 1.0), UP.times(-1.0)), (3u64, vec3(0.5, 1.5, -6.0), UP)] {
+        let j = sitting(vec3(0.0, 1.0, 0.0), level)
+        let from = j.at
+        let goal = perch(all, n, at, out)
+        assert j.can_reach(goal, all, level) && j.jump(goal, all) && !j.jump(goal, all)
+        for _ in 0..23u32 { assert j.step(all, level) == .Nothing && at_one(j.at, from) }
+        assert j.step(all, level) == .Leapt && j.on().is_none()
+        let (high, told) = (0.0f32, j.lands())
+        let steps: u32 = 0
+        loop {
+            let was = j.at
+            let d = j.step(all, level)
+            steps += 1
+            high = high.max(j.at.y)
+            assert j.at.far_from(was) < j.speed * STEP * 2.0
+            if d != .Nothing { assert d == .Landed ; break }
+            assert steps < 400
+        }
+        assert told is .Some(l) && at_one(l.at, at) && (l.left == steps || l.left == steps + 1)
+        assert j.on() == .Some(n) && j.at.far_from(at.plus(out.times(j.radius))) < 0.03 && at_one(j.turn.apply(UP), out)
+        if n == 0 { assert (high - from.y - from.far_from(at) * 0.25).abs() < 0.02 }
+    }
+}
+
+test "jumper: what stands in the way is told before, and it lands on that" {
+    let level = yard()
+    level.push(block(vec3(0.0, 2.0, -3.0), vec3(6.0, 4.0, 0.05)))
+    let all = seats(level)
+    let j = sitting(vec3(0.0, 1.0, 0.0), level)
+    let goal = perch(all, 0, vec3(0.0, 0.0, -6.0), UP)
+    assert !j.can_reach(goal, all, level) && j.can_reach(perch(all, 0, vec3(3.0, 0.0, 3.0), UP), all, level)
+    assert j.jump(goal, all) && till(mut j, all, level) == .Leapt && till(mut j, all, level) == .Landed
+    assert j.on() == .Some(1) && j.at.z > -2.976 + j.radius - 0.001 && at_one(j.turn.apply(UP), vec3(0.0, 0.0, 1.0))
+    // far faster than the wall is thick
+    let quick = sitting(vec3(0.0, 1.0, 0.0), level)
+    quick.speed = 900.0
+    assert quick.jump(goal, all) && till(mut quick, all, level) == .Leapt && till(mut quick, all, level) == .Landed && quick.on() == .Some(1)
+}
+
+/// A car that drives and turns.
+priv fn road(step: u32) -> Vec<Solid> {
+    let t = step.to_f32() * STEP
+    let level = yard()
+    level.push(block(vec3(-6.0 + 5.0 * t, 0.75, -4.0), vec3(4.0, 1.5, 1.8)).facing(t * 0.5))
+    level
+}
+test "jumper: it lands on a car that drives, rides and turns with it, and jumps off again with its speed" {
+    let j = sitting(vec3(0.0, 1.0, 0.0), road(0))
+    let spot = Perch { seat: 1, at: vec3(0.8, 0.75, 0.3) }
+    assert j.jump(spot, seats(road(0)))
+    let landed: Option<u32> = .None
+    for i in 1..=180u32 {
+        let level = road(i)
+        if j.step(seats(level), level) == .Landed { landed = .Some(i) }
+        if landed.is_some() {
+            assert j.on() == .Some(1) && j.at.far_from(level[1].seat().point(spot.at.plus(UP.times(j.radius)))) < 0.05
+            // drawn on it, too, wherever the car is drawn
+            assert j.seen_on(1, level[1].seat(), 0.3).at.far_from(j.at) < 0.001 && j.seen_on(0, Seat { at: UP }, 1.0) == j.seen(1.0)
+        }
+    }
+    assert landed is .Some(i) && i < 120
+    j.warns = 1
+    assert j.jump(perch(seats(road(180)), 0, vec3(6.0, 0.0, 4.0), UP), seats(road(180)))
+    for i in 181..400u32 { if j.step(seats(road(i)), road(i)) == .Landed { break } }
+    assert j.on() == .Some(0) && at_one(j.at, vec3(6.0, j.radius, 4.0))
+}
+
+test "jumper: whoever steps aside late is missed, and it never misses when it follows to the end" {
+    for (follows, meets) in [(1.0f32, true), (0.5f32, false)] {
+        let level = yard()
+        let j = sitting(vec3(0.0, 1.0, 0.0), level)
+        j.follows = follows
+        let man = vec3(0.0, 0.0, -5.0)
+        let all = seats(level)
+        all.push(seat(man, 0.0))
+        assert j.jump(Perch { seat: 1, at: vec3(0.0, 1.4, 0.2), out: vec3(0.0, 0.0, 1.0) }, all)
+        let last: Did = .Nothing
+        for _ in 0..200u32 {
+            if j.lands() is .Some(l) && l.left < 12 { man = man.plus(RIGHT.times(6.0 * STEP)) }
+            all[1] = seat(man, 0.0)
+            last = j.step(all, level)
+            if last != .Nothing && last != .Leapt { break }
+        }
+        assert last == if meets { .Landed } else { .Slipped }
+        assert (j.on() == .Some(1)) == meets
+        // whoever is missed or goes away has it on the ground soon
+        if !meets { assert till(mut j, all, level) == .Landed && j.on() == .Some(0) }
+        else { all.truncate(1) ; assert j.step(all, level) == .Slipped && till(mut j, all, level) == .Landed && j.on() == .Some(0) }
+    }
+}
+
+test "jumper: a shot meets it in the air, knocks it off its curve, and it catches itself with what it holds" {
+    let level = yard()
+    let all = seats(level)
+    let j = sitting(vec3(0.0, 1.0, 0.0), level)
+    j.holds = .Some(7)
+    assert j.jump(perch(all, 0, vec3(0.0, 0.0, -6.0), UP), all) && till(mut j, all, level) == .Leapt
+    for _ in 0..20u32 { assert j.step(all, level) == .Nothing }
+    let from = vec3(8.0, j.at.y, j.at.z)
+    let far = from.minus(RIGHT.times(16.0))
+    let limbs = [limb(vec3(2.0, 9.0, 0.0), vec3(2.0, 12.0, 0.0), 0.3), j.limb()]
+    assert first_limb(limbs, from, far, 0.01) is .Some(met) && met.limb == 1 && met.at.x > 0.1
+    let before = j.velocity
+    j.hit(RIGHT.times(-2.0))
+    j.hit(RIGHT.times(-2.0))
+    assert at_one(j.velocity, before.minus(RIGHT.times(4.0))) && j.does == .Falls && j.lands().is_none()
+    assert till(mut j, all, level) == .Landed && j.at.x < -0.8 && j.holds == .Some(7)
+    assert j.jump(perch(all, 0, Vec3 {}, UP), all) && till(mut j, all, level) == .Leapt && till(mut j, all, level) == .Landed && j.holds == .Some(7)
+}
+
+test "jumper: a limp one drops off a wall, comes to rest on the ground and jumps no more" {
+    let level = yard()
+    level.push(block(vec3(0.0, 3.0, -3.0), vec3(10.0, 6.0, 1.0)))
+    let all = seats(level)
+    let j = jumper(vec3(0.0, 4.0, 0.0))
+    j.settle(perch(all, 1, vec3(0.0, 4.0, -2.5), vec3(0.0, 0.0, 1.0)), all)
+    assert j.on() == .Some(1)
+    j.limp = true
+    j.hit(vec3(0.0, 1.0, -3.0))
+    assert till(mut j, all, level) == .Landed && j.does == .Lies && j.on() == .Some(0) && j.at.z > -2.5
+    assert !j.jump(perch(all, 0, Vec3 {}, UP), all)
+}
+
+test "jumper: a car that runs into one takes it along, in the air and on the ground, and a seat that isn't there is no goal" {
+    for sits in [false, true] {
+        let j = if sits { sitting(UP, yard()) } else { jumper(UP) }
+        j.gravity = 0.0
+        let caught = false
+        for i in 0..120u32 {
+            let level = yard()
+            level.push(block(vec3(-4.0 + i.to_f32() * 0.15, 0.7, 0.0), vec3(2.0, 1.4, 2.0)))
+            // also while it crouches
+            if i == 10 { assert j.jump(perch(seats(level), 0, vec3(0.0, 0.0, 9.0), UP), seats(level)) == sits }
+            if j.step(seats(level), level) == .Landed { caught = true }
+        }
+        assert caught && j.on() == .Some(1) && j.at.x > 10.0
+    }
+    let level = yard()
+    let odd = sitting(UP, level)
+    assert !odd.jump(Perch { seat: 5, at: UP }, seats(level)) && !odd.can_reach(Perch { seat: 5, at: UP }, seats(level), level)
+}
+
+test "jumper: the same steps give the same creature, to the bit" {
+    let (a, b) = (sitting(vec3(0.3, 1.0, 0.1), road(0)), sitting(vec3(0.3, 1.0, 0.1), road(0)))
+    for i in 1..300u32 {
+        let level = road(i)
+        for j in [0u32, 1] {
+            let goal = Perch { seat: (i / 90 % 2).to_u64(), at: vec3(0.2, if i / 90 % 2 == 0 { 0.5 } else { 0.75 }, 0.1) }
+            if j == 0 { let _ = a.jump(goal, seats(level)) ; let _ = a.step(seats(level), level) } else { let _ = b.jump(goal, seats(level)) ; let _ = b.step(seats(level), level) }
+        }
+        assert a == b
+    }
+}

@@ -45,6 +45,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `cues.blood` | What happens when, counted in steps: once or going round | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `lock.blood` | A keypad, the dial of a safe, a lockpick | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "cellar door", 0.5, 3)`, `g.pad.step(..)`, `g.pad.draw(mut p.words)` |
 | `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
+| `jumper.blood` | Small fast creatures that jump onto walls, cars, people and the camera, hold on, and can be hit in the air | `kit.jumper(at)`, `imp.jump(kit.perch(seats, h.which, h.at, h.normal), seats)`, `imp.step(seats, level)`, `imp.lands()`, `imp.hit(push)` |
 | `save.blood` | What will be there again at the next visit, as text. No game is asked for it yet | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | A bag with a grid, and things that turn in it | `kit.pack_grid(8, 5)`, `bag.auto_place(kind, 3, 2, 1)`, `bag.at(col, row)`, `bag.move_item(id, col, row, turned)` |
 | `status.blood` | Effects that last a while: cold, poison, haste | `g.fx.apply(kit.Effect { tag: COLD, left: 90 })`, `g.fx.strength(COLD)`, `g.fx.step()` |
@@ -231,6 +232,36 @@ let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
 - `dial.closeness` says how far the next number is, for a click or a tremble that lets a player feel it. The drawing shows neither that nor where the lockpick would open the lock. `pin.picks_left` is 0 when all are broken.
 - Only digits count in a code: "O451" with a letter is 451. A code without digits and a dial without numbers open at the first try.
 - **Boxes of your own:** `kit.over(i.now, x, y, w, h)` says whether the arrow or the finger is on a box that stands at `.Middle` with the same numbers, `kit.over_at` does it for `.Top` and `.Bottom`, too. Both need `.even()`.
+
+## Small creatures that jump
+
+A `kit.Jumper` is a ball that sits on something, crouches, and flies along a curve to the place that the game chose. What it can hold on to are `kit.Seat`s: a place and a turn. Each step make the list anew, once everything else has moved: **the level first, in its order**, for what it bumps into is counted by that number, and then whatever else there is, always in the same order.
+
+```blood
+let seats = kit.seats(g.level)
+seats.push(kit.seat(g.man, g.man_yaw))                  // MAN: somebody, by where he stands and his yaw. A joint: kit.Seat { at: hand.at, turn: hand.turn }
+seats.push(g.eye.seen(1.0).seat())                      // EYE: the camera
+
+if g.imp.does == .Sits && g.rest == 0 {
+    let back = kit.Perch { seat: MAN, at: kit.vec3(0.0, 1.3, 0.2), out: kit.vec3(0.0, 0.0, 1.0) }       // by his own axes: ahead is -z
+    if g.imp.can_reach(back, seats, g.level) { g.imp.jump(back, seats) }
+}
+match g.imp.step(seats, g.level) {
+    .Landed => if g.imp.on() == .Some(MAN) { g.imp.holds = .Some(HAT) }        // it takes the hat along on its next jumps
+    .Leapt | .Slipped | .Nothing => {}
+}
+```
+
+- **Where to?** On anything solid: `kit.ray(g.imp.at, way).first(g.level, 9.0)` gives a `Hit`, and `kit.perch(seats, h.which, h.at, h.normal)` the goal. `can_reach` says whether the curve there is free as things stand now. If something gets in the way later, it lands on that. People and the camera aren't solid: it lands on them only as its goal, or by `settle`.
+- **A player has to see where it will land.** It crouches for `warns` steps first, 24 by itself. From then on `lands()` tells the place, the way out of the surface and how many steps are left, for a ring that closes there, and `path(k)` the rest of the curve, for dots along it. For a jump at the camera say it in words or by a sound.
+- **Stepping aside:** with `imp.follows = 0.6` it stops following a goal that moves after 0.6 of the flight. If that has moved more than `grabs` metres by the end, the jump misses and it falls. With 1, as it is by itself, it never misses; keep that for a car.
+- **Hits, in the air too:** `limb()` is all of its way in this step, to be asked beside everybody else's limbs: `kit.first_limb(limbs, eye, eye.plus(way.times(40.0)), 0.0)`. Then `hit(way.times(2.0))` for each shot. It leaves its curve and falls, holds on to the first solid that it meets, and can jump again. With `limp = true` before the hit it bounces, comes to rest and stays there. Damage is the game's own number.
+- **What it carries** is the number in `holds`. It stays through jumps and falls until the game takes it away. Draw it at `g.imp.seen(p.between).point(kit.vec3(0.0, 0.1, 0.0))`.
+- **Draw** at `seen(p.between)`: `at` is the ball's middle, up is out of what it sits on, ahead is where it goes. What sits on the camera needs `seen_on(EYE, p.camera.seat(), p.between)`, or it trembles.
+- `speed`, `arc` (how high the curve rises, as a share of its length) and `radius` are its own. Up to a wall, a ceiling or a roof it is the same curve: it leaves outwards and comes from outside.
+- A solid that runs into it takes it along. It doesn't walk or crawl, and it doesn't feel other jumpers.
+
+`docs/examples/jumpers.blood` has four of them in a yard with a car, a man and his hat.
 
 ## A bag with a grid
 
