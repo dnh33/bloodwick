@@ -156,7 +156,7 @@ fn gash(p: vec2f, half_: vec2f, edge: f32, spot: f32, wet: f32, grown: f32, colo
   let strands = cloud(p / half_.x * vec2f(14.0, 3.0), seed + 2u);
   let flesh = color * mix(3.4 + 1.6 * strands, 0.30, deep);
   // so near to the cut the skin is red
-  let sore = exp(max(-d, 0.0) / -(half_.x * 0.20)) * smoothstep(1.25, 0.8, abs(t)) * saturate(edge / (half_.x * 0.25));
+  let sore = exp(max(-d, 0.0) / -(half_.x * 0.20)) * (1.0 - smoothstep(0.8, 1.25, abs(t))) * saturate(edge / (half_.x * 0.25));
   let cover = mix(0.55 * sore * (0.6 + 0.8 * cloud(p / half_.x * 4.0, seed + 3u)), 0.97, open_);
   return Lies(mix(color * 3.0, flesh, open_), cover, mix(0.55, mix(0.75, 0.16, wet), open_), mix(0.7 * sore, -1.8 * deep, open_));
 }
