@@ -79,6 +79,17 @@ test('the rules know where a joint is, whatever is drawn, and orc check says whe
   for (let k = 100; k < 200; k++) g.step(moves(k));
   assert.equal(g.numbersText(), bare[199]);
 
+  // a name that would be read as code in the game is refused, and nothing is written
+  const before = fs.readdirSync(path.join(game, 'game'));
+  for (const bad of ['fox${1 + 1}.glb', 'fox$red.glb', ...(process.platform === 'win32' ? [] : ['fox".glb', 'fox\nx.glb', 'fox\\.glb'])]) {
+    fs.writeFileSync(path.join(game, 'assets', bad), STRIDER);
+    const r = orc(game, 'bones', bad);
+    assert.equal(r.code, 2, bad);
+    assert.match(r.json.problems[0].what, /can't stand in the game's code/, bad);
+    fs.rmSync(path.join(game, 'assets', bad));
+  }
+  assert.deepEqual(fs.readdirSync(path.join(game, 'game')), before);
+
   // another file of the same name
   const other = Buffer.from(STRIDER);
   other[other.length - 1] ^= 1;

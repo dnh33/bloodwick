@@ -45,6 +45,7 @@ export async function bones(argv) {
   for (const given of plain) {
     const name = [path.relative(assets, path.resolve(given)).split(path.sep).join('/'), given].find((n) => there.includes(n));
     if (!name) throw stopped(`there is no file ${given} in the game's assets/`, 'Name one that lies there, for example: orc bones assets/fox.glb');
+    if (/["$\\\p{Cc}]/u.test(name)) throw stopped(`the name of assets/${name} has a sign that can't stand in the game's code`, 'Give the file a name without ", $ and \\, for example fox.glb.', `assets/${name}`);
     const word = path.posix.basename(name).replace(/\.glb$/i, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase(), call = `${/^[a-z]/.test(word) ? '' : 'the_'}${word}_bones`, file = `game/${call}.blood`, bytes = fs.readFileSync(path.join(assets, name));
     const now = fs.existsSync(path.join(game, file)) ? HEAD.exec(fs.readFileSync(path.join(game, file), 'utf8'))?.[1] ?? '' : name;
     if (now !== name || list.some((l) => l.file === file)) throw stopped(`${file} is there already and ${now && now !== name ? `holds the bones of assets/${now}` : 'isn\'t from orc bones'}`, 'Give the figure\'s file another name, or move that file away.', file);
