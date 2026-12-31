@@ -154,6 +154,18 @@ test "it goes down softly to be loaded, and a shot has it up at once" {
     }
     assert was.y < -0.05 && g.step(true, true).shot && g.grip(c, place, 0.0).at.y > 0.0
 }
+test "before a wall it is drawn back and tipped up, never through it, and away from it it is as before" {
+    let (g, place, long) = (gun(6), vec3(0.15, -0.18, -0.46), 0.57f32)
+    let c = camera(vec3(0.0, 1.6, 0.0), vec3(0.0, 1.6, -5.0), 60.0)
+    let free = g.grip(c, place, 1.0)
+    for far in [5.0f32, 1.0, 0.8, 0.6, 0.45, 5.0] {
+        let wall = [block(vec3(0.0, 1.5, -far - 0.5), vec3(9.0, 9.0, 1.0))]
+        for _ in 0..90u32 { g.makes_room(c, place, long, wall) }
+        let h = g.grip(c, place, 1.0)
+        assert h.put(vec3(0.0, 0.0, -long)).z > -far && h.at.z > -far
+        if far == 5.0 { assert h.at.far_from(free.at) < 0.001 && h.put(AHEAD).far_from(free.put(AHEAD)) < 0.001 } else { assert h.at.z > free.at.z }
+    }
+}
 test "a shell comes to lie on the floor or the table below it, never behind a wall, and the oldest go" {
     let level = [block(vec3(0.0, -0.5, 0.0), vec3(20.0, 1.0, 20.0)), block(vec3(0.6, 1.0, 0.0), vec3(0.1, 4.0, 20.0)), block(vec3(-1.0, 0.4, 0.0), vec3(1.6, 0.1, 20.0))]
     let g = Gun { every: 1, ..gun(60) }
