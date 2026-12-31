@@ -197,7 +197,7 @@ fn my_ice(o: Own) -> Own {
   }
   // it goes on to whatever stands behind the block, so the block's own thickness has the last word
   let way = refract(-o.view, out.normal, 1.0 / 1.31);
-  let deep = min(stands, my_way_out(p, way));
+  let deep = max(min(stands, my_way_out(p, way)), 0.001);
   // On the way through, light of the sun comes in from its side and is thrown to the eye by bubbles and cracks: the longer it was in the ice,
   // the bluer it is. Clear ice has few of them, clouds many
   let steps = select(8, 4, o.level == 0u);

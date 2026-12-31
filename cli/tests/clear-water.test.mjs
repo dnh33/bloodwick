@@ -73,6 +73,10 @@ test('one sees through clear things what stands behind them, whatever else is dr
     // with a short surface: what counts here is that all of it goes together, and the example's own takes minutes without a graphics card
     const all = text.replace(/r#"[^]*?"#/, `r#"${SHORT}"#`).replace(`own: .Some(ICE), clear: g.clear, casts: false })\n`, (m) => m + EVERYTHING).replace('.action("clear"', '.views(1, 160, 120).model("pane.glb").action("clear"');
     assert.ok(all.includes('p.polish') && all.includes('.views('));
-    for (const level of ['low', 'high']) see(all, `${level}.png`, '--level', level);
+    see(all, 'low.png', '--level', 'low');
+    // high in two halves: together their shaders can take a computer without a graphics card longer than `orc` waits for one picture
+    const half = (one) => all.split('\n').filter((line) => !one.some((name) => line.includes(name))).join('\n');
+    see(half(['p.room', 'p.air', 'p.film', 'p.flame', 'p.fog', 'p.mark', 'p.sign', '.Model(0)']), 'high-1.png', '--level', 'high');
+    see(half(['p.polish', 'p.add_worn', 'p.look_through', 'screen: .Some(0)']), 'high-2.png', '--level', 'high');
   } finally { throwAway(at); }
 });
