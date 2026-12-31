@@ -75,7 +75,7 @@ export async function bake({ gl, parts }, model, { size = 1024, tris = 0, step =
     if (u) { const each = light.map(({ P, F }, i) => weights(placed(P), F, fig.joints, held(solid[i]))), w = new Float32Array(u.corner.length * n); u.corner.forEach((v, i) => w.set(each[u.part[i]].subarray(v * n, v * n + n), i * n)); u.worn = worn(w, n); }
     for (const e of extra) e.worn = worn(joinF(e.count.map(([p]) => weights(placed(p.geo.attributes.position.array), p.geo.index.array, fig.joints, held(p)))), n);
   }
-  const file = write(model.name || 'model', u, prims, images, peak, extra, lift, fig, { sculpted: model.sculpted, ...(model.plain && { plain: model.plain }), ...(model.draft && { draft: true }) });
+  const file = write(model.name || 'model', u, prims, images, peak, extra, lift, fig, { sculpted: model.sculpted, ...(model.eased && { eased: model.eased }), ...(model.plain && { plain: model.plain }), ...(model.draft && { draft: true }) });
   return { ...file, tris: (u ? u.idx.length / 3 : 0) + kept, fine: meshes.reduce((n, p) => n + p.tris, 0), charts: u?.charts.length ?? 0, size, images };
 }
 

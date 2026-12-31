@@ -8,20 +8,27 @@ import { coarse } from './pixels.mjs';
 const BARE = 1 / 3, SAME = 0.8, SMOOTH = 0.95, KNIFE = 0.8, RAW = 1 / 3;
 const LOOKS = 3000;            // places on the model that are looked at, shared out by area
 const SHEET = 0.02;            // as thin as paper, by its length: that needs no relief
-const FREE = /(^|[^a-z])(glass|ice|water|oil|leaf|leaves)/i, BRIGHT = 0.2;
+const DENSE = 10000, ROUGH = 0.25;      // from so many triangles on they may hold the relief themselves: then this much of what bends is hollow
+const BRIGHT = 0.2;
+/** Whether a material's name has one of these words, whole: "darkGlass" and "glass_old" do, "iceland" doesn't. `last`: only as what the thing is,
+ *  so that an ice cart, an oil drum and a water tank aren't made of it. */
+const wordsOf = (name) => name.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').toLowerCase().split(/[^a-z]+/).filter(Boolean), named = (name, any, last = []) => { const w = wordsOf(name); return w.some((x) => any.includes(x)) || last.includes(w.at(-1)); };
+const FREE = [['glass', 'leaf', 'leaves'], ['ice', 'water', 'oil']];
 /** The engine lays pictures of its own on what is called so (kit/plain/surfaces.blood). */
-const LAID = /(^|[^a-z])(limestone|sandstone|leaf|leaves|foliage)/i;
+const LAID = ['limestone', 'sandstone', 'leaf', 'leaves', 'foliage'];
 /** Strands are as fine as their relief would be. */
-const STRANDS = /(^|[^a-z])hair/i;
+const STRANDS = ['hair', 'hairs'];
 /** Wet, or as thin as a sheet however it curls: there light finds nothing in the real one either. */
-const SLICK = /(^|[^a-z])(eyeball|paper|page|parchment|feather)/i;
+const SLICK = ['eyeball', 'eyeballs', 'paper', 'page', 'pages', 'parchment', 'feather', 'feathers'];
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = (a) => Math.hypot(...a);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const percent = (x) => `${Math.round(x * 100)}%`;
 
+/** A model's file may come from anywhere: only what one can read of it goes to a terminal. */
+const readable = (text) => String(text).replace(/\p{C}+/gu, ' ');
 /** Why a model is meant to stay plain, as its file says it (`PLAIN` in a script, or `orc model --plain`), or null. */
-export const reasonIn = ({ asset }) => (typeof asset?.extras?.plain === 'string' && asset.extras.plain.trim()) || null;
+export const reasonIn = ({ asset }) => (typeof asset?.extras?.plain === 'string' && readable(asset.extras.plain).trim()) || null;
 /** The same file with such a reason in it, or without one. */
 export const withReason = (bytes, text) => reheaded(bytes, (json) => { json.asset = { ...json.asset, extras: { ...json.asset?.extras, plain: text } }; if (!text) delete json.asset.extras.plain; });
 /** The same file after `change(json)`, which changes what stands in its head. */
@@ -48,33 +55,35 @@ export function finish(glb, flat) {
   };
   const areas = flat.triangles.map((t) => { const [a, b, c] = t.map((i) => flat.points[i]); return len(cross(sub(b, a), sub(c, a))) / 2; });
   const skins = flat.pieces.map((piece) => {
-    const m = json.materials?.[piece.made.material] ?? {}, p = m.pbrMetallicRoughness ?? {}, name = m.name ?? '', color = pictures(p.baseColorTexture), rough = pictures(p.metallicRoughnessTexture), relief = pictures(m.normalTexture);
-    const lit = !m.emissiveTexture && Math.max(0, ...m.emissiveFactor ?? []) >= BRIGHT;
-    return { ...piece, name, color, rough, relief, area: areas.slice(piece.first, piece.first + piece.many).reduce((n, x) => n + x, 0), free: lit || m.alphaMode === 'BLEND' || FREE.test(name), laid: LAID.test(name), strands: STRANDS.test(name), smooth: SLICK.test(name), uses: [p.baseColorTexture, p.metallicRoughnessTexture, m.normalTexture] };
+    const m = json.materials?.[piece.made.material] ?? {}, p = m.pbrMetallicRoughness ?? {}, name = readable(m.name ?? ''), color = pictures(p.baseColorTexture), rough = pictures(p.metallicRoughnessTexture), relief = pictures(m.normalTexture);
+    const lit = !m.emissiveTexture && Math.max(0, ...(Array.isArray(m.emissiveFactor) ? m.emissiveFactor : [])) >= BRIGHT;
+    return { ...piece, name, color, rough, relief, area: areas.slice(piece.first, piece.first + piece.many).reduce((n, x) => n + x, 0), free: lit || m.alphaMode === 'BLEND' || named(name, ...FREE), laid: named(name, LAID), strands: named(name, STRANDS), smooth: named(name, SLICK), uses: [p.baseColorTexture, p.metallicRoughnessTexture, m.normalTexture] };
   });
   const solid = skins.filter((s) => !s.free), all = solid.reduce((n, s) => n + s.area, 0); const whole = skins.reduce((n, s) => n + s.area, 0), share = (list) => list.reduce((n, s) => n + s.area, 0) / (all || 1);
+  const notes = json.asset?.extras ?? {}, bad = (where, what, fix) => problems.push({ where, what, fix }), plain = reasonIn(json), poor = plain && wrongReason(plain);
+  if (notes.draft === true) bad('unfinished', 'it is a draft: a third of its triangles, and pictures of 512', 'Make it whole before the game takes it: orc make NAME, without --draft.');
+  if (poor) bad('its reason', `it says "${plain.slice(0, 60)}" of why it is plain, and that says too little`, `Please ${poor}.`);
   // What is glass or light all over has nothing to be finished.
-  if (!all || all < whole * 0.05) return { problems, hints, unchecked, facts: {} };
+  if (!all || all < whole * 0.05) return { problems, hints, unchecked, facts: plain ? { plain } : {} };
   const names = (list) => { const by = new Map(); for (const s of list) by.set(s.name || 'without a name', (by.get(s.name || 'without a name') ?? 0) + s.area); return [...by].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([n]) => n).join(', '); };
 
   const pictured = solid.filter((s) => s.color || s.laid), bare = solid.filter((s) => !s.color && !s.laid);
   if ([...known.values()].some((k) => k && !k.seen)) unchecked.push('what some of its pictures show: they are of a kind that is only looked at by eye');
-  const looks = pictured.filter((s) => s.color?.seen).flatMap((s) => places(glb, s, areas, all)), same = one(looks) / all, edges = knives(flat, skins, glb);
+  const looks = pictured.filter((s) => s.color?.seen).flatMap((s) => places(glb, s, areas, all)), eased = Math.min(1, Math.max(0, Number(notes.eased) || 0)), alike = one(looks, 4) / all, same = Math.max(0, alike - eased), edges = knives(flat, skins, glb);
   // Engine surfaces bring their relief; an eye is smooth; and of what can't be read nobody says that it is missing.
-  const smooth = looks.filter((x) => x.relief < 1.5 && !x.smooth).reduce((n, x) => n + x.area, 0) / all, painted = share(pictured);
-  const size = sub(flat.box.hi, flat.box.lo), sheet = Math.min(...size) < Math.max(...size) * SHEET, notes = json.asset?.extras ?? {};
-  const bad = (where, what, fix) => problems.push({ where, what, fix });
-
-  if (notes.draft === true) bad('unfinished', 'it is a draft: a third of its triangles, and pictures of 512', 'Make it whole before the game takes it: orc make NAME, without --draft.');
+  const smooth = looks.filter((x) => x.relief < 1.5 && !x.smooth).reduce((n, x) => n + x.area, 0) / all - eased, painted = share(pictured) - eased;
+  const size = sub(flat.box.hi, flat.box.lo), sheet = Math.min(...size) < Math.max(...size) * SHEET;
   if (share(bare) > BARE) bad('surface', `${percent(share(bare))} of it has no picture on it, only a colour: ${names(bare)}`, 'Make it with orc make, which bakes colour, wear and relief into pictures: engine/docs/models.md. In another program: unwrap it and bake them.');
   else if (same > SAME) bad('surface', `its pictures show the same colour on ${percent(same)} of it, and nothing else`, 'Give the material a second colour, wear on its edges and dirt in its corners, each with a cause.');
-  if (painted > 0.2 && smooth > painted * SMOOTH && !sheet) bad('relief', `on ${percent(smooth / painted)} of what has a picture light finds no relief: ${pictured.some((s) => s.relief) ? 'its picture for that is empty' : 'there is no picture for that'}`, 'Sculpt it, and bake the fine shape into a normal picture. orc make does both, with sculpt() on each part.');
+  else if (one(looks.filter((x) => !x.smooth), Infinity) / all > SAME) hints.push({ where: 'surface', what: 'its pictures show one colour nearly everywhere, and only their relief tells its places apart', fix: 'New paint may be so. Anything old has a second colour, wear and dirt.' });
+  if (painted > 0.2 && smooth > painted * SMOOTH && !sheet && !pictured.some((s) => s.relief) && flat.triangles.length >= DENSE && edges.hollow > ROUGH) hints.push({ where: 'relief', what: 'it has no picture for its relief, and its triangles hold it themselves', fix: 'It costs a game many triangles. Bake them into a normal picture on a lighter model.' });
+  else if (painted > 0.2 && smooth > painted * SMOOTH && !sheet) bad('relief', `on ${percent(smooth / painted)} of what has a picture light finds no relief: ${pictured.some((s) => s.relief) ? 'its picture for that is empty' : 'there is no picture for that'}`, 'Sculpt it, and bake the fine shape into a normal picture. orc make does both, with sculpt() on each part.');
   if (edges.share > KNIFE && edges.long > 1) bad('edges', `${percent(edges.share)} of its edges are as sharp as a knife`, 'Nothing real has such edges: they catch no light. Round them off, or sculpt() the part, which wears them.');
   if (typeof notes.sculpted === 'number' && notes.sculpted < 1 - RAW) bad('sculpting', `sculpt() never touched ${percent(1 - notes.sculpted)} of its solid parts`, 'Every solid part goes through sculpt(o, style, res). engine/docs/models.md, "What makes it real".');
 
-  const facts = { bare: +share(bare).toFixed(2), oneColour: +same.toFixed(2), smooth: +smooth.toFixed(2), sharp: +edges.share.toFixed(2) }, plain = reasonIn(json), poor = plain && wrongReason(plain);
+  const facts = { bare: +share(bare).toFixed(2), oneColour: +same.toFixed(2), smooth: +smooth.toFixed(2), sharp: +edges.share.toFixed(2) };
   if (!plain) return { problems, hints, unchecked, facts };
-  if (poor) return { problems: [...problems, { where: 'its reason', what: `it says "${plain.slice(0, 60)}" of why it is plain, and that says too little`, fix: `Please ${poor}.` }], hints, unchecked, facts };
+  if (poor) return { problems, hints, unchecked, facts };
   // A draft is never meant so.
   const meant = problems.filter((p) => p.where !== 'unfinished');
   if (meant.length) hints.push({ where: 'plain', what: `it is meant to be plain, says its file: "${plain}". Without that: ${meant.map((p) => p.what).join('; ')}`, fix: 'If that isn\'t true, or not true any more, take the reason out and finish it.' });
@@ -99,19 +108,20 @@ function places(glb, s, areas, all) {
   return out;
 }
 const cell = (p, u, v) => Math.min(p.rows - 1, Math.floor((v - Math.floor(v)) * p.rows)) * p.cols + Math.min(p.cols - 1, Math.floor((u - Math.floor(u)) * p.cols));
-/** The area of the largest part that has one colour, one roughness and no relief. */
-function one(looks) {
-  const plain = looks.filter((x) => x.relief <= 4 && !x.smooth && x.color).map((x) => ({ area: x.area, v: [...x.color.slice(0, 3), x.rough] })), by = new Map();
+/** The area of the largest part that has one colour, one roughness and no more relief than that. */
+function one(looks, flattest) {
+  const plain = looks.filter((x) => x.relief <= flattest && !x.smooth && x.color).map((x) => ({ area: x.area, v: [...x.color.slice(0, 3), x.rough] })), by = new Map();
   for (const x of plain) { const k = x.v.map((v) => Math.floor(v / 12)).join(), g = by.get(k) ?? { area: 0, sum: [0, 0, 0, 0] }; g.area += x.area; x.v.forEach((v, i) => { g.sum[i] += v * x.area; }); by.set(k, g); }
   const most = [...by.values()].reduce((a, b) => (a && a.area >= b.area ? a : b), null);
   // Round its middle, and not in its box: noise lies on both sides of any line.
   return most ? plain.filter((x) => x.v.every((v, i) => Math.abs(v - most.sum[i] / most.area) < 12)).reduce((n, x) => n + x.area, 0) : 0;
 }
 
-/** How much of the length of its edges is as sharp as a knife, with no relief beside it that rounds it off. */
+/** `share`: how much of the length of its edges is as sharp as a knife, with no relief beside it that rounds it off. `hollow`: how much of what bends
+ *  at all bends inwards: half of it on a rough stone, nearly nothing on a ball. */
 function knives(flat, skins, glb) {
   const { points, normals, triangles, box } = flat, step = len(sub(box.hi, box.lo)) * 1e-5 || 1, weld = new Map(), same = points.map((p) => { const k = p.map((x) => Math.round(x / step)).join(); if (!weld.has(k)) weld.set(k, weld.size); return weld.get(k); });
-  const edges = new Map(), uvs = new Map(); let sharp = 0, soft = 0, area = 0;
+  const edges = new Map(), uvs = new Map(); let sharp = 0, soft = 0, area = 0, bent = 0, hollows = 0;
   for (const s of skins) {
     area += s.area;
     if (s.free || s.strands) continue;
@@ -122,14 +132,16 @@ function knives(flat, skins, glb) {
         const [a, b] = [t[k], t[(k + 1) % 3]], there = edges.get(`${same[b]} ${same[a]}`);
         if (!there) { edges.set(`${same[a]} ${same[b]}`, { a, b, s, n: n.map((x) => x / l), far: t[(k + 2) % 3] }); continue; }
         const long = len(sub(points[b], points[a])), turn = dot(there.n, n) / l;
+        const inward = dot(there.n, sub(points[t[(k + 2) % 3]], points[a]));
+        if (turn < 0.9995) { bent += long; if (inward > 0) hollows += long; }
         // hollow ones are where parts meet, and nearly flat ones are no edges
-        if (turn > 0.9 || dot(there.n, sub(points[t[(k + 2) % 3]], points[a])) > -step) continue;
+        if (turn > 0.9 || inward > -step) continue;
         const split = normals[a] && normals[there.b] && dot(normals[a], normals[there.b]) < 0.77 * len(normals[a]) * len(normals[there.b]);
         if (turn < 0.64 && split && !(rounded(s, a, b, t[(k + 2) % 3]) || rounded(there.s, there.a, there.b, there.far))) sharp += long; else soft += long;
       }
     }
   }
-  return { share: sharp / (sharp + soft || 1), long: sharp / Math.sqrt(area || 1) };
+  return { share: sharp / (sharp + soft || 1), long: sharp / Math.sqrt(area || 1), hollow: hollows / (bent || 1) };
 
   function rounded(s, a, b, c) {
     const p = s.relief?.seen, k = s.made.attributes[`TEXCOORD_${s.uses[2]?.texCoord ?? 0}`];

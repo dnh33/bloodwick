@@ -61,11 +61,32 @@ test('a reason in the file lets it through and is shown each time; a hollow one 
   const said = judge(withReason(glb([cube()]), WHY));
   assert.deepEqual([faults(said), said.hints.length], [[], 1]);
   assert.ok(said.hints[0].what.includes(WHY) && /no picture/.test(said.hints[0].what));
-  for (const poor of ['plain', 'it is ok', 'so so so so so so so so', 'x'.repeat(400)]) { assert.ok(wrongReason(poor), poor); assert.deepEqual(faults(judge(withReason(glb([cube()]), poor))), ['surface', 'edges', 'its reason'], poor); }
+  for (const poor of ['plain', 'it is ok', 'so so so so so so so so', 'x'.repeat(400)]) { assert.ok(wrongReason(poor), poor); assert.deepEqual(faults(judge(withReason(glb([cube()]), poor))), ['its reason', 'surface', 'edges'], poor); }
   assert.equal(wrongReason('Eine Fensterbank aus glattem neuem Stahl, weit oben'), null);
   assert.deepEqual(faults(judge([cube({ skin: worn })], (j) => { j.asset.extras = { draft: true, plain: WHY }; })), ['unfinished']);
   const back = readGlb(withReason(withReason(glb([cube()]), WHY), ''));
   assert.deepEqual([back.json.asset.extras, flatten(back).triangles.length], [{}, 12]);
+});
+
+test('a name frees a material only by a whole word, a draft of glass is still a draft, and a file prints nothing but text', () => {
+  for (const stuff of ['darkGlass', 'pond_water', 'leaf_fern', 'Ice.001']) assert.deepEqual(faults(judge([cube({ stuff })])), [], stuff);
+  for (const stuff of ['oil_drum', 'water_tank_steel', 'iceland_wall', 'waterproof', 'oiled wood', 'pageant']) assert.ok(faults(judge([cube({ stuff })])).includes('surface'), stuff);
+  assert.deepEqual(faults(judge([cube({ stuff: 'glass' })], (j) => { j.asset.extras = { draft: true, plain: 'ok' }; })), ['unfinished', 'its reason']);
+  const said = judge(withReason(glb([cube({ stuff: 'a\u001b[2Jb' })]), `\u001b[2J${WHY}`));
+  assert.ok(said.hints.length && !/\p{Cc}/u.test(JSON.stringify(said.hints) + said.hints[0].what));
+  assert.doesNotThrow(() => judge([cube()], (j) => { j.materials[0].emissiveFactor = 3; }));
+});
+
+test('relief that stands in many small triangles is told and is no fault, a smooth ball of as many has none', () => {
+  const ball = (rough) => {
+    const n = 90, points = [], triangles = [], at = (i, j) => i * (n + 1) + j;
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const a = i / n * Math.PI, b = j / n * 2 * Math.PI, r = 1 + rough * Math.sin(i * 2.1) * Math.sin((j % n) * 2.3); points.push([r * Math.sin(a) * Math.cos(b), r * Math.cos(a), r * Math.sin(a) * Math.sin(b)]); }
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) triangles.push([at(i, j), at(i, j + 1), at(i + 1, j)], [at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)]);
+    return { name: 'ball', points, triangles, skin: { color: worn.color } };
+  };
+  const of = (rough) => judge([ball(rough)]);
+  assert.ok(faults(of(0)).includes('relief')); const r = of(0.03);
+  assert.ok(!faults(r).includes('relief') && r.hints.some((h) => /triangles hold it/.test(h.what)), JSON.stringify(r));
 });
 
 test('parts that were never sculpted are told of by orc make itself', () => {
@@ -106,6 +127,7 @@ test('the command: a lazy model fails, --plain writes the reason into its file, 
   assert.ok(said.json.hints.some((h) => h.where === 'plain' && h.what.includes(WHY)) && fs.existsSync(path.join(folder, 'box.png')));
   assert.equal(orc('--measure', 'box.glb').code, 0, 'it stays in the file');
   assert.equal(orc('--measure', 'box.glb', '--plain', WHY).code, 2);
+  assert.equal(orc('box.glb', '--plain', '', '--out', 'box.png').code, 1, 'without its reason it is a lazy one again');
   assert.deepEqual(fs.readdirSync(folder).sort(), ['box.glb', 'box.png']);
 });
 

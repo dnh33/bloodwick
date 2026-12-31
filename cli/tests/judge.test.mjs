@@ -11,6 +11,7 @@ import { sum } from '../lib/project.mjs';
 import { placeOf, readAnswer, roundsOf, unjudged } from '../lib/verdict.mjs';
 import { block, glb } from './glb.mjs';
 import { game } from './kit.mjs';
+import { link } from './windows.mjs';
 
 const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-judge-')), one = game();
 after(() => { fs.rmSync(at, { recursive: true }); one.end(); });
@@ -83,5 +84,12 @@ test('the command: lazy ones get no sheet, nothing to set it beside is told, and
   g.write('assets/urn.glb', plain(2)); sheetOf('urn');
   assert.equal((await g.orc('judge', 'urn', '--answer', 'a.json', '--json')).code, 0);
   assert.equal(roundsOf(g.at, 'urn.glb').length, 2);
+  // what may be asked of the names of files
+  assert.match((await g.orc('judge', 'lazy.glb', '--answer', '.', '--json')).json.problems[0].what, /no file \./);
+  g.write('assets/Rock.GLB', plain(3));
+  assert.match((await g.orc('judge', 'Rock', '--best', 'assets/Rock.GLB', '--json')).json.problems[0].what, /is this very model/);
+  g.write('assets/sub/r.glb', plain(4)); fs.mkdirSync(path.join(at, 'outside')); link(path.join(at, 'outside'), g.file('models/sub'));
+  assert.match((await g.orc('judge', 'sub/r', '--answer', 'a.json', '--json')).json.problems[0].what, /models\/sub is a link/);
+  fs.rmSync(g.file('models/sub')); fs.rmSync(g.file('assets/sub'), { recursive: true }); fs.rmSync(g.file('assets/Rock.GLB'));
   assert.deepEqual(unjudged(g.at).left.map((l) => l.file), ['lazy.glb']);
 });

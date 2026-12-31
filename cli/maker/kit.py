@@ -1,6 +1,6 @@
 """The modelling kit of orc make. A script in models/ says `from kit import *` and builds a model out of parts.
 It needs numpy alone. Metres, Z up, the front looks to -Y. docs/models.md is its guide."""
-import ast, contextlib, io, math, zlib
+import ast, contextlib, io, math, re, zlib
 import numpy as np
 from sheets import SIDE, Sheet, concrete, metal, sheet, step, stone, _surface
 
@@ -502,8 +502,13 @@ def _halve(o):
         o.P = mid(np.asarray(o.P, 'f8'))
 
 
+def _slick(name):      # light finds no relief in the real one either: the same words as in cli/lib/finish.mjs
+    w = [x for x in re.split('[^a-z]+', name.lower()) if x]
+    return bool(w) and (w[-1] in ('ice', 'water', 'oil') or any(x in ('hair', 'hairs', 'eyeball', 'eyeballs', 'paper', 'page', 'pages', 'parchment', 'feather', 'feathers') for x in w))
+
+
 def _collect():
-    out, boxes, painted, area = [], [], {}, [0., 0.]
+    out, boxes, painted, area, skin = [], [], {}, [0., 0.], [0., 0.]
     for o in PARTS:
         if len(o.F) < 1200 and not o.mat.name.lower().startswith(('glass', 'leaf')): _halve(o)      # those are never thinned again
         P, F = o.world(), np.asarray(o.F, 'i8')
@@ -512,7 +517,9 @@ def _collect():
         W = np.unique(np.round(P, 6), axis=0, return_inverse=True)[1].ravel()[F] if np.unique(np.sort(np.c_[F.ravel(), F[:, [1, 2, 0]].ravel()], 1), axis=0, return_counts=True)[1].min() < 2 else F; e = np.sort(np.c_[W.ravel(), W[:, [1, 2, 0]].ravel()], 1); e = e[e[:, 0] != e[:, 1]];      # an outline that comes back to its first point is closed, too
         _, c = np.unique(e[:, 0]*len(P)+e[:, 1], return_counts=True); closed = bool((c % 2 == 0).all())
         if closed and np.einsum('ij,ij->i', P[F[:, 0]], np.cross(P[F[:, 1]], P[F[:, 2]])).sum() < 0: F = F[:, ::-1]      # inside out
-        if closed and not o.mat.emit and not o.mat.name.lower().startswith(('glass', 'leaf')): area[bool(o.worked)] += float(np.linalg.norm(np.cross(P[F[:, 1]]-P[F[:, 0]], P[F[:, 2]]-P[F[:, 0]]), axis=1).sum())
+        if not o.mat.name.lower().startswith(('glass', 'leaf')):
+            size = float(np.linalg.norm(np.cross(P[F[:, 1]]-P[F[:, 0]], P[F[:, 2]]-P[F[:, 0]]), axis=1).sum()); slick = _slick(o.mat.name); skin[slick] += size
+            if closed and not o.mat.emit and not slick: area[bool(o.worked)] += size
         at, F, N = _shade(P, F, o.smooth); lp = grain(o.P*np.abs(o.scale), o.name)[at]; m = o.mat; z = np.zeros(len(P), 'f'); g = lambda k: o.masks.get(k, z)[at]
         if o.pic is not None and o.uv is not None and len(o.uv) == len(o.P):
             key = (m.name, id(o.pic))
@@ -534,7 +541,7 @@ def _collect():
             if not touch.any() and lo[i][2] > lo[:, 2].min()+gap: far.append(out[i]['name'])
     for o in PARTS:
         if o.joint is not None and not any(j['name'] == o.joint for j in JOINTS): raise ValueError(f'"{o.name}" is held by "{o.joint}", and there is no such joint')
-    return dict(sculpted=round(area[1]/sum(area), 2) if sum(area) else 1., parts=out, joints=[dict(j) for j in JOINTS], clips=dict(CLIPS), floating=far, size=[float(x) for x in hi.max(0)-lo.min(0)], low=[float(x) for x in lo.min(0)], high=[float(x) for x in hi.max(0)],
+    return dict(eased=round(skin[1]/sum(skin), 2) if sum(skin) else 0., sculpted=round(area[1]/sum(area), 2) if sum(area) else 1., parts=out, joints=[dict(j) for j in JOINTS], clips=dict(CLIPS), floating=far, size=[float(x) for x in hi.max(0)-lo.min(0)], low=[float(x) for x in lo.min(0)], high=[float(x) for x in hi.max(0)],
                 materials={m.name: {**m.__dict__, 'masks': list(m.mask), 'maskColors': [list(c) for c in m.mask.values()]} for m in [*MATERIALS.values(), *painted.values()]})
 
 

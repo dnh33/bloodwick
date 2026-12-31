@@ -36,15 +36,22 @@ async function prepare(game) {
     for (const f of filesIn(path.join(game, d))) if (!/\.(jpg|png|glb|md)$/.test(f)) { const to = path.join(at, d, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(game, d, f), to); }
   }
   for (const f of ['workspace.blood', 'package.lock']) if (fs.existsSync(path.join(game, f))) fs.copyFileSync(path.join(game, f), path.join(at, f));
+  // packages of the game's own, beside game/ and engine/
+  const space = fs.readFileSync(path.join(game, 'workspace.blood'), 'utf8'), beside = new Set([...space.replace(/\/\/.*/g, '').matchAll(/"([^"]+)"/g)].map(([, m]) => m.split('/')[0]).filter((d) => !['game', 'engine', 'assets'].includes(d) && /^[\w-]+$/.test(d) && fs.lstatSync(path.join(game, d), { throwIfNoEntry: false })?.isDirectory()));
+  for (const d of beside) { remove(path.join(at, d)); for (const f of filesIn(path.join(game, d))) { const to = path.join(at, d, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(game, d, f), to); } }
   const own = (s) => s.replace(/\bPlay\b/g, play);
   fs.writeFileSync(path.join(at, 'game/orc_stand.blood'), own(fs.readFileSync(path.join(CLI, 'viewer/stand/stand.blood'), 'utf8')));
-  fs.writeFileSync(path.join(at, 'game/web.blood'), web.replaceAll(`<${play}>`, '<Stand>'));
+  fs.writeFileSync(path.join(at, 'game/web.blood'), web.replaceAll(`<${play}>`, '<OrcStand>'));
   return at;
 }
 
 /** `points`: corners and the middles of triangles, to know how near one may come. */
-const shaped = (bytes) => { const { box, points, triangles } = flatten(readGlb(bytes)); return { bytes, ...box, points: [...points, ...triangles.map((t) => [0, 1, 2].map((k) => (points[t[0]][k] + points[t[1]][k] + points[t[2]][k]) / 3))] }; };
-/** A model as it stands there: { bytes, lo, hi, points }. A figure stands at rest, `tall` metres high, its front ahead like any other. */
+const shaped = (file) => {
+  // its lowest point on the floor, wherever its own zero is: rocks and pillars have it in their middle
+  const under = flatten(readGlb(file)).box.lo[1], bytes = under ? reheaded(file, (json) => { const scene = json.scenes[json.scene ?? 0]; json.nodes.push({ name: 'orc stand', translation: [0, -under, 0], children: scene.nodes }); scene.nodes = [json.nodes.length - 1]; }) : file, { box, points, triangles } = flatten(readGlb(bytes));
+  return { bytes, under, ...box, points: [...points, ...triangles.map((t) => [0, 1, 2].map((k) => (points[t[0]][k] + points[t[1]][k] + points[t[2]][k]) / 3))] };
+};
+/** A model as it stands there: { bytes, lo, hi, points, under }. `under`: how far it was let down. A figure stands at rest, `tall` metres high, its front ahead like any other. */
 export async function standing(bytes, tall) {
   const glb = readGlb(bytes);
   if (!glb.json.skins?.length) return shaped(bytes);
@@ -90,7 +97,7 @@ export async function drawSheet(game, { ours, best, photo, play, at, stand, near
       if (!await stage.do('start', { seed: '1', level: 1, orders: [{ kind: 'hold', held: [], look: [zero[0], zero[1]].map((v) => v * 180 / Math.PI), point: [zero[2], turn], wheel: ORDER + shown, steps: 1 }] }) || !await stage.do('go', 1)) return wrong();
       for (const far of FAR) {
         // a player stands: things below the eyes are looked at from above, and near an upright one, such as a man or a door, it is the part before his face that counts
-        const aim = place(far !== FAR[0] ? middle : near ?? [middle[0], upright ? Math.min(high * 0.92, 1.6) + m.lo[1] : middle[1], middle[2]]), d = far + (far === FAR[0] ? before(aim) : deep);
+        const aim = place(far !== FAR[0] ? middle : near ? [near[0], near[1] - m.under, near[2]] : [middle[0], upright ? Math.min(high * 0.92, 1.6) + m.lo[1] : middle[1], middle[2]]), d = far + (far === FAR[0] ? before(aim) : deep);
         const from = [aim[0] - way[0] * d, aim[1] + (high > 1 ? 0.05 : 0.3) * d, aim[2] - way[1] * d], whole = Math.max(high, deep * 2 * HEIGHT / WIDTH) / 2 * 1.2 / d;
         const seen = far === FAR[0] ? half / 2 : Math.min(half * 1.2, Math.max(half * HEIGHT / SCREEN, whole));
         if (!await stage.do('look', from, aim, Math.atan(seen) * 2 * 180 / Math.PI)) return wrong();
