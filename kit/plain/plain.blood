@@ -7,7 +7,7 @@ namespace plain
 // Our objects by number. 0 is the screen.
 const FRAME_LAYOUT: u32 = 1
 priv const FRAME: u32 = 2
-priv const FRAME_GROUP: u32 = 3
+const FRAME_GROUP: u32 = 3
 const SMOOTH: u32 = 4
 /// A picture and how it is read.
 priv const ONE_LAYOUT: u32 = 5
@@ -158,7 +158,7 @@ priv const SEEN_GROUPS: u32 = 240
 const OPEN_GROUPS: u32 = 242
 priv const BOUNCE_GROUPS: u32 = 244
 priv const CALM_GROUPS: u32 = 246
-priv const DUST_GROUPS: u32 = 248
+const DUST_GROUPS: u32 = 248
 priv const SETTLE_GROUPS: u32 = 250
 priv const FILM_GROUPS: u32 = 252
 priv const KEPT_GROUPS: u32 = 254
@@ -176,8 +176,8 @@ priv const POLISHED_GROUPS: u32 = 290
 priv const THIN_GROUPS: u32 = 266
 priv const BOUNCE_LAYOUT: u32 = 270
 priv const CALM_LAYOUT: u32 = 271
-priv const DUST_LAYOUT: u32 = 272
-priv const DUSTY_LAYOUT: u32 = 273
+const DUST_LAYOUT: u32 = 272
+const DUSTY_LAYOUT: u32 = 273
 priv const SETTLE_LAYOUT: u32 = 274
 priv const FILM_LAYOUT: u32 = 275
 // Shaders from here, and pipelines a hundred further on.
@@ -255,6 +255,7 @@ struct Painter {
     frost_ready: bool = false
     polish_ready: bool = false
     fire_ready: bool = false
+    bodies_ready: bool = false
     /// The small pictures of `About.views`: how many, wide, high. None: nothing of this is made.
     views: kit.Small = kit.Small {}
     /// For each its place in `sets`, for the things that show it.
@@ -723,6 +724,7 @@ fn Painter.expects(mut p: Painter, first: kit.Picture) {
     if first.things.find_index({ t => t.frost > 0.0 && !t.unseen }) is .Some(_) || first.held.find_index({ h => h.thing.frost > 0.0 && !h.thing.unseen }) is .Some(_) { p.prepare_frost() }
     if first.polish.is_some() { p.prepare_polish() }
     if first.sprites.find_index({ s => s.look == .Fire }) is .Some(_) { p.prepare_fire() }
+    if !first.bodies.is_empty() { p.prepare_bodies() }
     if !first.signs.is_empty() && !p.sign_room.has_room { p.make_sign_room() }
 }
 /// What lights things with a clear layer: the shader of all things, with it. A shader of its own, for its second mirror makes the one for
@@ -921,6 +923,8 @@ struct Uses {
     room: bool = false
     bounce: bool = false
     air: bool = false
+    /// Bodies of smoke and fog (smoke.blood). They read what the air reads.
+    smoke: bool = false
     /// The film's lens and shutter.
     lens: bool = false
     /// The floor that mirrors what stands on it.
@@ -929,7 +933,7 @@ struct Uses {
     thin: bool = false
 }
 priv fn Uses.and(a: Uses, b: Uses) -> Uses {
-    Uses { flames: a.flames || b.flames, closes: a.closes || b.closes, shades: a.shades || b.shades, sun_close: a.sun_close || b.sun_close, lamps: a.lamps || b.lamps, many: a.many || b.many, room: a.room || b.room, bounce: a.bounce || b.bounce, air: a.air || b.air, lens: a.lens || b.lens, polish: a.polish || b.polish, thin: a.thin || b.thin }
+    Uses { flames: a.flames || b.flames, closes: a.closes || b.closes, shades: a.shades || b.shades, sun_close: a.sun_close || b.sun_close, lamps: a.lamps || b.lamps, many: a.many || b.many, room: a.room || b.room, bounce: a.bounce || b.bounce, air: a.air || b.air, smoke: a.smoke || b.smoke, lens: a.lens || b.lens, polish: a.polish || b.polish, thin: a.thin || b.thin }
 }
 /// The shadow pictures of the lamps. Until there is a flame a dot stands in for them, for the groups need one.
 priv fn Painter.cube_pictures(mut p: Painter, u: Uses) {
@@ -966,6 +970,7 @@ priv fn Painter.let_groups_go(mut p: Painter) {
     if p.uses.thin { for n in 0..2u32 { p.out.free(THIN_GROUPS + n) } }
     if p.uses.bounce { for id in [BOUNCE_GROUPS, BOUNCE_GROUPS + 1, CALM_GROUPS, CALM_GROUPS + 1, CALM_LAST] { p.out.free(id) } }
     if p.uses.air { for id in [DUST_GROUPS, DUST_GROUPS + 1, DUSTY_GROUP] { p.out.free(id) } }
+    if p.uses.smoke { p.out.free(SMOKY_GROUP) }
     if p.uses.lens { for id in [FILM_GROUPS, FILM_GROUPS + 1, LENSED_GROUP, DEVELOP_LAST] { p.out.free(id) } }
 }
 /// The pictures of `Uses` that go by the size of the light: given back, and made. The lens has the screen's size and is seen to
@@ -975,6 +980,7 @@ priv fn Painter.let_uses_go(mut p: Painter) {
     p.out.free(COVERED)
     if p.uses.bounce { for id in [RAW, RAW + 1, CALMER] { p.out.free(id) } }
     if p.uses.air { p.out.free(DUSTS) }
+    if p.uses.smoke { p.out.free(SMOKES) }
     if p.uses.polish {
         for n in 0..POLISHED_SIZES { p.out.free(POLISHED_VIEWS + n) }
         for id in [POLISHED, POLISHED_DEPTH] { p.out.free(id) }
@@ -987,6 +993,7 @@ priv fn Painter.make_uses(mut p: Painter) {
     let (all, high) = if p.uses.thin { p.inner } else { (1u32, 1u32) }
     p.out.texture(COVERED, all, high, 1, 1, .Rgba8, use)
     if p.uses.air { p.out.texture(DUSTS, w, h, 1, 1, .Rgba16Float, use) }
+    if p.uses.smoke { p.make_smokes(w, h) }
     if p.uses.polish {
         let (w, h) = p.polished_size()
         p.out.texture(POLISHED, w, h, 1, POLISHED_SIZES, .Rgba16Float, use)
@@ -1088,6 +1095,7 @@ priv fn Painter.make_groups(mut p: Painter) {
         if p.uses.lens { p.out.group(FILM_GROUPS + n, FILM_LAYOUT, [(.Texture, KEPT + n), (.Texture, NORMALS), (.DepthTexture, DEPTH), (.Sampler, SMOOTH)]) }
     }
     if p.uses.bounce { p.out.group(CALM_LAST, CALM_LAYOUT, [(.Texture, CALMER), (.Texture, NORMALS), (.Sampler, SMOOTH)]) }
+    if p.uses.smoke { p.out.group(SMOKY_GROUP, DUSTY_LAYOUT, [(.DepthTexture, DEPTH), (.Texture, SMOKES)]) }
     if p.uses.air { p.out.group(DUSTY_GROUP, DUSTY_LAYOUT, [(.DepthTexture, DEPTH), (.Texture, DUSTS)]) }
     if p.uses.lens {
         p.out.group(LENSED_GROUP, ONE_LAYOUT, [(.Texture, LENSED), (.Sampler, SMOOTH)])
@@ -1319,8 +1327,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let floor = polish_of(picture, aspect)
     let shades = shades_of(picture, c)
     let sun_close = sun_close_of(picture, c)
+    let bodies = p.bodies(picture)
     let uses = p.uses.and(Uses { flames: lit, shades: !shades.is_empty(), sun_close: sun_close.is_some(), many: p.list.used > 0, lamps: casts.view_of().find_index({ k => k > 0.0 }).is_some(), closes: lit && picture.closeup.is_some() && e.closes > 0, room: picture.room.is_some(), bounce: picture.room.is_some() && e.rays > 0,
-        air: picture.air.thick > 0.0 && e.air > 0, lens: lensed, polish: floor.is_some(), thin: p.thin_ready })
+        air: bodies > 0 || (picture.air.thick > 0.0 && e.air > 0), smoke: bodies > 0, lens: lensed, polish: floor.is_some(), thin: p.thin_ready })
     if uses != p.uses { p.take_on(uses) }
     let whole = width != p.wide || height != p.high
     if whole || inner != p.inner {
@@ -1725,8 +1734,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.draw(3, 1, 0, 0)
         p.out.end_pass()
     }
+    if bodies > 0 { p.light_bodies(bodies, turn) }
     // what the air adds, and the smoke and the sparks over it, in one pass onto the light
-    if dusty || smoke + sparks + fires > 0 {
+    if dusty || bodies + smoke + sparks + fires > 0 {
         p.out.pass(if smoke + sparks + fires > 0 { 1 } else { 2 }, [render.ColorTarget { texture: LIGHT }], .None)
         if dusty {
             p.out.use_pipeline(MORE + 100 + DUSTY)
@@ -1734,6 +1744,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             p.out.use_group(1, DUSTY_GROUP)
             p.out.draw(3, 1, 0, 0)
         }
+        if bodies > 0 { p.lay_bodies() }
         if smoke + sparks > 0 {
             p.out.use_group(0, FRAME_GROUP)
             p.out.use_group(1, p.light.group())
@@ -2197,6 +2208,8 @@ priv fn Painter.maps_read(p: Painter, throws: [sun.Throw], picture: kit.Picture,
         }
         if !inside { continue }
         for (at, size) in standing { if !well_inside(Box3 { at: at.minus(c.at), half: kit.vec3(size, size, size) }, x, y, z, v) { inside = false ; break } }
+        if !inside { continue }
+        for q in picture.bodies { if !well_inside(body_box(q, c.at), x, y, z, v) { inside = false ; break } }
         if !inside { continue }
         // the air is lit along every look, 9 metres far at most (dust.wgsl)
         if picture.air.thick > 0.0 && e.air > 0 {

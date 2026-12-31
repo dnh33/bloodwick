@@ -34,6 +34,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- Smoke and fog with depth, which flames light from their own side: `p.smoke(g.seed, "wick", wick, kit.Smoke { age: g.out_for })` is the thread over a candle that has just gone out, which rises, folds and curls, and up to the smoke of a damp fire; `p.fog(g.seed, "floor", at, kit.vec3(4.0, 0.5, 4.0), kit.Fog {})` lies on the ground. Lamps' shadows cut into both, and `p.air` need not be on. In a mirror, a polished floor and the small pictures of `.views` they are missing. A game that asks for neither draws the same as before.
 - One expression can hold some 500 calls in a chain, as in `kit.about(..).model(..).model(..)`. Before, Blood refused it from about 190 on.
 - What a camera crew does, for a scene told in shots: in `kit.Shot` a move that sets off and comes to rest (`eases`), a camera held by hand (`hand`), a horizon that hangs (`leans`), a focus of its own (`open`, `sharp`) and one that is pulled from one thing to another (`pulls`, `pull_at`, `pull_in`). `p.film = g.scene.focused(shots, p.film, p.camera, p.between)` sets the focus. `kit.mm(85.0)` is a lens in millimetres, and `a.jumps(b)` finds cuts that look like mistakes, for a test of the game (`docs/examples/short-film.blood`). Shots that don't ask for any of it are as before.
 - `glass: 1.0` in a `kit.Film` or a `kit.Shot` is a true lens: what is close before it melts away as what is far behind does, one looks through its soft rim, and it grows up to three times as wide. Without it nothing changes.

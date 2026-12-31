@@ -1,0 +1,72 @@
+namespace plain
+
+fn smoky(name: str) -> kit.Picture {
+    let q = a_rich_picture()
+    q.camera = kit.camera(kit.vec3(0.0, 1.0, 4.0), kit.vec3(0.0, 1.0, 0.0), 50.0)
+    q.smoke(1, name, kit.vec3(0.0, 1.0, 1.0), kit.Smoke {})
+    q.smoke(1, name, kit.vec3(0.0, 1.0, -3.0), kit.Smoke {})
+    q.fog(1, "floor", kit.Vec3 {}, kit.vec3(4.0, 0.5, 4.0), kit.Fog {})
+    q
+}
+/// Every number that a command names an object by.
+fn names(all: [Command], id: u32) -> bool {
+    for c in all { if one_of(c.code, [1u32, 3, 4, 7, 8, 9, 10, 11, 13, 20]) && c.words[0] == id { return true } ; if one_of(c.code, [14u32, 15]) && c.words[1] == id { return true } ; if c.code == OP_PASS && c.words[2] == id { return true } }
+    false
+}
+
+test "a picture without smoke makes and draws nothing of it" {
+    let p = ready([])
+    let all = painted(mut p, a_rich_picture(), 640, 360)
+    for id in [SMOKES, SMOKY_GROUP, BODIES, BODY_LIGHT, BODY_LAID, BODY_LIGHT + BODY_SHADERS, BODY_LAID + BODY_SHADERS] { assert !names(all, id) }
+    assert !p.bodies_ready
+}
+test "smoke and fog are drawn once each picture, from far to near, and laid over the light" {
+    let p = ready([])
+    let all = painted(mut p, smoky("wick"), 640, 360)
+    assert [d.clone() for d in of(all, 17) if d[0] == 36] == [[36, 3, 0, 0]]
+    let bytes = [w.clone() for w in of(all, OP_WRITE_BUFFER) if w[0] == BODIES]
+    let z = [std.f32.from_bits(bytes[0][3 + i * 20 + 2]) for i in 0..3u64]
+    assert z == [-7.0, -4.0, -3.0]
+    assert names(all, SMOKES) && names(all, SMOKY_GROUP) && p.wrong.is_empty()
+}
+test "what smoke needs is made once, before it is used, and given back only if it is there" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let made = Set.new<u32>()
+    for (w, h, smokes) in [(640u32, 360u32, false), (640, 360, true), (640, 360, false), (300, 900, true)] {
+        p.paint(if smokes { smoky("wick") } else { a_picture() }, w, h)
+        for c in read(p.out.bytes()) {
+            if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+            if c.code == OP_FREE { assert made.remove(c.words[0]) }
+            if one_of(c.code, [3u32, 13, 16]) { assert made.contains(c.words[0]) }
+            if one_of(c.code, [14u32, 15]) { assert made.contains(c.words[1]) }
+        }
+        p.out.clear()
+    }
+    assert p.wrong.is_empty()
+}
+test "the same moment gives the same commands to the bit" {
+    let (a, b) = (ready([]), ready([]))
+    a.paint(smoky("wick"), 640, 360)
+    b.paint(smoky("wick"), 640, 360)
+    assert a.out.bytes() == b.out.bytes()
+}
+test "more smoke than the painter has room for loses the farthest" {
+    let q = a_picture()
+    q.camera = kit.camera(kit.Vec3 {}, kit.AHEAD, 50.0)
+    for i in 0..30u64 { q.fog(1, "far", kit.vec3(0.0, 0.0, -1.0 - i.to_f32()), kit.vec3(1.0, 1.0, 1.0), kit.Fog {}) }
+    let p = ready([])
+    let bytes = [w.clone() for w in of(painted(mut p, q, 640, 360), OP_WRITE_BUFFER) if w[0] == BODIES]
+    assert std.f32.from_bits(bytes[0][3 + 2]) == -24.0 && std.f32.from_bits(bytes[0][3 + 23 * 20 + 2]) == -1.0
+}
+test "the box that is told to the sun holds all that the shader walks through" {
+    let p = kit.Picture.new()
+    p.smoke(1, "wick", kit.UP, kit.Smoke { spreads: 0.2, high: 1.0, leans: kit.vec3(0.4, 0.0, 0.0) })
+    let b = body_box(p.bodies[0], kit.Vec3 {})
+    assert (b.at.x - 0.2).abs() < 0.0001 && (b.half.x - 0.54).abs() < 0.0001 && (b.half.z - 0.34).abs() < 0.0001 && b.at.y == 1.5
+    // the same numbers stand in the shader
+    assert SMOKE_WGSL.contains("size.y * (1.0 + 2.4 * leans.w)")
+}
+test "smoke is laid over the light by how much it covers, and the air by how much it leaves" {
+    assert laid_smoke().contains("max(c.a, 0.0005)") && laid_smoke().contains("(o - f) * 0.7") && !DUSTY_WGSL.contains("max(c.a, 0.0005)")
+}

@@ -1,0 +1,82 @@
+/// Paints bodies of smoke and fog (kit.Body, smoke.wgsl): half the size of the light, into a picture of their own, which is then laid over the
+/// light as the air is. A game without any makes none of it.
+namespace plain
+
+priv const SMOKE_BYTES: u32 = 80
+/// The nearest count. More would cost more than they show.
+const MOST_BODIES: u64 = 24
+const SMOKES: u32 = 231
+const SMOKY_GROUP: u32 = 268
+const BODIES: u32 = 690
+const BODY_LIGHT: u32 = 691
+const BODY_LAID: u32 = 692
+/// Their shaders have numbers two higher.
+const BODY_SHADERS: u32 = 2
+
+/// What a picture has of them, the farthest first, as smoke.wgsl reads them.
+fn Painter.bodies(mut p: Painter, picture: kit.Picture) -> u32 {
+    let all: Vec<(f32, u64)> = []
+    for i in 0..picture.bodies.len() {
+        let s = picture.bodies[i]
+        if !(s.at.is_finite() && s.leans.is_finite() && s.first.is_finite() && s.second.is_finite() && s.high.is_finite() && s.speed.is_finite() && s.curls.is_finite() && s.thick.is_finite() && s.come.is_finite()) {
+            p.says("Smoke or fog number $i of the picture has a place, size or age that is infinite or none at all (NaN). Something was divided by 0.")
+            continue
+        }
+        if s.thick <= 0.0 || s.first <= 0.0 || s.second <= 0.0 || s.high <= 0.0 || s.come <= 0.0 { continue }
+        let half = if s.lies { 0.0f32 } else { s.high * 0.5 }
+        all.push((s.at.plus(kit.UP.times(half)).minus(picture.camera.at).length(), i))
+    }
+    all.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
+    let left_out = all.len() - std.num.min(all.len(), MOST_BODIES)
+    let b = std.bytes.Bytes.with_capacity(MOST_BODIES * SMOKE_BYTES.to_u64())
+    for k in left_out..all.len() {
+        let s = picture.bodies[all[k].1]
+        let (at, c) = (s.at.minus(picture.camera.at), s.color.light())
+        let _ = put(mut b, [at.x, at.y, at.z, if s.lies { 1.0 } else { 0.0 }, s.first, s.second, s.high, s.speed, s.leans.x, s.leans.y, s.leans.z, s.curls.clamp(0.0, 3.0),
+            c.x, c.y, c.z, s.thick.min(1000.0), s.kind * 64.0, s.come, 0.0, 0.0])
+    }
+    let count = (all.len() - left_out).to_u32()
+    if count > 0 { p.prepare_bodies() ; p.out.write_buffer(BODIES, 0, b.view_of()) }
+    count
+}
+/// All that one may cover, seen from the eye: smoke.wgsl walks through no more than this.
+fn body_box(b: kit.Body, eye: kit.Vec3) -> Box3 {
+    let up = kit.UP.times(b.high * 0.5)
+    if b.lies { return Box3 { at: b.at.plus(up).minus(eye), half: kit.vec3(b.first, b.high * 0.5, b.second) } }
+    let round = b.second * (1.0 + 2.4 * b.curls.clamp(0.0, 3.0))
+    Box3 { at: b.at.plus(up).plus(b.leans.level().times(0.5)).minus(eye), half: kit.vec3(round + b.leans.x.abs() * 0.5, b.high * 0.5, round + b.leans.z.abs() * 0.5) }
+}
+/// A game without any never compiles it.
+fn Painter.prepare_bodies(mut p: Painter) {
+    if p.bodies_ready { return }
+    p.bodies_ready = true
+    p.out.buffer(BODIES, MOST_BODIES * SMOKE_BYTES.to_u64(), render.VERTEX)
+    let slot = render.VertexSlot { stride: SMOKE_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4), (4, 64, .F32x4)] }
+    p.out.shader(BODY_LIGHT + BODY_SHADERS, "$FRAME_WGSL${sun.WGSL}$CUBE_WGSL$ROOM_WGSL$SMOKE_WGSL")
+    // only the box's far sides: they are there also for an eye within it
+    p.out.pipeline(BODY_LIGHT, render.Pipeline { shader: BODY_LIGHT + BODY_SHADERS, layouts: [FRAME_LAYOUT, p.light.layout(), DUST_LAYOUT], slots: [slot], targets: [.Rgba16Float], clockwise: true, blend: 1 })
+    p.out.shader(BODY_LAID + BODY_SHADERS, "$FRAME_WGSL${laid_smoke()}")
+    p.out.pipeline(BODY_LAID, render.Pipeline { shader: BODY_LAID + BODY_SHADERS, layouts: [FRAME_LAYOUT, DUSTY_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 1 })
+}
+/// The air's picture says how much is left of what lies behind, this one how much is covered.
+/// It is smooth by itself, so fewer points are mixed than of the air, and thin threads stay thin.
+fn laid_smoke() -> str { DUSTY_WGSL.replace("max(1.0 - c.a, 0.0005)", "max(c.a, 0.0005)").replace("(o - f) * 0.5", "(o - f) * 0.7") }
+fn Painter.make_smokes(mut p: Painter, wide: u32, high: u32) { p.out.texture(SMOKES, wide, high, 1, 1, .Rgba16Float, render.SAMPLED | render.TARGET) }
+/// Lights them, into their own picture.
+fn Painter.light_bodies(mut p: Painter, count: u32, turn: u32) {
+    p.out.pass(2, [render.ColorTarget { texture: SMOKES, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
+    p.out.use_pipeline(BODY_LIGHT)
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_group(1, p.light.group())
+    p.out.use_group(2, DUST_GROUPS + turn)
+    p.out.vertices(0, BODIES, 0)
+    p.out.draw(36, count, 0, 0)
+    p.out.end_pass()
+}
+/// Lays that over the light, in the pass that goes on there.
+fn Painter.lay_bodies(mut p: Painter) {
+    p.out.use_pipeline(BODY_LAID)
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_group(1, SMOKY_GROUP)
+    p.out.draw(3, 1, 0, 0)
+}
