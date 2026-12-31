@@ -6,7 +6,7 @@ import { ask, reach } from './bench.mjs';
 import { finish, reasonIn } from './finish.mjs';
 import { flatten, readGlb } from './glb.mjs';
 import { inLine } from './line.mjs';
-import { mayMake, write } from './make.mjs';
+import { PHOTOS, write } from './make.mjs';
 import { filesIn, findGame, sum } from './project.mjs';
 import { badLines, loadPlay } from './play.mjs';
 import { STEPS } from '../web/game.js';
@@ -22,7 +22,7 @@ orc judge NAME --answer FILE.json
   its maker looks at it, names the three weakest things, and says of each whether a player would see it. Mend those, make the
   model again and judge it again: it has passed when nothing is left open. orc publish wants that of every model in a new game.
   --ask       lets a second Claude judge, by the Claude Code that is signed in on this computer. It gets the sheet and the
-              question and nothing of what was meant
+              question: the model's name, why it is plain if its file says so, and what was open before
   --answer    takes the answer of somebody else, such as a fresh agent: give it the sheet and .orc/see/judge-NAME.txt, and
               nothing else. Don't answer yourself what you made yourself
   The photo   is models/NAME.photo.jpg (.png, .webp), or --photo. Bring it before you begin the model. It never goes online
@@ -38,6 +38,7 @@ orc judge NAME --answer FILE.json
 const isPhoto = (b) => (b[0] === 0xff && b[1] === 0xd8) || b.toString('latin1', 1, 4) === 'PNG' || b.toString('latin1', 8, 12) === 'WEBP';
 const KINDS = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
 const SYSTEM = 'You are a strict art director for 3D games. You see one sheet of pictures and answer with one JSON object and nothing else. You did not make this model and owe its maker nothing but the truth.';
+const isFile = (f) => !!fs.statSync(f, { throwIfNoEntry: false })?.isFile();
 const parts = (name) => name.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2);
 
 /** The file in a bank of models whose path has most of the words of a name, or null. */
@@ -60,9 +61,9 @@ Answer with this JSON and nothing else:
 const triple = (k, t) => { if (t === undefined) return null; const v = t.split(',').map(Number); if (v.length !== 3 || !v.every(Number.isFinite)) throw stopped(`--${k} is three numbers`, `For example: --${k} 0,1.2,0`); return v; };
 
 export async function judgeModel(argv, { claude, model: which } = {}) {
-  const { named, plain } = options(argv, { ask: false, answer: true, photo: true, best: true, at: true, stand: true, near: true, tall: true }), game = findGame(), name = (plain[0] ?? '').replace(/^assets\//, '').replace(/\.glb$/i, ''), file = `${name}.glb`;
-  const all = filesIn(path.join(game, 'assets')).filter((f) => /\.glb$/i.test(f)), where = `assets/${file}`;
-  if (!all.includes(file)) throw stopped(plain.length ? `there is no ${where}` : 'it needs the name of a model', all.length ? `assets/ has: ${all.slice(0, 12).join(', ')}${all.length > 12 ? ', ..' : ''}. For example: orc judge ${all[0].replace(/\.glb$/i, '')}` : 'Make one first: orc make NAME');
+  const { named, plain } = options(argv, { ask: false, answer: true, photo: true, best: true, at: true, stand: true, near: true, tall: true }), game = findGame(), name = (plain[0] ?? '').replace(/^assets\//, '').replace(/\.glb$/i, '');
+  const all = filesIn(path.join(game, 'assets')).filter((f) => /\.glb$/i.test(f)), file = all.find((f) => f === `${name}.glb`) ?? all.find((f) => f.replace(/\.glb$/i, '') === name), where = `assets/${file}`;
+  if (!file) throw stopped(plain.length ? `there is no assets/${name}.glb` : 'it needs the name of a model', all.length ? `assets/ has: ${all.slice(0, 12).join(', ')}${all.length > 12 ? ', ..' : ''}. For example: orc judge ${all[0].replace(/\.glb$/i, '')}` : 'Make one first: orc make NAME');
   if (named.answer !== undefined && named.ask) throw stopped('--ask and --answer don\'t go together', 'Use one of them.');
   const bytes = fs.readFileSync(path.join(game, where)), is = sum(bytes), flatName = name.replaceAll('/', '-'), sheet = `.orc/see/judge-${flatName}.png`, asked = `.orc/see/judge-${flatName}.txt`, notes = `.orc/see/judge-${flatName}.json`, glb = readGlb(bytes);
   const rounds = roundsOf(game, file), last = rounds.at(-1), said = (r) => r.weakest.map((w) => `${w.seen ? 'to mend' : 'may stay'}: ${w.what}`);
@@ -70,8 +71,8 @@ export async function judgeModel(argv, { claude, model: which } = {}) {
     // the same file asked about until somebody says yes would be worth nothing
     return { verdict: last.passed ? 'pass' : 'fail', file: where, rounds: rounds.length, lines: [`${where} was judged as it is, by ${last.by}`, ...said(last)], problems: last.open.map((what) => ({ where, what, fix: 'Mend it, make the model again, and judge it again.' })) };
   }
-  mayMake(game, name, []);
-  for (const f of ['models', placeOf(file), asked, notes, sheet]) if (fs.lstatSync(path.join(game, f), { throwIfNoEntry: false })?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'orc judge writes only inside the game.');
+  const steps = (f) => f.split('/').map((_, i, all) => all.slice(0, i + 1).join('/'));
+  for (const f of [placeOf(file), asked, notes, sheet].flatMap(steps)) if (fs.lstatSync(path.join(game, f), { throwIfNoEntry: false })?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'orc judge writes only inside the game.');
   const open = last?.open ?? [];
 
   const conclude = (text, by) => {
@@ -85,14 +86,14 @@ export async function judgeModel(argv, { claude, model: which } = {}) {
     return { verdict: round.passed ? 'pass' : 'fail', file: where, sheet, rounds: rounds.length + 1, lines: [`sheet: ${sheet}`, `judged by ${by}, round ${rounds.length + 1}; kept in ${placeOf(file)}`, ...said(round)], problems: round.open.map((what) => ({ where, what, fix: 'Mend it, make the model again, and judge it again.' })), unchecked: ['whether the judge was right: look at the sheet yourself'] };
   };
   if (named.answer !== undefined) {
-    if (!fs.existsSync(named.answer)) throw stopped(`there is no file ${named.answer}`, 'Write the answer there first.');
+    if (!isFile(named.answer)) throw stopped(`there is no file ${named.answer}`, 'Write the answer there first.');
     return conclude(fs.readFileSync(named.answer, 'utf8'), 'somebody else than its maker');
   }
 
   const lazy = finish(glb, flatten(glb)).problems;
   if (lazy.length) return { verdict: 'fail', file: where, problems: lazy, lines: ['No sheet was drawn: first the model has to pass orc model.'] };
-  const beside = (end) => path.join(game, 'models', name + end), found = (list) => list.find((f) => fs.existsSync(f)), given = (k) => { if (named[k] !== undefined && !fs.existsSync(named[k])) throw stopped(`there is no file ${named[k]}`, `--${k} names a file.`); return named[k]; };
-  const photo = given('photo') ?? found(Object.keys(KINDS).map((e) => beside(`.photo${e}`))), best = given('best') ?? found([beside('.best.glb')]) ?? fromBank(process.env.ORC_BANK, name);
+  const beside = (end) => path.join(game, 'models', name + end), found = (list) => list.find((f) => fs.existsSync(f)), given = (k) => { if (named[k] !== undefined && !isFile(named[k])) throw stopped(`there is no file ${named[k]}`, `--${k} names a file.`); return named[k]; };
+  const photo = given('photo') ?? found(PHOTOS.map((e) => beside(`.photo${e}`))), best = given('best') ?? found([beside('.best.glb')]) ?? fromBank(process.env.ORC_BANK, name);
   if (photo && !KINDS[path.extname(photo).toLowerCase()]) throw stopped(`${photo} is no picture that is read here`, 'A .jpg, .png or .webp.');
   if (!photo && !best) throw stopped('there is nothing to set it beside', `Bring a photo of a real one, or of the nearest real thing: models/${name}.photo.jpg. Or a finished model of something like it: --best FILE.glb`, where);
   const at = named.at === undefined ? STEPS : readSteps(named.at), play = plain[1] ? loadPlay(game, plain[1]) : null, tall = named.tall === undefined ? 1.75 : Number(named.tall);
@@ -100,12 +101,13 @@ export async function judgeModel(argv, { claude, model: which } = {}) {
   if (!(tall > 0 && tall < 100)) throw stopped('--tall is metres', 'For example: --tall 1.8');
   if (play?.wrong.length) return { verdict: 'fail', problems: badLines(play), lines: [] };
   const more = { stand: triple('stand', named.stand), near: triple('near', named.near) }, bestBytes = best ? fs.readFileSync(best) : null, photoBytes = photo ? fs.readFileSync(photo) : null;
+  if (best && sum(bestBytes) === is) throw stopped(`${best} is this very model`, 'Set it beside a better one, or only beside a photo: models/NAME.photo.jpg.');
   if (photo && !isPhoto(photoBytes)) throw stopped(`${photo} is no picture, whatever it is called`, 'Look into it: many sites answer with a page of text. Fetch it again, or take another photo.');
   const ours = await standing(bytes, tall), other = bestBytes && await standing(bestBytes, tall);
   const drawn = await inLine(game, 'orc judge', () => drawSheet(game, { ours, best: other, photo: photo && { bytes: photoBytes, type: KINDS[path.extname(photo).toLowerCase()] }, play, at, ...more, names: ['OURS', 'THE BEST'] }));
   if (drawn.problems) return { verdict: 'fail', file: where, problems: drawn.problems, lines: ['No sheet was drawn.'] };
-  const code = sum(drawn.png).slice(0, 8), script = beside('.py'), told = fs.existsSync(script) ? /^#\s*(.+)$/m.exec(fs.readFileSync(script, 'utf8'))?.[1] : null;
-  const text = question({ what: `"${name}"${told ? `, ${told.replace(/\.$/, '')}` : ''}`, reason: reasonIn(glb.json), code, photo, best, open });
+  const code = sum(drawn.png).slice(0, 8);
+  const text = question({ what: `"${path.posix.basename(name).replace(/[_-]+/g, ' ')}"`, reason: reasonIn(glb.json), code, photo, best, open });
   write(game, sheet, drawn.png); write(game, asked, text);
   write(game, notes, JSON.stringify({ model: is, code, sheet: sum(drawn.png), ...(photo && { photo: sum(photoBytes) }), ...(best && { best: sum(bestBytes) }) }));
   const lines = [`sheet: ${sheet}`, `light: from the game after ${(at / STEPS).toFixed(1)} s${play ? ` of ${play.name}` : ''}, at ${drawn.where.join(', ')}`], hints = [

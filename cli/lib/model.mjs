@@ -40,7 +40,7 @@ orc model --measure FILE.glb [FILE.glb ...] [--json]      only the measures, of 
   picture takes a while.
   --measure builds nothing and draws nothing: size, triangles, holes and the like, for trying things out. Nobody has seen
   the model then, and the engine hasn't loaded it. A file with bones it can't measure: only the engine reads those.
-  A lazy model fails: more than a third of it only a colour without a picture, one colour nearly everywhere, no relief, all
+  A lazy model fails: more than a third of it only a colour without a picture, one colour nearly everywhere and no relief to it, no relief at all, all
   edges as sharp as a knife, parts that sculpt() never touched, or a draft. Glass, water, leaves and what glows needn't have
   any of it. If something is meant to be plain, its file has to say why, in a sentence: PLAIN = '..' in a script of orc make,
   or --plain here for a file from elsewhere (--plain "" takes it out). The reason is shown every time.
@@ -196,7 +196,7 @@ function say(file, why, name, game) {
 
 /** `trial`: it was only made to find its shape, so what makes it unfinished is told and is no fault yet. */
 export async function model(argv, { trial = false } = {}) {
-  const { named, plain } = options(argv, { out: true, clip: true, plain: true, quick: false, measure: false }), alone = named.clip !== undefined;
+  const { named, plain } = options(argv, { out: true, clip: true, plain: 'any', quick: false, measure: false }), alone = named.clip !== undefined;
   if (named.measure) for (const k of ['clip', 'quick', 'out', 'plain']) if (named[k] !== undefined && named[k] !== false) throw stopped(`--measure and --${k} don't go together`, '--measure draws nothing, so there is no sheet.');
   if (alone && named.quick) throw stopped('--clip and --quick don\'t go together', 'Use one of them.');
   if (named.measure ? !plain.length : plain.length !== 1) throw stopped(named.measure ? 'it needs a file' : 'it needs one file', plain.length > 1 ? 'One after the other, or only their measures: orc model --measure FILE.glb FILE.glb' : 'For example: orc model assets/ship.glb');

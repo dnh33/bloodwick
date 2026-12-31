@@ -222,12 +222,12 @@ def build():
 
 `orc make` and `orc model` fail a model, with exit code 1, when a large part of it
 
-- has no surface picture, or one that shows a single flat colour;
+- has no surface picture, or one that shows a single flat colour and no relief;
 - has no relief: light glides over it as over plastic;
 - is made of edges as sharp as knives, with no picture that rounds or chips them;
 - never went through `sculpt` or `from_sdf` (`orc make` notes in the file how much of it did).
 
-Glass, water, leaves, hair, eyes, paper and what glows by itself are not asked for what they can't have. With `--draft` all of it is only said, and the file remembers that it is a draft, so `orc model` fails it until it is made whole.
+Glass, leaves, hair, eyes, paper, what glows by itself and what is called water, ice or oil are not asked for what they can't have. The name of the material says it, by a whole word: `glass_old`, `hair`, `eyeball`, `page`, `dark_water`. With `--draft` all of it is only said, and the file remembers that it is a draft, so `orc model` fails it until it is made whole.
 
 Some things are truly plain. Then the script says why, in its own words, at least six of them:
 
