@@ -163,6 +163,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- With `p.touch`, a sun or a lamp that only grazes skin or wax left dark patches with hard edges in its glow, like holes. Now the small shadows fade out where the light comes in that flat. The edge of the sun's shade on skin, hair and cloth was grainy, because the glow was switched on and off there; now it goes with the shade. Nothing to change in `game/`.
+- The white shine on hair was always so narrow that each short piece of a strand was all bright or dark, and hair in the sun showed flat dashes. Now it goes by the material's roughness: up to 0.3 it is as before, rougher hair has a wider and weaker one. Nothing to change in `game/`; make the hair's material smoother if it should gleam as sharply as it did.
 - The glow of a flame in a candle (`Stuff.Wax`, or a material whose name begins with `wax`) ended in a straight line 6 cm below the top. Now it fades out down the wax. Nothing to change in `game/`.
 - A camera whose horizon hangs lost that when what it looks at stood beside the middle (`aside`). Now it keeps it.
 - The first start took longer than it had to: the shader for things held all of its light three times, twice of it for glass alone. Now it is there once, and Microsoft's shader compiler, which Chrome uses on Windows, takes about half as long for it. Pictures are the same to the dot.
