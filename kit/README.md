@@ -12,7 +12,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 
 | File | What | In short |
 |---|---|---|
-| `vec.blood` | Places, directions, turns | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)` |
+| `vec.blood` | Places, directions, turns, a soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)` |
 | `solid.blood` | Ball, block and cylinder; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
@@ -36,6 +36,16 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
 | `smoke.blood` | Smoke that curls and fog that lies, lit by flames | `p.smoke(g.seed, "wick", wick, kit.Smoke { age })`, `p.fog(g.seed, "floor", at, size, kit.Fog {})` |
+| `ease.blood` | Curves for a movement, and the short way from one turn to another | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
+| `breath.blood` | Running until one is out of breath, and getting it back | `kit.breath(10.0)`, `g.breath.step(wants_to_run)`, `g.breath.share()` |
+| `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
+| `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
+| `cues.blood` | What happens when, counted in steps: once or going round | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
+| `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
+| `save.blood` | What will be there again at the next visit, as text. No game is asked for it yet | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
+| `pack_grid.blood` | A bag with a grid, and things that turn in it | `kit.pack_grid(8, 5)`, `bag.auto_place(kind, 3, 2, 1)`, `bag.at(col, row)`, `bag.move_item(id, col, row, turned)` |
+| `status.blood` | Effects that last a while: cold, poison, haste | `g.fx.apply(kit.Effect { tag: COLD, left: 90 })`, `g.fx.strength(COLD)`, `g.fx.step()` |
+| `trail.blood` | Footprints and wheel tracks | `kit.trail(64, 720)`, `g.tracks.stamp(at, way, tag, left)`, `g.tracks.marks()`, `g.tracks.seen_by(eyes, at, yaw, level)` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -104,6 +114,91 @@ Every game can be played by touch, on a phone held sideways, without a line for 
 - **Room.** Corners move inwards past the thumbs by themselves. A wide box at the lower edge doesn't: keep it below 110 wide, or higher up.
 
 Look at it with `orc see --phone`. How the page guesses in full stands in `cli/CONTRACT.md` of the engine, "Touch"; there is also how a game with a page of its own keeps, replaces or refuses the controls.
+
+## A map, and where a blow came from
+
+`rotate: false` keeps north at the top, `round: false` makes the map square. What `project` gives counts right and down, in the hundredths of `p.words`; from `.TopRight` the first number counts left. Beyond the range `clamped` is set, also when you pass `false` and it isn't held at the edge.
+
+```blood
+let radar = kit.Radar { origin: at, yaw, range: 50.0, radius: 10.0 }
+let b = radar.project(goal, true)
+if b.valid { p.words.box(.TopRight, 13.5 - b.dx, 13.5 + b.dy, 1.0, 1.0, 0.5, ink) }
+let (x, y) = kit.damage_offset(at, yaw, attacker, 15.0)
+p.words.box(.Middle, x, y, 2.0, 2.0, 1.0, ink)
+```
+
+`kit.damage_angle` is the same direction in radians, positive to the right of ahead.
+
+## Seeing and hearing
+
+`kit.Eyes` looks for somebody within a view and not through walls, a `kit.Noise` is heard half as far behind a wall, and a `kit.Memory`, begun with `kit.memory()`, grows surer while it sees and forgets with time. For sight in the dark ask in `step` how much light there is, with the lamps that still burn. Only lamps with `casts: true` are stopped by walls. Give the night a little `ambient` if somebody should still be seen from near.
+
+```blood
+let light = kit.lit_at(hero.at.plus(kit.UP), 0.15, lamps, level)
+let seen = eyes.sees(at, yaw, kit.Prey { at: hero.at, seen_scale: light }, level)
+g.memory.step(if seen { .Some(hero.at) } else { .None })
+if (kit.Noise { at: stone, loud: 8.0 }).reaches(at, level) { g.memory.told(stone, .Sound) }
+```
+
+`seen_scale` is taken times both distances of the eyes. It is 1 by itself, 2 at most, and 0 hides completely.
+
+## A shot that follows
+
+Keep a `kit.LockOn {}` in the game, and the targets in the same order from step to step. It stays on a target for as long as that is in view, though another may stand nearer the middle. A new one starts the time anew, and with none in view it runs back, twice as fast as it came. In `step`:
+
+```blood
+let locked = g.lock.step(aim, targets, level)          // aim: a kit.ray
+if fire && locked is .Some(id) { g.shots.push(kit.missile(muzzle, aim.way, 24.0, 2.0, id)) }
+for shot in mut g.shots {
+    let goal: Option<kit.Vec3> = if shot.target < targets.len() { .Some(targets[shot.target]) } else { .None }
+    if shot.step(goal, level, 0.1) is .Some(hit) { g.blast = .Some(hit.at) }
+    // only what is solid stops it: whether it got its target is yours to ask
+    if goal is .Some(place) && shot.meets(place, 0.6) { g.blast = .Some(place) ; shot.active = false }
+}
+```
+
+With `.None` it flies straight on. Take out shots that are no longer `active`. In `draw`: `seen_at`, `seen_turn` and `p.trail(shot.trail, 0.1, ink, 1.0)`.
+
+## A bag with a grid
+
+`kit.pack_grid(8, 5)` has 1 to 16 cells a side and holds up to 128 things. The first cell, (0, 0), is at the top left.
+
+```blood
+let id = bag.auto_place(kind, 3, 2, 1)          // the first place it fits, row by row, then turned; .None: full
+if bag.at(col, row) is .Some(item) {
+    let moved = bag.move_item(item.id, item.col, item.row, !item.rotated)
+}
+```
+
+What doesn't fit leaves the bag as it was. `bag.save` and `bag.load` wait for saves in `kit.Game`.
+
+## Effects that last a while
+
+Keep `fx: kit.Statuses` in the game, begun with `kit.statuses()`. In every step:
+
+```blood
+if chilled { g.fx.apply(kit.Effect { tag: COLD, left: 90, strength: 0.4 }) }          // left: steps
+g.hero.steer.speed = speed * (1.0 - g.fx.strength(COLD))
+if g.fx.step().contains(COLD) { g.warm = true }                                        // what ended in this step
+```
+
+The same tag again: `.Refresh` keeps the longer time and the greater strength, `.Stack` adds both up to `max_steps` and `max_strength`, `.Ignore` leaves the first one alone. Up to 64 tags at once. `fx.save` and `fx.load` wait for saves in `kit.Game`.
+
+## Footprints
+
+`kit.trail(64, 720)` keeps up to 64 prints for 720 steps each. In `step`:
+
+```blood
+g.tracks.step()
+if in_mud { g.tracks.coat(MUD, 4) }                     // the next four prints are of mud, each a little fainter
+if g.hero.on_ground() && g.hero.at.far_from(g.last) > 0.7 {
+    if g.tracks.stamp(g.hero.at, g.hero.steer.velocity, 0, g.left) { g.left = !g.left }
+    g.last = g.hero.at
+}
+if g.tracks.seen_by(g.eyes, g.guard, g.guard_yaw, g.level) is .Some(print) { g.memory.told(print.at, .Sight) }
+```
+
+Draw `g.tracks.marks()`, the oldest first. `strength` fades with age and with the coat. `clear()` wipes all.
 
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad.
