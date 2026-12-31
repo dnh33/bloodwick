@@ -47,6 +47,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- **The starters' own models are no longer lazy.** Every new game begins with them. The arena's terrace, columns, braziers, islands, boat and more, and Slipstream's ship, gate frame and embers have real surfaces with wear and relief, and the boat is a new one with planks, ropes and a sail. `arena` is 2.8 MB larger for it, `space` 0.3 MB. A game that is there already keeps its own.
 - `engine/art/surfaces.mjs` lays a surface that repeats on a model: brass, iron, glaze, rock, grit, sand, bark, planks, canvas, hull or steel, in a script with `sculpt.mjs` or on a finished `.glb`. `docs/looks.md` shows how.
 - An eye answers a light: `pupil: kit.pupil(0.3)` on a thing says how wide its pupil is, and the iris is drawn together or apart around it. `kit.pupil_shines` lets light come back out of it as from a beast's in the dark, `kit.pupil_thread` lets a pale thread swim across. Only for a material named `eyeball`; without a `pupil` it stays as it was painted.
 - Skin and eyes seen from less than half a metre away: the edge of a shade is softer and less red, and of the flames only a near one stands in the eye; the sun always does. From farther away nothing is different.
