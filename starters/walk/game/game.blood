@@ -18,6 +18,8 @@ struct Play {
     level: Vec<kit.Solid>
     begun: bool
     ended: bool
+    /// Steps since it ended: the click that lit the last lantern must not begin the next game.
+    over: u32
     lit: [bool; 4]
     /// How much each of them burns, 0 to 1, a step ago and now.
     was: [f32; 4]
@@ -60,12 +62,13 @@ impl kit.Game for Play {
         let level = solids()
         let me = kit.player(START, 0.0, level)
         me.waits = true
-        Play { me, level, begun: false, ended: false, lit: [false; 4], was: [0.0; 4], glow: [0.0; 4], steps: 0, clock: 0, seed }
+        Play { me, level, begun: false, ended: false, over: 0, lit: [false; 4], was: [0.0; 4], glow: [0.0; 4], steps: 0, clock: 0, seed }
     }
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
         let clock = g.clock + 1
-        if i.pressed(AGAIN) || (g.ended && i.pressed(BEGIN)) { g = Play.start(g.seed, 0) ; g.begun = true }
+        if i.pressed(AGAIN) || (g.over > 40 && i.pressed(BEGIN)) { g = Play.start(g.seed, 0) ; g.begun = true }
         g.clock = clock
+        if g.ended { g.over += 1 }
         if !g.begun && i.pressed(BEGIN) { g.begun = true ; s.play(.Click, kit.How {}) }
         let plays = g.begun && !g.ended
         g.me.waits = !plays

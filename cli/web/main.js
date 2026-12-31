@@ -373,7 +373,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     },
   };
   const has = CHANNELS.filter((c) => game.sounds.some((s) => !s.echo && (s.channel ?? 'effects') === c)), louder = () => sound?.chosen(comfort.loudIn(has));
-  const settings = new Settings(keys, pads, comfort, { progress, kinds: has, sounds: louder, calms: game.i.has('orc_calm'), looks: mouse === 'look', fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
+  const settings = new Settings(keys, pads, comfort, { progress, kinds: has, sounds: louder, calms: game.i.has('orc_calm'), looks: mouse === 'look', own: !!own?.turned, fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
   const halted = () => !!(own?.paused || settings.open);
   /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
   const padded = () => {
@@ -532,16 +532,12 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   };
   /** Whether the game hears nothing of what is pressed and turned now. */
   const shut = () => !!(halted() || own?.alone || touch?.paused);
-  /** What fingers have turned since it was asked last. */
-  const fingers = () => {
-    if (touch?.on) turns('finger', ...touch.turned());
-    const turned = own?.turned?.();
-    if (turned) { look[0] += turned[0]; look[1] += turned[1]; }
-  };
+  /** What fingers have turned on our controls since it was asked last. */
+  const fingers = () => { if (touch?.on) turns('finger', ...touch.turned()); };
   const sticks = (much) => { if (mouse === 'look') turns('pad', pads.look[0] * TURN[0] / STEPS * much, pads.look[1] * TURN[1] / STEPS * much); };
   /** What has been turned since the last step, for the picture alone: it stays for the next step. A stick that is held has turned a part of a step's way. */
   const since = (part) => {
-    if (shut() || mouse !== 'look' || !solo) return [0, 0];
+    if (shut() || mouse !== 'look') return [0, 0];
     fingers();
     const were = [...look];
     sticks(part);
@@ -554,6 +550,9 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     const deaf = shut(), leans = [];
     if (deaf) { none(); look.fill(0); wheel = 0; if (touch?.on) touch.none(); }
     fingers();
+    // asked once a step, as the contract says: some pages give how fast and not how far
+    const turned = own?.turned?.();
+    if (turned) { const [x, y] = comfort.turns('finger'); look[0] += turned[0] * x; look[1] += turned[1] * y; }
     let held = own ? game.held(own.held()) : 0;
     if (touch?.on) {
       held |= game.held(touch.held());
@@ -630,7 +629,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   const paint = (between) => {
     if (comfort.calm !== calm && game.i.has('orc_calm')) game.calm(calm = comfort.calm);
     // a view that waits for the next step comes later than the hand
-    if (game.turnable) game.turned(...since(between));
+    if (game.turnable && solo) game.turned(...since(between));
     drawn = host.run(game.draw(...fit(), between));
     writes(game, words, performance.now());
   };

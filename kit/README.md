@@ -238,7 +238,7 @@ g.me.numbers(mut n)                                                     // in `n
 - **Speed:** `walks` 1.7 m/s, `runs` 2.9, `backwards` and `sideways` as parts of it, `starts` and `stops` in seconds. An arcade game takes 4 to 6 m/s. The jump is 0.5 m high (`hero.steer.jump_high`), the eyes are 1.63 m above the floor, crouching 0.93 m.
 - `g.me.waits = true` while a menu, a film or a lock has the player: he neither walks nor looks, comes to a stand, and still falls. After it, the view goes on from where it was.
 - **Somewhere else at once:** `g.me.put(at, yaw, g.level)`. The parts themselves are `g.me.hero`, `g.me.crouch` and `g.me.eyes`, with all that stands below.
-- **`orc check` measures the controls** in the running game, whoever wrote them: whether mouse up looks up and right looks right, whether each key goes where one looks, and whether whoever lets go stands. It needs a kept play in which the state is `Playing`.
+- **`orc check` measures the controls** in the running game, whoever wrote them: whether mouse up looks up and right looks right, whether each key goes where one looks, and whether whoever lets go stands. It needs a kept play in which the state is `Playing`. Keys that don't go by the view, as a tank's, are left alone, and what couldn't be told stands under "Not checked".
 
 A small whole game to begin from: `orc new my-game --from walk`.
 

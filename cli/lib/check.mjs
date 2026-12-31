@@ -9,6 +9,7 @@ import { outdated } from './bones.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { feel, homemade } from './feel.mjs';
+import { unknown } from '../web/keys.js';
 import { engineFor } from './new.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
 import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
@@ -245,7 +246,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   const asked = new Set();      // the files that a play or the first pictures wanted
   const answer = (unchecked, more = {}) => ({ made, asked, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(hints.length && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], ...more, lines } });
   const never = ['how it looks and whether it is fun: look with orc see, and let somebody play', 'speed: everything here is drawn in software', 'other browsers than Chromium'];
-  const rest = (why) => [`files, shaders, sounds, unit tests and ${p.good.length} kept plays: ${why}`, ...never];
+  const rest = (why) => [`files, shaders, sounds, unit tests and ${p.good.length} kept plays: ${why}`, `the controls, and whether a browser sends each key: ${why}`, ...never];
 
   await bringPackages(game);
   const types = fromBlood(game, await runBlood(['--json', '--all-errors', 'check'], { cwd: game }));
@@ -260,7 +261,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     if (!tests.length) throw stopped('the game has no unit tests', 'Write one: test "NAME" { ... } in a file in game/. A unit test needs no picture and no browser.');
     if (!clang) throw stopped('the game\'s unit tests need clang 16 or newer, and this computer has none', 'Install clang. Everything else works without it: orc check');
     tested(await unitTests(game));
-    return answer([`files, shaders, sounds and ${p.good.length} kept plays: left out by --tests`, ...never]);
+    return answer([`files, shaders, sounds and ${p.good.length} kept plays: left out by --tests`, 'the controls, and whether a browser sends each key: left out by --tests', ...never]);
   }
   made = await build(game);
   problems.push(...made.problems);
@@ -316,11 +317,16 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
     for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
   });
+  for (const { name, keys } of about.actions) for (const k of keys) {
+    const meant = unknown(k);
+    if (meant !== null) problems.push({ where: `the action "${name}"`, what: `no browser sends a key called "${k}", so it does nothing for a player`, fix: `${meant ? `Write "${meant}"` : 'Write the browser\'s own name for it (KeyboardEvent.code), such as KeyW, Digit1, ShiftLeft, Mouse0 or PadA'} in \`about\`. A play presses actions by their names, so it passes all the same.` });
+  }
   if (about.mouse === 'look') {
     const f = await feel(game, made.module, p.good.filter((_, i) => ran[i].verdict === 'pass'));
     problems.push(...f.problems);
     hints.push(...f.hints);
-    if (f.what) add('controls', f.problems, f.what); else notes.push(f.note);
+    if (f.what) add('controls', f.problems, f.what);
+    if (f.note) notes.push(f.note);
   }
   const later = !seen.stop && seen.checkpoints > 0
     ? `shaders and errors outside the first second and the ${seen.checkpoints} checked replay ${seen.checkpoints === 1 ? 'checkpoint' : 'checkpoints'}`

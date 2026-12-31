@@ -31,11 +31,11 @@ const AGAIN = [24, 7];      // pictures until a way that is held goes on to the 
 export class Settings {
   open = false;
   waits = null;       // somebody chooses a key: the next one that is pressed goes there and does nothing else
-  /** `pads`: pad.js. `comfort`: comfort.js. `calms`: the game can be told of less motion. `looks`: its view is turned by hand. `fingers()`: whether it is played by touch, where there are
+  /** `pads`: pad.js. `comfort`: comfort.js. `calms`: the game can be told of less motion. `looks`: its view is turned by hand. `own`: the game's own page has fingers turn it. `fingers()`: whether it is played by touch, where there are
    *  no keys to change. `progress`: what goes into a link, { guest(), link(), earlier(), back() }. `turns(on)`: it was opened or closed. `used(pad)`: what was pressed last, a key or the mouse, or a pad.
    *  `kinds`: the kinds of sound the game has; `sounds()`: one of them was made louder or quieter. */
-  constructor(keys, pads, comfort, { calms = false, looks = false, progress = null, fingers = () => false, turns = () => {}, used = () => {}, kinds = [], sounds = () => {} } = {}) {
-    Object.assign(this, { keys, pads, comfort, calms, looks, progress, fingers, turns, used, kinds, sounds });
+  constructor(keys, pads, comfort, { calms = false, looks = false, own = false, progress = null, fingers = () => false, turns = () => {}, used = () => {}, kinds = [], sounds = () => {} } = {}) {
+    Object.assign(this, { keys, pads, comfort, calms, looks, own, progress, fingers, turns, used, kinds, sounds });
     addEventListener('keydown', (e) => {
       const takes = () => { e.preventDefault(); e.stopPropagation(); }, way = { ArrowUp: -1, ArrowDown: 1 }[e.code];
       if (!e.repeat) used(false);
@@ -103,7 +103,7 @@ export class Settings {
       ['Larger words', () => (comfort.letters === 1 ? 'Off' : `${comfort.letters} times`), () => comfort.set('letters', LARGER[(LARGER.indexOf(comfort.letters) + 1) % LARGER.length])],
       ['Dark ground behind words', () => yes(comfort.ground), () => comfort.set('ground', !comfort.ground)],
       ...(this.calms ? [['Less motion', () => yes(comfort.calm), () => comfort.set('calm', !comfort.calm)]] : []),
-      ...(this.looks ? [...(this.fingers() ? [['finger', 'Finger']] : [['mouse', 'Mouse']]), ...(this.pads.there ? [['pad', 'Gamepad']] : [])] : []).flatMap(([what, name]) => [
+      ...(this.looks ? [...(this.fingers() ? [['finger', 'Finger']] : [['mouse', 'Mouse'], ...(this.own ? [['finger', 'Finger']] : [])]), ...(this.pads.there ? [['pad', 'Gamepad']] : [])] : []).flatMap(([what, name]) => [
         [`${name} look speed`, () => `${comfort.fast(what)} times`, () => comfort.set(what, FASTER[(FASTER.indexOf(comfort.fast(what)) + 1) % FASTER.length])],
         [`${name} look upside down`, () => yes(comfort.over(what)), () => comfort.set(`${what}_over`, !comfort.over(what))],
       ]),
