@@ -20,6 +20,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
 | `ways.blood` | One way round tables, up stairs and ramps, through doors, for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `g.ways.far(at)` |
+| `apart.blood`, `herd.blood` | Walkers that keep out of each other and come to rest round a goal | `kit.apart_all(0.4, places)`, `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `limb.blood` | The parts of a body that can be hit, and which of them a blow meets first, and where along it | `kit.first_limb(arm, was, now, 0.01)` |
@@ -375,6 +376,23 @@ g.wolf.step(g.ways.from(g.wolf.at), false, false, g.level)
 - It takes steps of up to half the radius and slopes of up to about 45 degrees, as the walker does, and nothing jumps or climbs. It looks at the ground every half metre, every quarter for narrow walkers, so a ledge finer than that can escape it. Leave a gap that they are to get through a hand wider than they are.
 - **A door that shuts:** the map knows each solid by its place in the list. `g.ways.remove_solid(index)` opens a way, `g.ways.replace_solid(index, door)` shuts it again or moves what stands there, and `g.ways.add_solid(crate)` gives the number of something new. Call them only when something changed, and keep the list for the walker in step. The next `lead_to` counts the way round it. A shut door that the creature can open stays out of the map: the way leads through it, and the game opens it when the creature stands there.
 - It only says which way: the walker still collides with everything, also with what the map doesn't know.
+
+**Several of them** also have to keep out of each other. `kit.Herd` does it, and remembers who has arrived, so that they stand still round the goal instead of pushing for ever:
+
+```blood
+// in `start`: herd: kit.herd(0.4), and herd.stops = 1.4 when somebody stands at the goal
+g.ways.lead_to(g.hero.at)
+let go = g.herd.step(g.ways, [w.at for w in g.wolves])
+for k in 0..g.wolves.len() {
+    g.wolves[k].step(go[k], false, false, g.level)
+    g.figures[k].step(g.wolves[k].at, g.herd.looks(k))
+}
+```
+
+- `looks(k)` is where number `k` faces: where it goes, turning softly, and at rest as it came. `arrived(k)` is true for who stands there: play its clip for standing.
+- When one is gone, call `g.herd.leave(k)` together with taking it out of your list. New ones go to the end.
+- Who has somebody close ahead slows down, so a crowd goes through a door one after another and comes after a running hero more slowly than one alone.
+- Walkers with goals or maps of their own keep apart by `let room = kit.apart_all(0.4, places)`, once in a step, and `way.plus(room[k]).at_most(1.0)`. Take all places before anybody moves.
 
 ## Not in it
 Things that stack, and ground made of triangles to walk on (`kit.ground` is only drawn).

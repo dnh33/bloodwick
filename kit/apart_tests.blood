@@ -1,0 +1,44 @@
+namespace kit
+
+test "who stands in each other parts, also in exactly the same place, and nobody on another floor counts" {
+    let at = [vec3(0.0, 0.0, 0.0), vec3(0.3, 0.0, 0.0), vec3(0.0, 3.0, 0.0), vec3(9.0, 0.0, 0.0)]
+    assert apart(0, 0.4, at).x < -0.5 && apart(1, 0.4, at).x > 0.5
+    assert apart(2, 0.4, at) == Vec3 {} && apart(3, 0.4, at) == Vec3 {} && apart(9, 0.4, at) == Vec3 {}
+    let all = [Vec3 {} for _ in 0..8u32]
+    for _ in 0..240u32 {
+        let was = all.clone()
+        for k in 0..all.len() { all[k] = was[k].plus(apart(k, 0.4, was).at_most(1.0).times(3.0 * STEP)) }
+    }
+    for i in 0..all.len() { for j in 0..i { assert all[i].far_from(all[j]) > 0.75 } }
+}
+
+test "asked for all at once a crowd parts to the last bit as one by one" {
+    let r = dice(77, "crowd")
+    for round in 0..400u32 {
+        let many = 24 + r.range_f32(0.0, 90.0).to_u64()
+        let wide = [0.5f32, 3.0, 12.0, 60.0][(round % 4).to_u64()]
+        let radius = [0.05f32, 0.4, 1.3][(round % 3).to_u64()]
+        // far from the middle of the world as well, where f32 is coarse, and below zero
+        let from = vec3([0.0f32, -700.0, 9000.0][(round % 3).to_u64()], 0.0, [0.0f32, 4000.0][(round % 2).to_u64()])
+        let places: Vec<Vec3> = []
+        for k in 0..many {
+            let at = from.plus(vec3(r.range_f32(-wide, wide), if r.range_f32(0.0, 5.0).to_u32() == 0 { 3.0 } else { r.range_f32(0.0, 0.3) }, r.range_f32(-wide, wide)))
+            places.push(at)
+            // some stand exactly in each other, some exactly on a cell's edge
+            if r.range_f32(0.0, 7.0).to_u32() == 0 { places.push(at) }
+            if r.range_f32(0.0, 9.0).to_u32() == 0 { places.push(vec3(from.x + radius * 2.4 * k.to_f32(), 0.0, from.z)) }
+        }
+        if round % 5 == 0 { places[3] = vec3(std.f32.NAN, 0.0, 0.0) }
+        if round % 50 == 7 { places[5] = vec3(3000000.0, 0.0, 0.0) }
+        let all = apart_all(radius, places)
+        assert all.len() == places.len()
+        for k in 0..places.len() {
+            let one = apart(k, radius, places)
+            assert all[k].x.to_bits() == one.x.to_bits() && all[k].y.to_bits() == one.y.to_bits() && all[k].z.to_bits() == one.z.to_bits()
+        }
+    }
+    // an ordinary crowd is never asked one by one, which would only be slow and say nothing
+    let field = [vec3((k % 71).to_f32() * 0.7 - 900.0, 0.0, (k / 71).to_f32() * 0.7) for k in 0..5000u32]
+    assert in_cells(0.97, field) && !in_cells(std.f32.INFINITY, field) && !in_cells(0.97, [vec3(100000.0, 0.0, 0.0)])
+    assert apart_all(0.4, []).is_empty() && apart_all(0.0, [Vec3 {}, Vec3 {}])[1] == Vec3 {}
+}
