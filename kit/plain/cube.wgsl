@@ -33,6 +33,11 @@ fn small_passes(cube: u32, v: vec3f, slack: f32) -> f32 {
   let c = cube_side(v);
   return textureSampleCompareLevel(small_depths, lamp_sampler, c.xy * vec2f(0.5, -0.5) + 0.5, (cube - SMALL) * 6u + u32(c.z), frame.cubes[cube].w / (c.w * (1.0 - slack)));
 }
+// A look beside the middle one goes on along the surface, or a slope would lie in its own shadow: how far, for one that looks `there` where the
+// middle one looks `facing`. Never further than the point itself: in a corner that look would end behind the next wall, and a strip beside
+// it lie in a shadow that nothing throws.
+// Nor much nearer where the surface turns away from the light: through wax it is asked there, too, and would look past all of the candle.
+fn on_along(facing: f32, there: f32) -> f32 { return clamp(facing / min(there, -0.02), mix(0.75, 0.25, smoothstep(0.0, 0.2, -facing)), 1.0); }
 // How much of a lamp with `casts` a point sees: an edge a few dots of the picture wide, whatever stands in between. That is what makes
 // many of them cheap; how soft a flame's shadow is has to be found out first (lamp_shadow).
 fn small_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, turn: f32, looks: i32) -> f32 {
@@ -50,8 +55,7 @@ fn small_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, turn: f32, looks: 
   // from the outermost look inwards. If the first three agree there is no edge of a shadow here, and that is most of a picture
   for (var k = looks - 1; k >= 0; k--) {
     let d = mid + (t * way.x + b * way.y) * (sqrt((f32(k) + 0.5) / f32(looks)) * 2.6 * texel);
-    // on along the surface, or a slope would lie in its own shadow
-    open += small_passes(cube, d * far * clamp(facing / min(dot(d, n), -0.02), 0.75, 1.15), texel + 0.002);
+    open += small_passes(cube, d * far * on_along(facing, dot(d, n)), texel + 0.002);
     if (k == looks - 3 && (open <= 0.0 || open >= 3.0)) { return open / 3.0; }
     way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
   }
@@ -138,7 +142,7 @@ fn lamp_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, size: f32, turn: f3
     let x = f32(i) / f32(first);
     let r = max(x * x * wide, 0.7 / frame.shake.z);
     let d = mid + (t * way.x + b * way.y) * r;
-    let along = clamp(facing / min(dot(d, n), -0.02), 0.75, 1.15);
+    let along = on_along(facing, dot(d, n));
     let there = first_in(cube, d * far * along);
     if (there.x < there.y * 0.992 - texel) { sum += there.x / there.y * far * along; many += 1.0; }
     way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
@@ -150,8 +154,7 @@ fn lamp_shadow(cube: u32, place: vec3f, n: vec3f, lift: f32, size: f32, turn: f3
   for (var i = 0; i < looks; i++) {
     let r = sqrt((f32(i) + 0.5) / f32(looks)) * soft;
     let d = mid + (t * way.x + b * way.y) * r;
-    // on along the surface, or a slope would lie in its own shadow
-    let along = clamp(facing / min(dot(d, n), -0.02), 0.75, 1.15);
+    let along = on_along(facing, dot(d, n));
     lit += passes(cube, d * far * along, 0.004 + soft * 0.03);
     way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
   }
