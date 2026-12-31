@@ -46,6 +46,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `engine/art/surfaces.mjs` lays a surface that repeats on a model: brass, iron, glaze, rock, grit, sand, bark, planks, canvas, hull or steel, in a script with `sculpt.mjs` or on a finished `.glb`. `docs/looks.md` shows how.
 - An eye answers a light: `pupil: kit.pupil(0.3)` on a thing says how wide its pupil is, and the iris is drawn together or apart around it. `kit.pupil_shines` lets light come back out of it as from a beast's in the dark, `kit.pupil_thread` lets a pale thread swim across. Only for a material named `eyeball`; without a `pupil` it stays as it was painted.
 - Skin and eyes seen from less than half a metre away: the edge of a shade is softer and less red, and of the flames only a near one stands in the eye; the sun always does. From farther away nothing is different.
 - **`orc judge`** sets a model beside a photo of a real one and the best model there is, in the game's own light, at 0.5, 1.5 and 4 m, and lets a second Claude name its three weakest things. They are mended before it passes, and the verdict holds for that very file. (`docs/models.md`, "Beside the real thing")
@@ -199,7 +200,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- `orc make` wrote normals of length 0 for a few corners of plain boxes, and `orc model` then failed what it had made. Now a face that lost its area to the thinning looks where the face beside it does.
+- `orc make` wrote normals of length 0 for a few corners of plain boxes, and `orc model` then failed what it had made. Now a face that lost its area to the thinning looks where the face beside it does. `engine/art/sculpt.mjs` leaves such faces out, and one whose corners look the other way gets corners of its own.
 - Splashes of blood (`kit.Mark`, on walls and on figures), small ones above all, had runs that began with a straight, level edge beside the splash. Now each run begins round, and on a splash that grows it comes bit by bit instead of at once. Nothing to change in `game/`.
 - With `p.touch`, a sun or a lamp that only grazes skin or wax left dark patches with hard edges in its glow, like holes. Now the small shadows fade out where the light comes in that flat. The edge of the sun's shade on skin, hair and cloth was grainy, because the glow was switched on and off there; now it goes with the shade. Nothing to change in `game/`.
 - The white shine on hair was always so narrow that each short piece of a strand was all bright or dark, and hair in the sun showed flat dashes. Now it goes by the material's roughness: up to 0.3 it is as before, rougher hair has a wider and weaker one. Nothing to change in `game/`; make the hair's material smoother if it should gleam as sharply as it did.
