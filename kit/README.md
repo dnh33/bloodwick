@@ -118,7 +118,7 @@ For a configurator, a shop or a page with sliders: name in `about` what may be s
 - `.listens_to("https://www.example.com")` names a site that may set them when it shows the game in a frame; the game's own site always may, all others never.
 - A play sets them, too: `set door_width 0.9`.
 
-A whole small one with its web page: [Made to Measure](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.blood). How a page sends them, and what is let in, stands in `cli/CONTRACT.md` of the engine, "Values".
+A whole small one with its web page: [Made to Measure](https://github.com/dnh33/bloodwick/blob/main/docs/examples/made-to-measure.blood). In a page of your own `<orc-scene src="game/">` shows the game and `scene.set({ .. })` sets them, with the `embed.js` that `orc publish` puts beside it. What is let in, and how it goes without that, stands in `cli/CONTRACT.md` of the engine, "Values".
 
 ## Places got ready ahead
 

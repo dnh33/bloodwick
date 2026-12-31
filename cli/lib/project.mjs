@@ -136,9 +136,10 @@ export const ownPage = (names) => {
 };
 
 /** The page of a game with its name and the size of each file that it will load: { 'game.wasm': bytes, 'assets/..': bytes }. */
-export function pageOf(page, name, sizes, more = '') {
+/** `pages`: the sites that the game listens to. */
+export function pageOf(page, name, sizes, more = '', pages = []) {
   const html = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const out = page.replace(/<title>[^<]*<\/title>/, () => `<title>${html(name)}</title>\n${more}${ownPage(Object.keys(sizes).map((n) => n.slice(7)))}<script type="application/json" id="orc-files">${JSON.stringify(sizes).replaceAll('<', '\\u003c')}</script>`);
+  const out = page.replace(/<title>[^<]*<\/title>/, () => `<title>${html(name)}</title>\n${more}${pages.length ? `<meta name="orc-listens" content="${html(pages.join(' '))}">\n` : ''}${ownPage(Object.keys(sizes).map((n) => n.slice(7)))}<script type="application/json" id="orc-files">${JSON.stringify(sizes).replaceAll('<', '\\u003c')}</script>`);
   if (out === page) throw stopped('the page has no title to write the game\'s name into', 'This is a fault of orc. Please report it.');
   return out;
 }

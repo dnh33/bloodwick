@@ -24,6 +24,14 @@ let running = true, workers = [], sound = null, maker = null, own = null, touch 
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
 
+/** What a page that shows this game in a frame may know of it from the first moment on, and may ask of it: see `listen` in values.js and embed.js. */
+const shown = { values: null,
+  // The page says whom the game listens to (pageOf in project.mjs), so that a browser that can't draw it can tell them so. The game itself says it again.
+  pages: document.querySelector('meta[name="orc-listens"]')?.content.split(' ') ?? null, numbers: () => null, rests: false, why: '' };
+if (!tool) listen(() => shown.values, () => shown.pages, { told: (text) => console.warn(text), numbers: () => shown.numbers(),
+  // One that lost a part on the way may be about to load itself anew (lost.js): it has failed once it says so.
+  state: () => (running || stopped.hidden ? { is: begun ? 'playing' : 'loading', part: begun ? 1 : coming.part(), rests: shown.rests } : { is: 'failed', part: 0, rests: false, why: shown.why }), rest: (on) => { shown.rests = on; } });
+
 /** What doesn't come is asked for again a little later: a line drops for a moment, and a site may just be renewed. `ask` gets the number of
  *  the try and gives null for nothing. Null at last. */
 const waits = tool || globalThis.orcInside ? [] : [300, 1000, 3000];
@@ -46,6 +54,7 @@ async function absent(at) {
 function lost(text) {
   note({ kind: 'file', text });
   if (!running || begun) return;
+  shown.why = 'The game didn’t load completely.';
   if (!globalThis.orcLost) return stop('The game didn’t load completely', 'A part of it got lost on the way. Check that you are online, then load the page again.');
   running = false;
   for (const w of workers) w.terminate();
@@ -60,6 +69,7 @@ function note(p) { if (problems.length < 50 && !problems.some((q) => q.kind === 
 function stop(title, text) {
   if (!running) return;
   running = false;
+  shown.why = `${title}. ${text}`;
   document.querySelector('#loading')?.remove();
   for (const w of workers) w.terminate();
   maker?.terminate();
@@ -89,6 +99,7 @@ async function open() {
     : params.has('tool') ? 1n : BigInt(crypto.getRandomValues(new Uint32Array(1))[0]);
   const game = new Game(module, { seed, level });
   document.title = game.about.name;
+  shown.pages = game.pages;
   // A game may bring a page of its own (assets/page/page.js): it sets the words and signs, holds actions of its own and can pause.
   const named = document.querySelector('meta[name="orc-page"]')?.content;
   if (named) {
@@ -544,7 +555,7 @@ function live({ game, host, module, build, letters, words }, cover) {
   /** For the game's own page: a screen of its own for the keys, or ours. */
   const chooses = { list: () => keys.list(), change: (name, code) => keys.change(name, code), set: (name, codes) => keys.set(name, codes), shared: (name, code) => keys.shared(name, code), reset: () => keys.reset(), next: () => settings.next(), label: (name) => keys.label(name), get pad() { return keys.pad; } };
   own?.live({ sound: sound ?? { loud() {} }, two, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; } }, resume: take, locked: () => document.pointerLockElement === canvas });
-  listen(values, game.pages, { told: (text) => console.warn(text), numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
+  Object.assign(shown, { values, numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
   addEventListener('keydown', (e) => { if (e.code === 'F9' && !e.repeat) { e.preventDefault(); bench.toggle(); } });
@@ -563,10 +574,11 @@ function live({ game, host, module, build, letters, words }, cover) {
     if (away >= AWAY) { requestAnimationFrame(frame); return; }
     touch?.upright();      // some browsers tell of a turn too early or not at all
     try {
-      sound?.rest(!!(own?.still || touch?.paused || (settings.open && !pair)));
+      const rests = shown.rests && !pair;      // the page around it may let it rest, but not one of two
+      sound?.rest(!!(rests || own?.still || touch?.paused || (settings.open && !pair)));
       // A page that covers the whole picture spares a phone the drawing. What was asked for meanwhile still comes.
       if (pair) goes();
-      if (own?.dark || touch?.stands) { last = null; none(); look.fill(0); wheel = 0; pauses += 1; work = 0; paused = true; background(); requestAnimationFrame(frame); return; }
+      if (rests || own?.dark || touch?.stands) { last = null; none(); look.fill(0); wheel = 0; pauses += 1; work = 0; paused = true; background(); requestAnimationFrame(frame); return; }
       // After a pause the game goes on where it was, it doesn't run after the clock.
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;

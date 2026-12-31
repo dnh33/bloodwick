@@ -57,7 +57,7 @@ ${parts.map(([title, text], i) => `<h2 id="part${i}">${html(title)}</h2>\n<pre>$
 
 function writeFolder(game, to, bytes, about) {
   const put = (f, b) => { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.writeFileSync(path.join(to, f), b); }, web = path.join(CLI, 'web'), hints = [];
-  const named = pageOf(fs.readFileSync(path.join(web, 'index.html'), 'utf8'), about.name, sizesOf(game, bytes), '<link rel="license" href="licences.html">\n<link rel="icon" href="data:,">\n');
+  const named = pageOf(fs.readFileSync(path.join(web, 'index.html'), 'utf8'), about.name, sizesOf(game, bytes), '<link rel="license" href="licences.html">\n<link rel="icon" href="data:,">\n', about.pages ?? []);
   for (const f of filesIn(web)) if (f !== 'index.html') put(f, fs.readFileSync(path.join(web, f)));
   put('index.html', named);
   put('game.wasm', bytes);

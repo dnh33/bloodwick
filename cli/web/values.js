@@ -107,26 +107,33 @@ export class Values {
  *    in   { orc: 1, id, set: { door_width: 0.78 } }    or { orc: 1, id, ask: 'values' }
  *    out  { orc: 1, id, refused: [{ name, why }] }     or { orc: 1, id, values: [..] }    only to the site that asked
  *  { ask: 'numbers' } gives what the game says of itself (`numbers`, null while it can't).
+ *  { ask: 'state' } gives how far it is (`state`), and { rest: true } lets it stand still and draw nothing until { rest: false }: both from the first
+ *  moment on, also in a game without values. `values` and `pages` may be functions, for what isn't known yet: null means that.
  *  `told(text)` hears once of each site that isn't listened to. `w` is the window. */
-export function listen(values, pages, { told = () => {}, numbers = () => null, w = globalThis, now = () => performance.now() } = {}) {
-  if (!values.game.values.length || w.parent === w) return () => {};
+export function listen(values, pages, { told = () => {}, numbers = () => null, state = null, rest = null, w = globalThis, now = () => performance.now() } = {}) {
+  const known = (x) => (typeof x === 'function' ? x() : x);
+  if (w.parent === w || (!state && !known(values).game.values.length)) return () => {};
   // A file, a sandbox or a data address has no site: all of them are called "null", so that name says nothing.
-  const may = new Set([...pages, w.origin].filter((s) => /^https?:\/\//.test(s ?? ''))), strangers = new Set();
+  const may = (o) => /^https?:\/\//.test(o ?? '') && (o === w.origin || !!known(pages)?.includes(o)), strangers = new Set();
   let from = -Infinity, many = 0;
   const hears = ({ data, origin, source }) => {
     if (!plain(data) || data.orc !== 1 || source !== w.parent) return;
-    if (!may.has(origin)) {
-      if (strangers.size < 5 && !strangers.has(origin)) { strangers.add(origin); told(`${origin} wants to set values in this game and isn't listened to. If it should be, name it in the game's \`about\`: .listens_to("${origin}")`); }
+    if (!may(origin)) {
+      // before the game is there nobody knows whom it listens to: whoever asks then asks again
+      if (known(pages) && strangers.size < 5 && !strangers.has(origin)) { strangers.add(origin); told(`${origin} wants to set values in this game and isn't listened to. If it should be, name it in the game's \`about\`: .listens_to("${origin}")`); }
       return;
     }
     // A page that never stops talking must not hold the game up. Not counted by pictures: a hidden page draws none, and is still set.
     if (now() - from > 100) { from = now(); many = 0; }
     if (++many > OFTEN) { if (many === OFTEN + 1) told(`more than ${OFTEN} messages in a tenth of a second: the rest is passed over. One with all values in it is enough.`); return; }
     const answer = { orc: 1, ...((Number.isFinite(data.id) || (typeof data.id === 'string' && data.id.length <= 64)) && { id: data.id }) };
-    if (data.set !== undefined) answer.refused = values.set(data.set);
-    if (data.ask === 'values') answer.values = values.list();
-    if (data.ask === 'numbers') answer.numbers = numbers();
-    if (answer.refused || answer.values || 'numbers' in answer) source.postMessage(answer, origin);
+    const has = known(values);
+    if (data.set !== undefined && has) answer.refused = has.set(data.set);
+    if (data.ask === 'values' && has) answer.values = has.list();
+    if (data.ask === 'numbers' && has) answer.numbers = numbers();
+    if (state && typeof data.rest === 'boolean') rest(data.rest);
+    if (state && (data.ask === 'state' || typeof data.rest === 'boolean')) answer.state = state();
+    if (answer.refused || answer.values || answer.state || 'numbers' in answer) source.postMessage(answer, origin);
   };
   w.addEventListener('message', hears);
   return () => w.removeEventListener('message', hears);

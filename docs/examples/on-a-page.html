@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two rooms on an ordinary page</title>
+<!-- the folder that `orc publish` wrote (here of made-to-measure.blood) brings this file along -->
+<script type="module" src="publish/embed.js"></script>
+<style>
+  body { max-width: 760px; margin: 0 auto; padding: 24px; font: 18px/1.6 system-ui, sans-serif; }
+  .soon { display: grid; place-items: center; height: 100%; background: #e9e2d2; color: #5a4a36; }
+</style>
+<h1>Two rooms, one page</h1>
+<p>A scene stands in the text like a picture. It loads when you come near it and rests while you don't see it.</p>
+
+<orc-scene id="party" src="publish/" label="A room laid for a party"><p class="soon">The room is being laid</p></orc-scene>
+<p><label>Guests <input id="guests" type="range" min="0" max="200" value="40"></label> <output id="tables"></output></p>
+
+<p style="min-height: 120vh">The same game stands farther down once more, with other values. The two know nothing of each other.</p>
+
+<orc-scene id="dinner" src="publish/" quiet label="A small room for a dinner"><p class="soon">The room is being laid</p></orc-scene>
+<p>With <code>quiet</code> the mouse stays with the page: this one is only looked at.</p>
+
+<script type="module">
+  const party = document.querySelector('#party'), dinner = document.querySelector('#dinner'), guests = document.querySelector('#guests');
+  await customElements.whenDefined('orc-scene');
+  // At any time, also before the scene is there: its first picture has them already.
+  dinner.set({ room_width: 6, room_depth: 6, guests: 8, floor: 'stone', cloth: '#7a2020' });
+  guests.addEventListener('input', async () => {
+    await party.set({ guests: guests.valueAsNumber });
+    const said = await party.numbers();
+    document.querySelector('#tables').textContent = said ? `${said.tables} tables` : '';
+  });
+</script>
+</html>
