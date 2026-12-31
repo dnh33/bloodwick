@@ -18,7 +18,9 @@ export const help = `orc bones FILE.glb [FILE.glb ...] [--json]
   Run it again when the file has changed; orc check says when.`;
 
 /** The form of the bytes, as FORM in bones/pack.blood. */
-const FORM = 1;
+const FORM = 2;
+/** Form 1 has no feet in it. That does as long as the game asks for none. */
+const FEET = /\.(stride|stands|ground)\s*\(/;
 const HEAD = /^\/\/\/ orc bones assets\/(.+), form (\d+), SHA-256 ([0-9a-f]{64})$/m;
 
 /** The files in game/ that orc bones wrote: [{ file, name, form, sha }]. `name`: the figure's, below assets/. */
@@ -28,10 +30,12 @@ const written = (game) => filesIn(path.join(game, 'game')).filter((f) => f.endsW
 });
 /** What orc check says of them: { many, problems }. */
 export function outdated(game) {
+  const asks = filesIn(path.join(game, 'game')).some((f) => f.endsWith('.blood') && !f.endsWith('_bones.blood') && FEET.test(fs.readFileSync(path.join(game, 'game', f), 'utf8').replace(/\/\/.*$/gm, '')));
   const all = written(game), problems = all.flatMap(({ file, name, form, sha }) => {
     const at = path.join(game, 'assets', name), again = `Run: orc bones assets/${name}`;
     if (!fs.existsSync(at)) return [{ where: file, what: `it holds the bones of assets/${name}, and that file is not there`, fix: 'Bring the figure back, or take this file away.' }];
-    if (form !== FORM) return [{ where: file, what: 'its bones were written for another version of the engine', fix: again }];
+    if (form === 1 && asks) return [{ where: file, what: 'its bones were written before figures had feet that stay on the ground (stride, stands, ground), so the rules would find the legs elsewhere than the picture', fix: again }];
+    if (form !== FORM && form !== 1) return [{ where: file, what: 'its bones were written for another version of the engine', fix: again }];
     return sum(fs.readFileSync(at)) === sha ? [] : [{ where: file, what: `assets/${name} has changed since its bones were written, so the rules would hit another body than the one that is drawn`, fix: again }];
   });
   return { many: all.length, problems };

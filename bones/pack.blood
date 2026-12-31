@@ -3,7 +3,7 @@
 namespace bones
 
 /// Another number for another form of the bytes. cli/lib/bones.mjs asks for the same.
-pub const FORM: u32 = 1
+pub const FORM: u32 = 2
 
 pub fn pack(b: figure.Body) -> std.bytes.Bytes {
     let (out, rest) = (std.bytes.Bytes.new(), b.at_rest())
@@ -49,6 +49,13 @@ pub fn pack(b: figure.Body) -> std.bytes.Bytes {
             for x in [t.node, path, if t.step { 1u64 } else { 0 }, t.first_key, t.keys, t.first_value] { number(mut out, x) }
         }
     }
+    // since form 2: its legs
+    let legs = b.legs()
+    number(mut out, legs.len())
+    for l in legs {
+        for x in [l.hip, if l.knee is .Some(k) { k + 1 } else { 0u64 }, l.ankle] { number(mut out, x) }
+        for p in [l.heel, l.ball, l.toe] { floats(mut out, [p.x, p.y, p.z]) }
+    }
     out
 }
 priv fn number(mut out: std.bytes.Bytes, x: u64) { out.push_u32_le(x.to_u32()) }
@@ -63,7 +70,8 @@ pub fn from_text(file: str, text: str) -> Bones {
 pub fn from_bytes(file: str, bytes: [u8]) -> Bones {
     let r = std.bytes.Reader.new(bytes)
     // made for another engine: `orc check` says so, and what to do
-    assert whole(mut r) == FORM.to_u64()
+    let form = whole(mut r)
+    assert form == 1 || form == FORM.to_u64()
     let (low, tall) = (float(mut r), float(mut r))
     let nodes: Vec<model.Node> = []
     for _ in 0..whole(mut r) {
@@ -89,7 +97,16 @@ pub fn from_bytes(file: str, bytes: [u8]) -> Bones {
     }
     let body = figure.bare(move nodes, move clips)
     let f = figure.Figure.new(body)
-    Bones { file: file.clone(), figure: move f, body: move body, low, tall }
+    let feet: Vec<figure.Feet> = []
+    if form > 1 {
+        let legs: Vec<figure.Leg> = []
+        for _ in 0..whole(mut r) {
+            let (hip, knee, ankle) = (whole(mut r), whole(mut r), whole(mut r))
+            legs.push(figure.Leg { hip, knee: if knee > 0 { .Some(knee - 1) } else { .None }, ankle, heel: three(mut r), ball: three(mut r), toe: three(mut r) })
+        }
+        feet.push(body.feet(legs))
+    }
+    Bones { file: file.clone(), figure: move f, body: move body, feet: move feet, low, tall }
 }
 // what `orc bones` didn't write stops the game
 priv fn whole(mut r: std.bytes.Reader) -> u64 { let .Some(x) = r.u32_le() else { assert false ; return 0 } ; x.to_u64() }

@@ -25,6 +25,8 @@ pub struct Bones {
     priv file: str
     priv body: figure.Body
     priv figure: figure.Figure
+    /// None in a text that `orc bones` wrote before it knew of feet.
+    priv feet: Vec<figure.Feet>
     priv low: f32
     priv tall: f32
     priv pairs: Vec<Pair> = []
@@ -109,7 +111,9 @@ fn Bones.pose(mut b: Bones, who: kit.Actor) {
     // bones of another file would answer, and wrongly
     assert s.file == b.file
     if b.posed is .Some((was, front)) { if was == s && front == who.front { return } }
-    stand(mut b.figure, b.body, b.low, b.tall, s, who.front)
+    // its bones are from before there were feet that stay: `orc bones` writes them anew, and `orc check` says so
+    assert s.feet.is_none() || !b.feet.is_empty()
+    if b.feet.is_empty() { stand(mut b.figure, b.body, b.low, b.tall, s, who.front) } else { stand_on(mut b.figure, b.body, mut b.feet[0], b.low, b.tall, s, who.front) }
     b.posed = .Some((s, who.front))
 }
 fn place(f: figure.Figure, j: figure.Joint) -> kit.Vec3 { let m = f.place(j).m ; kit.vec3(m[3], m[7], m[11]) }
@@ -131,6 +135,11 @@ pub fn stand(mut f: figure.Figure, b: figure.Body, low: f32, tall: f32, s: kit.S
         gazes: [figure.Gaze { joint: l.joint.clone(), to: m3(l.to), much: l.much } for l in s.looks]
         shapes: [figure.Shaped { shape: m.shape.clone(), much: m.much } for m in s.shapes]
     })
+}
+/// The same with its feet where they stay (`kit.Actor.stride`, `stands`). `feet`: of this body, kept from picture to picture.
+pub fn stand_on(mut f: figure.Figure, b: figure.Body, mut feet: figure.Feet, low: f32, tall: f32, s: kit.Seen, front: kit.Vec3) {
+    stand(mut f, b, low, tall, s, front)
+    if s.feet is .Some(t) { f.at.y += t.high - s.at.y ; tread(mut f, b, mut feet, t, t.high, s.yaw) }
 }
 /// Where a joint of it is, and how what is there is turned: its axes are the figure's at rest, and ahead is -z in the kit, the file's front there.
 pub fn spot(f: figure.Figure, b: figure.Body, joint: figure.Joint, front: kit.Vec3) -> Spot {
