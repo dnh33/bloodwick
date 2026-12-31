@@ -56,6 +56,7 @@ test('what it can\'t carry over it refuses, and says what', () => {
     [(d) => { d.meshes[0].primitives[0].mode = 5; }, /no strips/], [(d) => { delete d.meshes[0].primitives[0].indices; }, /with indices/], [(d) => { d.accessors[0].sparse = {}; }, /not sparse/],
     [(d) => { d.images = [{ uri: 'a.png' }]; }, /inside the file/], [(d) => { d.extensionsRequired = ['EXT_meshopt_compression']; }, /EXT_meshopt/], [(d) => { delete d.materials; }, /none in this file/],
   ]) assert.throws(() => lay(other(change), { body: SURFACES.grit }), says);
+  assert.throws(() => lay(other((d) => { d.materials[0].emissiveTexture = { index: 0 }; }), { body: SURFACES.grit }), /has pictures already/);
   assert.throws(() => lay(lay(bare, { body: SURFACES.grit }), { body: SURFACES.grit }), /has pictures already/);
   const { json } = readGlb(lay(other((d) => { d.samplers = [{ wrapS: 33071, wrapT: 33071 }]; delete d.materials[0].pbrMetallicRoughness; }), { body: SURFACES.grit }));
   assert.equal(json.samplers[json.textures[0].sampler].wrapS, 10497, 'it repeats, though the file\'s own sampler doesn\'t');
