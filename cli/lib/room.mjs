@@ -1,9 +1,9 @@
 // A timekeeper on this computer, for this computer alone: pages and tools come to it over WebSockets at 127.0.0.1. Nothing from outside gets in, and
-// it needs no account and no package. For a server in the internet timekeeper.mjs is the same, and only this file is another one.
+// it needs no account and no package. For a server in the internet timekeeper.js is the same, and only this file is another one.
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { performance } from 'node:perf_hooks';
-import { Timekeeper } from './timekeeper.mjs';
+import { Timekeeper } from '../web/timekeeper.js';
 
 /** The longest message somebody may send, and so much may wait for one who doesn't read. */
 const LONGEST = 1 << 16, WAITS = 32e6;

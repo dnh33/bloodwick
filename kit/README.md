@@ -147,7 +147,7 @@ fn whole(g: Self) -> Vec<u8> { kit.packed(g) }
 fn from_whole(bytes: [u8]) -> Option<Self> { kit.unpacked<Play>(bytes) }
 ```
 
-- **To try it:** `orc open --together`, and open the address in several windows. Each has a seat, and one that closes leaves its seat to the game. It works on one computer only so far. How a page of your own joins stands in `cli/CONTRACT.md` of the engine, "Many players".
+- **To try it:** `orc open --together`, and open the address in several windows. Each has a seat, and one that closes leaves its seat to the game. Over the internet friends play by "Play with friends" in the settings: one hosts in the browser and nobody needs a server. How a page of your own joins stands in `cli/CONTRACT.md` of the engine, "Many players".
 - `all.told()` is what the house around the game says in a step, such as `lift 3`: from the program that runs the game for all, never from a player.
 - A whole one, with a pipe for each: [Grey Four](https://github.com/dnh33/bloodwick/blob/main/docs/examples/grey-four.blood).
 

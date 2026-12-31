@@ -1,5 +1,5 @@
 // Rooms in the internet: whoever has a room's code plays there with the others. A Cloudflare Worker with one Durable Object for each room, which runs
-// timekeeper.mjs, and one, the hall, that knows which rooms there are. Nothing in here knows a game, so it serves any. How to use it and what it costs
+// timekeeper.js, and one, the hall, that knows which rooms there are. Nothing in here knows a game, so it serves any. How to use it and what it costs
 // stands in docs/many-players.md, "Rooms in the internet"; its settings are in wrangler.json.
 //   POST /open {many, build, everybody}     makes a room: {code, key}. All three may be left out
 //   POST /lets?code= {key, everybody}       whoever opened it says whether strangers see it: {everybody}
@@ -7,7 +7,7 @@
 //   WebSocket /in?code=                     the timekeeper of that room
 // What is refused answers {no: why}, and on a WebSocket with the timekeeper's own NO, so that the page can show it.
 import { DurableObject } from 'cloudflare:workers';
-import { Timekeeper } from '../lib/timekeeper.mjs';
+import { Timekeeper } from '../web/timekeeper.js';
 import { MOST_SEATS, MOST_TEXT, NO, WELCOME, Writer } from '../web/turns.js';
 
 const SECOND = 1000, MINUTE = 60 * SECOND;

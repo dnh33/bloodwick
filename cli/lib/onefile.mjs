@@ -120,7 +120,7 @@ export function oneFile(folder) {
     const whole = bytes(f), small = zlib.gzipSync(whole, { level: 9 }), packed = small.length < whole.length * 0.95;
     return `<script type="text/plain" data-file="${attribute(f)}"${packed ? ' data-packed' : ''}${outside?.has(f) ? ' data-named' : ''}>${(packed ? small : whole).toString('base64')}</script>`;
   });
-  const workers = Object.fromEntries(['worker', 'sound-worker'].map((n) => [n, START + joined(`${n}.js`, read)]));
+  const workers = Object.fromEntries(['worker', 'sound-worker', 'clock'].map((n) => [n, START + joined(`${n}.js`, read)]));
   const licences = /<h1>[\s\S]*(?=<\/html>)/.exec(read('licences.html'))?.[0] ?? fault('the page of licences has no beginning');
   let page = read('index.html');
   page = replaced(page, '<link rel="license" href="licences.html">', `${SIGN}\n<link rel="license" href="#licences">`);
