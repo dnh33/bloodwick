@@ -154,8 +154,13 @@ function lookOnce(where, given, isText, allowed, list, free) {
 // Readable pieces only: between them random bytes would look like short words.
 const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join('\n');
 const word = (where, n) => say(where, `private word, line ${n} of the list`, 'Say it another way');
-function lookAmong(where, s) {
-  look(where, pieces(s), false, [], everywhere);
+/** In numbers read as two bytes a letter, an address of such letters stands by chance that nobody writes in one word: Mongolian beside Chinese.
+ *  Only the letters next to its @ and its first full stop count, the least that is an address: so noise before or behind a real one hides nothing. */
+const EAST = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]/u, SCRIPTS = ['Greek', 'Cyrillic', 'Arabic', 'Hebrew', 'Devanagari', 'Bengali', 'Thai', 'Lao', 'Armenian', 'Georgian', 'Ethiopic', 'Khmer', 'Tamil', 'Telugu', 'Mongolian'].map((n) => new RegExp(`\\p{Script=${n}}`, 'u'));
+const scripts = (part) => new Set([...part].filter((c) => /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(c)).map((c) => { const k = SCRIPTS.findIndex((re) => re.test(c)); return EAST.test(c) ? 'east' : k < 0 ? 'other' : k; })).size;
+const BY_CHANCE = { includes: (mail) => { const [first, second] = mail.slice(mail.indexOf('@') + 1).split('.'); return scripts(first) > 1 || scripts([...second].slice(0, 2).join('')) > 1; } };
+function lookAmong(where, s, allowed = []) {
+  look(where, pieces(s), false, allowed, everywhere);
   // Besides: a phrase over several short lines, and a short word with nothing readable around it.
   const lines = same((s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} \t\n\r]{4,}/gu) ?? []).join('\0')), whole = same(s);
   for (const [n, re, alone] of everywhere) if (lines.search(re) >= 0 || (alone && whole.search(alone) >= 0)) word(where, n);
@@ -314,8 +319,8 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, plac
     // Two bytes a letter, either half first, beginning at an even or an odd place.
     for (const from of [0, 1]) {
       const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1)));
-      lookAmong(where, half.toString('utf16le'));
-      lookAmong(where, half.swap16().toString('utf16le'));
+      lookAmong(where, half.toString('utf16le'), BY_CHANCE);
+      lookAmong(where, half.swap16().toString('utf16le'), BY_CHANCE);
     }
   }
   const starts = (...b) => b.every((x, i) => bytes[i] === x);

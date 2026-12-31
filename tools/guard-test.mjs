@@ -332,6 +332,13 @@ try {
     want('no private file', atHome(), ...no); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, gives({ 'README.md': [older, line] }), { mode: 0o600 }); if (!WINDOWS) want('the private file', atHome(), 0);
     fs.chmodSync(file, 0o644); want('one that others can read', atHome(), ...no); want('and it says why', atHome(), 1, WINDOWS ? NOT_THERE : 'chmod 600');
   }
+  // Numbers read as two bytes a letter: an address of scripts that no word mixes is chance (31 December 2026, a model's packed corners), all others are told
+  {
+    const two = (s) => ({ 'a.bin': Buffer.concat([Buffer.from([0, 0, 1, 0]), Buffer.from(s, 'utf16le'), Buffer.from([0, 0])]), ...listed('a.bin') });
+    for (const [n, a, b] of [['Mongolian beside Chinese', '\ubf03', '\ub800G\ud134.\u9e00\u1849\u9500'], ['Hebrew beside Chinese', '\u763e', '\u0515\u77f6.\u03c0\u7169\u0644']]) both(`${n}, by chance`, two(at(a, b)), 0);
+    for (const [n, a, b] of [['Chinese', '\u4e2d\u6587', '\u5b57\u7b26.\u4e2d\u6587'], ['plain letters', 'jo', 'x.de'], ['Cyrillic', '\u0438', '\u0434\u0430.\u0440\u0444'], ['plain letters with noise before and behind', '\u9e00\u1849jo', 'x.de\u1849\u9500']]) both(`an address in ${n}, two bytes a letter`, two(at(a, b)), 1, 'a mail address');
+  }
+
   // Noise: in the points of pictures and in the corners and triangles of models a short word or a strange address stands by chance
   // (27 December 2026, six models). Only there it is passed over, and everything that can hold a text is read as before.
   {
