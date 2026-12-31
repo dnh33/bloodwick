@@ -51,14 +51,17 @@ struct Stage {
     from: kit.Vec3
     to: kit.Vec3
     lens: f32 = 38.0
+    /// The camera as a hit shakes it, and beside it the one without, for whoever wants less motion.
     seen_before: kit.Camera
     seen: kit.Camera
+    still_before: kit.Camera
+    still: kit.Camera
 }
 fn Stage.new(start: kit.Vec3) -> Stage {
     let pose = Pose { at: start, yaw: 2.86 }
     let (from, to) = title(0.0)
     let eye = kit.camera(from, to, 38.0)
-    Stage { was: pose, now: pose, from, to, seen_before: eye, seen: eye }
+    Stage { was: pose, now: pose, from, to, seen_before: eye, seen: eye, still_before: eye, still: eye }
 }
 fn Stage.since(s: Stage, when: u32) -> u32 { s.clock - when }
 /// Seconds since something happened, for a picture between two steps.
@@ -73,8 +76,13 @@ fn Stage.taken_over(mut s: Stage, old: Stage) {
     s.lens = old.lens
     s.seen_before = old.seen
     s.seen = old.seen
+    s.still_before = old.still
+    s.still = old.still
 }
-fn Stage.camera(s: Stage, k: f32) -> kit.Camera { s.seen_before.mix(s.seen, k.clamp(0.0, 1.0)) }
+fn Stage.camera(s: Stage, k: f32, calm: bool) -> kit.Camera {
+    let (from, to) = if calm { (s.still_before, s.still) } else { (s.seen_before, s.seen) }
+    from.mix(to, k.clamp(0.0, 1.0))
+}
 
 /// The title: low and near, with the colonnade and the sea behind the courier.
 fn title(t: f32) -> (kit.Vec3, kit.Vec3) {
@@ -128,5 +136,7 @@ fn look(mut g: Play) {
     let shake = if g.struck { (1.0 - (s.clock - s.ended).to_f32() / 22.0).max(0.0) * 0.16 } else { 0.0 }
     let off = kit.vec3(shake * (t * 71.0).sin(), shake * (t * 93.0).cos(), 0.0)
     s.seen = kit.camera(s.from.plus(off), s.to.plus(off.times(0.6)), s.lens)
+    s.still_before = s.still
+    s.still = kit.camera(s.from, s.to, s.lens)
     g.show = s
 }

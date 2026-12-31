@@ -27,7 +27,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     const other = two.numbersText();
     if (text !== other) {
       const [a, b] = [readNumbers(text), Object.fromEntries(readNumbers(other))], [key, value] = a.find(([k, v]) => b[k] !== v) ?? ['numbers', '?'];
-      problems.push({ where: where(), what: `the game isn't the same every time: after ${one.steps} steps ${key} is ${value} in one run and ${b[key]} in the other`, fix: 'The second run is also drawn. So look whether orc_draw or orc_took changes the game; if not, look for something that isn\'t made from the seed.' });
+      problems.push({ where: where(), what: `the game isn't the same every time: after ${one.steps} steps ${key} is ${value} in one run and ${b[key]} in the other`, fix: 'The second run is also drawn. So look whether orc_draw, orc_took or orc_calm changes the game; if not, look for something that isn\'t made from the seed.' });
       return false;
     }
     const heard = two.hearAgain();      // after its picture, which may not touch it
@@ -79,6 +79,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       readWords(two.words());
       // Now a slow computer and now a quick one: the picture may follow that, the game may not.
       if (one.i.has('orc_took')) { const ms = n % 240 < 120 ? 60 : 4; two.took(ms, ms); }
+      if (one.i.has('orc_calm')) two.calm(n % 240 < 120);
     }
     // Once more at the very end, where the last step's picture would show.
     // It may want a file that nothing asked for before.

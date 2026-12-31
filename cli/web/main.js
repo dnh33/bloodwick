@@ -3,6 +3,7 @@
 import { Game, STEPS, pointed } from './game.js';
 import { Host } from './host.js';
 import { Bench } from './bench.js';
+import { Comfort } from './comfort.js';
 import { Keys } from './keys.js';
 import { Pads, TURN } from './pad.js';
 import { LEVELS, Player } from './play.js';
@@ -19,7 +20,7 @@ const params = new URLSearchParams(location.search), tool = params.has('tool');
 const problems = [];
 /** A phone or a tablet: its first pointer is a finger. ?touch=1 and ?touch=0 say it by hand. */
 const phone = !tool && (params.has('touch') ? params.get('touch') !== '0' : matchMedia('(pointer: coarse)').matches);
-let running = true, workers = [], sound = null, maker = null, own = null, touch = null, keys = null;
+let running = true, workers = [], sound = null, maker = null, own = null, touch = null, keys = null, comfort = new Comfort();
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
 
@@ -187,6 +188,7 @@ function thumbs(game) {
 function writes(game, words, now) {
   const width = innerWidth, height = innerHeight;
   if (touch) { touch.show(/^state (\w+)/.exec(game.numbersText())?.[1], !!(own?.paused || own?.alone)); words.room = touch.room; }
+  Object.assign(words, { letters: comfort.letters, ground: comfort.ground });
   const text = keys.said(game.words());
   if (own) own.show({ numbers: game.numbers(), texts: readWords(text), now, width, height }); else words.show(text, width, height);
 }
@@ -311,6 +313,7 @@ const store = () => { try { return localStorage; } catch { return null; } };
 function live({ game, host, module, build, letters, words }, cover) {
   const pressed = new Set(), taps = new Set(), { actions, mouse, even } = game.about, pads = new Pads(() => (own?.pad === false ? [] : navigator.getGamepads?.()));
   keys = new Keys(game.about, store());
+  comfort = new Comfort(store(), matchMedia('(prefers-reduced-motion: reduce)'));
   // A page of the game's own opens the settings itself.
   keys.opens = !own && actions.some((a) => a.keys.length);
   navigator.keyboard?.getLayoutMap?.().then((m) => { keys.how.layout = m; }, () => {});      // what is printed on this keyboard
@@ -320,7 +323,7 @@ function live({ game, host, module, build, letters, words }, cover) {
   /** Whether a pad was used last: the words say so then, and what lay there for fingers goes. */
   const used = (pad) => { if (keys.pad === pad) return; keys.pad = pad; if (pad) touch?.use(false); game.hands(pad ? 2 : touch?.on ? 1 : 0); };
   let locked = false;      // the mouse was held when the settings came
-  const settings = new Settings(keys, pads, { used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
+  const settings = new Settings(keys, pads, comfort, { calms: game.i.has('orc_calm'), fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
   const halted = () => !!(own?.paused || settings.open);
   /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
   const padded = () => {
@@ -386,7 +389,7 @@ function live({ game, host, module, build, letters, words }, cover) {
   addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
   sound = sounds({ game, module });
-  if (touch) touch.sound = sound;
+  if (touch) Object.assign(touch, { sound, settings: () => settings.shows(true) });
   const wrong = (e) => { console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
   // Each keeps the memory that its largest picture took, and a phone has little: there they are few.
   const hire = (most) => Array.from({ length: Math.min(most, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
@@ -540,13 +543,15 @@ function live({ game, host, module, build, letters, words }, cover) {
   };
   /** For the game's own page: a screen of its own for the keys, or ours. */
   const chooses = { list: () => keys.list(), change: (name, code) => keys.change(name, code), set: (name, codes) => keys.set(name, codes), shared: (name, code) => keys.shared(name, code), reset: () => keys.reset(), next: () => settings.next(), label: (name) => keys.label(name), get pad() { return keys.pad; } };
-  own?.live({ sound: sound ?? { loud() {} }, two, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, resume: take, locked: () => document.pointerLockElement === canvas });
+  own?.live({ sound: sound ?? { loud() {} }, two, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; } }, resume: take, locked: () => document.pointerLockElement === canvas });
   listen(values, game.pages, { told: (text) => console.warn(text), numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
   addEventListener('keydown', (e) => { if (e.code === 'F9' && !e.repeat) { e.preventDefault(); bench.toggle(); } });
   let drawn = null, wanted = false;
+  let calm = false;
   const paint = (between) => {
+    if (comfort.calm !== calm && game.i.has('orc_calm')) game.calm(calm = comfort.calm);
     drawn = host.run(game.draw(...fit(), between));
     writes(game, words, performance.now());
   };

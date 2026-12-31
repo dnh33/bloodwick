@@ -18,7 +18,7 @@ namespace kit
 
 @derive(Copy, Eq, Show)
 pub struct Impact {
-    /// How much `seen` shakes: 1 as made, 0 not at all, for people who feel sick from it.
+    /// How much `seen` shakes: 1 as made, 0 not at all. It doesn't while `p.calm` is set.
     pub shakes: f32 = 1.0
     /// Whether the last step stood still.
     pub stood: bool = false
@@ -108,7 +108,8 @@ pub fn Impact.between(h: Impact, p: Picture) -> f32 { if h.stood { 1.0 } else { 
 /// The camera as it shakes. It holds the whole picture, too, so call it before anything that moves is drawn.
 pub fn Impact.seen(h: Impact, camera: Camera, mut p: Picture) -> Camera {
     p.between = h.between(p)
-    let left = h.left() * (if h.shakes.is_finite() { h.shakes.clamp(0.0, 3.0) } else { 1.0 })
+    // whoever wants less motion gets the stop alone
+    let left = if p.calm { 0.0 } else { h.left() * (if h.shakes.is_finite() { h.shakes.clamp(0.0, 3.0) } else { 1.0 }) }
     if left <= 0.0 { return camera }
     // an angle and no metres: so it is the same from near and from far, and through every lens
     let much = SHAKE * camera.lens * left

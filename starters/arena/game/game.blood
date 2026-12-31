@@ -181,7 +181,7 @@ impl kit.Game for Play {
     }
 
     fn draw(g: Self, mut p: kit.Picture) {
-        p.camera = g.show.camera(p.between)
+        p.camera = g.show.camera(p.between, p.calm)
         p.time = (g.show.clock.to_f32() - 1.0 + p.between) * kit.STEP
         court(mut p, g)
         runner(mut p, g)
