@@ -407,6 +407,9 @@ pub struct Picture {
     pub worn: Vec<WornBy> = []
     /// For players who want to see less of it: leaves out all blood and cuts, on figures too. Soot, scratches and writing in them stay.
     pub less_gore: bool = false
+    /// The player wants less motion, by the settings or by the system's own wish. Leave out here what shakes, sways or jerks, and keep what one needs to
+    /// play. Only `draw` knows of it, so the same presses still give the same game.
+    pub calm: bool = false
     pub words: Words
     /// With a room the picture is painted for indoors: see `Room`.
     pub room: Option<Room> = .None

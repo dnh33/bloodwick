@@ -72,3 +72,9 @@ pub fn orc_mark(kept: u64) -> u32 { plain.mark<Play>(kept) }
 pub fn orc_drop(kept: u64) { plain.drop<Play>(kept) }
 @export("orc_hands")
 pub fn orc_hands(h: u64, which: u32) { plain.hands<Play>(h, which) }
+@export("orc_lean")
+pub fn orc_lean(h: u64, action: u32, far: f32) { plain.lean<Play>(h, action, far) }
+@export("orc_asks")
+pub fn orc_asks(h: u64) -> u32 { plain.asks<Play>(h) }
+@export("orc_calm")
+pub fn orc_calm(h: u64, on: u32) { plain.calm<Play>(h, on) }
