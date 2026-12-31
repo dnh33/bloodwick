@@ -56,6 +56,9 @@ pub struct Gun {
     /// How far it is lowered for loading, in the step before and now.
     priv low_was: Spring = Spring {}
     priv low: Spring = Spring {}
+    /// How far it gives for the one that goes in just now, in the step before and now.
+    priv gives_was: Spring = Spring {}
+    priv gives: Spring = Spring {}
     /// How far a wall pushes it back, metres, and tips it up, radians, in the step before and now.
     priv back_was: Spring = Spring {}
     priv back: Spring = Spring {}
@@ -99,6 +102,7 @@ pub fn Gun.step(mut g: Gun, pressed: bool, held: bool) -> Did {
         g.loads = 0
         // up at once: the flash has to be where one aims
         g.low = Spring {}
+        g.gives = Spring {}
     } else {
         if pressed && g.left == 0 && g.loads == 0 { did.clicked = true ; g.wants = 0 }
         if g.wants > 0 { g.wants -= 1 }
@@ -109,10 +113,15 @@ pub fn Gun.step(mut g: Gun, pressed: bool, held: bool) -> Did {
     }
     g.low_was = g.low
     g.low.follow(if g.loads > 0 { 1.0 } else { 0.0 }, 0.07)
-    // before the next shot at the latest, or its shell would be lost
-    did.ejected = g.shots > 0 && g.since == std.num.min(g.ejects, every - 1)
+    let long = std.num.max(g.load, 1).to_f32()
+    let part = if g.loads > 0 { (1.0 - g.loads.to_f32() / long).clamp(0.0, 1.0) } else { 0.0 }
+    g.gives_was = g.gives
+    g.gives.follow((part * std.f32.PI).sin(), 0.05)
+    did.ejected = g.shots > 0 && g.since == g.flies_at()
     did
 }
+/// The empty shell flies so many steps after the shot: before the next one at the latest, or it would be lost.
+priv fn Gun.flies_at(g: Gun) -> u32 { std.num.min(g.ejects, std.num.max(g.every, 1) - 1) }
 priv fn Gun.goes_in(mut g: Gun, mut did: Did) {
     let room = std.num.min(g.holds - std.num.min(g.left, g.holds), g.spare)
     let many = if g.one_by_one { std.num.min(room, 1) } else { room }
@@ -166,7 +175,7 @@ pub fn Gun.thrown_back(g: Gun, between: f32) -> f32 {
 /// How far a pump or a bolt is back, 0 to 1, for a gun with `ejects`: all the way when the shell flies out.
 pub fn Gun.pumped(g: Gun, between: f32) -> f32 {
     if g.shots == 0 || g.ejects == 0 { return 0.0 }
-    let off = g.since.to_f32() + between - std.num.min(g.ejects, AGES_AGO).to_f32()
+    let off = g.since.to_f32() + between - g.flies_at().to_f32()
     (1.0 - off.abs() / 7.0).max(0.0)
 }
 /// The camera with the kick: it leans over and sees wider for a moment. What stands in the middle stays exactly there, so the next shot goes where it
@@ -184,28 +193,51 @@ pub struct Grip { pub at: Vec3, pub turn: Turn }
 pub fn Grip.put(h: Grip, part: Vec3) -> Vec3 { h.at.plus(h.turn.apply(part)) }
 /// The view's axes: ahead is where the camera looks, and up stays up.
 priv fn view_of(c: Camera) -> Turn { turn_about(RIGHT, std.f32.atan2(c.ahead.y, c.ahead.level().length())).then(turn_about(UP, yaw_of(c.ahead))) }
-/// For a gun in one's own hands, once in every step after walking: before a wall it is drawn back, and then its barrel goes up, so that it doesn't
-/// reach into it. `place` as for `grip`, `long` from there to the barrel's end. Only its picture moves, a shot goes where one looks.
+/// For a gun in one's own hands, once in every step after walking: before a wall it is drawn back, and then its barrel goes up or down, whichever is
+/// nearer, so that it reaches into nothing. `place` as for `grip`, `long` from there to the barrel's end. Only its picture moves, a shot goes where one
+/// looks.
 pub fn Gun.makes_room(mut g: Gun, camera: Camera, place: Vec3, long: f32, solids: [Solid]) {
-    let whole = long - place.z
-    let from = camera.at.plus(view_of(camera).apply(vec3(place.x, place.y, 0.0)))
+    let (view, whole) = (view_of(camera), long - place.z)
+    let from = camera.at.plus(view.apply(vec3(place.x, place.y, 0.0)))
     let room = if ray(from, camera.ahead).first_ball(0.04, solids, whole) is .Some(h) { h.far } else { whole }
-    let back = (whole - room).clamp(0.0, 0.2)
-    // what is left of the way ahead, as a part of its length
-    let part = if long > 0.0 { ((room + place.z + back) / long).clamp(0.0, 1.0) } else { 1.0 }
-    let tips = std.f32.atan2((1.0 - part * part).sqrt(), part)
+    // further than that only if the hand itself would be in the wall
+    let back = (whole - room).clamp(0.0, (-place.z - room).max(0.2))
+    let hand = from.plus(view.apply(vec3(0.0, 0.0, place.z + back)))
+    let near: Vec<Solid> = []
+    for s in solids { if s.nearest(hand).far < long + 0.1 { near.push(s) } }
+    let tips = tip(hand, view, long, near, g.tips.at)
     g.back_was = g.back
     g.tips_was = g.tips
     // out of the way quickly, back again softly
     g.back.follow(back, if back > g.back.at { 0.015 } else { 0.08 })
-    g.tips.follow(tips, if tips > g.tips.at { 0.015 } else { 0.08 })
+    g.tips.follow(tips, if tips.abs() > g.tips.at.abs() || tips * g.tips.at < 0.0 { 0.015 } else { 0.08 })
+}
+/// How far the barrel has to be tipped to meet nothing, radians, up or below 0 down. `was`: how it is tipped now.
+priv fn tip(hand: Vec3, view: Turn, long: f32, near: [Solid], was: f32) -> f32 {
+    if is_free(hand, view, long, near, 0.0) { return 0.0 }
+    // where all is too narrow it points up
+    let best: Option<f32> = .None
+    for side in [1.0f32, -1.0] {
+        for k in 1..=16u32 {
+            if !is_free(hand, view, long, near, side * k.to_f32() * 0.15) { continue }
+            let (no, yes) = ((k - 1).to_f32() * 0.15, k.to_f32() * 0.15)
+            for _ in 0..6u32 { let m = (no + yes) * 0.5 ; if is_free(hand, view, long, near, side * m) { yes = m } else { no = m } }
+            // it stays on its side until the other is clearly nearer, or it would swing to and fro
+            let better = match best { .None => true, .Some(b) => yes < b.abs() + (if was < -0.05 { 0.35 } else { -0.35 }) }
+            if better { best = .Some(side * yes) }
+            break
+        }
+    }
+    best ?? 1.5
+}
+priv fn is_free(hand: Vec3, view: Turn, long: f32, near: [Solid], tip: f32) -> bool {
+    ray(hand, view.apply(vec3(0.0, tip.sin(), -tip.cos()))).first_ball(0.03, near, long).is_none()
 }
 /// The gun in one's own hands, `place` metres from the eye by the view's axes. It is thrown back by a shot and goes down while it is loaded.
 pub fn Gun.grip(g: Gun, camera: Camera, place: Vec3, between: f32) -> Grip {
     let back = g.thrown_back(between) * g.kick
-    let part = if g.loads == 0 { 0.0 } else { ((g.load.to_f32() - g.loads.to_f32() + between) / std.num.max(g.load, 1).to_f32()).clamp(0.0, 1.0) }
     // it stays down until all is in, and gives a little for each that goes in
-    let down = g.low_was.mix(g.low, between).at * (0.85 + 0.15 * (part * std.f32.PI).sin())
+    let down = g.low_was.mix(g.low, between).at * (0.85 + 0.15 * g.gives_was.mix(g.gives, between).at)
     let own = turn_about(RIGHT, 0.14 * back - 0.3 * down + g.tips_was.mix(g.tips, between).at).then(turn_about(AHEAD, -0.5 * down))
     let view = view_of(camera)
     let there = place.plus(vec3(-0.03 * down, 0.012 * back - 0.07 * down, 0.075 * back + g.back_was.mix(g.back, between).at))
@@ -227,24 +259,50 @@ priv struct Shell { at: Vec3, go: Vec3, up: f32, floor: f32, wall: f32, yaw: f32
 priv const LIE: u64 = 16
 priv const FALLS: f32 = 9.8
 
-/// Throws the empty shell out: from `at`, towards `way`. It falls onto what is below the place it gets to, hops once and stays, and a wall stops it. It
-/// is only seen: nothing meets it.
+/// Throws the empty shell out: from `at`, towards `way`. It falls onto the first thing below its way, hops once and stays, and a wall stops it. It is
+/// only seen: nothing meets it. From inside a wall it begins at the wall's face, and where all is full none is thrown.
 pub fn Gun.throws(mut g: Gun, seed: u64, at: Vec3, way: Vec3, solids: [Solid]) {
     let r = dice(seed ^ std.rand.splitmix_mix(g.shots.to_u64()), "shells")
-    let s = Shell { at, go: way.level().unit_or(RIGHT).turned(r.range_f32(-0.35, 0.35)).times(r.range_f32(1.1, 1.8)), up: r.range_f32(1.3, 2.0), floor: at.y - 30.0, wall: 1000.0, yaw: r.range_f32(0.0, std.f32.TAU), spin: r.range_f32(9.0, 16.0), age: 0 }
-    if ray(at, s.go).first(solids, 30.0) is .Some(h) { s.wall = (h.far - 0.03).max(0.0) }
-    // the floor below its end hangs on how long it falls, and that on the floor: twice is near enough
-    for _ in 0..2u32 {
-        let end = s.place(100.0).0
-        if ray(vec3(end.x, at.y, end.z), UP.times(-1.0)).first(solids, 30.0) is .Some(h) { s.floor = h.at.y }
-    }
+    let from = at
+    for s in solids { if s.push_out(from, 0.02) is .Some(p) { from = from.plus(p.way.times(p.deep)) } }
+    for s in solids { if s.nearest(from).far < 0.0 { return } }
+    let s = Shell { at: from, go: way.level().unit_or(RIGHT).turned(r.range_f32(-0.35, 0.35)).times(r.range_f32(1.1, 1.8)), up: r.range_f32(1.3, 2.0), floor: from.y - 30.0, wall: 1000.0, yaw: r.range_f32(0.0, std.f32.TAU), spin: r.range_f32(9.0, 16.0), age: 0 }
+    s.finds_its_way(solids)
     if g.thrown.len() >= LIE { g.thrown = g.thrown[1..].to_vec() }
     g.thrown.push(s)
 }
+/// Goes along its curve in short pieces until something is below it: that is its floor, and what stands in the way before is its wall.
+priv fn Shell.finds_its_way(mut s: Shell, solids: [Solid]) {
+    let (fast, k) = (s.go.length(), 0u32)
+    for _ in 0..80u32 {
+        let (a, b) = (s.flies(k.to_f32() * 0.05), s.flies((k + 1).to_f32() * 0.05))
+        let .Some(h) = ray_to(a, b).first(solids, a.far_from(b)) else { k += 1 ; continue }
+        if h.normal.y > 0.5 {
+            s.floor = h.at.y
+            // the hop goes neither through a wall nor over an edge
+            let lands = s.lands()
+            let (on, end) = (s.flies(lands), s.place(100.0).0)
+            let gone = (fast * lands).min(s.wall)
+            let low = vec3(on.x, s.floor + 0.02, on.z)
+            if ray(low, s.go).first(solids, end.minus(on).level().length() + 0.03) is .Some(w) { s.wall = gone + (w.far - 0.03).max(0.0) }
+            let rests = s.place(100.0).0
+            if ray(vec3(rests.x, s.floor + 0.02, rests.z), UP.times(-1.0)).first(solids, 0.05).is_none() { s.wall = gone }
+            return
+        }
+        if h.normal.y < -0.5 {
+            // a ceiling: it is thrown less high, and all begins anew
+            s.up = s.up.min((2.0 * FALLS * (h.at.y - s.at.y - 0.02).max(0.0)).sqrt() * 0.99)
+            k = 0
+        } else { s.wall = (h.at.minus(s.at).level().dot(s.go.unit()) - 0.03).max(0.0) }
+    }
+}
+/// Seconds until it is on its floor.
+priv fn Shell.lands(s: Shell) -> f32 { (s.up + (s.up * s.up + 2.0 * FALLS * (s.at.y - s.floor).max(0.0)).sqrt()) / FALLS }
+/// Where it is as long as it flies.
+priv fn Shell.flies(s: Shell, t: f32) -> Vec3 { s.at.plus(s.go.unit().times((s.go.length() * t).min(s.wall))).plus(UP.times(s.up * t - 0.5 * FALLS * t * t)) }
 /// Where it is after so many seconds, and how it is turned: at last it lies on its side.
 priv fn Shell.place(s: Shell, t: f32) -> (Vec3, Turn) {
-    let high = (s.at.y - s.floor).max(0.0)
-    let lands = (s.up + (s.up * s.up + 2.0 * FALLS * high).sqrt()) / FALLS
+    let lands = s.lands()
     // the hop keeps a third of the speed up and half of that along the floor
     let hop = (FALLS * lands - s.up) * 0.33
     let rests = lands + 2.0 * hop / FALLS

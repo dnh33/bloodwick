@@ -72,10 +72,10 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
 
 ## A gun
-`let gun = kit.gun(6)` in `start` holds six shots, and its fields say the rest: a shotgun is `gun.pellets = 9`, `gun.spread = 3.0` (degrees from the middle to the edge), `gun.every = 48` (steps between two shots), `gun.ejects = 20` (the pump), `gun.load = 32` with `gun.one_by_one = true`. A rifle that goes on while it is held: `gun.every = 6`, `gun.goes_on = true`, `gun.kick = 0.4`. Several weapons are several of them.
+`let gun = kit.gun(6)` in `start` holds six shots, and its fields say the rest: a shotgun is `gun.pellets = 9`, `gun.spread = 3.0` (degrees from the middle to the edge), `gun.every = 48` (steps between two shots), `gun.ejects = 20` (the pump), `gun.load = 32` with `gun.one_by_one = true`. A rifle that goes on while it is held: `gun.every = 6`, `gun.goes_on = true`, `gun.kick = 0.4`. Several weapons are several of them: call `stop_loading()` on the one that is put away, and go on with `let _ = other.step(false, false)` for it in every step, or its shells stand still in the air.
 ```blood
 // in `step`, after walking and looking; `eye` is the camera without its kick, `level` all that can be hit
-g.gun.makes_room(eye, HAND, 0.57, level)      // drawn back and tipped up before a wall; 0.57 m from the grip to the barrel's end
+g.gun.makes_room(eye, HAND, 0.57, level)      // drawn back and tipped out of the way before a wall; 0.57 m from the grip to the barrel's end
 let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))
 if did.shot {
     s.play(.Own(SHOT), kit.How {})
