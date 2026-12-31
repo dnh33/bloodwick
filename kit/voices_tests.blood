@@ -1,0 +1,115 @@
+namespace kit
+
+priv fn sounding() -> About { about("t").sound("gate", Tone { like: .Pass }).cuts("crack", "gun.wav", 0.0, 0.2, 3).cuts("back", "gun.wav", 1.0, 0.2, 1).cuts("on", "gun.wav", 1.5, 0.2, 1).cuts("shell", "gun.wav", 2.0, 0.2, 1).cuts("dry", "gun.wav", 2.5, 0.2, 1).cuts("falls", "gun.wav", 3.0, 0.2, 1) }
+priv fn of(heard: [(u32, str)], w: str) -> Vec<u32> { let out: Vec<u32> = [] ; for (k, x) in heard { if x == w { out.push(k) } } ; out }
+priv fn beats(mut f: Fear, wants: f32, steps: u32) -> u32 { let n = 0u32 ; for _ in 0..steps { if f.step(wants, false) { n += 1 } } ; n }
+priv fn whens(seed: u64) -> Vec<u32> { let w = restless(38, 85) ; let out: Vec<u32> = [] ; for k in 0..3000u32 { if w.step(seed) { out.push(k) } } ; out }
+
+test "voices: a sound is found by its name, and one that isn't there is told" {
+    let a = sounding()
+    assert a.several("crack") == several(1, 3) && a.several("gate") == several(0, 1) && a.several("back0") == several(4, 1)
+    assert a.own("gate") == .Own(0) && a.own("shell") == .Own(6)
+    let s = Sound.new(a)
+    s.play(a.own("moo"), How {})
+    let none = a.several("moo")
+    s.play(none.next(1), How {})
+    assert s.lines().lines().len() == 2 && s.lines().starts_with("wrong own.") && s.lines().ends_with(" none\n")
+}
+test "voices: a kind isn't mixed up with another whose name goes on with a number" {
+    let a = about("t").cuts("growl", "a.wav", 0.0, 0.2, 3).sound("gate", Tone { like: .Pass }).cuts("growl2", "a.wav", 1.0, 0.2, 2).cuts("step", "a.wav", 2.0, 0.2, 12)
+    assert a.several("growl") == several(0, 3) && a.several("growl2") == several(4, 2) && a.own("growl1") == .Own(1) && a.several("step") == several(6, 12)
+}
+test "voices: a gun is heard in all its parts, each in its step" {
+    let a = sounding()
+    let v = gun_voice().fires(a.several("crack"), 1.0).fires(a.several("gate"), 0.5).pulls(a.several("back"), 0.5).pushes(a.several("on"), 0.5).puts_in(a.several("shell"), 0.5).clicks(a.several("dry"), 0.5).drops(a.several("falls"), 0.4)
+    let g = gun(2)
+    g.every = 40
+    g.ejects = 18
+    g.load = 20
+    g.one_by_one = true
+    let floor = [block(vec3(0.0, -0.5, 0.0), vec3(20.0, 1.0, 20.0))]
+    let heard: Vec<(u32, str)> = []
+    for k in 0..400u32 {
+        let s = Sound.new(a)
+        let did = g.step(k == 5 || k == 60 || k == 120, false)
+        if did.ejected { g.throws(1, vec3(0.0, 1.4, 0.0), vec3(1.0, 0.0, 0.0), floor) }
+        v.says(did, g, 7, mut s)
+        if did.clicked { let _ = g.load() }
+        for l in s.lines().lines() { for w in ["crack", "gate", "back", "on0", "shell", "dry", "falls", "wrong"] { if l.contains(w) { heard.push((k, w.clone())) } } }
+    }
+    assert of(heard, "wrong").is_empty()
+    assert of(heard, "crack") == [5, 60] && of(heard, "gate") == [5, 60] && of(heard, "dry") == [120]
+    assert of(heard, "back") == [16, 71]
+    // the first shell as the hand begins, the second when the first is in; then it is pumped once more
+    assert of(heard, "shell") == [121, 140] && of(heard, "on0") == [23, 78, 160]
+    assert of(heard, "falls").len() == 4
+}
+test "voices: a shell that goes in is heard, however the loading begins, and a slide only when it is pulled" {
+    let a = sounding()
+    let v = gun_voice().pushes(a.several("on"), 0.5).puts_in(a.several("shell"), 0.5)
+    let g = gun(2)
+    g.load = 20
+    g.every = 5
+    let heard: Vec<(u32, str)> = []
+    for k in 0..90u32 {
+        let s = Sound.new(a)
+        let did = g.step(k == 1 || k == 60, false)
+        v.says(did, g, 7, mut s)
+        // begun, broken off and begun anew in one step; and later one that takes no time
+        if k == 10 { let _ = g.load() }
+        if k == 20 { g.stop_loading() ; let _ = g.load() }
+        if k == 50 { g.load = 0 }
+        if k == 70 { let _ = g.load() }
+        for l in s.lines().lines() { heard.push((k, if l.contains("shell") { "in" } else { "on" })) }
+    }
+    assert of(heard, "in") == [11, 21, 71] && of(heard, "on") == [40, 71]
+}
+test "voices: a gun without a sound for a part is silent there, and somebody else's is heard from where he is" {
+    let a = sounding()
+    let v = gun_voice().fires(a.several("gate"), 0.5)
+    let g = gun(1)
+    let s = Sound.new(a)
+    v.says_at(g.step(true, false), g, 1, .Some(vec3(3.0, 1.0, 0.0)), mut s)
+    v.says(g.step(true, false), g, 1, mut s)
+    assert s.lines() == "play gate 0.5 1 3 1 0 25\n"
+}
+test "voices: fear comes at once and goes slowly, and the heart keeps time with it" {
+    let f = fear()
+    assert beats(mut f, 0.0, 600) == 0 && f.much == 0.0
+    f.scares(1.0)
+    let first = 0u32
+    while !f.step(1.0, false) { first += 1 }
+    assert first == 6
+    let fast = beats(mut f, 1.0, 3600)
+    assert fast >= 155 && fast <= 170
+    let _ = beats(mut f, 0.0, 60)
+    assert f.much > 0.6
+    let _ = beats(mut f, 0.0, 600)
+    assert f.much < 0.05
+    let _ = f.step(std.f32.NAN, false)
+    f.scares(std.f32.NAN)
+    assert f.much < 0.05
+}
+test "voices: what is on one's head makes the world dull, and a bang clears it for a moment" {
+    let f = fear()
+    assert f.opens() > 19000.0 && !f.bangs()
+    for _ in 0..60u32 { let _ = f.step(1.0, true) }
+    assert f.opens() < 950.0
+    assert f.bangs()
+    let _ = f.step(1.0, true)
+    assert f.opens() > 19000.0
+    for _ in 0..60u32 { let _ = f.step(1.0, true) }
+    assert f.opens() < 950.0
+}
+test "voices: something stirs now and then, never evenly, and not all together" {
+    let (a, b) = (whens(1), whens(2))
+    assert a == whens(1) && a != b && a.len() > 35 && a.len() < 80 && a[0] <= 85 && b[0] <= 85 && a[0] != b[0]
+    let (least, most) = (9999u32, 0u32)
+    for n in 1..a.len() { least = std.num.min(least, a[n] - a[n - 1]) ; most = std.num.max(most, a[n] - a[n - 1]) }
+    assert least >= 39 && most <= 86 && most > least + 20
+    let w = restless(9, 3)
+    w.rests(100)
+    let n = 0u32
+    while !w.step(5) { n += 1 }
+    assert n == 100
+}

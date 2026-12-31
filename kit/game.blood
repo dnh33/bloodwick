@@ -203,6 +203,21 @@ pub fn About.cuts(move a: About, name: str, file: str, from: f32, long: f32, man
     for k in 0..many { a.sounds.push(("$name$k", Made.Cut(file.clone(), from + long * k.to_f32(), long))) }
     a
 }
+/// The `.Own` for a name that `about` doesn't have; `orc` knows it (cli/lib/run.mjs).
+priv const NOT_THERE: u32 = 9999
+/// All of one kind by the name `about` gave them, or a single one, for `start`: `steps: Play.about().several("step")`. So nobody has to count which
+/// `.Own` it is. A name that isn't there plays nothing, and `orc play` and `orc check` tell of it.
+pub fn About.several(a: About, name: str) -> Several {
+    // the cuts of one kind stand in a row; "step2" may be a cut of "step", or a kind of its own
+    let (first, many, kind) = (0u64, 0u64, a.families.contains(name))
+    for k in 0..a.sounds.len() {
+        let wanted = if kind { "$name$many" } else { name.clone() }
+        if a.sounds[k].0 == wanted { if many == 0 { first = k } ; many += 1 ; if !kind { break } } else if many > 0 { break }
+    }
+    if many == 0 { Several { first: NOT_THERE, many: 1 } } else { Several { first: first.to_u32(), many: many.to_u32() } }
+}
+/// The same for a single one, or the first of many: `let gate = Play.about().own("gate")`.
+pub fn About.own(a: About, name: str) -> Like { .Own(a.several(name).first) }
 /// Whether `said` is this sound's name, or that of the `.cuts` it is one of.
 priv fn About.means(a: About, said: str, name: str) -> bool {
     if said == name { return true }

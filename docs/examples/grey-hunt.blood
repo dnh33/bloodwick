@@ -16,36 +16,6 @@ const FIRE: u32 = 4
 const LOAD: u32 = 5
 const AGAIN: u32 = 6
 
-// the sounds, in the order of `about`: the first of each kind
-const CRACK: u32 = 0
-const BODY: u32 = 6
-const THUMP: u32 = 12
-const PULL: u32 = 16
-const ON: u32 = 19
-const SHELL: u32 = 22
-const DRY: u32 = 26
-const FALLS: u32 = 27
-const SCUTTLE: u32 = 30
-const LOOKS: u32 = 36
-const WARNS: u32 = 41
-const LEAPS: u32 = 44
-const HURT: u32 = 48
-const WET: u32 = 51
-const LANDS: u32 = 54
-const DROPS: u32 = 57
-const ONME: u32 = 59
-const EAR: u32 = 60
-const FLIES: u32 = 63
-const STEP: u32 = 64
-const HEART: u32 = 74
-const OUT: u32 = 75
-const RING: u32 = 77
-const DRIP: u32 = 78
-const FAR: u32 = 81
-const TONE: u32 = 83
-const PANIC: u32 = 84
-const HALL: u32 = 85
-
 const MANY: u32 = 12
 const AT_ONCE: u64 = 4
 const BITES: u32 = 5
@@ -57,31 +27,32 @@ const KIND: f32 = 0.05
 const HAND: kit.Vec3 = kit.Vec3 { x: 0.15, y: -0.175, z: -0.46 }
 const WHITE: kit.Color = kit.Color { r: 255, g: 255, b: 255 }
 
-struct Imp { body: kit.Jumper, rest: u32, jumps: u32, struck: u32, dead: u32, says: u32 }
+struct Imp { body: kit.Jumper, rest: u32, jumps: u32, struck: u32, dead: u32, says: kit.Restless }
 @derive(Copy)
 struct Puff { at: kit.Vec3, out: kit.Vec3, step: u32, wet: bool }
 
-/// What one hears of oneself, and which of each kind comes next.
+/// What is heard, by the names in `about`: of each kind another one each time.
 struct Ears {
-    crack: kit.Several, body: kit.Several, thump: kit.Several, back: kit.Several, on: kit.Several, shell: kit.Several, falls: kit.Several
+    gun: kit.GunVoice
     scuttle: kit.Several, looks: kit.Several, warns: kit.Several, leaps: kit.Several, hurt: kit.Several, wet: kit.Several, lands: kit.Several, drops: kit.Several, ear: kit.Several
     step: kit.Several, out: kit.Several, drip: kit.Several, far: kit.Several
-    /// 0 calm to 1: it goes up at once and comes down slowly.
-    fear: f32
-    /// Steps until the heart beats again, until something small is heard in the empty room, and since the last shot.
-    beat: u32
-    lone: u32
-    shot: u32
-    /// Metres walked since the last step, and how far the ears are open, 0 to 1.
+    onme: kit.Like, flies: kit.Like, ring: kit.Like, heart: kit.Like, tone: kit.Like, panic: kit.Like, hall: kit.Like
+    fear: kit.Fear
+    /// Something small in the empty room, and the claws at one's ear.
+    lone: kit.Restless
+    at_ear: kit.Restless
+    /// Metres walked since the last step.
     walked: f32
-    open: f32
 }
 fn ears() -> Ears {
+    let of = Play.about()
     Ears {
-        crack: kit.several(CRACK, 6), body: kit.several(BODY, 6), thump: kit.several(THUMP, 4), back: kit.several(PULL, 3), on: kit.several(ON, 3), shell: kit.several(SHELL, 4), falls: kit.several(FALLS, 3)
-        scuttle: kit.several(SCUTTLE, 6), looks: kit.several(LOOKS, 5), warns: kit.several(WARNS, 3), leaps: kit.several(LEAPS, 4), hurt: kit.several(HURT, 3), wet: kit.several(WET, 3), lands: kit.several(LANDS, 3), drops: kit.several(DROPS, 2), ear: kit.several(EAR, 3)
-        step: kit.several(STEP, 10), out: kit.several(OUT, 2), drip: kit.several(DRIP, 3), far: kit.several(FAR, 2)
-        fear: 0.0, beat: 0, lone: 80, shot: 9999, walked: 0.0, open: 1.0
+        gun: kit.gun_voice().fires(of.several("crack"), 1.0).fires(of.several("body"), 0.62).fires(of.several("thump"), 0.52)
+            .pulls(of.several("back"), 0.5).pushes(of.several("on"), 0.55).puts_in(of.several("shell"), 0.5).clicks(of.several("dry"), 0.5).drops(of.several("falls"), 0.45)
+        scuttle: of.several("scuttle"), looks: of.several("looks"), warns: of.several("warns"), leaps: of.several("leaps"), hurt: of.several("hurt"), wet: of.several("wet"), lands: of.several("lands"), drops: of.several("drops"), ear: of.several("ear")
+        step: of.several("step"), out: of.several("out"), drip: of.several("drip"), far: of.several("far")
+        onme: of.own("onme"), flies: of.own("flies"), ring: of.own("ring"), heart: of.own("heart"), tone: of.own("tone"), panic: of.own("panic"), hall: of.own("hall")
+        fear: kit.fear(), lone: kit.restless(100, 190), at_ear: kit.restless(13, 21), walked: 0.0
     }
 }
 
@@ -128,12 +99,8 @@ fn Play.seats(g: Play, room: [kit.Solid]) -> Vec<kit.Seat> { let all = kit.seats
 
 fn Play.fires(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
     let from = g.eye()
-    s.play(g.ears.crack.next(g.seed), kit.How { loud: 1.0 })
-    s.play(g.ears.body.next(g.seed), kit.How { loud: 0.62 })
-    s.play(g.ears.thump.next(g.seed), kit.How { loud: 0.52 })
     // one that sat right at the ear when it went off leaves it ringing
-    if g.ears.open < 0.5 { s.play(.Own(RING), kit.How { loud: 0.3 }) }
-    g.ears.shot = 0
+    if g.ears.fear.bangs() { s.play(g.ears.ring, kit.How { loud: 0.3 }) }
     let limbs: Vec<kit.Limb> = []
     // before the first pellet knocks it off
     let flew: Vec<bool> = []
@@ -180,10 +147,10 @@ fn Play.comes(g: Play) -> kit.Vec3 { let r = kit.dice(g.seed, "comes ${g.came}")
 fn Play.stirs(mut g: Play, on_eye: u64, mut s: kit.Sound) {
     for n in 0..g.imps.len() {
         if g.imps[n].body.does != .Sits || g.imps[n].body.limp { continue }
-        if g.imps[n].says > 0 { g.imps[n].says -= 1 ; continue }
+        let at_ear = g.imps[n].body.on() == .Some(on_eye)
+        if at_ear { if g.ears.at_ear.step(g.seed) { s.play(g.ears.ear.next(g.seed), kit.How { loud: 0.38 }) } ; continue }
+        if !g.imps[n].says.step(g.seed + n * 97 + g.came.to_u64()) { continue }
         let r = kit.dice(g.seed + g.steps.to_u64(), "says $n")
-        if g.imps[n].body.on() == .Some(on_eye) { g.imps[n].says = r.range_i32(13, 22).to_u32() ; s.play(g.ears.ear.next(g.seed), kit.How { loud: 0.38 }) ; continue }
-        g.imps[n].says = r.range_i32(38, 85).to_u32()
         let how = kit.How { loud: r.range_f32(0.4, 0.6), at: .Some(g.imps[n].body.at) }
         if r.unit_f32() < 0.6 { s.play(g.ears.scuttle.next(g.seed), how) } else { s.play(g.ears.looks.next(g.seed), how) }
     }
@@ -193,24 +160,18 @@ fn Play.listens(mut g: Play, on_eye: u64, mut s: kit.Sound) {
     let sits = g.imps.any { i => i.body.on() == .Some(on_eye) && !i.body.limp }
     let near = 1000.0f32
     for i in g.imps { if !i.body.limp { near = near.min(i.body.at.far_from(g.me.at)) } }
-    g.ears.shot = std.num.min(g.ears.shot + 1, 9999)
     let fear = if g.state != .Playing { 0.0 } else if sits { 1.0f32 } else { ((5.0 - near) / 5.0).clamp(0.0, 0.45) + 0.1 * g.bites.to_f32() }
-    g.ears.fear = if fear > g.ears.fear { g.ears.fear + (fear - g.ears.fear) * 0.05 } else { g.ears.fear + (fear - g.ears.fear) * 0.006 }
-    // with something on one's head the world is dull; the shot clears it, and then the ears are deaf for a moment
-    let open: f32 = if sits && g.ears.shot > 8 { 0.0 } else { 1.0 }
-    g.ears.open += (open - g.ears.open) * (if open < g.ears.open { 0.25 } else if g.ears.shot < 3 { 1.0 } else { 0.03 })
-    s.room(.Own(HALL), kit.Around { wet: 0.08, open: 900.0 * (1.0 + 21.0 * g.ears.open * g.ears.open) })
+    let beats = g.ears.fear.step(fear, sits)
+    let much = g.ears.fear.much
+    s.room(g.ears.hall, kit.Around { wet: 0.08, open: g.ears.fear.opens() })
     // the closer they are, the stiller is the room
-    s.hold(.Own(TONE), kit.How { loud: 0.14 - 0.17 * g.ears.fear.min(0.6) })
+    s.hold(g.ears.tone, kit.How { loud: 0.14 - 0.17 * much.min(0.6) })
     if g.state == .Menu { return }
-    if g.ears.fear > 0.22 {
-        if g.ears.beat == 0 { g.ears.beat = (3600.0 / (68.0 + 92.0 * g.ears.fear)).to_u32() ; s.play(.Own(HEART), kit.How { loud: g.ears.fear * 0.3 }) } else { g.ears.beat -= 1 }
-    }
-    if g.ears.fear > 0.5 && g.state == .Playing { s.hold(.Own(PANIC), kit.How { loud: ((g.ears.fear - 0.45) * 0.5).min(0.26), pitch: 0.94 + 0.12 * g.ears.fear }) }
-    if g.imps.len() > 0 { g.ears.lone = 70 ; return }
-    if g.ears.lone > 0 { g.ears.lone -= 1 ; return }
+    if beats { s.play(g.ears.heart, kit.How { loud: much * 0.3 }) }
+    if much > 0.5 && g.state == .Playing { s.hold(g.ears.panic, kit.How { loud: ((much - 0.45) * 0.5).min(0.26), pitch: 0.94 + 0.12 * much }) }
+    if g.imps.len() > 0 { g.ears.lone.rests(70) ; return }
+    if !g.ears.lone.step(g.seed + g.steps.to_u64()) { return }
     let r = kit.dice(g.seed + g.steps.to_u64(), "lone")
-    g.ears.lone = r.range_i32(100, 190).to_u32()
     let at = kit.vec3(r.range_f32(-5.0, 5.0), 0.1, r.range_f32(-7.0, 7.0))
     if r.unit_f32() < 0.7 { s.play(g.ears.drip.next(g.seed), kit.How { loud: 0.2, at: .Some(at) }) } else { s.play(g.ears.far.next(g.seed), kit.How { loud: 0.4, at: .Some(at.plus(kit.UP.times(6.0))), behind: 0.4 }) }
 }
@@ -240,11 +201,11 @@ fn Play.creep(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
         }
         let was_dead = g.imps[n].body.limp
         match g.imps[n].body.step(seats, room) {
-            .Leapt => { g.imps[n].jumps += 1 ; s.play(g.ears.leaps.next(g.seed), kit.How { loud: if g.imps[n].body.perch.seat == on_eye { 0.6 } else { 0.3 }, at: .Some(g.imps[n].body.at) }) ; if g.imps[n].body.perch.seat == on_eye { s.play(.Own(FLIES), kit.How { loud: 0.5 }) } }
+            .Leapt => { g.imps[n].jumps += 1 ; s.play(g.ears.leaps.next(g.seed), kit.How { loud: if g.imps[n].body.perch.seat == on_eye { 0.6 } else { 0.3 }, at: .Some(g.imps[n].body.at) }) ; if g.imps[n].body.perch.seat == on_eye { s.play(g.ears.flies, kit.How { loud: 0.5 }) } }
             .Landed => {
                 let r = kit.dice(g.seed + g.steps.to_u64(), "rest $n")
                 g.imps[n].rest = r.range_i32(20, 70).to_u32()
-                if g.imps[n].body.on() == .Some(on_eye) { g.bites += 1 ; g.imps[n].rest = 60 ; g.ears.fear = 1.0 ; g.ears.beat = 6 ; s.play(.Own(ONME), kit.How { loud: 0.33 }) }
+                if g.imps[n].body.on() == .Some(on_eye) { g.bites += 1 ; g.imps[n].rest = 60 ; g.ears.fear.scares(1.0) ; g.ears.at_ear.rests(8) ; s.play(g.ears.onme, kit.How { loud: 0.33 }) }
                 else if !was_dead { s.play(g.ears.lands.next(g.seed), kit.How { loud: 0.55, at: .Some(g.imps[n].body.at) }) }
                 if was_dead { s.play(g.ears.drops.next(g.seed), kit.How { loud: 0.6, at: .Some(g.imps[n].body.at) }) }
             }
@@ -265,7 +226,9 @@ fn Play.creep(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
         body.speed = 7.5
         body.warns = 32
         body.follows = 0.7
-        g.imps.push(Imp { body, rest: 60, jumps: g.came, struck: 0, dead: 0, says: 8 })
+        let says = kit.restless(38, 85)
+        says.rests(8)
+        g.imps.push(Imp { body, rest: 60, jumps: g.came, struck: 0, dead: 0, says })
         g.came += 1
     }
 }
@@ -337,8 +300,8 @@ impl kit.Game for Play {
         g.was_tilt = g.tilt
         if g.state != .Playing {
             // the gun comes to rest. Whoever is still firing sees the end first
-            let _ = g.gun.step(false, false)
-            for c in g.gun.clinks() { s.play(g.ears.falls.next(g.seed), kit.How { loud: 0.45 * c.hard, at: .Some(c.at) }) }
+            let did = g.gun.step(false, false)
+            g.ears.gun.says(did, g.gun, g.seed, mut s)
             if g.over == 50 { s.play(g.ears.out.next(g.seed), kit.How { loud: 0.4 }) }
             g.listens(room().len(), mut s)
             g.over += 1
@@ -357,19 +320,14 @@ impl kit.Game for Play {
         if g.ears.walked > 0.92 { g.ears.walked = 0.0 ; s.play(g.ears.step.next(g.seed), kit.How { loud: 0.3, at: .Some(g.me.at) }) }
         g.gun.makes_room(g.eye(), HAND, 0.57, room)
         let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))
+        g.ears.gun.says(did, g.gun, g.seed, mut s)
         if did.shot { g.fires(room, mut s) }
-        if did.pulled { s.play(g.ears.back.next(g.seed), kit.How { loud: 0.5 }) }
         if did.ejected {
-            s.play(g.ears.on.next(g.seed), kit.How { loud: 0.55 })
             let port = g.gun.grip(g.eye(), HAND, 1.0).put(kit.vec3(0.03, 0.02, -0.05))
             g.gun.throws(g.seed, port, g.eye().right(), room)
         }
-        for c in g.gun.clinks() { s.play(g.ears.falls.next(g.seed), kit.How { loud: 0.45 * c.hard, at: .Some(c.at) }) }
-        if did.clicked { s.play(.Own(DRY), kit.How { loud: 0.5 }) }
         // the last shot out: a thumb has enough to do, so it loads by itself
-        if i.pressed(LOAD) || did.clicked || (did.ejected && g.gun.left == 0) { if g.gun.load() { s.play(g.ears.shell.next(g.seed), kit.How { loud: 0.5 }) } }
-        // the next shell follows, and with the last one it is pumped once more
-        else if did.went_in { if did.loaded { s.play(g.ears.on.next(g.seed), kit.How { loud: 0.55 }) } else { s.play(g.ears.shell.next(g.seed), kit.How { loud: 0.5 }) } }
+        if i.pressed(LOAD) || did.clicked || (did.ejected && g.gun.left == 0) { let _ = g.gun.load() }
         if g.killed == MANY { g.state = .Won } else if g.bites >= BITES { g.state = .Lost }
     }
     fn draw(g: Self, mut p: kit.Picture) {
