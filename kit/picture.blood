@@ -130,6 +130,9 @@ pub struct Thing {
     /// How deep its skin creases where `bends` press it together: 0 not at all, 1 as the model's picture of creases says, 2 as in great age. For a model
     /// whose material `skin` has such a picture; docs/looks.md says how one is made.
     pub creases: f32 = 0.0
+    /// How wide the pupils of its eyes are, for a model with a part named `eyeball`: `kit.pupil(0.3)`, or what stands beside it in gaze.blood. 0 leaves them
+    /// as they were painted.
+    pub pupil: f32 = 0.0
     /// Blood in its skin: 1 flushed, 0 as it was painted, -1 drained. For any model of skin; where it shows is in the same picture, else everywhere.
     pub flush: f32 = 0.0
     /// How far what is loose on it sways, metres. Loose is what the alpha of the model's corner colours says.

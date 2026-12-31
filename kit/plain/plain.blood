@@ -65,6 +65,8 @@ const SKY: u32 = 1
 priv const BRIGHT: u32 = 2
 priv const SHRINK: u32 = 3
 priv const GROW: u32 = 4
+/// The same for the folded picture of what is around.
+priv const SHRINK_AROUND: u32 = 5
 priv const SHADE: u32 = 7
 const SMOKE: u32 = 8
 const SPARK: u32 = 9
@@ -428,7 +430,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, p.lamps_in(for_level(thing_text(), level))), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (GROW_LESS, GROW_WGSL.replace("const LEFT = 1.0;", "const LEFT = 0.72;"))] {
+    for (n, wgsl) in [(THING, p.lamps_in(for_level(thing_text(), level))), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (SHRINK_AROUND, SHRINK_AROUND_WGSL), (GROW, GROW_WGSL), (GROW_LESS, GROW_WGSL.replace("const LEFT = 1.0;", "const LEFT = 0.72;"))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     for (n, wgsl) in [(LAMPSHADE, "$FRAME_WGSL$BEND_WGSL$LAMPSHADE_WGSL"), (FOLDED, FOLDED_WGSL), (BOUNCE, "$FRAME_WGSL${lens.NORMAL_WGSL}$ROOM_WGSL$BOUNCE_WGSL"),
@@ -462,6 +464,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     }
     p.out.pipeline(PIPELINES + BRIGHT, render.Pipeline { shader: SHADERS + BRIGHT, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + SHRINK, render.Pipeline { shader: SHADERS + SHRINK, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
+    p.out.pipeline(PIPELINES + SHRINK_AROUND, render.Pipeline { shader: SHADERS + SHRINK_AROUND, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     for n in [GROW, GROW_LESS] { p.out.pipeline(PIPELINES + n, render.Pipeline { shader: SHADERS + n, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 2 }) }
     for (n, layouts, target, blend) in [(FOLDED, [SIDES_LAYOUT].to_vec(), render.Format.Rgba16Float, 0u32), (BOUNCE, [FRAME_LAYOUT, BOUNCE_LAYOUT].to_vec(), .Rgba16Float, 0), (CALM, [FRAME_LAYOUT, CALM_LAYOUT].to_vec(), .Rgba16Float, 0),
         (CALM_WIDE, [FRAME_LAYOUT, CALM_LAYOUT].to_vec(), .Rgba16Float, 0), (DUST, [FRAME_LAYOUT, p.light.layout(), DUST_LAYOUT].to_vec(), .Rgba16Float, 0), (DUSTY, [FRAME_LAYOUT, DUSTY_LAYOUT].to_vec(), .Rgba16Float, 1),
@@ -488,7 +491,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     }
     if p.views.many > 0 { p.prepare_views() }
 }
-fn thing_text() -> str { "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$THING_WGSL" }
+fn thing_text() -> str { "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL$AS_FAR_WGSL$THING_WGSL" }
 /// A shader for things with all that this game brings of its own.
 fn Painter.own_text(p: Painter, wgsl: str) -> str { p.told_screens(with_own(if p.coverings.is_empty() { wgsl.clone() } else { with_coverings(wgsl) }, p.skin, p.level)) }
 fn Painter.told_screens(p: Painter, move wgsl: str) -> str { if p.views.many > 0 && !p.skin.is_empty() { with_screen_told(wgsl) } else { wgsl } }
@@ -1715,7 +1718,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.draw(3, 1, 0, 0)
         p.out.end_pass()
     }
-    for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
+    for n in 1..around_sizes(level) { p.over(SHRINK_AROUND, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
     if below is .Some(look) { p.floor_mirrors(mut others, picture, e, v, look, laid, draws, balls, smoke, sparks, fires) }
 
@@ -2699,7 +2702,7 @@ priv const BRIGHTEST: f32 = 2000.0
 priv fn coat_of(t: kit.Thing) -> f32 { (t.coat.clamp(0.0, 1.0) * 15.0).round() * 64.0 + if t.coat > 0.0 { (t.coat_rough.clamp(0.0, 1.0) * 15.0).round() * 1024.0 } else { 0.0 } }
 /// Three rows that take a corner to its place seen from the camera, its colour as light with the glow, its surface.
 fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> Option<[f32; 12]> { thing_bytes_with(mut b, t, eye, 0) }
-/// `cover`: which of the game's surface pictures lies on it, one more than its number.
+/// `cover`: which of the game's surface pictures lies on it, one more than its number. A model has a metal of its own, so there a pupil goes, above 2.
 fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, cover: u32) -> Option<[f32; 12]> {
     // nothing is quite flat, or its normals would have no length
     let (sx, sy, sz) = (t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
@@ -2710,9 +2713,9 @@ fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, cover: 
     // `max` would hide a size that is none
     if !(t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()) { return .None }
     let rows = [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z]
-    if !(at.is_finite() && t.glow.is_finite() && t.rough.is_finite() && t.metal.is_finite() && t.coat.is_finite() && t.coat_rough.is_finite() && t.frost.is_finite() && t.creases.is_finite() && t.flush.is_finite()) { return .None }
+    if !(at.is_finite() && t.glow.is_finite() && t.rough.is_finite() && t.metal.is_finite() && t.coat.is_finite() && t.coat_rough.is_finite() && t.frost.is_finite() && t.creases.is_finite() && t.flush.is_finite() && t.pupil.is_finite()) { return .None }
     let _ = put(mut b, rows)
     let _ = put(mut b, [color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0) + life_of(t), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + if t.own is .Some(n) { (std.num.min(n, MOST_OWN - 1) + 1).to_f32() * 4096.0 } else { 0.0 } + (t.frost.clamp(0.0, 1.0) * 255.0).round() * 65536.0, look_of(t).to_f32() + if t.shaded { 0.0 } else { 32.0 } + coat_of(t) + if t.smooth { 16384.0 } else { 0.0 } + cover.to_f32() * 32768.0])
+        t.rough.clamp(0.0, 1.0) + life_of(t), if t.pupil > 0.0 { 2.0 + t.pupil.min(70.0) } else { t.metal.clamp(0.0, 1.0) }, match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + if t.own is .Some(n) { (std.num.min(n, MOST_OWN - 1) + 1).to_f32() * 4096.0 } else { 0.0 } + (t.frost.clamp(0.0, 1.0) * 255.0).round() * 65536.0, look_of(t).to_f32() + if t.shaded { 0.0 } else { 32.0 } + coat_of(t) + if t.smooth { 16384.0 } else { 0.0 } + cover.to_f32() * 32768.0])
     .Some(rows)
 }

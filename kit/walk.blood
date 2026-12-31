@@ -85,7 +85,7 @@ pub fn carried(point: Vec3, old: Solid, new: Solid) -> Vec3 {
 }
 
 /// Somebody who walks about in a list of solids. For collisions a ball that stands on `at`: it slips round corners, and
-/// doesn't feel a low ceiling that is higher than twice `radius`. It goes up steps as high as half its radius, always and
+/// doesn't feel a low ceiling that is higher than twice `radius`, unless it is given a height (`tall`). It goes up steps as high as half its radius, always and
 /// without getting slower, and down them without a hop. On ground it can stand on it stands still, however it slopes.
 ///
 /// It never passes through anything that stands still, at any speed, and no lift carries it through a wall. What moves by
@@ -95,6 +95,9 @@ pub struct Walker {
     /// Where the feet are.
     pub at: Vec3
     pub radius: f32 = 0.4
+    /// How high it is, metres. 0, or less than twice `radius`: the ball alone. Higher, it is as round above as below: it bumps its
+    /// head, and nothing low lets it through. `kit.Crouch` sets this.
+    pub tall: f32 = 0.0
     pub steer: Steer = Steer {}
     /// Which solid of the list it stands on. It goes along when that one moves or turns, so keep the order of the list.
     pub stands_on: Option<u64> = .None
@@ -110,6 +113,15 @@ pub fn walker(at: Vec3) -> Walker { Walker { at } }
 /// The ball it is for collisions, zones and rays.
 pub fn Walker.body(w: Walker) -> Solid { ball(w.at.plus(UP.times(w.radius)), w.radius) }
 pub fn Walker.on_ground(w: Walker) -> bool { w.stands_on.is_some() }
+/// Whether it could be so `tall` where it stands: nothing hangs in the way up from what it is now.
+pub fn Walker.has_room(w: Walker, tall: f32, solids: [Solid]) -> bool {
+    let radius = long(w.radius)
+    let (now, then) = (head_over(w.tall, radius), head_over(tall, radius))
+    // a little thinner than it is, or the wall it leans on would be in the way
+    then <= now || first_met(w.at.plus(UP.times(radius + now)), long(radius - 0.01), UP, then - now + 0.01, solids, .None).is_none()
+}
+/// How far the round of the head is above that of the feet.
+priv fn head_over(tall: f32, radius: f32) -> f32 { if tall.is_finite() { long(tall - radius * 2.0) } else { 0.0 } }
 
 /// The steepest edge of a step it goes up: half its radius high.
 priv const EDGE_NORMAL: f32 = 0.495
@@ -120,29 +132,30 @@ priv const DOWN: Vec3 = Vec3 { x: 0.0, y: -1.0, z: 0.0 }
 /// One step. Move the solids first, then the walker.
 pub fn Walker.step(mut w: Walker, want: Vec3, pressed: bool, held: bool, solids: [Solid]) {
     let radius = long(w.radius)
+    let head = head_over(w.tall, radius)
     let s = Slid { middle: w.at.plus(UP.times(radius)), velocity: w.steer.velocity, ground: .None, bumped: false }
     if w.stands_on is .Some(i) {
-        if i < solids.len() { glide(mut s, .None, radius, carried(w.at, w.ground, solids[i]).minus(w.at), solids, .Some(i)) }
+        if i < solids.len() { glide(mut s, .None, radius, head, carried(w.at, w.ground, solids[i]).minus(w.at), solids, .Some(i)) }
     }
     w.steer.velocity = s.velocity
     let go = w.steer.step(want, pressed, held, w.stands_on.is_some())
     let falls = w.steer.velocity.y
     s.velocity = w.steer.velocity
     s.ground = .None
-    free(mut s, radius, solids)
+    free(mut s, radius, head, solids)
     let slope: Option<Vec3> = if w.stands_on.is_some() && !w.steer.jumped { settle(mut s, radius, radius * 0.5, solids) } else { .None }
     if slope.is_some() {
         // along the ground, and then down to it again: over the top of a hill, down a step
         let from = s.middle.y
         s.velocity.y = 0.0
-        glide(mut s, slope, radius, go.level(), solids, .None)
+        glide(mut s, slope, radius, head, go.level(), solids, .None)
         if settle(mut s, radius, (s.middle.y - from).max(0.0) + radius * 0.5, solids).is_none() {
             s.velocity.y = falls
-            glide(mut s, .None, radius, vec3(0.0, go.y, 0.0), solids, .None)
+            glide(mut s, .None, radius, head, vec3(0.0, go.y, 0.0), solids, .None)
         }
     } else {
         let from = s.middle.y
-        glide(mut s, .None, radius, go, solids, .None)
+        glide(mut s, .None, radius, head, go, solids, .None)
         if s.ground.is_some() {
             let _ = settle(mut s, radius, radius * 0.5, solids)
         } else if s.bumped && falls < 0.0 && s.middle.y > from + go.y * 0.05 {
@@ -171,8 +184,8 @@ pub struct Slid {
 /// looked at, so it passes through nothing, however thin and however fast.
 pub fn slide(middle: Vec3, radius: f32, go: Vec3, velocity: Vec3, solids: [Solid]) -> Slid {
     let s = Slid { middle, velocity, ground: .None, bumped: false }
-    free(mut s, long(radius), solids)
-    glide(mut s, .None, long(radius), go, solids, .None)
+    free(mut s, long(radius), 0.0, solids)
+    glide(mut s, .None, long(radius), 0.0, go, solids, .None)
     s
 }
 
@@ -183,9 +196,24 @@ priv fn is_ground(s: Solid, at: Vec3, normal: Vec3) -> bool {
     s.nearest(at.minus(normal.level().unit().times(0.02)).plus(UP.times(0.02))).normal.y > GROUND_NORMAL
 }
 
-/// What a touch does to the speed. Says whether it is ground now.
-priv fn touch(mut s: Slid, h: Hit, solids: [Solid]) -> bool {
-    let ground = is_ground(solids[h.which], h.at, h.normal)
+/// What a body meets first, and whether that was above its feet. `head`: how far its uppermost ball is above the lowest; so many more
+/// lie between them that nothing fits through.
+priv fn body_met(from: Vec3, radius: f32, head: f32, way: Vec3, most: f32, solids: [Solid], but: Option<u64>) -> Option<(Hit, bool)> {
+    let best = if first_met(from, radius, way, most, solids, but) is .Some(h) { .Some((h, false)) } else { .None }
+    for k in 1..=balls(head, radius) {
+        let limit = if best is .Some(b) { b.0.far } else { most }
+        if first_met(from.plus(UP.times(head * k.to_f32() / balls(head, radius).to_f32())), radius, way, limit, solids, but) is .Some(h) {
+            if best.is_none() || h.far < limit { best = .Some((h, true)) }
+        }
+    }
+    best
+}
+/// How many balls it is above the lowest one.
+priv fn balls(head: f32, radius: f32) -> u32 { if head > 0.0 && radius > 0.0 { (head / radius).ceil().min(16.0).to_u32() } else { 0 } }
+
+/// What a touch does to the speed. Says whether it is ground now. `above`: not the feet touched it, and nobody stands on his chest.
+priv fn touch(mut s: Slid, h: Hit, above: bool, solids: [Solid]) -> bool {
+    let ground = !above && is_ground(solids[h.which], h.at, h.normal)
     if ground && s.velocity.y <= 0.0 {
         s.ground = .Some(h.which)
         s.velocity.y = 0.0
@@ -204,7 +232,7 @@ priv fn along(way: Vec3, slope: Vec3) -> Vec3 { vec3(way.x, -(way.x * slope.x + 
 
 /// Goes from touch to touch and turns the rest of the way along what is there. `slope`: the normal of the ground it
 /// walks on; then its way follows the ground, and everything steep is a wall. `but`: this one doesn't count.
-priv fn glide(mut s: Slid, slope: Option<Vec3>, radius: f32, go: Vec3, solids: [Solid], but: Option<u64>) {
+priv fn glide(mut s: Slid, slope: Option<Vec3>, radius: f32, head: f32, go: Vec3, solids: [Solid], but: Option<u64>) {
     // no place at all is told of by the picture and the numbers; standing still would hide it
     if !go.is_finite() { s.middle = s.middle.plus(go) ; return }
     let floor = slope
@@ -214,13 +242,14 @@ priv fn glide(mut s: Slid, slope: Option<Vec3>, radius: f32, go: Vec3, solids: [
         let most = rest.length()
         if !(most > 0.000001) { return }
         let way = rest.times(1.0 / most)
-        let .Some(h) = first_met(s.middle, radius, way, most, solids, but) else {
+        let .Some(met) = body_met(s.middle, radius, head, way, most, solids, but) else {
             s.middle = s.middle.plus(rest)
             return
         }
+        let (h, above) = met
         s.middle = s.middle.plus(way.times(h.far))
         rest = way.times(most - h.far)
-        if touch(mut s, h, solids) {
+        if touch(mut s, h, above, solids) {
             floor = .Some(h.normal)
             rest = along(rest, h.normal)
             continue
@@ -244,20 +273,24 @@ priv fn glide(mut s: Slid, slope: Option<Vec3>, radius: f32, go: Vec3, solids: [
 
 /// Out of what has moved into the ball, or where it was put. The deepest first; parting from it may already part from the
 /// others. Its middle isn't pushed through anything else on the way.
-priv fn free(mut s: Slid, radius: f32, solids: [Solid]) {
+priv fn free(mut s: Slid, radius: f32, head: f32, solids: [Solid]) {
     for _ in 0..8u32 {
-        let deepest: Option<(u64, Push)> = .None
+        let deepest: Option<(u64, Push, bool)> = .None
         let deep = ROUNDING
-        for i in 0..solids.len() {
-            if solids[i].push_out(s.middle, radius) is .Some(p) {
-                if p.deep > deep { deep = p.deep ; deepest = .Some((i, p)) }
+        let many = balls(head, radius)
+        for k in 0..=many {
+            let middle = if k == 0 { s.middle } else { s.middle.plus(UP.times(head * k.to_f32() / many.to_f32())) }
+            for i in 0..solids.len() {
+                if solids[i].push_out(middle, radius) is .Some(p) {
+                    if p.deep > deep { deep = p.deep ; deepest = .Some((i, p, k > 0)) }
+                }
             }
         }
         let .Some(hit) = deepest else { return }
-        let (which, push) = hit
+        let (which, push, above) = hit
         let room = if first_met(s.middle, radius * 0.5, push.way, push.deep, solids, .Some(which)) is .Some(h) { h.far } else { push.deep }
         s.middle = s.middle.plus(push.way.times(room))
-        let _ = touch(mut s, Hit { far: 0.0, at: push.at, normal: push.way, which }, solids)
+        let _ = touch(mut s, Hit { far: 0.0, at: push.at, normal: push.way, which }, above, solids)
     }
 }
 
