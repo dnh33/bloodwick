@@ -131,7 +131,7 @@ p.words.box(.Middle, x, y, 2.0, 2.0, 1.0, ink)
 
 ## Seeing and hearing
 
-`kit.Eyes` looks for somebody within a view and not through walls, a `kit.Noise` is heard half as far behind a wall, and a `kit.Memory`, begun with `kit.memory()`, grows surer while it sees and forgets with time. For sight in the dark ask in `step` how much light there is, with the lamps that still burn. Only lamps with `casts: true` are stopped by walls. Give the night a little `ambient` if somebody should still be seen from near.
+`kit.Eyes` looks for somebody within a view and not through walls, a `kit.Noise` is heard half as far behind a wall, and a `kit.Memory`, begun with `kit.memory()`, grows surer while it sees and forgets with time. For sight in the dark ask in `step` how much light there is, with the lamps that still burn. Only lamps with `casts: true` are stopped by walls, and one with an `aim` lights only its cone. Give the night a little `ambient` if somebody should still be seen from near.
 
 ```blood
 let light = kit.lit_at(hero.at.plus(kit.UP), 0.15, lamps, level)

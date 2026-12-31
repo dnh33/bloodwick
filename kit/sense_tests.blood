@@ -89,6 +89,20 @@ test "concealment scales both the view ahead and the distance noticed behind" {
     }
 }
 
+test "a torch lights who stands in its cone, and nobody behind it" {
+    let torch = Lamp { at: Vec3 {}, color: rgb(0xffffff), reach: 10.0, bright: 3.0, aim: AHEAD, cone: 50.0, soft: 0.5 }
+    let around = Lamp { aim: Vec3 {}, ..torch }
+    let full = lit_at(AHEAD.times(4.0), 0.0, [around], [])
+    assert full > 0.3 && near(lit_at(AHEAD.times(4.0), 0.0, [torch], []), full)
+    for way in [AHEAD.times(-4.0), RIGHT.times(4.0), way_of(degrees(26.0), 0.0).times(4.0)] {
+        assert lit_at(way, 0.125, [torch], []) == 0.125 && lit_at(way, 0.0, [around], []) > 0.3
+    }
+    // its edge fades from half the way on
+    let edge = lit_at(way_of(degrees(19.0), 0.0).times(4.0), 0.0, [torch], [])
+    assert edge > 0.05 && edge < full - 0.05
+    assert lit_at(Vec3 {}, 0.0, [torch], []) == lit_at(Vec3 {}, 0.0, [around], [])
+}
+
 test "concealment uses light within reach unless the lamp casts a shadow here" {
     let l = Lamp { at: Vec3 {}, color: rgb(0xffffff), reach: 5.0, casts: true }
     let at = AHEAD.times(2.5)
