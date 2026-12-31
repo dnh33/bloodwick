@@ -485,11 +485,13 @@ test "who stands at the edge of an upper floor is up there, also with his middle
         let level = [floor_of(30.0), block(vec3(x + 3.0, high - 0.1, 0.0), vec3(6.0, 0.2, 6.0)), ramp(vec3(x + 3.0, 0.0, 3.0 + high * 2.0), vec3(x + 3.0, high, 3.0), 2.0, 0.2)]
         let w = ways(level, 0.4)
         let below = vec3(x - 3.0, 0.0, 0.0)
-        for off in [0.1f32, 0.02, -0.1] {
-            w.lead_to(vec3(x + off, high - (if off < 0.0 { 0.013f32 } else { 0.0 }), 0.0))
+        for off in [0.1f32, 0.02, -0.1, -0.26] {
+            // as low as the round of his feet lets him over the edge
+            let at = vec3(x + off, high - (if off < 0.0 { 0.4 - (0.16 - off * off).sqrt() } else { 0.0 }), 0.0)
+            w.lead_to(at)
             assert (w.far(below) ?? 0.0) > 10.0
             w.lead_to(below)
-            assert (w.far(vec3(x + off, high, 0.0)) ?? 0.0) > 10.0
+            assert (w.far(at) ?? 0.0) > 10.0
         }
         // who jumps beside it is over the floor
         w.lead_to(vec3(x - 1.0, 1.2, 0.0))
@@ -505,4 +507,21 @@ test "a house of eight storeys has eight floors" {
         w.lead_to(vec3(2.0, k.to_f32() * 3.0, 0.0))
         for m in 0..8u32 { assert w.far(vec3(-2.0, m.to_f32() * 3.0, 0.0)).is_some() == (m == k) }
     }
+}
+
+test "up and down stairs that stand on the floor, wherever they are, and no place lies inside them" {
+    for (rise, deep) in [(0.14f32, 0.4f32), (0.18, 0.4), (0.18, 0.3)] { for i in 0..5u32 { for j in 0..8u32 {
+        let by = vec3(i.to_f32() * 0.0614, 0.0, j.to_f32() * 0.0622)
+        let level: Vec<Solid> = [floor_of(24.0)]
+        for k in 0..10u32 {
+            let high = rise * (k + 1).to_f32()
+            level.push(block(vec3(0.0, high * 0.5, 2.0 - (k.to_f32() + 0.5) * deep).plus(by), vec3(3.0, high, deep)))
+        }
+        let top = vec3(0.0, rise * 10.0, 0.5 - deep * 10.0)
+        level.push(block(vec3(0.0, top.y * 0.5, 0.0 - deep * 10.0).plus(by), vec3(3.0, top.y, 4.0)))
+        let w = ways(level, 0.4)
+        let (up, down) = (top.plus(by), vec3(0.0, 0.0, 5.0).plus(by))
+        assert walks(mut w, up, down, level, 600).is_some() && walks(mut w, down, up, level, 600).is_some()
+        for s in w.spots { for solid in level { assert solid.nearest(s.at.plus(UP.times(0.01))).far > -0.01 } }
+    } } }
 }

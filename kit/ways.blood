@@ -294,6 +294,8 @@ priv fn Ways.step_high(w: Ways) -> f32 { w.radius * (1.0 - EDGE_NORMAL) }
 /// A place to stand in the cell round `middle`, or none. Where its middle isn't free the body is pushed out of what stands there, as long as it stays
 /// in the cell: or a door as wide as two people would be shut whenever its middle lies between two cells.
 priv fn Ways.stands(w: Ways, middle: Vec3, near: [u32]) -> Option<Spot> {
+    // the floor goes on under stairs that stand on it, and nobody stands in there
+    for k in near { if w.close(k, middle) && w.solids[k.to_u64()].nearest(middle.plus(UP.times(0.01))).far < -0.005 { return .None } }
     let at = middle
     let pushed = false
     for _ in 0..6u32 {
@@ -401,13 +403,17 @@ priv fn Ways.under(w: Ways, p: Vec3, only_counted: bool) -> Option<u32> {
     if only_counted && best is .Some(n) && w.spots[n.to_u64()].far == NO_SPOT { return .None }
     best
 }
-/// Whether something carries a body there, under its middle or beside it: who stands on an edge has his middle beyond it.
+/// Whether something carries a body there: who stands on an edge has his middle beyond it.
 priv fn Ways.held(w: Ways, p: Vec3) -> bool {
     let .Some((x, z)) = w.cell_of(p) else { return false }
     let .Some((f, _)) = w.place_of(x, z) else { return false }
-    let near = w.fields[f.to_u64()].solids
-    let off = w.radius * GROUND_NORMAL
-    for (dx, dz) in [(0.0f32, 0.0f32), (off, 0.0), (-off, 0.0), (0.0, off), (0.0, -off)] { if w.ground_by(p.x + dx, p.z + dz, p.y, near).is_some() { return true } }
+    let middle = p.plus(UP.times(w.radius))
+    for k in w.fields[f.to_u64()].solids {
+        if !w.close(k, middle) { continue }
+        let s = w.solids[k.to_u64()]
+        let n = s.nearest(middle)
+        if n.far <= w.radius + 0.01 && is_ground(s, n.at, n.normal) { return true }
+    }
     false
 }
 /// Whether one can walk straight from one spot to the one beside it: no step too high, nothing in between.
