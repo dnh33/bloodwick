@@ -27,6 +27,44 @@ fn from_y(c: vec3f) -> vec3f { return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.
 fn eased(c: vec3f) -> vec3f { return c * weigh(c); }
 fn uneased(c: vec3f) -> vec3f { return c / max(1.0 - dot(c, vec3f(0.25, 0.6, 0.15)) * frame.tone.x, 0.002); }
 
+// Whether something thinner than a dot, or a gap as thin, runs through this one: nearer than both its neighbours, or further away. Along a flat
+// surface the depth picture changes evenly, so that no slope counts.
+fn thin_at(z: array<f32, 9>) -> f32 {
+  let mid = z[4];
+  var most = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let a = mid - z[i];
+    let b = mid - z[8 - i];
+    most = max(most, min(abs(a), abs(b)) * step(0.0, a * b));
+  }
+  return smoothstep(0.0006, 0.0020, most / max(mid, 1e-9));
+}
+
+// Whether anything but one flat surface is seen in these dots.
+fn bent(z: array<f32, 9>) -> f32 {
+  var most = 0.0;
+  for (var i = 0; i < 4; i++) { most = max(most, abs(z[i] + z[8 - i] - 2.0 * z[4])); }
+  return smoothstep(0.0006, 0.0020, most / max(z[4], 1e-9));
+}
+
+// 1 where all nine dots went only the way that the camera makes them go, 0 where one of them moves by itself.
+fn stands_still(mid: vec2i, z: array<f32, 9>) -> f32 {
+  let ahead = frame.before * vec4f(frame.ahead.xyz, 0.0);
+  let right = frame.before * vec4f(frame.right.xyz, 0.0);
+  let up = frame.before * vec4f(frame.up.xyz, 0.0);
+  let eye = frame.before * vec4f(frame.moved.xyz, 1.0);
+  var most = 0.0;
+  for (var i = 0; i < 9; i++) {
+    if (z[i] <= 0.0) { continue; }
+    let q = clamp(mid + vec2i(i % 3 - 1, i / 3 - 1), vec2i(0), vec2i(frame.size.xy) - 1);
+    let p = (vec2f(q) + 0.5) * frame.size.zw * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
+    let c = (ahead + right * p.x + up * p.y) * (frame.matrix[3].z / z[i]) + eye;
+    let off = (p - c.xy / c.w) * vec2f(0.5, -0.5) - textureLoad(normals, q, 0).xy;
+    most = max(most, length(off * frame.screen.xy));
+  }
+  return 1.0 - smoothstep(0.1, 0.4, most);
+}
+
 fn old_at(uv: vec2f) -> vec3f {
   // sharper than the card's own reading (Catmull and Rom, in five looks)
   let size = frame.screen.xy;
@@ -61,6 +99,7 @@ fn old_at(uv: vec2f) -> vec3f {
   var there = vec2i(mid);
   var best = 0.0;
   var hair = 0.0;
+  var depths: array<f32, 9>;
   // without thin ribbons that picture is a single dot
   let ribbons = textureDimensions(covered).x > 1u;
   let sharp = clamp(frame.screen.y / size.y, 1.0, 2.0);
@@ -79,6 +118,7 @@ fn old_at(uv: vec2f) -> vec3f {
       high = max(high, k);
       if (ribbons) { hair += textureLoad(covered, q, 0).a; }
       let z = textureLoad(depth_seen, q, 0);
+      depths[(y + 1) * 3 + x + 1] = z;
       if (z > nearest) { nearest = z; there = q; }
     }
   }
@@ -91,7 +131,18 @@ fn old_at(uv: vec2f) -> vec3f {
     way = s.uv - (c.xy / c.w * vec2f(0.5, -0.5) + 0.5);
   }
   let old_uv = s.uv - way;
-  if (frame.moved.w < 0.5 || any(old_uv < vec2f(0.0)) || any(old_uv > vec2f(1.0))) { return vec4f(uneased(now), 1.0); }
+  // A rib or a bar thinner than a dot is met in some of the pictures only. In the others nothing beside looks like it, and what was seen of it would
+  // be thrown away: far railings vanish as one walks, and ribs beat. So such a dot is remembered for a few pictures, in the alpha
+  // of the picture before
+  var thin = thin_at(depths);
+  var known = textureSampleLevel(kept, soft_, old_uv, 0.0).a;
+  if (max(thin, known) > 0.05) {
+    // not where something moves by itself: whoever walks past behind a railing would leave stripes
+    let calm = stands_still(vec2i(mid), depths);
+    thin *= calm;
+    known *= calm;
+  }
+  if (frame.moved.w < 0.5 || any(old_uv < vec2f(0.0)) || any(old_uv > vec2f(1.0))) { return vec4f(uneased(now), thin); }
   let mean = m1 / 9.0;
   let spread = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let moving = length(way * frame.screen.xy);
@@ -99,8 +150,13 @@ fn old_at(uv: vec2f) -> vec3f {
   // strands beside and over one another never look the same twice, however well one follows them: what they were counts longer
   hair = saturate(hair / 9.0 * 1.6);
   let slack = mix(2.6, mix(1.05, 2.2, hair), saturate(moving * 0.25));
-  let a = max(mean - spread * slack, low - (high - low) * 0.25 * (1.0 - saturate(moving)));
-  let b = min(mean + spread * slack, high + (high - low) * 0.25 * (1.0 - saturate(moving)));
+  // is the bar met now, then its colour is among those beside or close to them, and they give the bounds: when a lamp goes out, the bar is dark at once, too. Is it not, then
+  // nothing says how it looks, and all is let through (`eased` colours are below 1)
+  let open_ = smoothstep(0.2, 0.6, known);
+  let free = open_ * (1.0 - bent(depths));
+  let wide = (high - low) * 1.0;
+  let a = mix(max(mean - spread * slack, low - (high - low) * 0.25 * (1.0 - saturate(moving))), low - wide, open_) - free;
+  let b = mix(min(mean + spread * slack, high + (high - low) * 0.25 * (1.0 - saturate(moving))), high + wide, open_) + free;
   let old = to_y(eased(old_at(old_uv)));
   let middle = (a + b) * 0.5;
   let half_ = (b - a) * 0.5 + 1e-5;
@@ -110,5 +166,5 @@ fn old_at(uv: vec2f) -> vec3f {
   var much = mix(0.055, mix(0.16, 0.075, hair), saturate(moving * 0.12)) * mix(0.35, 1.0, saturate(best * 1.4));
   // the first pictures count alike
   much = max(much, 1.0 / (frame.moved.w + 1.0));
-  return vec4f(min(uneased(max(mix(fits, now, much), vec3f(0.0))), vec3f(4000.0)), 1.0);
+  return vec4f(min(uneased(max(mix(fits, now, much), vec3f(0.0))), vec3f(4000.0)), max(thin, known * 0.9));
 }
