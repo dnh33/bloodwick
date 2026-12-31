@@ -41,6 +41,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `cues.blood` | What happens when, counted in steps: once or going round | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
+| `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -135,6 +136,21 @@ if kit.Noise { at: stone, loud: 8.0 }.reaches(at, level) { g.memory.told(stone, 
 ```
 
 `seen_scale` is taken times both distances of the eyes. It is 1 by itself, 2 at most, and 0 hides completely.
+
+## A shot that follows
+
+Keep a `kit.LockOn {}` in the game, and the targets in the same order from step to step. A new target starts the time anew, and out of sight it runs back. In `step`:
+
+```blood
+let locked = g.lock.step(aim, targets, level)          // aim: a kit.ray
+if fire && locked is .Some(id) { g.shots.push(kit.missile(muzzle, aim.way, 24.0, 2.0, id)) }
+for shot in mut g.shots {
+    let goal: Option<kit.Vec3> = if shot.target < targets.len() { .Some(targets[shot.target]) } else { .None }
+    if shot.step(goal, level, 0.1) is .Some(hit) { g.blast = .Some(hit.at) }
+}
+```
+
+With `.None` it flies straight on. Take out shots that are no longer `active`. In `draw`: `seen_at`, `seen_turn` and `p.trail(shot.trail, 0.1, ink, 1.0)`.
 
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad.

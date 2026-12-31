@@ -1,0 +1,73 @@
+namespace kit
+
+test "homing lock counts steps, favours the lowest tied index and loses sight" {
+    let l = lock_on(0.3, 10.0, 2.0 * STEP)
+    let aim = ray(Vec3 {}, AHEAD)
+    let at = AHEAD.times(6.0)
+    let targets = [RIGHT, at, at]
+    assert l.step(aim, targets, []) is .None && l.candidate == .Some(1)
+    assert l.step(aim, targets, []) is .None && l.progress == 0.5
+    assert l.step(aim, targets, []) == .Some(1) && l.locked
+    assert l.step(aim, targets, [block(AHEAD.times(3.0), vec3(3.0, 3.0, 0.1))]) is .None
+    assert l.progress < 1.0 && !l.locked
+    assert l.step(aim, [at, RIGHT], []) is .None && l.progress == 0.0 && l.candidate == .Some(0)
+    assert l.step(aim, [RIGHT, at.times(2.0)], []) is .None && l.candidate.is_none()
+    l.lock_time = 0.0
+    assert l.step(aim, targets, []) == .Some(1)
+    l.clear()
+    assert !l.locked && l.candidate.is_none()
+}
+
+test "homing curves by a bounded angle to meet a crossing target, identically twice" {
+    let m = missile(Vec3 {}, AHEAD, 15.0, 3.0, 1)
+    let other = m.clone()
+    let near = false
+    for i in 0..70u64 {
+        let goal = vec3(2.0 + i.to_f32() * 0.02, 0.0, -12.0)
+        let before = m.way
+        assert m.step(.Some(goal), [], 0.1) is .None
+        assert other.step(.Some(goal), [], 0.1) is .None && m == other
+        assert m.way.dot(before) >= (3.0f32 * STEP).cos() - 0.00001
+        assert m.seen_turn(1.0).apply(AHEAD).far_from(m.way) < 0.0001
+        if m.at.far_from(goal) < 0.3 { near = true ; break }
+    }
+    assert near && m.trail.len() == 16 && m.trail[0] == m.at && m.trail[1] == m.prev_at
+    assert m.seen_at(0.0) == m.prev_at
+}
+
+test "homing turns back smoothly, flies straight without a target and stops at a thin wall" {
+    for way in [UP, AHEAD] {
+        let m = missile(Vec3 {}, way, 6.0, 2.0, 1)
+        let _ = m.step(.Some(way.times(-1.0)), [], 0.0)
+        assert m.way.is_finite() && m.way != way && m.way.dot(way) > 0.99
+    }
+    let m = missile(Vec3 {}, AHEAD, 600.0, 2.0, 1)
+    let wall = block(AHEAD.times(3.0), vec3(2.0, 3.0, 0.05))
+    let .Some(h) = m.step(.None, [wall], 0.25) else { assert false ; return }
+    assert h.far < 2.8 && m.at == h.at && m.trail[0] == h.at && !m.active && !m.expired
+    assert m.step(.None, [], 0.1) is .None && m.at == h.at
+}
+
+test "homing ignores bad targets and expires without moving again" {
+    let bad = vec3(std.f32.NAN, 0.0, 0.0)
+    let l = lock_on(std.f32.NAN, -1.0, 0.0)
+    assert l.step(ray(Vec3 {}, AHEAD), [bad], []) is .None
+    assert l.step(ray(Vec3 {}, bad), [AHEAD], []) is .None
+    let m = missile(Vec3 {}, AHEAD, 6.0, std.f32.NAN, 1)
+    let _ = m.step(.Some(bad), [], std.f32.NAN)
+    assert m.way == AHEAD && m.at.is_finite() && m.at.z < 0.0
+    m.fuel = STEP
+    assert m.step(.None, [], 0.0) is .None && m.expired && !m.active && m.at == m.prev_at
+}
+
+test "homing starts upright and carries the last turn into the next step" {
+    let m = missile(Vec3 {}, vec3(0.0, 0.1, 1.0), 6.0, 2.0, 0)
+    assert m.seen_turn(0.0).apply(UP).y > 0.99
+    for _ in 0..95u32 {
+        let last = m.seen_turn(1.0)
+        let _ = m.step(.Some(vec3(1.0, 2.0, -12.0)), [], 0.1)
+        assert m.seen_turn(0.0) == last
+        assert m.seen_turn(1.0).apply(AHEAD).far_from(m.way) < 0.00001
+        assert m.seen_turn(1.0).apply(UP).dot(last.apply(UP)) > 0.999
+    }
+}
