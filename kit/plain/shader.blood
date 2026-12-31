@@ -65,6 +65,18 @@ pub const BEND_WGSL: str = r#"// Shapes that move: up to eight poses are added t
 // two for each corner of each pose: how far it goes, how its normal turns
 @group(0) @binding(1) var<storage, read> poses: array<vec4f>;
 
+// How many corners each pose has. Below 0: the thing's left side has numbers of its own.
+fn corners_of(how: vec4f) -> u32 { return u32(abs(how.y)); }
+// How much of a pose comes to a corner. With two sides both numbers lie in one, and in the middle, a centimetre to each side, one goes over into the
+// other (`both_sides` in face.blood).
+fn weight_of(k: u32, corner: vec3f, much: vec4f, more: vec4f, how: vec4f) -> f32 {
+  let w = select(more[k & 3u], much[k & 3u], k < 4u);
+  if (how.y >= 0.0) { return w; }
+  let both = vec2f(f32(u32(w) & 4095u), f32(u32(w) >> 12u)) - 1024.0;
+  let left = smoothstep(-0.01, 0.01, corner.x);
+  return (both.x * (1.0 - left) + both.y * left) / 1024.0;
+}
+
 struct Bent { place: vec3f, normal: vec3f }
 
 // Ground that keeps its heights (lay in plain.blood): how.z ends in 15, how.y has the corners along each side, 1024 times those along z and those
@@ -113,9 +125,9 @@ fn bent_by(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: 
   if ((u32(how.z) & 15u) == GROUND) { return on_ground(v, corner, how); }
   var out = Bent(corner, normal);
   let first = u32(how.x);
-  let corners = u32(how.y);
+  let corners = corners_of(how);
   for (var k = 0u; k < (u32(how.z) & 15u); k++) {
-    let w = select(more[k & 3u], much[k & 3u], k < 4u);
+    let w = weight_of(k, corner, much, more, how);
     if (w == 0.0) { continue; }
     let i = first + (k * corners + v) * 2u;
     out.place += poses[i].xyz * w;
@@ -143,13 +155,13 @@ fn bent_by(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: 
 }
 // Where the side of a thin ribbon points (thin.wgsl) once its poses have turned it, before its joints do. `side`: from the ribbon's
 // middle to this corner without a pose; it stays as long.
-fn posed_side(v: u32, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f {
+fn posed_side(v: u32, corner: vec3f, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f {
   let size = length(side);
   var out = side / max(size, 1e-9);
   let own = out;
   for (var k = 0u; k < (u32(how.z) & 15u); k++) {
-    let w = select(more[k & 3u], much[k & 3u], k < 4u);
-    let code = u32(poses[u32(how.x) + (k * u32(how.y) + v) * 2u + 1u].w);
+    let w = weight_of(k, corner, much, more, how);
+    let code = u32(poses[u32(how.x) + (k * corners_of(how) + v) * 2u + 1u].w);
     if (w == 0.0 || code == 0u) { continue; }
     out += (vec3f(f32(code & 255u), f32((code >> 8u) & 255u), f32(code >> 16u)) / 127.0 - 1.0 - own) * w;
   }
@@ -843,6 +855,64 @@ fn bright(uv: vec2f) -> f32 { return textureSampleLevel(picture, smooth_, uv, 0.
 }
 "#
 
+pub const FACE_WGSL: str = r#"// Skin that creases where it is pressed together and that blood comes into and leaves (`creases` and `flush` of kit.Thing). Only in the shader of
+// what has any of it, behind thing.wgsl (face.blood). After a change: node kit/plain/make-shader.mjs
+
+// How far a crease goes in where its picture is black, metres.
+const CREASE_DEEP = 0.0016;
+// A picture says nothing with this: neither in nor out.
+const LEVEL_SKIN = vec2f(128.0 / 255.0);
+
+// How much the skin is pressed together at this corner, by all its poses: along its picture's height, which folds it across, and along its width.
+// Below 0 it is stretched. Both of a pose lie in one number, as `pressed` in face.blood puts them.
+fn pressed_at(v: u32, corner: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec2f {
+  var out = vec2f(0.0);
+  for (var k = 0u; k < (u32(how.z) & 15u); k++) {
+    let w = weight_of(k, corner, much, more, how);
+    if (w == 0.0) { continue; }
+    let both = u32(poses[u32(how.x) + (k * corners_of(how) + v) * 2u].w);
+    if (both > 0u) { out += (vec2f(f32(both & 4095u), f32(both >> 12u)) - 2048.0) / 2047.0 * w; }
+  }
+  return out;
+}
+
+struct Creased {
+  // how the skin leans, along the picture's right and its top
+  lean: vec2f,
+  // how deep in a crease it is, 0 to 1
+  deep: f32,
+  // more blood than at rest, or less
+  blood: f32,
+}
+// `right`, `down`: how the place in the picture changes from pixel to pixel; `long`: metres that the whole picture is wide and high here.
+fn creased(uv: vec2f, right: vec2f, down: vec2f, long: vec2f, pressed: vec2f, creases: f32, flush: f32) -> Creased {
+  let size = vec2f(textureDimensions(glow_picture));
+  // without a picture there are no creases, and blood comes everywhere alike
+  let drawn = size.x > 1.0;
+  let here = select(vec3f(LEVEL_SKIN, 1.0), textureSampleGrad(glow_picture, pictures, uv, right, down).rgb, drawn);
+  let folds = smoothstep(vec2f(0.03), vec2f(0.30), pressed) * creases;
+  var out = Creased(vec2f(0.0), 0.0, 0.0);
+  if (drawn && folds.x + folds.y > 0.001) {
+    // no finer than a pixel, or it would sparkle
+    let step_ = max(1.0 / size, 0.5 * (abs(right) + abs(down)));
+    let high = dot(here.rg - LEVEL_SKIN, folds);
+    let beside = dot(textureSampleGrad(glow_picture, pictures, uv + vec2f(step_.x, 0.0), right, down).rg - LEVEL_SKIN, folds);
+    let above = dot(textureSampleGrad(glow_picture, pictures, uv - vec2f(0.0, step_.y), right, down).rg - LEVEL_SKIN, folds);
+    out.lean = clamp(vec2f(beside - high, above - high) * 2.0 * CREASE_DEEP / max(step_ * long, vec2f(1e-6)), vec2f(-1.6), vec2f(1.6));
+    out.deep = saturate(-high * 2.2);
+  }
+  // skin that is stretched tight goes pale, and where it is pressed together the blood stands
+  let tight = saturate(-min(pressed.x, pressed.y) * 1.6) * creases;
+  out.blood = flush * here.b - 0.30 * tight * select(0.0, 1.0, drawn) + 0.22 * max(folds.x, folds.y) * select(0.0, 1.0, drawn);
+  return out;
+}
+// What blood does to the colour of skin: it takes the green and the blue. Without it skin is dull and a little cold.
+fn with_blood(albedo: vec3f, blood: f32) -> vec3f {
+  let pale = vec3f(0.86, 1.02, 1.06);
+  return albedo * select(mix(vec3f(1.0), pale, saturate(-blood)), exp(-vec3f(0.10, 0.80, 0.66) * blood), blood > 0.0);
+}
+"#
+
 pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same surface as a thing's, on joints. Behind frame.wgsl, the sun's functions, air.wgsl,
 // stuff.wgsl, thing.wgsl (its `vs` under another name) and package figure's POSED_WGSL. After a change: node kit/plain/make-shader.mjs
 
@@ -853,7 +923,7 @@ pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same sur
 // A figure is moved by its joints, not by poses: thing.wgsl's and form.wgsl's own corners stay as they are, and these
 // stand in for bend.wgsl, whose storage would take the place of the joints'.
 struct Bent { place: vec3f, normal: vec3f }
-fn posed_side(v: u32, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f { return side; }
+fn posed_side(v: u32, corner: vec3f, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f { return side; }
 fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> Bent { return Bent(corner, normal); }
 
 @vertex fn vs(
@@ -896,7 +966,7 @@ pub const FIGURE_FORM_WGSL: str = r#"// A figure before the light: depth and nor
 // A figure is moved by its joints, not by poses: thing.wgsl's and form.wgsl's own corners stay as they are, and these
 // stand in for bend.wgsl, whose storage would take the place of the joints'.
 struct Bent { place: vec3f, normal: vec3f }
-fn posed_side(v: u32, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f { return side; }
+fn posed_side(v: u32, corner: vec3f, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f { return side; }
 fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> Bent { return Bent(corner, normal); }
 fn bent_before(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec4f, loose: f32) -> vec3f { return corner; }
 
@@ -1358,7 +1428,7 @@ const COVER = false;
   out.across = vec2f(0.0);
   out.half_ = 1000.0;
   if (THIN && ribbon) {
-    base = corner - posed_side(vertex, shine.gba, much, more, how);
+    base = corner - posed_side(vertex, corner, shine.gba, much, more, how);
     c = vec4f(bent(vertex, base, normal / long_normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
     let mid = vec3f(dot(x, c), dot(y, c), dot(z, c));
     let t = thinned(mid, place - mid, out.normal, long_normal - 2.0);
@@ -3116,7 +3186,7 @@ const EYE = 19u;
   // everywhere else, in mirrors, a ribbon is as it was made
   if (THIN && ribbon) {
     // the middle of the ribbon goes the way of this corner, joints and all
-    let m = vec4f(bent(vertex, corner - posed_side(vertex, shine.gba, much, more, how), normal / long_normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
+    let m = vec4f(bent(vertex, corner - posed_side(vertex, corner, shine.gba, much, more, how), normal / long_normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
     let mid = vec3f(dot(x, m), dot(y, m), dot(z, m));
     let t = thinned(mid, place - mid, out.normal, long_normal - 2.0);
     out.normal = thin_normal(out.normal, place - mid, frame.eye.xyz - mid, t.half_);
@@ -3606,7 +3676,9 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // what it is made of. Whatever brings normals of its own has said that already
   let painted_on = covering > 0u || textureDimensions(normal_picture).x > 1u;
   // places in a picture may be below 0 too, and then they say nothing about what it is made of
-  let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), textureDimensions(glow_picture).x) > 1u);
+  // (skin that doesn't glow has the picture of its creases there, and stays skin)
+  let creases = p.kind.y == SKIN && dot(p.glow, vec3f(1.0)) == 0.0;
+  let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), select(textureDimensions(glow_picture).x, 1u, creases)) > 1u);
   let side = vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z));
   let pixel = length(size_of_pixel);
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);

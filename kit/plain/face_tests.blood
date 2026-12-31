@@ -1,0 +1,93 @@
+/// Skin that creases and flushes (face.blood): who pays for it, what is worked out from the poses, and what goes to the shader.
+namespace plain
+
+priv const MAKES_PIPELINE: u32 = 11
+
+/// Two triangles of skin, one metre each, and three poses: one squeezes them to 0.8 of their width, one lifts all, one makes them 1.1 as high.
+priv fn a_skin(with_picture: bool) -> model.Model {
+    let m = a_model()
+    let (squeeze, lift, stretch): (Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [])
+    for (x, y) in [(0.0f32, 0.0f32), (1.0, 0.0), (0.0, 1.0), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0)] {
+        for v in [-0.2 * x, 0.0, 0.0] { squeeze.push(v) }
+        for v in [0.0f32, 0.0, 0.3] { lift.push(v) }
+        for v in [0.0f32, 0.1 * y, 0.0] { stretch.push(v) }
+    }
+    for (name, positions) in [("squeeze", squeeze), ("lift", lift), ("stretch", stretch)] { m.meshes[0].morphs.push(model.Morph { name: name.clone(), weight: 0.0, positions: positions.clone(), normals: Vec.filled(18, 0.0f32) }) }
+    // the second one stands below a node that makes it larger, so both parts use the first material only
+    m.meshes[0].primitives[1].material = .Some(0)
+    m.materials[0].name = "skin"
+    m.materials[0].emissive = [0.0, 0.0, 0.0]
+    if with_picture {
+        m.images.push(model.Image { name: "creases", kind: .Png, width: 1, height: 1, srgb: true, bytes: [1, 2, 3] })
+        m.textures.push(model.Texture { image: 0, mag: .Linear, min: .Linear, mip: .Linear, wrap_u: .Repeat, wrap_v: .Repeat })
+        m.materials[0].emissive_texture = .Some(model.TextureUse { texture: 0, uv_set: 0 })
+    }
+    m
+}
+priv fn with_thing(t: kit.Thing) -> kit.Picture { let q = kit.Picture.new() ; q.add(t) ; q }
+priv fn pipelines_of(all: [Command]) -> Vec<u32> { [w[0] for w in of(all, MAKES_PIPELINE)] }
+/// How much a corner is pressed, up and sideways, out of the number that the shader gets.
+priv fn both_of(w: f32) -> (f32, f32) { let n = w.to_u32() ; (((n & 4095).to_f32() - 2048.0) / 2047.0, ((n >> 12).to_f32() - 2048.0) / 2047.0) }
+
+test "only the first thing that creases or flushes makes the shader, and only once" {
+    let p = ready([])
+    p.model(0, a_skin(true))
+    let still = painted(mut p, with_thing(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, bends: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }), 64, 64)
+    assert !p.face_ready && !one_of(FACE_LIGHT, pipelines_of(still)) && p.wrong.is_empty()
+    let first = painted(mut p, with_thing(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, flush: 0.5 }), 64, 64)
+    assert p.face_ready && one_of(FACE_LIGHT, pipelines_of(first)) && p.wrong.is_empty()
+    let next = painted(mut p, with_thing(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, creases: 1.0 }), 64, 64)
+    assert !one_of(FACE_LIGHT, pipelines_of(next)) && p.wrong.is_empty()
+}
+test "a plain shape never lives, and neither does a face with nothing asked" {
+    assert life_of(kit.Thing { shape: .Ball, at: kit.Vec3 {}, creases: 1.0, flush: 1.0 }) == 0.0
+    assert life_of(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, rough: 0.7 }) == 0.0
+    // creases below 0 are none
+    assert !lives(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, creases: -1.0 })
+}
+test "creases and flush come out of their one number as they went in" {
+    for (creases, flush) in [(1.0f32, 0.0f32), (2.0, 1.0), (0.0, -1.0), (0.5, 0.25)] {
+        let n = (life_of(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, creases, flush }) + 0.8).to_u32() / 2 - 1
+        assert (((n & 127).to_f32() / 63.0) - creases).abs() < 0.01 && ((((n >> 7).to_f32() - 64.0) / 63.0) - flush).abs() < 0.01
+    }
+}
+test "two sides go in one row and come out within a thousandth" {
+    let (right, left): ([f32; 8], [f32; 8]) = ([0.0, 1.0, -0.12, 0.5, 2.0, 0.333, 0.0, 0.9], [1.0, 0.0, 0.5, -0.12, 0.0, 0.777, 0.0, 0.1])
+    assert both_sides(right, .None) == right && !of_both(right)
+    let both = both_sides(right, .Some(left))
+    assert of_both(both)
+    for k in 0..8u64 {
+        let n = both[k].to_u32()
+        assert ((n & 4095).to_f32() / 1024.0 - 1.0 - right[k]).abs() < 0.001 && ((n >> 12).to_f32() / 1024.0 - 1.0 - left[k]).abs() < 0.001
+    }
+    assert furthest(right, .Some(left))[0] == 1.0 && furthest(right, .Some(left))[1] == 1.0
+}
+test "a pose says how much it presses the skin, along its picture's width and height" {
+    let all = pieces(a_skin(true))
+    for piece in all { for v in 0..piece.count.to_u64() {
+        let (up, side) = both_of(piece.poses[0][v * 8 + 3])
+        assert (side - 0.2).abs() < 0.002 && up.abs() < 0.002
+        // what only moves presses nothing
+        let (up, side) = both_of(piece.poses[1][v * 8 + 3])
+        assert up.abs() < 0.001 && side.abs() < 0.001
+        // and what grows is stretched
+        let (up, side) = both_of(piece.poses[2][v * 8 + 3])
+        assert (up + 0.1).abs() < 0.002 && side.abs() < 0.002
+    } }
+}
+test "a model without a picture of creases sends the same poses as ever, and says so when it is asked for creases" {
+    for piece in pieces(a_skin(false)) { for pose in piece.poses { for v in 0..piece.count.to_u64() { assert pose[v * 8 + 3] == 0.0 } } }
+    let p = ready([])
+    p.model(0, a_skin(false))
+    let _ = painted(mut p, with_thing(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, flush: 1.0 }), 64, 64)
+    assert p.wrong.is_empty()
+    let _ = painted(mut p, with_thing(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, creases: 1.0 }), 64, 64)
+    assert p.wrong.contains("creases.mjs")
+}
+test "every place that the shader of faces changes is there" {
+    for text in [thing_text(), coated_text()] {
+        let face = with_face(text)
+        for part in ["pressed_at(vertex, corner", "creased(p.uv", "var even = vec4f(select(n,", "@location(15) pressed", "fn with_blood"] { assert face.contains(part) }
+        assert !text.contains("pressed_at") && !text.contains("with_blood")
+    }
+}

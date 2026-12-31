@@ -38,7 +38,7 @@ const COVER = false;
   out.across = vec2f(0.0);
   out.half_ = 1000.0;
   if (THIN && ribbon) {
-    base = corner - posed_side(vertex, shine.gba, much, more, how);
+    base = corner - posed_side(vertex, corner, shine.gba, much, more, how);
     c = vec4f(bent(vertex, base, normal / long_normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
     let mid = vec3f(dot(x, c), dot(y, c), dot(z, c));
     let t = thinned(mid, place - mid, out.normal, long_normal - 2.0);

@@ -182,8 +182,10 @@ fn Painter.through_view<O: Others>(mut p: Painter, mut others: O, picture: kit.P
                     if thing_bytes_with(mut bytes, s, c.at, cover) is .Some(rows) {
                         for j in 0..8u64 { b[j] = tidy(b[j]) }
                         let (at, corners, poses) = p.poses[m]
+                        let left: Option<[f32; 8]> = if poses > 0 && !(s.shape is .Liquid(_)) && !(s.shape is .Ground(_)) { s.left } else { .None }
+                        b = both_sides(b, left)
                         let joint: u32 = if bones is .Some(n) { if n.to_u64() < std.num.min(picture.bones.len(), MOST_BONES) { n + 1 } else { 0 } } else { 0 }
-                        let _ = put(mut bytes, [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], at.to_f32(), corners.to_f32(), (poses + 16 * joint).to_f32(), tidy(sways)])
+                        let _ = put(mut bytes, [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], at.to_f32(), if left.is_some() { -corners.to_f32() } else { corners.to_f32() }, (poses + 16 * joint).to_f32(), tidy(sways)])
                         let _ = put(mut bytes, rows)
                         count += 1
                     }

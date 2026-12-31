@@ -104,6 +104,13 @@ fn pieces(m: model.Model) -> Vec<Piece> {
             out[k].count += part.vertex_count.to_u32()
         }
     }
+    for k in 0..out.len() {
+        let .Some(i) = out[k].material else { continue }
+        if !has_creases(m, i) { continue }
+        let poses = std.mem.replace(mut out[k].poses, [])
+        pressed(out[k].corners.view_of(), out[k].indices, mut poses)
+        out[k].poses = poses
+    }
     out
 }
 /// Its pictures by their number in `images`: colour, normal, surface, glow.

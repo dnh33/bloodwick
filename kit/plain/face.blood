@@ -1,0 +1,132 @@
+/// Skin that creases and flushes: which of a model's corners are pressed together by each of its poses, and the shader that shows it (face.wgsl).
+/// Where creases can come is a picture in the place of the skin's glow: red the height of those that lie across the picture, green of those that
+/// stand upright in it, 128 where there is none; blue where blood shows. When they come nobody has to say: the poses press the skin together.
+namespace plain
+
+/// What lights faces: made when the first one comes that has any of it, so that a game without pays nothing.
+const FACE_LIGHT: u32 = 690
+const FACE_SHADER: u32 = 691
+/// How often what one corner knows goes on to those beside it, so that no triangle shows.
+priv const SPREADS: u32 = 3
+
+/// Whether the material is skin with a picture of its creases.
+fn has_creases(m: model.Model, material: u64) -> bool {
+    let s = m.materials[material]
+    s.emissive_texture.is_some() && s.emissive[0] + s.emissive[1] + s.emissive[2] == 0.0 && kit.Stuff.from_name(s.name) == .Skin
+}
+/// Only a model can: a plain shape has its own roughness where these numbers go.
+fn lives(t: kit.Thing) -> bool { t.shape is .Model(_) && (t.creases > 0.0 || t.flush != 0.0) }
+/// Both numbers in one, above the thing's own roughness, which a model has no use for. 0 for all else.
+fn life_of(t: kit.Thing) -> f32 {
+    if !lives(t) { return 0.0 }
+    2.0 * (1.0 + (t.creases.clamp(0.0, 2.0) * 63.0).round() + 128.0 * (t.flush.clamp(-1.0, 1.0) * 63.0 + 64.0).round())
+}
+
+/// The numbers of the poses, and of its left side with them where that has its own (`weight_of` in bend.wgsl).
+fn both_sides(bends: [f32; 8], left: Option<[f32; 8]>) -> [f32; 8] {
+    let .Some(other) = left else { return bends }
+    let code: fn(f32) -> f32 = { x => ((x.clamp(-0.99, 2.99) + 1.0) * 1024.0).round() }
+    let out = bends
+    for k in 0..8u64 { out[k] = code(bends[k]) + 4096.0 * code(other[k]) }
+    out
+}
+/// Whether these are of two sides.
+fn of_both(bends: [f32; 8]) -> bool { bends[0] >= 4096.0 }
+/// The furthest that each pose goes on either side.
+fn furthest(bends: [f32; 8], left: Option<[f32; 8]>) -> [f32; 8] {
+    let .Some(other) = left else { return bends }
+    let out = bends
+    for k in 0..8u64 { if other[k].abs() > out[k].abs() { out[k] = other[k] } }
+    out
+}
+
+/// Where a pose takes a corner.
+priv fn way_in(pose: [f32], v: u64) -> kit.Vec3 { kit.vec3(pose[v * 8], pose[v * 8 + 1], pose[v * 8 + 2]) }
+/// By how much of itself a stretch of skin gets shorter when it is moved so.
+priv fn shorter(rest: kit.Vec3, moved: kit.Vec3) -> f32 { (1.0 - rest.plus(moved).length() / rest.length().max(1.0e-9)).clamp(-1.0, 1.0) }
+/// Writes into the poses how much each presses the skin together at every corner, along its picture's height and along its width: 0 not at all, 1 to
+/// nothing, below 0 stretched. It stands in the fourth number of a corner's way.
+fn pressed(corners: [u8], indices: [u32], mut poses: Vec<Vec<f32>>) {
+    let many = corners.len() / 64
+    let at: Vec<kit.Vec3> = []
+    // corners in one place are one corner of the skin, also where its picture has a seam
+    let one: Vec<u32> = []
+    let known = Map.new<(u32, u32, u32), u32>()
+    for v in 0..many {
+        let p = place_of(corners, v)
+        at.push(p)
+        let key = (p.x.to_bits(), p.y.to_bits(), p.z.to_bits())
+        let n = known.get(key) ?? known.len().to_u32()
+        let _ = known.insert(key, n)
+        one.push(n)
+    }
+    let tris = indices.len() / 3
+    for q in 0..poses.len() {
+        let pose = std.mem.replace(mut poses[q], [])
+        // for each triangle how much it is pressed, and how large it is
+        let own: Vec<(f32, f32)> = []
+        let size: Vec<f32> = []
+        for t in 0..tris {
+            let c = [indices[t * 3].to_u64(), indices[t * 3 + 1].to_u64(), indices[t * 3 + 2].to_u64()]
+            let (e1, e2) = (at[c[1]].minus(at[c[0]]), at[c[2]].minus(at[c[0]]))
+            let (d1, d2) = (way_in(pose, c[1]).minus(way_in(pose, c[0])), way_in(pose, c[2]).minus(way_in(pose, c[0])))
+            let (u0, v0) = (word_of(corners, c[0] * 64 + 24), word_of(corners, c[0] * 64 + 28))
+            let (a1, b1) = (word_of(corners, c[1] * 64 + 24) - u0, word_of(corners, c[1] * 64 + 28) - v0)
+            let (a2, b2) = (word_of(corners, c[2] * 64 + 24) - u0, word_of(corners, c[2] * 64 + 28) - v0)
+            let area = a1 * b2 - a2 * b1
+            size.push(e1.cross(e2).length())
+            if area.abs() < 1.0e-12 { own.push((0.0, 0.0)) ; continue }
+            own.push((
+                shorter(e2.times(a1).minus(e1.times(a2)), d2.times(a1).minus(d1.times(a2))),
+                shorter(e1.times(b2).minus(e2.times(b1)), d1.times(b2).minus(d2.times(b1))),
+            ))
+        }
+        let there: Vec<(f32, f32)> = Vec.filled(known.len(), (0.0f32, 0.0f32))
+        for _ in 0..SPREADS {
+            let sum: Vec<(f32, f32, f32)> = Vec.filled(known.len(), (0.0f32, 0.0f32, 1.0e-12f32))
+            for t in 0..tris { for e in 0..3u64 {
+                let n = one[indices[t * 3 + e].to_u64()].to_u64()
+                sum[n] = (sum[n].0 + own[t].0 * size[t], sum[n].1 + own[t].1 * size[t], sum[n].2 + size[t])
+            } }
+            for n in 0..sum.len() { there[n] = (sum[n].0 / sum[n].2, sum[n].1 / sum[n].2) }
+            for t in 0..tris {
+                let (a, b, c) = (there[one[indices[t * 3].to_u64()].to_u64()], there[one[indices[t * 3 + 1].to_u64()].to_u64()], there[one[indices[t * 3 + 2].to_u64()].to_u64()])
+                own[t] = ((a.0 + b.0 + c.0) / 3.0, (a.1 + b.1 + c.1) / 3.0)
+            }
+        }
+        for v in 0..many {
+            let (up, side) = there[one[v].to_u64()]
+            pose[v * 8 + 3] = (up * 2047.0).round() + 2048.0 + 4096.0 * ((side * 2047.0).round() + 2048.0)
+        }
+        poses[q] = pose
+    }
+}
+
+/// The shader of all that is lit, with creases and blood. After what else changes the surface, so that a game's own surface can be a face too.
+fn with_face(wgsl: str) -> str {
+    let point = "@location(15) pressed: vec4f,\n  // MORE OF A POINT"
+    let corner = r#"out.pressed = vec4f(0.0);
+  let life = u32(surface.x) >> 1u;
+  if (life > 0u) {
+    let creases = f32((life - 1u) & 127u) / 63.0;
+    out.pressed = vec4f(select(vec2f(0.0), pressed_at(vertex, corner, much, more, how), creases > 0.0), creases, (f32((life - 1u) >> 7u) - 64.0) / 63.0);
+  }
+  // MORE OF A CORNER"#
+    let call = r#"if (p.kind.y == SKIN && (p.pressed.z > 0.0 || p.pressed.w != 0.0) && abs(area) > 1e-5 * reach) {
+    let out_ = normalize(p.normal);
+    let to_right = (across * uv_down.y - down * uv_across.y) / area;
+    let to_top = (across * uv_down.x - down * uv_across.x) / area;
+    let k = creased(p.uv, uv_across * exp2(finer), uv_down * exp2(finer), vec2f(length(to_right), length(to_top)), p.pressed.xy, p.pressed.z, p.pressed.w);
+    let lean = normalize(to_right - out_ * dot(out_, to_right) + vec3f(1e-9)) * k.lean.x + normalize(to_top - out_ * dot(out_, to_top) + vec3f(1e-9)) * k.lean.y;
+    s.normal = normalize(s.normal - lean);
+    // a fold is no pore: the red light sees it too
+    even = vec4f(normalize(even.xyz - lean * 0.7), even.w);
+    s.albedo = with_blood(s.albedo, k.blood) * mix(vec3f(1.0), vec3f(0.60, 0.42, 0.38), k.deep);
+    s.occlusion *= 1.0 - 0.6 * k.deep;
+    s.roughness = min(s.roughness + 0.10 * k.deep, 1.0);
+  }
+  // OWN"#
+    // the uneven way out is worked out once more, for what is finer than a pixel
+    let text = wgsl.replace("// MORE OF A POINT", point).replace("// MORE OF A CORNER", corner).replace("// OWN", call).replace("  let even = vec4f(select(n,", "  var even = vec4f(select(n,")
+    "$text\n$FACE_WGSL"
+}
