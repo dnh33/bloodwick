@@ -625,6 +625,7 @@ p.add(kit.Thing { shape: .Box, at, size: kit.vec3(2.2, 0.04, 0.64), covering: .S
   - It throws a shadow like any thing: `casts: false` for water, or its bed lies in the dark.
   - Behind it one sees solid things, figures, hair, the sky and the sea. Glass, signs, smoke, flames and other clear things are missing there: of several, one behind another, only the nearest is drawn. Don't put a flame behind ice yet.
   - It may stand in the sea of `p.sea`, as a floe does: it has a waterline, and what is under water is seen through the water.
+  - `b.deep` goes on to whatever stands behind, not only to the far side of the thing itself. For a block of ice in the open, work out how thick it is there and take the smaller one; the example does it.
   - What the picture doesn't show can't be seen through it either, such as the back of a stone that stands in the water: there the ground beside it goes on.
   - In a room's mirror, a polished floor and the small pictures of `.views` it is a solid thing of `color`: there `o.clear` is 0 from the start, so write `out.clear = o.clear * ..`. `coat`, `frost`, `covering`, marks and `screen` don't show on it. A model's glass and hair stay glass and hair.
   - A picture with any copies the light and the depth of the whole picture once, however many there are, and has room for the copies. How long that takes hasn't been measured on a card.
