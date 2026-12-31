@@ -157,14 +157,14 @@ const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 /** So many bytes for the card may wait in a game while it loads. */
 export const WAITING = 24e6;
 
-/** What a game says of itself in orc_about, without the values that a page may set: { name, mouse, actions, font? }. */
+/** What a game says of itself in orc_about, without the values that a page may set: { name, mouse, actions, even?, font? }. */
 export function readAbout(instance) {
   const text = instance.text('orc_about');
   let a;
   try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
   const good = a && typeof a === 'object' && typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse)
-    && Array.isArray(a.actions) && a.actions.every((x) => typeof x?.name === 'string' && Array.isArray(x.keys));
-  if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys.');
+    && [undefined, true, false].includes(a.even) && Array.isArray(a.actions) && a.actions.every((x) => typeof x?.name === 'string' && Array.isArray(x.keys));
+  if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, if it is there, is true or false.');
   if (a.actions.length > 24) {
     const more = a.actions.length - 25;
     throw new GameError(`the game has ${a.actions.length} actions, and at most 24 are allowed; action #25 is ${JSON.stringify(a.actions[24].name)}${more ? ` (and ${more} more)` : ''}`, 'Keep at most 24 actions in about(): share one action between keys, or remove the extra ones.');
@@ -182,6 +182,8 @@ export function readAbout(instance) {
   if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
   return a;
 }
+/** Where the arrow or a finger is, as orc_step takes it: right and up, -1 to 1. `even`: both in halves of the height. */
+export const pointed = (x, y, width, height, even) => [even ? (x * 2 - width) / height : x / width * 2 - 1, 1 - y / height * 2];
 /** A running game. */
 export class Game {
   constructor(module, { seed = 1n, level = 1 } = {}) {

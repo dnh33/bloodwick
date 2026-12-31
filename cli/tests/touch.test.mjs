@@ -217,6 +217,26 @@ test('held upright it asks to be turned, stands still, and goes on with the next
   } finally { await end(); }
 });
 
+test('where one points, the stick keeps its own place and leaves the middle to the finger', async () => {
+  const { stage, browser, end } = await held(({ swap }) => { swap('game/game.blood', '"mouse": "none"', '"mouse": "point"'); swap('game/game.blood', '["KeyR"]', '["Mouse0", "KeyR"]'); });
+  try {
+    // on a tablet held upright the drawn stick reaches into the middle: a thumb on its right half still walks, and doesn't click
+    for (const [size, left, middle] of [[SMALL, 200, 280], [{ width: 768, height: 1024 }, 170, 300]]) {
+      const p = await phone(browser, `${stage.address}/`, size), [resting] = await p.middle('#touch .stick'), y = size.height - 90, click = await p.page.evaluate(() => 1 << window.theGame.about.actions.findIndex((a) => a.keys.includes('Mouse0')));
+      if (size !== SMALL) assert.ok(left > resting && left < resting + 82, `the stick rests round ${resting}`);
+      await p.press(1, left, y); await p.press(1, left + 60, y);
+      const way = await holds(p);
+      assert.ok(way !== 0 && (way & click) === 0, `${size.width}: the stick held ${way}`);
+      await p.lift(1); await p.pass(1);
+      await p.press(1, middle, 100);
+      assert.equal(await holds(p), click, `${size.width}: a finger in the middle clicks`);
+      await p.lift(1);
+      assert.deepEqual(p.wrong, []);
+      await p.close();
+    }
+  } finally { await end(); }
+});
+
 test('a computer has none of it; with both, whatever was used last counts', async () => {
   const { stage, browser, end } = await held();
   try {

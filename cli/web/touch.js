@@ -173,7 +173,9 @@ export class Touch {
       if (act) { holds(id, act); if (lay.mouse === 'look') looks.set(id, [x, y]); return; }      // the same thumb goes on to look
       // Before and after a game a tap begins. It is one only once the finger is up again, for it may be on its way to the stick.
       if (!this.plays) this.tap = { id, x, y };
-      if (this.stick && x < innerWidth * 0.45) {
+      // Where one points, what stands in the middle of the picture is for the finger: a keypad is 48 hundredths of the height wide.
+      // But never less than the stick as it rests there, or a thumb on its right half would click: on a tablet held upright.
+      if (this.stick && x < (lay.mouse === 'point' && lay.points ? Math.max((EDGE + 120) * this.k, innerWidth / 2 - innerHeight * 0.25) : innerWidth * 0.45)) {
         if (this.walks) return;
         this.walks = { id, x, y };
         this.stick.style.left = `${x}px`; this.stick.style.top = `${y}px`;
@@ -250,8 +252,6 @@ export class Touch {
   }
   /** How far a finger turned the view since the last time, right and up, in radians. */
   turned() { const t = this.turn; this.turn = [0, 0]; return t; }
-  /** Where a finger points, or did last: -1 to 1, right and up. Null before the first. */
-  pointed() { return this.at && [this.at.x / innerWidth * 2 - 1, 1 - this.at.y / innerHeight * 2]; }
 
   /** After every picture: the game's state, and whether its own page has taken over for now. */
   show(state, covered = false) {

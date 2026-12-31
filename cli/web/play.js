@@ -73,7 +73,7 @@ export function readPlay(text) {
         order.steps = steps(w[at]);
         if (!order.steps) return no(`"${said}" has no time`, time);
         const bad = rest(at + 1);
-        if (bad) return no(bad, 'After the time there may be, each once: look RIGHT UP (degrees), point X Y (-1 to 1), wheel NOTCHES. Several actions at once: hold left+jump 30');
+        if (bad) return no(bad, 'After the time there may be, each once: look RIGHT UP (degrees), point X Y (-1 to 1; X may be more in a game with .even()), wheel NOTCHES. Several actions at once: hold left+jump 30');
         break;
       }
       case 'set':
