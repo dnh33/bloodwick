@@ -246,6 +246,18 @@ test('two whose line comes and goes have one game each time that it stays', asyn
   assert.deepEqual(all.map((p) => p.direct.hosting), [true, false], JSON.stringify(other.said));
   together(all);
 });
+test('a goodbye counts also when the line is closed in the same moment, before anybody looked', async () => {
+  const { w, host, guests } = await table(), [heir] = guests;
+  for (const g of guests) { const { line } = g.direct.peers.get(host.me); line.hears(new Uint8Array([38])); line.dies(); }
+  w.all.splice(0, 1);
+  await w.runs(3);
+  assert.equal(heir.direct.hosting, true);
+  together(guests);
+  // so the seat is free at once
+  const late = w.joins(w.machine(9), heir);
+  await w.runs(3);
+  together([...guests, late]);
+});
 test('two who both take over find out, and one of them goes to the other with all guests, whichever has the smaller print', async () => {
   for (const [a, b] of [[2, 3], [9, 3], [9, 8]]) {
     const w = await world(), host = w.machine(1, { hosts: true }), guests = [];
