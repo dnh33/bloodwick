@@ -19,6 +19,7 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 | `kit/` | What games are made of: walking, solids, cameras, words, pictures as plain data. Start with [kit/README.md](kit/README.md) |
 | `kit/plain/` | Paints a kit picture: writes the drawing commands and holds the shaders |
 | `figure/` | Figures with a skeleton |
+| `bones/` | Where a figure's joints are, for a game's rules: the pose that the painter takes, too |
 | `echo/` | How a room answers a sound, from its size and walls |
 | `packages/` | Deeper parts: places and exact maths, textures, models, the command stream, sun, lens. **Copies**, see below |
 | `cli/` | The command `orc` in Node, without packages from outside. `cli/web/` is the page of every game |
@@ -42,7 +43,7 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 
 | You changed | Run |
 |---|---|
-| `kit/`, `kit/plain/`, `figure/`, `echo/` | `node tools/test-packages.mjs kit plain figure echo`, or only the one. Needs clang 16 or newer |
+| `kit/`, `kit/plain/`, `figure/`, `bones/`, `echo/` | `node tools/test-packages.mjs kit plain figure bones echo`, or only the one. Needs clang 16 or newer |
 | Shaders of the kit | `node kit/plain/make-shader.mjs`, then the same with `--check` |
 | `cli/` | `node --test cli/tests/*.test.mjs` (two minutes) |
 | A starter, or what games build on | `orc new` into a folder outside this repo, there `orc check` and `orc see`, and **look at the picture** |

@@ -38,6 +38,15 @@ pub fn of(move m: model.Model) -> Body fails { Trouble } {
     let worn = false
     for n in m.nodes { if n.skin.is_some() { worn = true } }
     if !worn { fail Trouble { what: "There is a skeleton, but no mesh is bound to it.", fix: "Bind the mesh to the armature, with weights, and export both together." } }
+    body_of(move m)
+}
+/// Bones and clips without anything on them, for whoever only asks where a joint is.
+pub fn bare(move nodes: Vec<model.Node>, move clips: Vec<model.Clip>) -> Body {
+    let m = model.Model { nodes, meshes: [], skins: [], clips, materials: [], textures: [], images: [], morph_count: 0 }
+    assert m.is_whole()
+    body_of(move m)
+}
+priv fn body_of(move m: model.Model) -> Body {
     // A .glb doesn't say which clips repeat.
     for i in 0..m.clips.len() { m.clips[i].loops = true }
     let (places, back): (Vec<model.Affine>, Vec<Option<model.Affine>>) = ([], [])

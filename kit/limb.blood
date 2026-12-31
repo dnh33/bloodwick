@@ -1,0 +1,87 @@
+/// The parts of a body that can be hit, each round from one joint to the next, and which of them a blow meets first.
+///
+///     let arm = [kit.limb(shoulder, elbow, 0.06), kit.limb(elbow, hand, 0.045)]     // 6 cm thick all round, and 4.5
+///     if kit.first_limb(arm, was, now, 0.01) is .Some(met) {                         // a blade's tip, from where it was to where it is
+///         met.limb      // which of the list
+///         met.along     // 0 at the first joint, 1 at the second: at 0.8 of the lower arm it is near the wrist
+///         met.at        // the place on its skin
+///     }
+///
+/// Package `bones` tells where the joints of an actor are. A blade that moves fast needs a few points along its edge, each with its own way.
+namespace kit
+
+@derive(Copy, Eq, Show)
+pub struct Limb { pub from: Vec3, pub to: Vec3, pub thick: f32 }
+/// `thick`: metres from the line between the joints to the skin.
+pub fn limb(from: Vec3, to: Vec3, thick: f32) -> Limb { Limb { from, to, thick: if thick < 0.0 { 0.0 } else { thick } } }
+
+@derive(Copy, Eq, Show)
+pub struct Met {
+    pub limb: u64
+    /// Where along the limb, 0 at its first joint and 1 at its second.
+    pub along: f32
+    /// How much of the way was gone, 0 to 1. 0 also for what touched it from the beginning.
+    pub way: f32
+    /// On its skin, and which way is out of it there.
+    pub at: Vec3
+    pub out: Vec3
+}
+
+/// The limb that something `thick` metres round meets first between two places. With both places the same it is asked what is there. Of several
+/// that it touches from the beginning it is the one it is deepest in, and of equal ones the first. One with a number that is none is never met.
+pub fn first_limb(limbs: [Limb], from: Vec3, to: Vec3, thick: f32) -> Option<Met> {
+    if !from.is_finite() || !to.is_finite() || !thick.is_finite() { return .None }
+    let round: f32 = thick.max(0.0)
+    let best: Option<(u64, f32)> = .None
+    let deep: f32 = 0.0
+    for i in 0..limbs.len() {
+        let l = limbs[i]
+        let gap = from.far_from(l.from.mix(l.to, l.nearest(from))) - (l.thick + round)
+        if gap <= deep { if gap < deep || best.is_none() { deep = gap ; best = .Some((i, 0.0)) } }
+    }
+    if best.is_none() {
+        let first: f32 = 2.0
+        for i in 0..limbs.len() { if limbs[i].met_at(from, to, round) is .Some(t) { if t < first { first = t ; best = .Some((i, t)) } } }
+    }
+    let .Some((i, way)) = best else { return .None }
+    let (l, here) = (limbs[i], from.mix(to, way))
+    let along = l.nearest(here)
+    let core = l.from.mix(l.to, along)
+    let out = here.minus(core).unit_or(from.minus(to).unit_or(UP))
+    .Some(Met { limb: i, along, way, at: core.plus(out.times(l.thick)), out })
+}
+/// Where along it the place on its middle line is that is nearest to a point.
+fn Limb.nearest(l: Limb, p: Vec3) -> f32 {
+    let line = l.to.minus(l.from)
+    let long = line.dot(line)
+    if long > 0.0 { (p.minus(l.from).dot(line) / long).clamp(0.0, 1.0) } else { 0.0 }
+}
+/// Which part of the way is gone when a ball that began outside touches it: its side, or the ball at one of its ends, whichever comes first.
+priv fn Limb.met_at(l: Limb, from: Vec3, to: Vec3, round: f32) -> Option<f32> {
+    let (way, line, r) = (to.minus(from), l.to.minus(l.from), l.thick + round)
+    let (ww, ll, wl) = (way.dot(way), line.dot(line), way.dot(line))
+    if !(ww > 0.0) { return .None }
+    // from where it passes the limb's middle: a shot from far away would lose the last digits
+    let near = l.from.mix(l.to, 0.5).minus(from).dot(way) / ww
+    let o = from.plus(way.times(near)).minus(l.from)
+    let first: f32 = 2.0
+    // its side, for a way that isn't along it
+    let (ol, ow) = (o.dot(line), o.dot(way))
+    let a = ww * ll - wl * wl
+    if a > 0.000001 * ww * ll {
+        let (b, c) = (ow * ll - ol * wl, (o.dot(o) - r * r) * ll - ol * ol)
+        let h = b * b - a * c
+        if h >= 0.0 {
+            let t = (-b - h.sqrt()) / a
+            let s = ol + t * wl
+            if s >= 0.0 && s <= ll { first = near + t }
+        }
+    }
+    for end in [Vec3 {}, line] {
+        let e = o.minus(end)
+        let b = e.dot(way)
+        let h = b * b - ww * (e.dot(e) - r * r)
+        if h >= 0.0 { first = first.min(near + (-b - h.sqrt()) / ww) }
+    }
+    if first >= 0.0 && first <= 1.0 { .Some(first) } else { .None }
+}

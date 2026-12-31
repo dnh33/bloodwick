@@ -1,4 +1,4 @@
-/// Figures in the small picture: package figure poses them, and they go through the same passes, the same light and the same surfaces as
+/// Figures in the small picture: package bones poses them for the rules and for this alike, and they go through the same passes, the same light and the same surfaces as
 /// everything else. Only `stage.blood` calls this, and only behind `G.figures()`: so the compiler leaves all of it out of a game without any.
 /// All that needs package figure is in this one file. The rest calls `cast_of`, `Cast.comes`, `Cast.names`, `Cast.pose` and what `Others` asks for.
 namespace plain
@@ -235,16 +235,14 @@ priv fn Cast.end(mut c: Cast, e: kit.End, between: f32) -> Option<kit.Vec3> {
     .Some(place.plus(turn.apply(e.at)))
 }
 /// Where a joint is, and how what is there is turned. None while the figure's file isn't there.
-priv fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32) -> Option<(kit.Vec3, kit.Turn)> {
+fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32) -> Option<(kit.Vec3, kit.Turn)> {
     let .Some(r) = c.stand_up(by, between) else { return .None }
     let g = c.roles[r].guest[0]
     let joint = g.body.joint(name)
     if !joint.is_there() { return .None }
-    let m = g.figure.holds(g.body, joint).m
-    // the hand's axes are the figure's at rest; ahead is -z in the kit, and the file's front there
+    let spot = bones.spot(g.figure, g.body, joint, by.front)
     // what hangs has the figure's way and is upright
-    let turn = if hangs { kit.turn_about(kit.UP, by.seen(between).yaw) } else { file_way(by.front).then(turn_of(m)) }
-    .Some((kit.vec3(m[3], m[7], m[11]), turn))
+    .Some((spot.at, if hangs { kit.turn_about(kit.UP, by.seen(between).yaw) } else { spot.turn }))
 }
 /// The pose of an actor in this moment. Which role it has, unless its file isn't there.
 fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
@@ -252,27 +250,12 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     if c.posed is .Some((who, front, there)) { if who == s && front == a.front { return .Some(there) } }
     let .Some(r) = c.role(s.file) else { return .None }
     if c.roles[r].guest.is_empty() { return .None }
-    let (low, tall) = (c.roles[r].guest[0].low, c.roles[r].guest[0].tall)
-    let size: f32 = if s.tall > 0.0 && tall > 0.000001 { s.tall / tall } else { 1.0 }
-    let feet: f32 = if s.tall > 0.0 && tall > 0.000001 { low * size } else { 0.0 }
-    let way = kit.way_of(s.yaw, 0.0)
-    let act = figure.Act {
-        cues: cues_of(s.clips)
-        over: [figure.Over { from: l.joint.clone(), cues: cues_of(l.clips), shows: l.shows, fade: s.fade.to_f64() } for l in s.limbs]
-        gazes: [figure.Gaze { joint: l.joint.clone(), to: m3(l.to), much: l.much } for l in s.looks]
-        shapes: [figure.Shaped { shape: m.shape.clone(), much: m.much } for m in s.shapes]
-    }
-    c.roles[r].guest[0].figure.size = size
-    c.roles[r].guest[0].figure.at = model.Vec3 { x: s.at.x, y: s.at.y - feet, z: s.at.z }
-    c.roles[r].guest[0].figure.front = m3(a.front)
-    c.roles[r].guest[0].figure.turn = figure.facing(model.Vec3 { x: way.x, y: 0.0, z: way.z }).times(figure.facing(m3(a.front)).inverse())
-    c.roles[r].guest[0].pose(act)
+    c.roles[r].guest[0].pose(s, a.front)
     c.posed = .Some((s, a.front, r))
     c.poses += 1
     .Some(r)
 }
-priv fn cues_of(clips: [kit.SeenClip]) -> Vec<figure.Cue> { [figure.Cue { clip: q.clip.clone(), at: q.at, share: q.share, once: q.once } for q in clips] }
-priv fn Guest.pose(mut g: Guest, act: figure.Act) { g.figure.act(g.body, act) }
+priv fn Guest.pose(mut g: Guest, s: kit.Seen, front: kit.Vec3) { bones.stand(mut g.figure, g.body, g.low, g.tall, s, front) }
 priv fn Cast.put(mut c: Cast, a: kit.Actor, between: f32, mut p: Painter) {
     let .Some(r) = c.stand_up(a, between) else { return }
     let number = (c.looks.len() / 4).to_u32()
@@ -300,22 +283,6 @@ priv fn ball_of(b: model.Box3) -> (kit.Vec3, f32) {
     (kit.vec3(b.lo.x, b.lo.y, b.lo.z).plus(half), half.length() * 1.05)
 }
 priv fn m3(v: kit.Vec3) -> model.Vec3 { model.Vec3 { x: v.x, y: v.y, z: v.z } }
-/// From the kit's axes, where ahead is -z, to those of a file whose front is `front`.
-priv fn file_way(front: kit.Vec3) -> kit.Turn { let f = front.level().unit_or(kit.vec3(0.0, 0.0, 1.0)) ; kit.turn_about(kit.UP, std.f32.atan2(-f.x, -f.z)) }
-/// The turn in a place that is stretched the same in all directions.
-fn turn_of(m: [f32; 12]) -> kit.Turn {
-    let x = kit.vec3(m[0], m[4], m[8]).unit_or(kit.RIGHT)
-    // square to each other, also where a joint is a little askew
-    let z = x.cross(kit.vec3(m[1], m[5], m[9])).unit_or(kit.vec3(0.0, 0.0, 1.0))
-    let y = z.cross(x)
-    let (a, b, c) = (x.x, y.y, z.z)
-    // the largest of the four is what the others are divided by
-    let t = if a + b + c > 0.0 { kit.Turn { x: y.z - z.y, y: z.x - x.z, z: x.y - y.x, w: 1.0 + a + b + c } }
-        else if a >= b && a >= c { kit.Turn { x: 1.0 + a - b - c, y: y.x + x.y, z: z.x + x.z, w: y.z - z.y } }
-        else if b >= c { kit.Turn { x: y.x + x.y, y: 1.0 + b - a - c, z: z.y + y.z, w: z.x - x.z } }
-        else { kit.Turn { x: z.x + x.z, y: z.y + y.z, z: 1.0 + c - a - b, w: x.y - y.x } }
-    t.tidy()
-}
 
 impl Others for Cast {
     fn lights(o: Self) -> Vec<Light> { [Light { at: l.at, reach: l.reach, light: l.light, size: l.size } for l in o.shining] }

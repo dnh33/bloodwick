@@ -2,6 +2,6 @@
 Package {
     name: "game"
     caps: []
-    deps: [Dep { name: "kit" }, Dep { name: "plain" }, Dep { name: "figure" }, Dep { name: "model" }]
+    deps: [Dep { name: "kit" }, Dep { name: "plain" }, Dep { name: "figure" }, Dep { name: "bones" }, Dep { name: "model" }]
     ffi: Ffi { symbols: ["orc_*"] }
 }

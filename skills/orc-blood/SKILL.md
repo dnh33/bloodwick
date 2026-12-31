@@ -51,6 +51,7 @@ A starter is a whole game with its models and its plays. For another game, let g
 | `make` | Makes a `.glb` model or a figure out of a short script in `models/`, without Blender: `docs/models.md`, also when somebody only asks for a model |
 | `bench` | For a person: they say or type what they want, and a model grows in their browser, written by their own Claude Code |
 | `model` | Measures a `.glb` and shows it from eight sides |
+| `bones` | Lets a game's rules know where a figure's joints are |
 | `open` | For a person: the game in their own browser |
 | `upgrade` | Brings a newer engine into the game. Shows first what would change |
 | `publish` | The finished game as a plain folder for a web host. It puts nothing online |

@@ -1,0 +1,55 @@
+namespace kit
+
+fn near_to(a: Vec3, b: Vec3, much: f32) -> bool { a.far_from(b) <= much }
+
+test "a blow meets the limb that is first on its way, and says how far along it" {
+    let arm = [limb(vec3(0.0, 1.5, 0.0), vec3(0.0, 1.2, 0.0), 0.06), limb(vec3(0.0, 1.2, 0.0), vec3(0.0, 0.9, 0.0), 0.045)]
+    let .Some(m) = first_limb(arm, vec3(1.0, 0.96, 0.0), vec3(-1.0, 0.96, 0.0), 0.005) else { assert false ; return }
+    assert m.limb == 1 && (m.along - 0.8).abs() < 0.0001 && (m.way - 0.475).abs() < 0.0001
+    assert near_to(m.at, vec3(0.045, 0.96, 0.0), 0.0001) && near_to(m.out, RIGHT, 0.0001)
+    // along both of them, from above: the upper one comes first, at its joint
+    let .Some(down) = first_limb(arm, vec3(0.0, 3.0, 0.0), vec3(0.0, 0.0, 0.0), 0.0) else { assert false ; return }
+    assert down.limb == 0 && down.along == 0.0 && near_to(down.at, vec3(0.0, 1.56, 0.0), 0.0001)
+    // too short, and past it
+    assert first_limb(arm, vec3(1.0, 0.96, 0.0), vec3(0.1, 0.96, 0.0), 0.005).is_none()
+    assert first_limb(arm, vec3(1.0, 0.96, 0.06), vec3(-1.0, 0.96, 0.06), 0.005).is_none()
+    assert first_limb([], vec3(1.0, 0.96, 0.0), vec3(-1.0, 0.96, 0.0), 0.005).is_none()
+}
+test "a point asks what is there, and of two that it is in it gets the one it is deeper in" {
+    let two = [limb(vec3(-1.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0), 0.2), limb(vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), 0.3)]
+    let p = vec3(0.0, 0.1, 0.0)
+    let .Some(m) = first_limb(two, p, p, 0.0) else { assert false ; return }
+    assert m.limb == 1 && m.way == 0.0 && m.along == 0.0 && near_to(m.at, vec3(0.0, 0.3, 0.0), 0.0001)
+    assert first_limb([two[0], two[0]], p, p, 0.0) is .Some(same) && same.limb == 0
+    let q = vec3(0.5, 0.35, 0.0)
+    assert first_limb(two, q, q, 0.0).is_none() && first_limb(two, q, q, 0.06).is_some()
+    // in the very middle of it out is where the blow came from
+    assert first_limb(two, vec3(0.5, 0.0, 0.0), vec3(0.5, -1.0, 0.0), 0.0) is .Some(n) && n.out == UP
+}
+test "what is no number or has no length is no trouble" {
+    let none: f32 = std.f32.NAN
+    let a = vec3(1.0, 0.0, 0.0)
+    assert first_limb([limb(vec3(none, 0.0, 0.0), a, 0.1), limb(a, a, none)], a, vec3(0.0, 0.0, 0.0), 0.1).is_none()
+    assert first_limb([limb(a, a, 0.1)], vec3(none, 0.0, 0.0), a, 0.1).is_none()
+    // both joints in one place are a ball
+    assert first_limb([limb(a, a, 0.1)], vec3(3.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), 0.1) is .Some(m) && (m.way - 0.9).abs() < 0.0001 && near_to(m.at, vec3(1.1, 0.0, 0.0), 0.0001)
+}
+/// Between its skin and a ball of a centimetre.
+fn gap(l: Limb, p: Vec3) -> f32 { p.far_from(l.from.mix(l.to, l.nearest(p))) - l.thick - 0.01 }
+test "a thousand blows by chance touch where they say, and nothing before" {
+    let r = dice(5, "blows")
+    let met = 0u32
+    for _ in 0..1000u32 {
+        let any = [r.unit_f32() * 2.0 - 1.0 for _ in 0..12u32]
+        let l = limb(vec3(any[0], any[1], any[2]).times(0.3), vec3(any[3], any[4], any[5]).times(0.3), 0.02 + any[6].abs() * 0.1)
+        // from near by and from 80 metres off
+        let far: f32 = if any[7] > 0.0 { 80.0 } else { 1.5 }
+        let from = vec3(any[8], any[9], any[10]).unit_or(UP).times(far)
+        let to = vec3(any[11], any[7], any[6]).times(0.15)
+        let hit = first_limb([l], from, to, 0.01)
+        let until: f32 = if hit is .Some(m) { m.way } else { 1.0 }
+        for k in 0..400u32 { assert gap(l, from.mix(to, until * k.to_f32() / 400.0)) > -0.0002 }
+        if hit is .Some(m) { met += 1 ; assert gap(l, from.mix(to, m.way)).abs() < 0.0002 && (m.at.far_from(from.mix(to, m.way)) - 0.01).abs() < 0.0002 }
+    }
+    assert met > 100 && met < 900
+}
