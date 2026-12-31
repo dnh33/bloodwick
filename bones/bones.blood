@@ -1,0 +1,112 @@
+/// Where a joint of an actor is after the last step, for the rules: a blade in a hand, the arm that a blow meets.
+///
+///     orc bones assets/fox.glb                         // writes game/fox_bones.blood, once and after every change of the file
+///
+///     bones: fox_bones()                               // in `start`: the bones, and which of them can be hit
+///         .limb("shoulder.R", "elbow.R", 0.06)         // number 0: from joint to joint, 6 cm thick all round
+///         .limb("elbow.R", "hand.R", 0.045)            // number 1
+///
+///     let hand = g.bones.joint(g.fox, "hand.R")        // in `step`, after `g.fox.step`: hand.at, hand.turn
+///     if g.bones.first(g.fox, was, tip, 0.01) is .Some(met) { met.limb, met.along, met.at }
+///
+/// The bones are in the game's code and not in a file that has to come, so the answer is the same in every replay, on both computers of a game
+/// for two, and whether anything is drawn or not. It is the pose of the picture at the end of the step, to the bit.
+namespace bones
+
+/// A place on a figure. `turn`: how a thing there is turned that `p.held` puts there.
+@derive(Copy, Eq, Show)
+pub struct Spot { pub at: kit.Vec3, pub turn: kit.Turn }
+
+priv struct Pair { from: figure.Joint, to: figure.Joint, thick: f32 }
+
+/// The bones of one file, for all actors that show it.
+pub struct Bones {
+    priv file: str
+    priv body: figure.Body
+    priv figure: figure.Figure
+    priv low: f32
+    priv tall: f32
+    priv pairs: Vec<Pair> = []
+    /// Who was posed last. Only so that many questions about one actor need one pose: the answers are the same without it.
+    priv posed: Option<(kit.Seen, kit.Vec3)> = .None
+}
+
+/// Names a part that can be hit, from one joint to another and `thick` metres round the line between them. They are numbered from 0 as they come,
+/// and `first` tells the number.
+pub fn Bones.limb(move b: Bones, from: str, to: str, thick: f32) -> Bones {
+    b.pairs.push(Pair { from: b.named(from), to: b.named(to), thick })
+    b
+}
+/// A name that the file doesn't have is a mistake in the game: it stops there. `orc check` finds it before, where it stands as plain text.
+priv fn Bones.named(b: Bones, name: str) -> figure.Joint {
+    let j = b.body.joint(name)
+    assert j.is_there()
+    j
+}
+
+/// Where a joint of this actor is, in the world. Ask one actor everything before the next one: each change of actor is a pose worked out.
+pub fn Bones.joint(mut b: Bones, who: kit.Actor, name: str) -> Spot {
+    b.pose(who)
+    spot(b.figure, b.body, b.named(name), who.front)
+}
+/// All its limbs where they are now, in the order in which `limb` named them.
+pub fn Bones.limbs(mut b: Bones, who: kit.Actor) -> Vec<kit.Limb> {
+    b.pose(who)
+    let out: Vec<kit.Limb> = Vec.with_capacity(b.pairs.len())
+    for p in b.pairs { out.push(kit.limb(place(b.figure, p.from), place(b.figure, p.to), p.thick)) }
+    out
+}
+/// Which of its limbs a blow or a shot meets first on its way from one place to another, as `kit.first_limb`.
+pub fn Bones.first(mut b: Bones, who: kit.Actor, from: kit.Vec3, to: kit.Vec3, thick: f32) -> Option<kit.Met> { kit.first_limb(b.limbs(who), from, to, thick) }
+
+priv fn Bones.pose(mut b: Bones, who: kit.Actor) {
+    let s = who.seen(1.0)
+    // bones of another file would answer, and wrongly
+    assert s.file == b.file
+    if b.posed is .Some((was, front)) { if was == s && front == who.front { return } }
+    stand(mut b.figure, b.body, b.low, b.tall, s, who.front)
+    b.posed = .Some((s, who.front))
+}
+priv fn place(f: figure.Figure, j: figure.Joint) -> kit.Vec3 { let m = f.place(j).m ; kit.vec3(m[3], m[7], m[11]) }
+
+// --- the pose of an actor, for the rules and the painter alike ---
+
+/// Poses a figure as an actor stands. `low` and `tall`: its lowest place at rest and how tall it is, in the file's units.
+pub fn stand(mut f: figure.Figure, b: figure.Body, low: f32, tall: f32, s: kit.Seen, front: kit.Vec3) {
+    let size: f32 = if s.tall > 0.0 && tall > 0.000001 { s.tall / tall } else { 1.0 }
+    let feet: f32 = if s.tall > 0.0 && tall > 0.000001 { low * size } else { 0.0 }
+    let way = kit.way_of(s.yaw, 0.0)
+    f.size = size
+    f.at = model.Vec3 { x: s.at.x, y: s.at.y - feet, z: s.at.z }
+    f.front = m3(front)
+    f.turn = figure.facing(model.Vec3 { x: way.x, y: 0.0, z: way.z }).times(figure.facing(m3(front)).inverse())
+    f.act(b, figure.Act {
+        cues: cues_of(s.clips)
+        over: [figure.Over { from: l.joint.clone(), cues: cues_of(l.clips), shows: l.shows, fade: s.fade.to_f64() } for l in s.limbs]
+        gazes: [figure.Gaze { joint: l.joint.clone(), to: m3(l.to), much: l.much } for l in s.looks]
+        shapes: [figure.Shaped { shape: m.shape.clone(), much: m.much } for m in s.shapes]
+    })
+}
+/// Where a joint of it is, and how what is there is turned: its axes are the figure's at rest, and ahead is -z in the kit, the file's front there.
+pub fn spot(f: figure.Figure, b: figure.Body, joint: figure.Joint, front: kit.Vec3) -> Spot {
+    let m = f.holds(b, joint).m
+    Spot { at: kit.vec3(m[3], m[7], m[11]), turn: file_way(front).then(turn_of(m)) }
+}
+priv fn cues_of(clips: [kit.SeenClip]) -> Vec<figure.Cue> { [figure.Cue { clip: q.clip.clone(), at: q.at, share: q.share, once: q.once } for q in clips] }
+priv fn m3(v: kit.Vec3) -> model.Vec3 { model.Vec3 { x: v.x, y: v.y, z: v.z } }
+/// From the kit's axes, where ahead is -z, to those of a file whose front is `front`.
+priv fn file_way(front: kit.Vec3) -> kit.Turn { let f = front.level().unit_or(kit.vec3(0.0, 0.0, 1.0)) ; kit.turn_about(kit.UP, std.f32.atan2(-f.x, -f.z)) }
+/// The turn in a place that is stretched the same in all directions.
+pub fn turn_of(m: [f32; 12]) -> kit.Turn {
+    let x = kit.vec3(m[0], m[4], m[8]).unit_or(kit.RIGHT)
+    // square to each other, also where a joint is a little askew
+    let z = x.cross(kit.vec3(m[1], m[5], m[9])).unit_or(kit.vec3(0.0, 0.0, 1.0))
+    let y = z.cross(x)
+    let (a, b, c) = (x.x, y.y, z.z)
+    // the largest of the four is what the others are divided by
+    let t = if a + b + c > 0.0 { kit.Turn { x: y.z - z.y, y: z.x - x.z, z: x.y - y.x, w: 1.0 + a + b + c } }
+        else if a >= b && a >= c { kit.Turn { x: 1.0 + a - b - c, y: y.x + x.y, z: z.x + x.z, w: y.z - z.y } }
+        else if b >= c { kit.Turn { x: y.x + x.y, y: 1.0 + b - a - c, z: z.y + y.z, w: z.x - x.z } }
+        else { kit.Turn { x: z.x + x.z, y: z.y + y.z, z: 1.0 + c - a - b, w: x.y - y.x } }
+    t.tidy()
+}

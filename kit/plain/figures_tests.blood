@@ -382,12 +382,12 @@ test "a turn comes out of a place as it went in" {
         for k in 0..13u64 {
             let t = kit.turn_about(axis, k.to_f32() * 0.5)
             let (x, y, z) = (t.apply(kit.vec3(3.0, 0.0, 0.0)), t.apply(kit.vec3(0.0, 3.0, 0.0)), t.apply(kit.vec3(0.0, 0.0, 3.0)))
-            let back = turn_of([x.x, y.x, z.x, 7.0, x.y, y.y, z.y, 8.0, x.z, y.z, z.z, 9.0])
+            let back = bones.turn_of([x.x, y.x, z.x, 7.0, x.y, y.y, z.y, 8.0, x.z, y.z, z.z, 9.0])
             for v in [kit.UP, kit.RIGHT, kit.AHEAD] { assert close_to(back.apply(v), t.apply(v)) }
         }
     }
     // askew: its first side stays, and it is a turn all the same
-    let askew = turn_of([1.0, 0.3, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0])
+    let askew = bones.turn_of([1.0, 0.3, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0])
     assert close_to(askew.apply(kit.RIGHT), kit.RIGHT) && close_to(askew.apply(kit.UP), kit.UP)
 }
 test "a name that the file doesn't have is told with those that are there, also by what is held" {
@@ -505,4 +505,66 @@ test "a shape that an actor has changes what is drawn, and one that its file doe
     q.actor(a)
     s.cast.pose(mut q, mut s.p)
     assert s.p.wrong.contains("no shape called \"smile\"")
+}
+
+// --- the same joints for the rules (package bones) ---
+
+/// The post's bones as `orc bones` brings them into a game.
+fn post_bones() -> bones.Bones {
+    let body = figure.of(a_guest()) catch { _ => { assert false ; return bones.from_bytes("post.glb", []) } }
+    bones.from_text("post.glb", std.enc.base64_str(bones.pack(body).view_of(), .Standard)).limb("root", "arm", 0.1).limb("arm", "hand", 0.05)
+}
+/// Two seconds and more of all that an actor can do with its joints: clips that fade, an arm over the body, looks, a stance between two moments, turns.
+fn acts(mut a: kit.Actor, k: u32) {
+    let t = k.to_f32() / 60.0
+    if k < 40 { a.play("Lie") } else if k < 80 { a.play_once("Raise") } else if k < 110 { a.stay_between("Raise", 0.2, 0.9) } else { a.play("Raise") }
+    if k == 20 { a.play_on("arm", "Raise") }
+    if k == 70 { a.stop_on("arm") }
+    if k == 100 { a.play_on_once("arm", "Lie") }
+    if k > 30 && k < 120 { a.look("arm", kit.vec3(3.0 * t.sin(), 1.0 + t, -4.0)) } else { a.look_away("arm") }
+    a.step(kit.vec3(t, 0.2 * t, -2.0 * t), kit.vec3((t * 3.0).sin(), 0.0, (t * 3.0).cos()))
+}
+test "the rules get the joint that is drawn, to the bit, through clips, fades, looks and an arm over the body" {
+    for (tall, front) in [(1.8f32, kit.vec3(0.0, 0.0, 1.0)), (0.0, kit.vec3(-1.0, 0.0, 0.5))] {
+        let (s, b) = (a_stage(0), post_bones())
+        let a = post(tall, kit.Vec3 {})
+        a.front = front
+        let (moved, was) = (0u32, kit.Vec3 {})
+        for k in 0..150u32 {
+            acts(mut a, k)
+            for name in ["root", "arm", "hand", "hat"] {
+                let .Some((at, turn)) = s.cast.hand(a, name, false, 1.0) else { assert false ; return }
+                let mine = b.joint(a, name)
+                assert mine.at == at && mine.turn == turn
+                if name == "hand" { if at.far_from(was) > 0.0001 { moved += 1 } ; was = at }
+            }
+            let limbs = b.limbs(a)
+            assert limbs[0].from == b.joint(a, "root").at && limbs[1] == kit.limb(b.joint(a, "arm").at, b.joint(a, "hand").at, 0.05)
+        }
+        assert moved > 140
+    }
+}
+test "the rules' answer hangs on nothing but the actor: not on what was asked or drawn before" {
+    let (s, busy, calm) = (a_stage(0), post_bones(), post_bones())
+    let (a, other) = (post(1.8, kit.Vec3 {}), post(2.5, kit.vec3(4.0, 0.0, 0.0)))
+    for k in 0..150u32 {
+        acts(mut a, k)
+        acts(mut other, 149 - k)
+        // a fast computer draws in between, and somebody else is asked about first
+        for between in [0.3f32, 0.7] { let _ = s.cast.hand(a, "hand", false, between) }
+        let _ = busy.joint(other, "hand")
+        let mine = busy.joint(a, "hand")
+        if k % 37 == 0 { assert mine == calm.joint(a, "hand") }
+        // put by and taken back, as in a game for two
+        if k == 60 { let kept = busy.clone() ; assert kept.joint(a, "hand") == mine }
+    }
+}
+test "a blow finds the arm of an actor, and how far along it" {
+    let b = post_bones()
+    let a = post(2.0, kit.Vec3 {})
+    a.step(kit.Vec3 {}, kit.AHEAD)
+    // the arm goes from the post's middle, 1.1 m up, half a metre to its right
+    let .Some(m) = b.first(a, kit.vec3(0.4, 3.0, 0.0), kit.vec3(0.4, 0.0, 0.0), 0.01) else { assert false ; return }
+    assert m.limb == 1 && (m.along - 0.8).abs() < 0.001 && close_to(m.at, kit.vec3(0.4, 1.15, 0.0))
+    assert b.first(a, kit.vec3(0.7, 3.0, 0.0), kit.vec3(0.7, 0.0, 0.0), 0.01).is_none()
 }

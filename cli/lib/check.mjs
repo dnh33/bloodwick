@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Instance, STEPS, readAbout } from '../web/game.js';
 import { LEVELS } from '../web/play.js';
 import { asideState, setAside, unjudged } from './aside.mjs';
+import { outdated } from './bones.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { engineFor } from './new.mjs';
@@ -231,6 +232,9 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
   add('rules', [...problems], 'the folder, the engine\'s copy, the plays can be read');
   if (fit) add('engine', [], fit.what);
+  const own = outdated(game);
+  problems.push(...own.problems);
+  if (own.many) add('bones', own.problems, `the joints that the rules ask are those of the figures' files (${own.many})`);
   const names = strangers(game), { hints } = names, odd = hints.length;
   if (fit?.hint) hints.unshift(fit.hint);
   if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips and joints, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);

@@ -82,6 +82,7 @@ Compared with the original as of its commit [3916e9b](https://github.com/TheOrcD
 | `bends` | It also changes faces, by a model's first eight shape keys: a mouth that opens, a brow, an eyelid |
 | `sways` | Loose hair and cloth move by themselves |
 | `shape`, `blinks` | Whole figures (`p.actor`) have faces: an expression, a mouth that follows a voice, eyes that blink by themselves |
+| `orc bones`, `kit.first_limb` | The rules know where each joint is, and which limb a blow meets first and how far along it |
 | `kit.spring` | A head, a hand or a camera follows its goal with weight, and never jumps |
 | Clear in motion | Figures, changing faces and swaying cloth keep their edges while they move, where they smeared before |
 | `skin`, `wax`, `hair` | In a material's name: light goes into skin and wax, and runs along strands of hair. Ribbons as thin as hair don't shimmer |
@@ -203,6 +204,7 @@ A fault that also happens there is best reported there. What concerns anything l
 | `bench` | For a person: say or type what you want, and a model grows in your browser |
 | `speed` | Pictures a second on this computer's own graphics card, at chosen moments of a play, and how much of the processor the game takes. It uses the card fully, so an agent asks you first |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
+| `bones` | Writes a figure's joints and clips into the game's code, so that its rules know where a hand is and which limb a blow meets |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences. Asks whose each model, picture, sound and font is. You put it online yourself |
 | `doctor` | What is missing on this computer, and brings it. How much disk the builds take, and clears it |

@@ -24,6 +24,7 @@ orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally
 orc make NAME [--draft] [--json]         # a model: models/NAME.py -> assets/NAME.glb, then judges it as orc model does. engine/docs/models.md
 orc bench [--no-browser]                 # for a person: say what you want and a model grows in the browser, by their own Claude Code. You use orc make
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
+orc bones assets/fox.glb                 # a figure's joints for the rules: where a hand is, which limb a blow meets. engine/kit/README.md, "Where a joint is"
 orc speed win --at 5s --at 40s           # real graphics card speed and processor share (ask the person first; never on a stranger's game)
 orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/
 orc open [--no-browser]                  # for a person: play it in one's own browser, Ctrl+C ends it

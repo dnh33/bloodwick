@@ -8,7 +8,7 @@ import { filesIn } from './project.mjs';
 
 /** A plain text, without an escape or anything put in. What comes next is said with the call, so nothing is done to it. */
 const TEXT = '"([^"\\\\$]+)"\\s*';
-/** The calls of kit/actor.blood and kit/picture.blood that take names, with as many arguments as they have, and which names. */
+/** The calls of kit/actor.blood, kit/picture.blood and bones/bones.blood that take names, with as many arguments as they have, and which names. */
 const CALLS = [
   [['clip'], `\\.(play|play_once|again)\\(${TEXT}\\)`],
   [['clip'], `\\.(stay|stay_between|passes)\\(${TEXT},`],
@@ -17,6 +17,8 @@ const CALLS = [
   [['joint'], `\\.(look)\\(${TEXT},`],
   [['shape'], `\\.(shape|shape_in)\\(${TEXT},`],
   [['joint'], `\\.(held|hangs|lamp_on|lamp_held|sprite_on|line_on|at_joint)\\([\\w.]+,\\s*${TEXT},`],
+  [['joint'], `\\.(joint)\\([\\w.]+,\\s*${TEXT}\\)`],
+  [['joint', 'joint'], `\\.(limb)\\(${TEXT},\\s*${TEXT},`],
 ];
 /** What may stand before a call in its line: no remark, no sign in ' ', and only whole plain texts. So the call itself is in none of them. */
 const BEFORE = /^(?:[^"'/]|\/(?!\/)|"[^"\\$]*")*$/;

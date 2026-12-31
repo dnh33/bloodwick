@@ -19,6 +19,7 @@ function made() {
   take(path.join(REPO, 'kit'), path.join(at, 'engine/kit'));
   take(path.join(REPO, 'kit/plain'), path.join(at, 'engine/plain'));
   take(path.join(REPO, 'figure'), path.join(at, 'engine/figure'));
+  take(path.join(REPO, 'bones'), path.join(at, 'engine/bones'));
   take(path.join(REPO, 'echo'), path.join(at, 'engine/echo'));
   take(path.join(REPO, 'kit/example/game'), path.join(at, 'game'));
   fs.copyFileSync(path.join(REPO, 'package.lock'), path.join(at, 'package.lock'));
