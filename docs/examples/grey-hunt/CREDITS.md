@@ -6,13 +6,13 @@ The makers of the ORC BLOOD engine. Its code is under MIT or Apache-2.0, as you 
 ## Its sounds
 Every sound is cut, mixed and shaped from real recordings under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/); short tones worked out by a script lie under some of them for weight, and `ring` is only such a tone. The five files are CC0-1.0, too: take them for a game of your own.
 
-- assets/gun.wav: Still North Media and beansqueso31 on Freesound, cut and mixed by the engine's makers, CC0-1.0
+- assets/gun.wav: Still North Media, and cedarstudios, AnthonyChan0 and beansqueso31 on Freesound, cut and mixed by the engine's makers, CC0-1.0
 - assets/creature.wav, assets/self.wav: recordings of Freesound named below, cut and mixed by the engine's makers, CC0-1.0
 - assets/tone.mp3: AlexanderChe on Freesound, made into a loop by the engine's makers, CC0-1.0
 - assets/panic.mp3: TheCurlyOne on Freesound, made into a loop by the engine's makers, CC0-1.0
 
 ## Where the recordings are from
-The gun, all of it but the touch of the empty shell on the floor: the Free Firearm Sound Library by Still North Media (Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney), CC0 1.0; a Benelli Nova, a Charles Daly and other pump shotguns, near and behind.
+The gun, all of it but its boom and roar and the touch of the empty shell on the floor: the Free Firearm Sound Library by Still North Media (Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney), CC0 1.0; a Benelli Nova, a Charles Daly and other pump shotguns, near and behind.
 
 All else, with the name of what was made of it, by way of the collection FSD50K:
 
@@ -26,6 +26,8 @@ All else, with the name of what was made of it, by way of the collection FSD50K:
 - "Yellow wattlebird" by Hanbaal, sound 178871 of Freesound (looks)
 - "Chihuahuas Fight/Growl" by Mewsel, sound 208032 of Freesound (hurt)
 - "Footsteps on concrete" by callumgrgbrrgbrvb, sound 431902 of Freesound (step)
+- "12gauge gunside.mp3" by cedarstudios, sound 148836 of Freesound (body: the boom and the roar of the shot)
+- "Mossberg 500A - 1 shot and echo" by AnthonyChan0, sound 159706 of Freesound (body)
 - "Bottle cap fall.wav" by beansqueso31, sound 235903 of Freesound (shell_falls)
 - "Crunching Bones.wav" by spookymodem, sound 249811 of Freesound (wet)
 - "weird screech.wav" by Reitanna, sound 252257 of Freesound (leaps)
