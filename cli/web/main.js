@@ -334,7 +334,6 @@ function curtain(name) {
     end() { page.classList.add('gone'); setTimeout(() => page.remove(), 400); },
   };
 }
-const MADE_BEHIND = 20;      // seconds of play in which a slow card may still be busy with the programs made behind the game (`orc see --late`)
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** What this browser keeps for the visitor, if it does. */
@@ -917,7 +916,7 @@ function driven({ game, host, words, module, letters, card }) {
       host.run(game.draw(width, height, 1));
       await host.done();
       host.late = [];
-      host.early = () => game.steps < MADE_BEHIND * STEPS;
+      host.seconds = () => game.steps / STEPS;
     },
     async draw() {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;

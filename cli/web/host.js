@@ -14,6 +14,7 @@ export class StreamError extends Error {
   constructor(what, fix = 'Look at the calls of `Commands` in the game\'s drawing code that lead to it.') { super(what); this.name = 'StreamError'; this.fix = fix; }
 }
 const bad = (what, fix) => { throw new StreamError(what, fix); };
+const MADE_BEHIND = 20;      // seconds of play in which a slow card may still be busy with the programs made behind the game
 
 export class Host {
   /** `canvas` may be missing: then everything is made and nothing shown. `onProblem({ kind, text, line?, near? })`. */
@@ -35,7 +36,7 @@ export class Host {
     this.late = null;       // once the loading page is gone: a list of the programs that a picture had to wait for
     this.shown = false;     // whether anything was drawn yet
     this.behind = null;     // the last of the programs that are made one after the other while the game goes on
-    this.early = null;      // for the tools: says whether a player might still wait for one of those here. Such a one goes into `late`
+    this.seconds = null;    // for the tools: how long the game has been played. One of those that is drawn with too soon after it was asked for goes into `late`
   }
   /** From now on the card says how long each pass took, and `told(passes)` hears it for a picture a little later: for each
    *  pass { targets: [ids of textures], depth: id or 0, layer, mip, width, height, draws, triangles, ms }, `ms` being null
@@ -209,7 +210,7 @@ export class Host {
             if (!o.pipeline) {
               o.pipeline = device.createRenderPipeline(o.asked);
               if (o.which) this.late?.push(o.which);
-            } else if (o.behind && this.early?.()) this.late?.push({ ...o.which, behind: true });
+            } else if (o.behind && this.seconds && this.seconds() - o.since < MADE_BEHIND) this.late?.push({ ...o.which, behind: true });
             o.behind = false;
             pass.setPipeline(o.pipeline);
             break;
@@ -295,6 +296,7 @@ export class Host {
   /** One after the other, so that the card always has room for the pictures. One that is drawn with before its turn comes is made there and then. */
   makeBehind(o) {
     o.behind = true;
+    o.since = this.seconds?.() ?? 0;
     const gen = this.runId, wanted = () => gen === this.runId && !o.pipeline;
     this.behind = Promise.resolve(this.behind).then(() => (wanted() ? this.device.createRenderPipelineAsync(o.asked).then((made) => { o.pipeline ??= made; }, () => { if (wanted()) o.pipeline = this.device.createRenderPipeline(o.asked); }) : null)).catch(() => { /* a picture that needs it asks again, and tells the fault */ });
   }

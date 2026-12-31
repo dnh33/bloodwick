@@ -147,10 +147,22 @@ test('what comes while the game goes on and isn\'t drawn with is made behind it,
   waits[1].fails();
   await h.behind;
   assert.deepEqual([all.map((o) => o.pipeline), asked.at(-1)], [['a aside', 'b at once', 'c at once'], 'now c']);
+  // not even that way: the ones after it come all the same
+  const make = h.device.createRenderPipeline, [bad, good] = ['bad', 'good'].map((d) => ({ asked: d, pipeline: null }));
+  h.device.createRenderPipeline = () => { throw Error('no such thing'); };
+  h.makeBehind(bad);
+  h.makeBehind(good);
+  await soon();
+  waits[2].fails();
+  await soon();
+  waits[3].done();
+  await h.behind;
+  assert.deepEqual([bad.pipeline, good.pipeline], [null, 'good aside']);
+  h.device.createRenderPipeline = make;
   // a new game on the same card wants nothing of the old one
   const old = { asked: 'old', pipeline: null };
   h.makeBehind(old);
   h.runId += 1;
   await h.behind;
-  assert.deepEqual([old.pipeline, asked.length], [null, 3]);
+  assert.deepEqual([old.pipeline, asked.length], [null, 5]);
 });
