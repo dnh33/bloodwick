@@ -26,8 +26,8 @@ after(() => throwAway(at));
 
 /** The starter on its page. The test holds the page's clock, `pass(n, part)` takes n pictures that come `part` of a step after each other, and nothing
  *  is drawn: this is about the way from the hand to the camera. */
-async function played(options, work) {
-  const stage = await Stage.open(walk, good, { width: 667, height: 331 }), browser = await launch(), wrong = [];
+async function played(options, work, from = walk) {
+  const stage = await Stage.open(from, good, { width: 667, height: 331 }), browser = await launch(), wrong = [];
   try {
     const page = await (await browser.newContext({ viewport: { width: 667, height: 331 }, ...options })).newPage(), wire = await page.context().newCDPSession(page);
     page.on('pageerror', (e) => wrong.push(e.message));
@@ -160,14 +160,34 @@ test('a finger: up looks up, with its own rows in the settings', () => played({ 
   assert.ok(Math.abs(turned.up + up.up) < 0.3, `${turned.up} against ${up.up}`);
 }));
 
+test('a page of the game\'s own that turns the view is asked once a step, however many pictures there are', async () => {
+  const mine = path.join(at, 'mine');
+  fs.cpSync(walk, mine, { recursive: true });
+  fs.mkdirSync(path.join(mine, 'assets/page'), { recursive: true });
+  fs.writeFileSync(path.join(mine, 'assets/page/page.js'), 'export default async () => ({ look: { x: 1, y: 1 }, touch: true, live(o) { window.mine = o; }, held() { return ["begin"]; }, show() {}, turned() { return window.turns ? [0, 0.01] : [0, 0]; } });\n');
+  await played({}, async (p) => {
+    const a = await p.view();
+    assert.equal(a.state, 'playing');
+    await p.page.evaluate(() => { window.turns = true; });
+    await p.pass(20, 0.5);
+    const b = await p.view();
+    assert.ok(b.steps - a.steps >= 9, `${b.steps - a.steps} steps`);
+    near(b.up - a.up, (b.steps - a.steps) * 0.01 * 180 / Math.PI, 'as much as it said for each step');
+    await p.page.evaluate(() => window.mine.settings.open());
+    assert.equal(await p.row(/^Finger look upside down: Off/).count(), 1, 'its fingers have their rows, too');
+  }, mine);
+});
+
 const PLAY = readPlay('seed 1\ntap begin\nwait 20\nhold ahead 40\nwait 2s\nexpect state = playing', { actions: ['ahead', 'back', 'left', 'right', 'jump', 'crouch', 'run', 'use', 'begin', 'restart'].map((name) => ({ name })) });
 /** What is measured in the starter when a part of the kit in it is written wrong. */
-async function spoilt(name, file, from, to) {
+async function spoilt(name, ...changes) {
   const g = path.join(at, name);
   fs.cpSync(walk, g, { recursive: true });
-  const text = fs.readFileSync(path.join(g, file), 'utf8');
-  assert.ok(text.includes(from), `${file} has no ${from}`);
-  fs.writeFileSync(path.join(g, file), text.replace(from, to));
+  for (const [file, from, to] of changes) {
+    const text = fs.readFileSync(path.join(g, file), 'utf8');
+    assert.ok(text.includes(from), `${file} has no ${from}`);
+    fs.writeFileSync(path.join(g, file), text.replace(from, to));
+  }
   const { bytes, problems } = await build(g);
   assert.deepEqual(problems ?? [], []);
   return feel(g, new WebAssembly.Module(bytes), [PLAY]);
@@ -183,16 +203,38 @@ test('orc check measures it: right in the starter', async () => {
 });
 test('and wrong where it is wrong: a view that is upside down', async () => {
   // the game's own code before the kit's: what the player does is turned round on its way there
-  const wrong = await spoilt('wrong', 'game/game.blood', '        g.me.step(i, g.level)', '        let odd = i\n        odd.now.look_y = -i.now.look_y\n        g.me.step(odd, g.level)');
+  const wrong = await spoilt('wrong', ['game/game.blood', '        g.me.step(i, g.level)', '        let odd = i\n        odd.now.look_y = -i.now.look_y\n        g.me.step(odd, g.level)']);
   assert.equal(wrong.problems.length, 1);
   assert.match(wrong.problems[0].what, /upside down/);
   assert.match(wrong.problems[0].fix, /kit\.Player/);
   assert.match(homemade(path.join(at, 'wrong'))[0].where, /^game\/game\.blood:\d+$/);
 });
+test('a craft that loops hangs upside down and is right all the same, keys that steer a hull are left alone, and a stop keeps what was found', async () => {
+  // up and right are by the craft's own axes
+  const loops = await spoilt('loops', ['game/game.blood', '        g.me.step(i, g.level)', '        let over = i\n        over.now.look_x = -i.now.look_x\n        over.now.look_y = -i.now.look_y\n        g.me.ways.left = 3\n        g.me.ways.right = 2\n        g.me.step(over, g.level)'],
+    ['game/picture.blood', '    p.camera = g.me.seen(p)', '    let seen = g.me.seen(p)\n    p.camera = kit.Camera { up: seen.up.times(-1.0), ..seen }']);
+  assert.deepEqual([loops.problems, loops.what], [[], 'mouse up looks up, right looks right, the keys go where one looks, who lets go stands']);
+  // walks to the south whatever he looks at: no key is said to be the wrong one
+  const hull = await spoilt('hull', ['game/game.blood', '        g.me.step(i, g.level)', '        let yaw = g.me.eyes.yaw - i.now.look_x\n        g.me.eyes.yaw = std.f32.PI\n        g.me.step(kit.Input { now: kit.Moves { held: i.now.held, look_y: i.now.look_y }, before: i.before, step: i.step }, g.level)\n        g.me.eyes.yaw = yaw']);
+  assert.deepEqual(hull.problems, []);
+  assert.match(hull.note, /whether each key goes/);
+  const stops = await spoilt('stops', ['game/game.blood', '        g.me.step(i, g.level)', '        let odd = i\n        odd.now.look_y = -i.now.look_y\n        if i.holds(2) { let none: Vec<u32> = [] ; g.steps = none[3] }\n        g.me.step(odd, g.level)']);
+  assert.match(stops.problems[0].what, /upside down/);
+  assert.match(stops.note, /stopped meanwhile/);
+});
+test('a call over several lines is no code of the game\'s own, and neither is a question', () => {
+  const g = path.join(at, 'lines'), write = (t) => { fs.mkdirSync(path.join(g, 'game'), { recursive: true }); fs.writeFileSync(path.join(g, 'game/game.blood'), t); return homemade(g).length; };
+  assert.equal(write('g.eyes.step(g.hero,\n    i.now.look_x, i.now.look_y,\n    g.level)\nif i.now.look_y != 0.0 { g.moved = true }\n'), 0);
+  assert.equal(write('let mine = kit.Moves { look_x: i.now.look_x, look_y: i.now.look_y }\ng.me.step(kit.Input { now: mine, ..i }, g.level)\n'), 0);
+  assert.equal(write('g.tilt = (g.tilt + i.now.look_y).clamp(-1.0, 1.0)\n'), 1);
+});
 test('what several places say together', () => {
-  assert.deepEqual(judged([]), { problems: [], hints: [], what: null });
-  const f = judged([{ up: 1, right: -1, inside: true, 'goes ahead': -1, slides: 0.3 }, { up: 0, right: -1, slides: 0.2 }]);
+  assert.deepEqual(judged([]), { problems: [], hints: [], what: null, left: ['whether mouse up looks up', 'whether mouse right looks right', 'whether each key goes where one looks'] });
+  const f = judged([{ up: 1, right: -1, inside: true, 'goes ahead': -1, slides: 0.3 }, { up: 0, right: -1, 'goes ahead': -1, slides: 0.2 }]);
   assert.deepEqual(f.problems.map((p) => p.what), ['the view turns the wrong way: with the mouse to the right it looks left', 'one goes back with the key for ahead']);
   assert.match(f.hints[0].what, /slides 0\.20 m/);
+  assert.deepEqual(f.left, []);
+  const one = judged([{ up: 0, right: 1, 'goes back': -1 }, { up: 0, right: 1 }]);
+  assert.deepEqual([one.problems, one.left], [[], ['whether mouse up looks up', 'whether each key goes where one looks']], 'one odd place says nothing, and what is left is named');
   assert.equal(judged([{ up: 1, right: 1, slides: 0.2 }, { up: 1, right: 1, slides: 0 }]).hints.length, 0, 'a wall may push once');
 });

@@ -42,6 +42,20 @@ for (const c of ['Mouse3', 'Mouse4']) KEPT[c] = 'that button leaves the page';
 const PAGES = { KeyM: 'M turns the sound off', KeyP: 'P shows the speed', PadBack: 'that button opens these settings' };
 const good = (codes) => Array.isArray(codes) && codes.length <= 8 && codes.every((c) => typeof c === 'string' && /^[A-Z][A-Za-z0-9]{0,24}$/.test(c));
 
+const SENT = new RegExp(`^(?:Key[A-Z]|Digit\\d|F(?:[1-9]|1\\d|2[0-4])|Arrow(?:Up|Down|Left|Right)|(?:Shift|Control|Alt|Meta)(?:Left|Right)|Mouse[0-4]|${[...BUTTONS, ...STICK].join('|')}`
+  + '|Numpad(?:\\d|Add|Subtract|Multiply|Divide|Decimal|Enter|Equal|Comma|ParenLeft|ParenRight|Backspace|Clear|ClearEntry|Hash|Star|Memory\\w+)|NumLock|CapsLock|ScrollLock|Space|Enter|Tab|Escape|Backspace|Delete|Insert|Home|End|PageUp|PageDown'
+  + '|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|Intl(?:Backslash|Ro|Yen)|PrintScreen|Pause|ContextMenu|Help|Fn|FnLock|Convert|NonConvert|KanaMode|Eject|Power|Sleep|WakeUp|Undo|Cut|Copy|Paste|Find|Open|Props|Select|Again|Lang[1-5]|(?:Media|Audio|Browser|Launch)\\w+)$');
+const MEANT = { mouseleft: 'Mouse0', leftmouse: 'Mouse0', click: 'Mouse0', mousemiddle: 'Mouse1', mouseright: 'Mouse2', rightmouse: 'Mouse2', shift: 'ShiftLeft', ctrl: 'ControlLeft', control: 'ControlLeft', alt: 'AltLeft', spacebar: 'Space', '': 'Space', return: 'Enter', esc: 'Escape', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+/** Null for a key, a button or a stick that the page can send. Else what was meant, as far as one can tell, or ''. A written play presses actions by their
+ *  names, so it passes with a key that nobody can press. */
+export function unknown(code) {
+  if (SENT.test(code)) return null;
+  const c = code.trim().toLowerCase();
+  if (Object.hasOwn(MEANT, c)) return MEANT[c];
+  for (const like of [/^[a-z]$/.test(c) && `Key${c.toUpperCase()}`, /^\d$/.test(c) && `Digit${c}`, `${c[0]?.toUpperCase()}${c.slice(1)}`, /^key[a-z]$/.test(c) && `Key${c[3].toUpperCase()}`]) if (like && SENT.test(like)) return like;
+  return '';
+}
+
 export class Keys {
   constructor(about, kept = null) {
     this.actions = about.actions;
