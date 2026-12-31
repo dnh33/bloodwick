@@ -174,6 +174,37 @@ see small
 set room_width 12
 expect room = 120
 `;
+test('a scene whose game stopped with a button to go on shows it, and sets the next game as the first one was; and a game may copy', async () => {
+  // no game but a page that answers like one: what it is, how often it began, and what it was set to
+  const game = `<!doctype html><button onclick="is = { is: 'failed', why: 'gone on elsewhere', asks: true }">stop</button><a href="" onclick="location.reload(); return false">go on</a><script>
+    let is = { is: 'loading', part: 0.5 }; window.given = {}; setTimeout(() => { is = { is: 'playing', part: 1 }; }, 2500);
+    onmessage = ({ data: { id, set }, source, origin }) => { if (set) Object.assign(given, set); source.postMessage({ orc: 1, id, state: is, ...(set && { refused: [] }) }, origin); };</script>`;
+  const kinds = { '/': ['<!doctype html><script type="module" src="embed.js"></script><orc-scene><b>cover</b></orc-scene>', 'text/html'], '/game': [game, 'text/html'], '/embed.js': [fs.readFileSync(path.join(REPO, 'cli/web/embed.js')), 'text/javascript'] };
+  const s = http.createServer((ask, a) => { const f = kinds[new URL(ask.url, 'http://x').pathname]; a.writeHead(f ? 200 : 404, { 'content-type': f?.[1] ?? 'text/plain' }); a.end(f?.[0]); });
+  await new Promise((done) => { s.listen(0, '127.0.0.1', done); });
+  const browser = await launch();
+  try {
+    const page = await browser.newPage(), port = s.address().port, is = (state) => page.waitForFunction((x) => document.querySelector('orc-scene').state === x, state, { timeout: 20000 }), inside = () => page.frames()[1];
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto(`http://127.0.0.1:${port}/`);
+    // under another name it is another site, and that needs the frame's leave to copy, such as a link to the progress
+    await page.evaluate((src) => { document.querySelector('orc-scene').src = src; }, `http://localhost:${port}/game`);
+    await is('playing');
+    await inside().locator('body').click();
+    assert.equal(await inside().evaluate(() => navigator.clipboard.writeText('my progress').then(() => 'copied', (e) => e.message)), 'copied');
+    assert.deepEqual(await page.evaluate(() => document.querySelector('orc-scene').set({ floor: 'tile' })), []);
+    await inside().getByText('stop').click();
+    await is('failed');
+    assert.ok(await page.getByText('cover').isHidden());
+    await inside().getByText('go on').click({ timeout: 5000 });
+    await is('loading');
+    await page.getByText('cover').waitFor({ timeout: 5000 });
+    await is('playing');
+    await inside().waitForFunction(() => given.floor === 'tile', null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => document.querySelector('orc-scene').hasAttribute('asks')), false);
+  } finally { await browser.close(); s.close(); }
+});
+
 test('made to measure: a play sets values, and a page of another site does it through a frame', async () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-values-')), from = path.join(at, 'from'), to = path.join(at, 'measure'), servers = [];
   let shows = () => null;

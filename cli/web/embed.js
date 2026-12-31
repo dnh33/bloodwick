@@ -18,6 +18,9 @@
 //   scene.state                     'waiting', 'loading', 'playing' or 'failed', and as an attribute of the same name, for styles
 //   events                          'progress' (detail: 0 to 1), 'ready', 'failed' (detail: why)
 //
+// A game that stopped with a button to go on, as one does that saves and was played further in another tab, has failed, too. But then the frame
+// is seen in place of what stands between the tags, and after a click there it loads and is 'ready' once more.
+//
 // A game on another site has to name this one: .listens_to("https://www.example.com"). It stands by itself and needs no other file.
 const ASKS = 250, LOOKS = 2000, ANSWERS = 5000, SILENT = 8000;
 
@@ -98,7 +101,7 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
     const frame = this.#frame = document.createElement('iframe');
     this.#site = at.origin;
     this.#names();
-    frame.allow = 'autoplay; fullscreen; gamepad';
+    frame.allow = 'autoplay; fullscreen; gamepad; clipboard-write';
     this.#is('loading');
     const free = await mine();
     if (this.#frame !== frame) { free(); return; }      // taken away meanwhile, or another address
@@ -112,15 +115,19 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
     clearTimeout(this.#timer);
     this.#frame?.remove();
     this.#frame = null;
-    // Whoever moves the scene to another place in the page gets a new game there, as it was set.
-    if (Object.keys(this.#given).length) this.#wants = { all: { ...this.#given, ...this.#wants?.all }, done: this.#wants?.done ?? [] };
     this.#free?.();
     this.#free = null;
-    this.#rests = false;
-    this.#last = -1;
+    // Whoever moves the scene to another place in the page gets a new game there, as it was set.
+    this.#anew();
     this.removeAttribute('bare');
     this.removeAttribute('asks');
     for (const done of [...this.#open.values()]) done(null);
+  }
+  /** The next game that begins here knows nothing yet: it is set as this one was. */
+  #anew() {
+    if (Object.keys(this.#given).length) this.#wants = { all: { ...this.#given, ...this.#wants?.all }, done: this.#wants?.done ?? [] };
+    this.#rests = false;
+    this.#last = -1;
   }
   #is(state) { this.#state = state; if (this.isConnected || this.hasAttribute('state')) this.setAttribute('state', state); }
   #tell(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
@@ -140,9 +147,12 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
   async #look(frame) {
     const said = await this.#ask({ ask: 'state' }, this.#state === 'playing' ? ANSWERS : 1000);
     if (this.#frame !== frame) return;
-    this.#send();
     const is = said?.state;
+    // somebody clicked its button to go on, and it loads itself anew
+    if (is && is.is !== 'failed' && this.#state === 'failed') { this.#anew(); this.#is('loading'); }
+    this.#send();
     if (is) {
+      if (is.is === 'failed') { this.#fails(is.why); if (!is.asks) return; }
       // The game waits for the visitor, such as for a keyboard on a phone: that has to be seen and touched, and nobody else waits for it.
       this.toggleAttribute('asks', is.asks === true);
       if (is.asks) { this.#free?.(); this.#free = null; }
@@ -156,14 +166,13 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
         this.#tell('ready');
         this.#rest();
       }
-      if (is.is === 'failed') { this.#fails(is.why); return; }
     } else if (this.#state === 'loading' && performance.now() - this.#from > SILENT) {
       // A game that doesn't listen to this site, or an older one. It is shown as it is, with its own page for the wait.
       this.setAttribute('bare', '');
       this.#free?.();
       this.#free = null;
     }
-    this.#timer = setTimeout(() => this.#look(frame), this.#state === 'playing' || this.hasAttribute('bare') ? LOOKS : ASKS);
+    this.#timer = setTimeout(() => this.#look(frame), this.#state !== 'loading' || this.hasAttribute('bare') ? LOOKS : ASKS);
   }
   /** One question, and its answer; null when none comes. Before the frame has loaded, the browser may note that the site doesn't match: that is
    *  this question, held back because nobody it is meant for is there yet. */

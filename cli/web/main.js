@@ -34,10 +34,10 @@ const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), wo
 /** What a page that shows this game in a frame may know of it from the first moment on, and may ask of it: see `listen` in values.js and embed.js. */
 const shown = { values: null,
   // The page says whom the game listens to (pageOf in project.mjs), so that a browser that can't draw it can tell them so. The game itself says it again.
-  pages: document.querySelector('meta[name="orc-listens"]')?.content.split(' ') ?? null, numbers: () => null, rests: false, why: '', hush() {} };
+  pages: document.querySelector('meta[name="orc-listens"]')?.content.split(' ') ?? null, numbers: () => null, rests: false, why: '', asks: false, hush() {} };
 if (!tool) listen(() => shown.values, () => shown.pages, { told: (text) => console.warn(text), numbers: () => shown.numbers(),
   // One that lost a part on the way may be about to load itself anew (lost.js): it has failed once it says so.
-  state: () => (running || stopped.hidden ? { is: begun ? 'playing' : 'loading', part: begun ? 1 : coming.part(), rests: shown.rests, ...(!begun && !stopped.hidden && { asks: true }) } : { is: 'failed', part: 0, rests: false, why: shown.why }), rest: (on) => { shown.rests = on; shown.hush(); } });
+  state: () => (running || stopped.hidden ? { is: begun ? 'playing' : 'loading', part: begun ? 1 : coming.part(), rests: shown.rests, ...(!begun && !stopped.hidden && { asks: true }) } : { is: 'failed', part: 0, rests: false, why: shown.why, ...(shown.asks && { asks: true }) }), rest: (on) => { shown.rests = on; shown.hush(); } });
 
 /** What doesn't come is asked for again a little later: a line drops for a moment, and a site may just be renewed. `ask` gets the number of
  *  the try and gives null for nothing. Null at last. */
@@ -94,10 +94,12 @@ function stop(title, text, again) {
   stopped.querySelector('h1').textContent = title;
   stopped.querySelector('p').textContent = text;
   if (!again) return;
+  shown.asks = true;
   const button = stopped.appendChild(document.createElement('button'));
   button.textContent = again;
   button.onclick = () => location.reload();
-  button.focus();
+  // Two games in one page: the one that stops doesn't take the keys away from the one that is played
+  if (parent === globalThis || document.hasFocus()) button.focus();
 }
 
 async function open() {
