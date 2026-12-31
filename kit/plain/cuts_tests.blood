@@ -202,5 +202,5 @@ test "a limb that nobody said comes off stays on" {
 }
 test "the flesh's shader has all its pieces" {
     let on = flesh_text()
-    for piece in ["@location(14) spot: vec4f", "out.spot = vec4f(-shine.r", "raw = section(p.spot.xy", "raw.cover, p.spot.w", "fn section(", "const PARTS = array<vec4f"] { assert on.contains(piece) }
+    for piece in ["@location(14) spot: vec4f", "out.spot = vec4f(-shine.r", "raw = section(p.spot.xy", "raw.cover, p.spot.w", "fn section(", "const PARTS = array<vec4f", "floor(mm + 0.05) * 0.37"] { assert on.contains(piece) }
 }
