@@ -1,0 +1,69 @@
+namespace kit
+
+priv const FLOOR: Solid = Solid { form: Form.Block { half: Vec3 { x: 5.0, y: 0.05, z: 5.0 } }, middle: Vec3 { x: 0.0, y: -0.05, z: 0.0 } }
+/// A lower arm with its hand, held out over the floor.
+priv fn an_arm() -> Piece { piece(actor("man.glb", 1.8, Vec3 {}), [limb(vec3(0.0, 1.2, 0.0), vec3(0.2, 1.25, 0.0), 0.04), limb(vec3(0.2, 1.25, 0.0), vec3(0.3, 1.2, 0.0), 0.03)]) ?? abort_piece() }
+priv fn abort_piece() -> Piece { assert false ; Piece { who: actor("", 0.0, Vec3 {}), at: Vec3 {}, limbs: [], from: Vec3 {}, reach: 1.0, was_at: Vec3 {} } }
+priv fn lowest(q: Piece) -> f32 { let y: f32 = 100.0 ; for l in q.limbs() { y = y.min(l.from.y - l.thick).min(l.to.y - l.thick) } ; y }
+
+test "a piece falls, lies down along the floor and comes to rest, the same way every time" {
+    let (q, again) = (an_arm(), an_arm())
+    for x in [vec3(0.5, 1.0, -1.0), vec3(0.1, 0.0, 0.3)] { q.push(q.at.plus(vec3(0.1, 0.05, 0.0)), x) ; again.push(again.at.plus(vec3(0.1, 0.05, 0.0)), x) }
+    let steps = 0u32
+    while !q.rests && steps < 600 { q.step([FLOOR]) ; again.step([FLOOR]) ; steps += 1 ; assert q.at == again.at && q.turn == again.turn && q.spin == again.spin }
+    assert steps > 20 && steps < 300
+    // on the floor and not in it, and flat: from end to end it is 30 cm long
+    assert lowest(q).abs() < 0.004
+    for l in q.limbs() { assert l.from.y < 0.12 && l.to.y < 0.12 }
+}
+test "it goes through no floor, however thin that is and however fast it comes" {
+    let thin = block(vec3(0.0, 0.0, 0.0), vec3(9.0, 0.01, 9.0))
+    let q = an_arm()
+    q.push(q.at, vec3(0.0, -60.0, 0.0))
+    for _ in 0..300 { q.step([thin]) ; assert q.at.y > 0.0 }
+}
+test "what it lies on goes, and it falls on: down a hole too" {
+    let q = an_arm()
+    for _ in 0..600 { q.step([FLOOR]) }
+    assert q.rests
+    let there = q.at
+    q.step([FLOOR])
+    assert q.at == there
+    // two floors with a gap where it lies, wider than it is long
+    let sides = [block(vec3(-2.85, -0.05, 0.0), vec3(5.0, 0.1, 9.0)), block(vec3(3.15, -0.05, 0.0), vec3(5.0, 0.1, 9.0))]
+    q.at.x = 0.15
+    for _ in 0..90 { q.step(sides) }
+    assert q.at.y < -2.0
+}
+test "a foot that walks into it takes it along, and one beside it doesn't" {
+    let q = an_arm()
+    for _ in 0..600 { q.step([FLOOR]) }
+    let there = q.at
+    assert !q.kick(there.plus(vec3(0.0, 0.1, 1.0)), 0.1, vec3(0.0, 0.0, -2.0)) && q.rests
+    assert q.kick(there.plus(vec3(0.0, 0.05, 0.1)), 0.1, vec3(0.0, 0.0, -2.0)) && !q.rests
+    for _ in 0..600 { q.step([FLOOR]) }
+    assert q.rests && q.at.z < there.z - 0.1 && lowest(q).abs() < 0.004
+    // a foot that goes away from it pulls nothing along
+    let now = q.at
+    let _ = q.kick(now.plus(vec3(0.0, 0.05, 0.1)), 0.1, vec3(0.0, 0.0, 2.0))
+    assert q.rests && q.velocity == Vec3 {}
+}
+test "with less gore no piece is drawn and every figure is whole, and what has no place is told of" {
+    let p = Picture.new()
+    let a = actor("man.glb", 1.8, Vec3 {})
+    a.cut(Cut { joint: "arm", out: UP })
+    p.actor(a)
+    p.piece(an_arm())
+    let (all, eye) = (p.clone(), p.camera)
+    assert all.mend(eye).is_empty() && all.pieces.len() == 1 && all.actors[0].cuts.len() == 1
+    p.less_gore = true
+    assert p.mend(eye).is_empty() && p.pieces.is_empty() && p.actors.len() == 1 && p.actors[0].cuts.is_empty()
+    let lost = an_arm()
+    lost.at.x = std.f32.NAN
+    let wrong = Picture.new()
+    wrong.piece(lost)
+    a.cut(Cut { joint: "arm", out: Vec3 {} })
+    wrong.actor(a)
+    let told = wrong.mend_figures()
+    assert told.contains("cut at \"arm\"") && wrong.pieces.is_empty() && wrong.actors.is_empty()
+}

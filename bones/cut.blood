@@ -1,0 +1,85 @@
+/// Where a blow takes a limb off, and what falls (`kit.Piece`). The limbs that `comes_off` names have a place to be cut about every five centimetres; a blow
+/// takes the nearest one that is still there. To whoever paints it is only a plane, so nothing in the file has to be ready for it.
+namespace bones
+
+/// From one cut to the next, metres.
+priv const APART: f32 = 0.055
+
+/// Cuts through the limb that a blow met and gives what comes off, on its way. None when that limb doesn't come off, or has no place left there.
+/// `blow`: metres a second that it gives the piece.
+///
+///     if g.bones.first(g.man, was, tip, 0.01) is .Some(met) { if g.bones.cut(mut g.man, met, blow) is .Some(piece) { g.pieces.push(piece) } }
+pub fn Bones.cut(mut b: Bones, mut who: kit.Actor, met: kit.Met, blow: kit.Vec3) -> Option<kit.Piece> {
+    if met.limb >= b.pairs.len() || b.pairs[met.limb].off == 0 { return .None }
+    let p = b.pairs[met.limb]
+    b.pose(who)
+    let rest = figure.Figure.new(b.body)
+    let (start, size) = (spot(rest, b.body, p.from, who.front), b.figure.size)
+    let bone = place(rest, p.to).minus(start.at)
+    let long = bone.length() * size
+    if !(long > 0.0001) { return .None }
+    let first = b.pairs.view_of().find_index({ o => o.off > 0 && o.to == p.from }).is_none()
+    let left = b.cut_on(who, met.limb) ?? 1.0
+    let many = std.num.max((long / APART + 0.5).to_u32(), 1)
+    let share: Option<f32> = .None
+    for k in 0..many {
+        let s = (k.to_f32() + 0.5) / many.to_f32()
+        // never into what the first limb of an arm or a leg hangs on
+        if s > left - 0.5 / many.to_f32() || first && many > 1 && s * long < p.thick * 1.2 { continue }
+        if share is .Some(o) { if (o - met.along).abs() <= (s - met.along).abs() { continue } }
+        share = .Some(s)
+    }
+    let .Some(s) = share else { return .None }
+    let name = b.body.name_of(p.from)
+    let back = start.turn.back()
+    let on = kit.Cut { joint: name.clone(), at: back.apply(bone.times(s * size)), out: back.apply(bone.unit()), bones: p.off }
+    let whole = b.limbs(who)
+    let limbs: Vec<kit.Limb> = []
+    let far = who.clone()
+    far.cuts.clear()
+    for i in 0..b.pairs.len() {
+        if i == met.limb { limbs.push(kit.limb(whole[i].from.mix(whole[i].to, s / left), whole[i].to, p.thick)) }
+        else if b.body.hangs(b.pairs[i].from, p.from) && b.pairs[i].from != p.from && whole[i].from.is_finite() { limbs.push(whole[i]) }
+    }
+    let stays: Vec<kit.Cut> = []
+    for c in who.cuts { let j = b.body.joint(c.joint) ; if j.is_there() && b.body.hangs(j, p.from) { far.cuts.push(c.clone()) } else { stays.push(c.clone()) } }
+    stays.push(on.clone())
+    far.cuts.push(kit.Cut { far: true, ..on.clone() })
+    let .Some(q) = kit.piece(far, limbs) else { return .None }
+    who.cuts = stays
+    q.push(met.at, blow)
+    .Some(q)
+}
+/// Whether this joint is still on it, for what a hand holds. A joint right at a cut is.
+pub fn Bones.has(b: Bones, who: kit.Actor, name: str) -> bool { !gone(b.body, who, b.named(name)) }
+/// The same for whoever paints.
+pub fn gone(b: figure.Body, who: kit.Actor, joint: figure.Joint) -> bool {
+    for c in who.cuts {
+        let on = b.joint(c.joint)
+        if !c.far && on.is_there() && joint != on && b.hangs(joint, on) { return true }
+    }
+    false
+}
+/// Which part of a limb is left, 0 to 1, if it was cut through.
+fn Bones.cut_on(b: Bones, who: kit.Actor, limb: u64) -> Option<f32> {
+    let p = b.pairs[limb]
+    let share: Option<f32> = .None
+    for c in who.cuts {
+        if c.far || b.body.joint(c.joint) != p.from { continue }
+        let rest = figure.Figure.new(b.body)
+        let long = place(rest, p.to).minus(place(rest, p.from)).length() * (if who.seen(1.0).tall > 0.0 && b.tall > 0.000001 { who.seen(1.0).tall / b.tall } else { 1.0 })
+        let s = (c.at.length() / long.max(0.000001)).min(1.0)
+        if share is .Some(o) { s = s.min(o) }
+        share = .Some(s)
+    }
+    share
+}
+fn Bones.left(b: Bones, who: kit.Actor, limb: u64, l: kit.Limb) -> kit.Limb {
+    if gone(b.body, who, b.pairs[limb].from) { let none = std.f32.NAN ; return kit.Limb { from: kit.vec3(none, none, none), to: kit.vec3(none, none, none), thick: 0.0 } }
+    if b.cut_on(who, limb) is .Some(k) { kit.Limb { to: l.from.mix(l.to, k), ..l } } else { l }
+}
+/// Moves a figure that is posed as one stiff piece: what was at `from` is at `to`, turned.
+pub fn carry(mut f: figure.Figure, from: kit.Vec3, to: kit.Vec3, turn: kit.Turn) {
+    f.at = m3(to.plus(turn.apply(kit.vec3(f.at.x, f.at.y, f.at.z).minus(from))))
+    f.turn = model.Quat { x: turn.x, y: turn.y, z: turn.z, w: turn.w }.times(f.turn)
+}

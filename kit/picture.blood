@@ -388,6 +388,8 @@ pub struct Picture {
     pub things: Vec<Thing>
     /// Figures, what they hold, and the light that they carry.
     pub actors: Vec<Actor>
+    /// What came off them: `p.piece`.
+    pub pieces: Vec<Piece> = []
     pub held: Vec<Held>
     pub borne: Vec<Borne>
     /// Sprites and lines that go with figures' joints. Only the picture knows where a joint is.

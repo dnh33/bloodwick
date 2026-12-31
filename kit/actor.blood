@@ -39,6 +39,8 @@ pub struct Actor {
     pub casts: bool = true
     /// The blood, cuts and soot on it: `mark` lays them on, `marks.clear()` washes it.
     pub marks: Vec<BodyMark> = []
+    /// Where parts of it came off (`Actor.cut`).
+    pub cuts: Vec<Cut> = []
     priv file: str
     priv tall: f32
     priv at: Vec3
@@ -373,5 +375,6 @@ pub fn Actor.odd(a: Actor) -> str {
     if !a.glow.is_finite() { return "has a `glow` that is infinite or no number" }
     if !a.front.is_finite() || a.front.level().length() < 0.001 { return "has a `front` that points nowhere on the ground" }
     for m in a.marks { if odd_mark(m.mark) || !m.grows.is_finite() || !m.dries.is_finite() { return "has a mark at \"${m.joint}\" with a number that is infinite or none" } }
+    for c in a.cuts { if odd_cut(c) { return "has a cut at \"${c.joint}\" that lies nowhere or points nowhere" } }
     ""
 }
