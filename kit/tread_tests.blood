@@ -7,7 +7,7 @@ priv fn goes_on(mut a: Actor, steps: u32, metres: f32) { for _ in 0..steps { a.s
 priv fn feet(a: Actor) -> SeenFeet {
     if a.seen(1.0).feet is .Some(f) { return f.clone() }
     assert false
-    SeenFeet { all: [], floors: [], walks: false, goes: 0.0, firm: 0.0, begins: 0.0, round: Vec3 {}, climbs: 0.0, wide: 1.0, high: 0.0, aim: [] }
+    SeenFeet { all: [], into: [], floors: [], walks: false, goes: 0.0, firm: 0.0, begins: 0.0, round: Vec3 {}, climbs: 0.0, wide: 1.0, high: 0.0, aim: [] }
 }
 
 test "a walk goes by the ground: half the way is less of the clip, and none is none" {
