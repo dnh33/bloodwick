@@ -218,6 +218,25 @@ def build():
 
 **A figure looks to +z in the engine,** as files of figures do, and its left is at +x there and here. Build it with its arms a little away from the body. In the game it is an actor: `kit/README.md`, "Figures". Bare faces and hands want a real sculptor's program; stone, clay, armour, masks and beasts go well here.
 
+## What is too lazy to pass
+
+`orc make` and `orc model` fail a model, with exit code 1, when a large part of it
+
+- has no surface picture, or one that shows a single flat colour;
+- has no relief: light glides over it as over plastic;
+- is made of edges as sharp as knives, with no picture that rounds or chips them;
+- never went through `sculpt` or `from_sdf` (`orc make` notes in the file how much of it did).
+
+Glass, water, leaves, hair, eyes, paper and what glows by itself are not asked for what they can't have. With `--draft` all of it is only said, and the file remembers that it is a draft, so `orc model` fails it until it is made whole.
+
+Some things are truly plain. Then the script says why, in its own words, at least six of them:
+
+```python
+PLAIN = 'New enamel, smooth as glass: only the rim is chipped, and that is sculpted'
+```
+
+That goes into the file, and `orc model` shows it to everybody who looks. For a file without a script: `orc model FILE.glb --plain "why"`. It is for the rare thing that has to be plain. It is no way round the work.
+
 ## When somebody asks you for a model
 
 "Make me a brass lantern" is enough to begin with. Take the likeliest reading and the most striking believable design, not the first ordinary one, build it, and say in a sentence what you chose. What they see first should be finished work and no rough draft: for a thing that one looks at closely 60 to 150 parts, out of loops and small helper functions, in 100 to 220 lines.
@@ -253,6 +272,7 @@ What often stops a script: lists of points whose shapes don't fit together; the 
 How many triangles: 1,000 for a small thing, 3,000 to 7,000 for a lamp or a chair, 9,000 for a pillar one stands before, 12,000 to 25,000 for a figure. A picture of 1024 makes a file of 0.4 to 1.2 MB. Without a graphics card a model takes half a minute to two minutes, and `--draft` a fraction of that.
 
 What it may say:
+- *nobody sculpted .., one flat colour, no relief*: [What is too lazy to pass](#what-is-too-lazy-to-pass).
 - *.. triangles, and .. were asked for*: every part keeps a few, and glass and leaves are never thinned.
 - *touching nothing*: the part floats. Move it to what holds it, or leave it if it is meant.
 - *not closed*: one can look into it. Fine for cloth and leaves; for a solid, begin and end the `lathe` at radius 0.

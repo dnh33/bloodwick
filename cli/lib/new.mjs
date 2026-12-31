@@ -176,7 +176,7 @@ export async function create(argv) {
   } finally { remove(stage); }
   return {
     verdict: 'pass', folder: plain[0], starter: named.from, engine: names, version, commit,
-    lines: [`Made ${here ? 'the game in this folder' : plain[0]} from the starter ${named.from}, with ORC BLOOD ${version}: ${names.join(', ') || 'nothing'}.`, 'Next:', ...(here ? [] : [`  cd ${quoted(plain[0])}`]), '  read AGENTS.md there: the rules, and how to make this starter your own', `  ${me()} check        # is all well?`, `  ${me()} see          # what does it look like?`, 'To play it, a person runs this and stops it with Ctrl+C:', `  ${me()} open ${quoted(to)}`], play: `${me()} open ${quoted(to)}`,
+    lines: [`Made ${here ? 'the game in this folder' : plain[0]} from the starter ${named.from}, with ORC BLOOD ${version}: ${names.join(', ') || 'nothing'}.`, 'Next:', ...(here ? [] : [`  cd ${quoted(plain[0])}`]), '  read AGENTS.md there: the rules, and how to make this starter your own. Every model of yours has to pass orc model: a plain grey shape fails', `  ${me()} check        # is all well?`, `  ${me()} see          # what does it look like?`, 'To play it, a person runs this and stops it with Ctrl+C:', `  ${me()} open ${quoted(to)}`], play: `${me()} open ${quoted(to)}`,
     unchecked: ['whether it builds on this computer: orc check does that'],
   };
 }

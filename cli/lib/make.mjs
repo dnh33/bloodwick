@@ -1,7 +1,7 @@
 // orc make: a model out of a script in the game's folder models/. The script runs in a browser without a window (cli/maker/), and is never part of the game.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readGlb } from './glb.mjs';
+import { GENERATOR, isMade } from './glb.mjs';
 import { inLine } from './line.mjs';
 import { makeModel } from './maker.mjs';
 import { model } from './model.mjs';
@@ -10,7 +10,6 @@ import { move, removeFile } from './move.mjs';
 import { filesIn, findGame } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
 
-export const GENERATOR = 'Bloodwick, orc make';
 export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [--json]
   Makes assets/NAME.glb out of models/NAME.py: a short script that puts a thing together out of its parts, each worn, dirtied
   and painted, or carves it out of formulas, with joints and clips if it moves. Then it judges the file as orc model does, with
@@ -19,13 +18,16 @@ export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [-
       def build():
           oak = material('oak', '#7A5230', 'wood', .6, base2='#2B190D', edge='#A98254')
           sculpt(box('seat', (.40, .30, .035), (0, 0, .43), oak), 'wood', .004)
+  A lazy one fails: parts without sculpt(), one flat colour, no relief. If a thing is meant to be plain, the script says why:
+      PLAIN = 'A sheet of tracing paper, new and clean, that lies under a lamp'
   engine/docs/models.md has a whole one and everything it can use. No other program is needed: the first time brings what
   makes models, about 20 MB, once for all games. A script runs shut in, without files, network or programs.
   With surface() instead of build() a script makes a surface that repeats without a seam, such as concrete, stone or metal:
   assets/NAME.jpg, NAME_relief.jpg and NAME_surface.jpg for a kit.Covering, and a sheet of a wall with it.
       from kit import *
       def surface(): return concrete(2.4, boards=.15)
-  --draft        pictures of 512 and a third of the triangles, for finding the shape
+  --draft        pictures of 512 and a third of the triangles, for finding the shape. The file says that it is one, and
+                 orc model fails it until it is made whole
   --size         points along one side of its pictures, 256 to 2048. A game shows 512 on low, 1024 on medium and 2048 on high.
                  A surface has 2048 without it
   --triangles    about so many: 1000 for a small thing, 9000 for a pillar that one stands before, 25000 for a figure.
@@ -33,7 +35,7 @@ export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [-
 
 const kindOf = (f) => fs.lstatSync(f, { throwIfNoEntry: false });
 /** Whether a model is one that orc make wrote. */
-export const isOurs = (file) => { try { return readGlb(fs.readFileSync(file)).json.asset.generator === GENERATOR; } catch { return false; } };
+export const isOurs = (file) => { try { return isMade(fs.readFileSync(file)); } catch { return false; } };
 // a part's name comes from the script: only what one can read of it goes to the terminal
 const plainly = (text) => String(text).replace(/[^\P{C}\n]/gu, ' ');
 
@@ -85,7 +87,7 @@ export async function make(argv) {
   const lines = [...heard, `${made.parts} parts of ${made.fine} triangles, made into ${made.triangles}, ${Math.round(made.bytes.length / 1000)} kB`,
     ...(made.open.length ? [`not closed: ${names(made.open)}. Fine for cloth, leaves and paper; a solid thing shows its inside there`] : [])];
   // its own turn in the line: it draws with the viewer
-  const answer = await model([target]);
+  const answer = await model([target], { trial: !!named.draft });
   return { ...answer, file: `assets/${name}.glb`, floating: made.floating, open: made.open, ...(made.joints && { joints: made.joints, clips: made.clips }), ...(said.length && { said }), lines: [...lines, ...(answer.lines ?? [])],
     hints: [...(made.floating.length ? [{ where, what: `touching nothing: ${names(made.floating)}`, fix: 'Move it to what holds it.' }] : []),
       ...(made.triangles > made.asked * 1.1 ? [{ where, what: `${made.triangles} triangles, and ${made.asked} were asked for`, fix: 'Every part keeps a few, and glass and leaves are never thinned: make fewer or simpler ones.' }] : []), ...(answer.hints ?? [])] };

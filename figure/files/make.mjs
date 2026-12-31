@@ -78,7 +78,7 @@ function make({ back, unbound, plain }) {
     }
   }
   nodes.push({ name: 'strider', mesh: 0, ...(!plain && !unbound && { skin: 0 }) });
-  const json = { asset: { version: '2.0', generator: 'figure/files/make.mjs' }, scene: 0, scenes: [{ nodes: plain ? [0] : [0, nodes.length - 1] }], nodes, meshes: [mesh],
+  const json = { asset: { version: '2.0', generator: 'figure/files/make.mjs', extras: { plain: 'A creature of bare blocks that only the tests see, so that each joint can be told apart' } }, scene: 0, scenes: [{ nodes: plain ? [0] : [0, nodes.length - 1] }], nodes, meshes: [mesh],
     materials: [{ name: 'hide', pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.8 } }], ...(skins.length && { skins, animations }), accessors, bufferViews: views, buffers: [{ byteLength: at }] };
   let text = JSON.stringify(json);
   text += ' '.repeat((4 - Buffer.byteLength(text) % 4) % 4);

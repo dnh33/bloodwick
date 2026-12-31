@@ -177,7 +177,8 @@ export class Model {
   /** Something near that takes light away, but isn't in the file. */
   beside(at, nu = 24, nv = 16) { this.others.push(gridded(at, nu, nv, at.middle)); }
 
-  save(starter, { far = 0.5, dark = 0.75, ground = null } = {}) {
+  /** `plain`: why it is meant to have no surface pictures, for `orc model`. */
+  save(starter, { far = 0.5, dark = 0.75, ground = null, plain = '' } = {}) {
     const tris = [];
     const push = (g) => { for (const i of g.idx) tris.push(...g.p[i]); };
     for (const s of this.stuffs) if (!s.glow) for (const i of s.idx) tris.push(s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]);
@@ -185,7 +186,7 @@ export class Model {
     this.others.forEach(push);
     if (ground !== null) for (const q of [[-99, 99, 99, 99, 99, -99], [-99, 99, 99, -99, -99, -99]]) tris.push(q[0], ground, q[1], q[2], ground, q[3], q[4], ground, q[5]);
     const tree = new Tree(Float32Array.from(tris));
-    const doc = { asset: { version: '2.0', generator: 'ORC BLOOD starters/art' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [] }], materials: [], accessors: [], bufferViews: [], buffers: [{ byteLength: 0 }] };
+    const doc = { asset: { version: '2.0', generator: 'ORC BLOOD starters/art', ...(plain && { extras: { plain } }) }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [] }], materials: [], accessors: [], bufferViews: [], buffers: [{ byteLength: 0 }] };
     const chunks = []; let size = 0, count = 0;
     const bin = (b, target) => { const pad = -b.length & 3; doc.bufferViews.push({ buffer: 0, byteOffset: size, byteLength: b.length, ...(target ? { target } : {}) }); chunks.push(b, Buffer.alloc(pad)); size += b.length + pad; return doc.bufferViews.length - 1; };
     const access = (data, type, n, ints) => {
