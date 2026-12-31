@@ -8,8 +8,8 @@ export const STEPS = 60;      // steps in a second of game time
 /** Where an action may lie on a phone (touch.js). */
 const PLACES = ['main', 'side', 'menu', 'left', 'right', 'ahead', 'back', 'nowhere'];
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_many', 'orc_seat', 'orc_tell', 'orc_set', 'orc_hands', 'orc_lean', 'orc_asks', 'orc_calm', 'orc_turned', 'orc_save', 'orc_load'];
-const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_many', 'orc_seat'], ['orc_seat', 'orc_tell'], ['orc_tell', 'orc_many'], ['orc_many', 'orc_keep'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_many', 'orc_seat', 'orc_tell', 'orc_whole', 'orc_from', 'orc_set', 'orc_hands', 'orc_lean', 'orc_asks', 'orc_calm', 'orc_turned', 'orc_save', 'orc_load'];
+const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_many', 'orc_seat'], ['orc_seat', 'orc_tell'], ['orc_tell', 'orc_many'], ['orc_many', 'orc_keep'], ['orc_whole', 'orc_from'], ['orc_from', 'orc_whole'], ['orc_whole', 'orc_many'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
 /** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
 export const MOST_SAVE = 204800;
 /** So many can play one game at once, as in kit/seats.blood. */
@@ -294,6 +294,14 @@ export class Game {
     for (const text of told) this.i.send('orc_tell', new TextEncoder().encode(text), this.h);
     all.forEach((m, k) => { if (m) this.i.call('orc_seat', this.h, k, m[0], m[1], m[2]); });
     this.step();
+  }
+  /** All of a game for many as bytes, for a machine that comes later. Empty: this game can't. */
+  whole() { return this.i.has('orc_whole') ? this.i.receive('orc_whole', this.h).slice() : new Uint8Array(0); }
+  /** Goes on from there, before step `steps` counted from 0. Call `many` with the same numbers first. False: the bytes were of no use, and nothing has changed. */
+  from(bytes, steps) {
+    if (!this.i.has('orc_from') || !this.i.send('orc_from', bytes, this.h)) return false;
+    this.anew(); this.steps = steps;
+    return true;
   }
   /** Puts the game by, and gives a number for it. Whoever keeps one gives it to `drop` in the end, or the memory fills. */
   keep() { return this.i.call('orc_keep', this.h); }

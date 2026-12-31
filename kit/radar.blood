@@ -1,7 +1,7 @@
 /// A map with north or the viewer's heading at the top.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Radar {
     /// The place in its middle.
     pub origin: Vec3 = Vec3 {}

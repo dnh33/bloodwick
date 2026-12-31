@@ -13,13 +13,13 @@ namespace kit
 
 /// What was used last: keys and mouse, fingers on the glass, or a gamepad. Only words and pictures may ask for it, never the rules: it
 /// comes with the picture and not with the game, so the same presses still give the same game.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Hands { Keys, Touch, Pad }
 /// As the page tells it: 0 keys, 1 touch, 2 a gamepad.
 pub fn hands_of(which: u32) -> Hands { if which == 1 { .Touch } else if which == 2 { .Pad } else { .Keys } }
 
 /// Where an action lies on a phone.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Thumb {
     /// The large button under the right thumb. There is one.
     Main

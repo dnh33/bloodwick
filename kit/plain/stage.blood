@@ -272,6 +272,20 @@ pub fn tell<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) {
     s.run.tells(text)
     std.hot.box_put(h, move s)
 }
+/// The whole game for many as bytes, for a machine that comes later. Nothing: this game can't.
+pub fn whole<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let all = s.run.whole()
+    std.hot.box_put(h, move s)
+    give(mut out, all)
+}
+/// Goes on from what `whole` gave on another machine. 0: it was of no use, and nothing has changed.
+pub fn from<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let taken = s.run.goes_on_from(bytes)
+    std.hot.box_put(h, move s)
+    if taken { 1 } else { 0 }
+}
 /// Puts the game by, without its models and pictures, and gives a number for it that `back`, `mark` and `drop` take.
 pub fn keep<G: kit.Game + std.Storable + std.Clone>(h: u64) -> u64 {
     let s = std.hot.box_take<Stage<G>>(h)

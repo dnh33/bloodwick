@@ -14,9 +14,27 @@ From this follow the two rules of a game for many:
 1. Say how many: `.seats(4)` in `about`.
 2. `fn seats(mut g, many)` makes a player for each seat. `fn step_all(mut g, all, mut s)` takes the place of `step`: `all.there(k)` says whether somebody sits on seat k, and `all.at(k)` what they press. On an empty seat the game plays by itself, or leaves it empty: that is the game's own choice, and it may change with every step.
 3. `fn seen_by(g, seat)` gives the game as the player on that seat has it, for `draw`, `numbers` and `auto`.
-4. `game/web.blood` exports `orc_many`, `orc_seat` and `orc_tell`. A new game has them.
+4. `game/web.blood` exports `orc_many`, `orc_seat`, `orc_tell`, `orc_whole` and `orc_from`. A new game has them.
 
 The code for it stands in [kit/README.md](../kit/README.md), "Many players". [Grey Four](examples/grey-four.blood) is a whole game to copy from: a room, four places, and the game on each that is free.
+
+## Whoever comes later
+A game that has gone on for an hour is no good if one has to play that hour first. So the game gives itself as bytes: `@derive(bind.Pack)` before `Play` and each struct and enum in it, and
+
+```
+fn whole(g: Self) -> Vec<u8> { kit.packed(g) }
+fn from_whole(bytes: [u8]) -> Option<Self> { kit.unpacked<Play>(bytes) }
+```
+Every thirty seconds the timekeeper takes the whole game from two machines that agree with more than half of all, and whoever comes begins there and plays the presses since. A machine that went apart gets the right game the same way. Whoever is alone at that moment is believed alone, also when the other one is only loading the page again, and more than half of the players together could still pass on a false game: it is made for friends, not for a contest with prizes. The game has to fit in a megabyte: what never changes, such as the level, is better a function than a field. Keep no number in it that is none (0 divided by 0): two kinds of computer may write that differently, and then their bytes differ though the game is the same.
+
+Measured with Grey Four over a line on one computer, from opening the line to being in the game:
+
+| The game has gone on for | With `whole` | Without, all played from the beginning |
+|---|---|---|
+| 10 minutes | 0.06 to 0.09 s | 1.1 to 1.3 s |
+| 30 minutes | 0.05 to 0.08 s | 3.2 to 3.4 s |
+
+Its whole game is 2.5 kB, and is made in about 0.1 ms. A bigger game takes longer for each step played, on the way to the present: at most 35 seconds of them. On a real line the way there and back comes on top.
 
 ## Try it
 ```sh
@@ -64,7 +82,6 @@ The server of `orc open --together` lets in only its own pages, so a page of you
 ## What it can't do yet
 - **The internet.** `cli/lib/timekeeper.mjs` has no clock and no connection in it, so any server can run it: call `comes` for each connection, `receive` for each message, `advance` with the seconds that went by, some sixty times a second, and `tells`. `cli/lib/room.mjs` is that for this computer, and shows what a server has to refuse. Who may come in at all is the server's to say.
 - **More than 16 in one game.** More people are more games side by side, each with a timekeeper.
-- **Come later without a wait.** Whoever comes plays the list from its beginning, unseen: about a second for each ten minutes in a small game. After an hour or more of busy play with many the list is too long, and nobody is let in any more, also nobody who only loads the page again.
 - **Hide something.** Every machine has the whole game, so whoever looks into theirs can see all of it.
 
 The exact form of it all stands in [cli/CONTRACT.md](../cli/CONTRACT.md), "Many players".

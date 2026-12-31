@@ -16,7 +16,7 @@
 ///     if g.pad_open { g.pad.draw(mut p.words) }
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum LockState {
     Working
     /// A key, a number or a quarter turn was taken (play click sound).
@@ -28,6 +28,7 @@ pub enum LockState {
 }
 
 /// 3x4 numeric keypad (`1..9`, `CLR`, `0`, `OK`) navigated by D-pad/WASD + confirm OR direct pointer/touch clicks.
+@derive(bind.Pack)
 pub struct Keypad {
     /// The digits typed so far.
     pub entered: str = ""
@@ -46,6 +47,7 @@ pub struct Keypad {
 }
 
 /// Rotary combination dial (`0..stops-1`, e.g., 40 stops): turn right -> left -> right past each target stop.
+@derive(bind.Pack)
 pub struct DialLock {
     /// How many numbers are on it.
     pub stops: u32 = 40
@@ -63,7 +65,7 @@ pub struct DialLock {
 }
 
 /// Sweet-spot angle lockpick: steer pick angle (`-1..1`), hold tension to turn cylinder; closer to sweet spot turns further before binding.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct PinLock {
     /// How the pick stands, -1 to 1.
     pub pick: f32 = 0.0

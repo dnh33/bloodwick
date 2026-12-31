@@ -4,7 +4,7 @@
 ///     kit.rgb(0x000000).faded(0.5)    // half see-through; only for words and boxes
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Color { pub r: u8 = 0, pub g: u8 = 0, pub b: u8 = 0, pub a: u8 = 255 }
 
 pub fn rgb(hex: u32) -> Color { Color { r: (hex >> 16 & 255).to_u8(), g: (hex >> 8 & 255).to_u8(), b: (hex & 255).to_u8() } }

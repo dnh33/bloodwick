@@ -108,3 +108,12 @@ test "of many solids the nearest are kept, wherever they stand in the list" {
     for f in floors { if f == stair { found = true } ; if f == level[40] { below = true } }
     assert found && below
 }
+
+test "an actor goes to another machine in the middle of a step, and walks and stands there the same" {
+    let a = actor("fox.glb", 2.0, Vec3 {})
+    goes_on(mut a, 77, 0.02)
+    let .Some(b) = unpacked<Actor>(packed(a)) else { assert false ; return }
+    assert packed(b) == packed(a) && b.seen(0.5) == a.seen(0.5)
+    for k in 0..90u32 { if k < 40 { goes_on(mut a, 1, 0.02) ; goes_on(mut b, 1, 0.02) } else { let at = a.at ; a.step(at, AHEAD) ; b.step(at, AHEAD) } }
+    assert packed(b) == packed(a) && b.seen(0.5) == a.seen(0.5)
+}

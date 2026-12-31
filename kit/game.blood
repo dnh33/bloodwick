@@ -38,6 +38,11 @@ pub trait Game {
     fn seats(mut g: Self, many: u32) {}
     /// 1/60 s of a game for many, in place of `step`.
     fn step_all(mut g: Self, all: Seats, mut s: Sound) {}
+    /// All of the game as bytes, for somebody who comes later to a game for many: with `@derive(bind.Pack)` before `Play` and each struct and enum in
+    /// it, `{ kit.packed(g) }`. Nothing: whoever comes later plays all from the beginning, which takes longer the longer it goes on.
+    fn whole(g: Self) -> Vec<u8> { [] }
+    /// The same back: `{ kit.unpacked<Play>(bytes) }`. `.None`: it is of no use.
+    fn from_whole(bytes: [u8]) -> Option<Self> { .None }
     /// The game as the player on this seat has it, 0 the first, 1 the second and so on: himself in the first one's place, or known by a number
     /// that only these three read, so that `draw`, `numbers` and `auto` know only one player. `.None`: as it is.
     fn seen_by(g: Self, seat: u32) -> Option<Self> { .None }
@@ -55,7 +60,7 @@ pub trait Game {
     fn load(mut g: Self, s: Saved) -> bool { false }
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum State { Menu, Playing, Won, Lost }
 priv fn state_name(s: State) -> str { match s { .Menu => "menu", .Playing => "playing", .Won => "won", .Lost => "lost" } }
 
@@ -69,7 +74,7 @@ pub enum Mouse {
 }
 
 /// Sounds that belong together, and get louder and quieter together.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Channel { Effects, Music, Speech, Ambient }
 pub fn Channel.name(c: Channel) -> str { match c { .Effects => "effects", .Music => "music", .Speech => "speech", .Ambient => "ambient" } }
 
@@ -490,7 +495,7 @@ pub struct Run<G> {
     /// The last one that was whole.
     priv camera: Camera
     /// The step after which it was drawn, and one more: 0 is never.
-    priv seen: u64
+    seen: u64
     priv wrong: str
     /// Whether `about` names a font: then nobody here knows how wide a word is.
     priv own_letters: bool

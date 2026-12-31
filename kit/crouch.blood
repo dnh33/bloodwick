@@ -15,7 +15,7 @@
 /// Not Ctrl: a browser closes the page for Ctrl and W, and no page can stop that. Players know C, too, and may change it.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Crouch {
     /// Metres from the feet to the top of the head, standing and crouching.
     pub tall: f32 = 1.75

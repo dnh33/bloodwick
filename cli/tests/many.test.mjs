@@ -4,14 +4,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Timekeeper } from '../lib/timekeeper.mjs';
 import { Many } from '../web/many.js';
-import { HELLO, MARKED, NO, PRESSES, Reader, Writer, nobody, readTurn, writeTurn } from '../web/turns.js';
+import { APART, GIVE, HELLO, MARKED, MOST_WHOLE, NO, PART, PRESSES, Reader, VERSION, Writer, nobody, readTurn, sum, writeTurn } from '../web/turns.js';
 
-/** A small game: every press, every seat and every text changes all that comes after it. */
-function toy() {
+/** A small game: every press, every seat and every text changes all that comes after it. `whole`: it can give itself as so many bytes. */
+function toy(whole = 0) {
   const kept = new Map(), all = [], mix = (h, x) => Math.imul(h ^ (x | 0), 0x01000193) >>> 0;
   let state = 1, next = 1, steps = 0;
   return { kept, all, fresh: [], get state() { return state; }, get steps() { return steps; }, begin(how) { this.how = how; state = Number(how.seed & 0xffffn) + how.many; steps = 0; },
     keep: () => { kept.set(next, [state, steps]); return next++; }, back: (n) => { assert.ok(kept.has(n)); [state, steps] = kept.get(n); },
+    ...(whole && { whole: () => Uint8Array.from([steps & 255, steps >> 8, state >> 24 & 255, state >> 16 & 255, state >> 8 & 255, state & 255, ...Array(whole - 6).fill(9)]), from(b, k) { steps = b[0] | b[1] << 8; assert.equal(steps, k); state = (b[2] << 24 | b[3] << 16 | b[4] << 8 | b[5]) >>> 0; return b.length === whole; } }),
     drop: (n) => { assert.ok(kept.delete(n), 'dropped twice'); }, mark: (n) => kept.get(n)[0],
     step({ seats, told }, k, fresh) {
       assert.equal(k, steps++); if (fresh) this.fresh.push(k);
@@ -88,7 +89,7 @@ test('one\'s own press shows at once, and the picture is ahead of the list no mo
 });
 test('a press that comes too late counts in the next step, also a short one, and no turn of the mouse is lost', () => {
   const keeper = new Timekeeper({ seed: 1, many: 1, build: 'b', each: 1 }), g = keeper.comes({ send() {}, close() {} });
-  g.receive(new Writer(HELLO).u8(1).text('b').text('').done());
+  g.receive(new Writer(HELLO).u8(VERSION).text('b').text('').done());
   keeper.advance(10 / 60);
   const w = new Writer(PRESSES).u32(0).u8(4);
   for (const [h, x] of [[1, 0.25], [2, 0.5], [0, 0.125], [4, 0]]) w.u32(h).f32(x).f32(0);
@@ -156,25 +157,130 @@ test('a list that has grown too long lets nobody in, and says why', () => {
   assert.equal(p.said[0][0], 'no'); assert.match(p.said[0][1], /too long/);
   assert.equal(w.players[0].said.length, 1);
 });
+test('whoever comes later begins with the last whole game and what was pressed since, and nobody keeps what was before', () => {
+  const w = world(), marks = [];
+  for (let k = 0; k < 3; k++) w.comes({ game: toy(40000) });
+  w.runs(100);
+  const { keeper } = w;
+  assert.deepEqual([keeper.stats.wholes, keeper.from, keeper.whole.length, keeper.list.length], [3, 5400, 40000, keeper.now - 5400]);
+  const bytes = keeper.stats.bytes, late = w.comes({ game: toy(40000) }), all = w.players;
+  late.game.mark = ((mark) => (n) => { const m = mark(n); marks.push(m); return m; })(late.game.mark);
+  w.runs(1);
+  assert.deepEqual(late.said, [['ready', 3]]);
+  assert.ok(keeper.stats.bytes - bytes < 80000, `${keeper.stats.bytes - bytes} bytes`);
+  assert.ok(late.game.fresh[0] >= 6000);
+  w.runs(40);
+  assert.ok(marks.length > 30);
+  assert.equal(keeper.long, keeper.list.reduce((n, b) => n + b.length, 0));
+  assert.deepEqual([keeper.stats.apart, keeper.stats.bad, keeper.stats.wholes, keeper.from], [0, 0, 4, 7200]);
+  // all go, and the game waits for them
+  for (const p of all) p.leaves();
+  w.runs(1); const { now } = keeper; w.runs(60);
+  assert.equal(keeper.now, now);
+  const again = [w.comes({ game: toy(40000) }), w.comes({ game: toy(40000) })]; w.runs(5);
+  for (const p of again) assert.equal(p.said[0][0], 'ready');
+  assert.equal(keeper.stats.apart, 0);
+});
+test('a machine that went apart gets the right game again', () => {
+  const w = world();
+  w.comes({ game: toy(50) }); w.comes({ game: toy(50) }); const p = w.comes({ game: toy(50) });
+  // the same fault each time that he plays this step
+  const step = p.game.step; p.game.step = function (t, k, f) { step.call(this, k === 1900 ? { ...t, seats: t.seats.map((s) => s && [s[0] ^ 1, s[1], s[2]]) } : t, k, f); };
+  const said = () => p.said.map(([what]) => what);
+  w.runs(34);
+  assert.deepEqual(said().slice(0, 4), ['ready', 'apart', 'ready', 'apart']);
+  // the next time is after a minute, from a later game
+  w.runs(62);
+  assert.equal(said().filter((what) => what === 'ready').length, 3);
+  const { apart } = w.keeper.stats; w.runs(10);
+  assert.equal(w.keeper.stats.apart, apart);
+  assert.equal(p.said.at(-1)[0], 'ready');
+  assert.equal(p.game.kept.size, 1);
+});
+test('one who gives a false whole game is not believed', () => {
+  const w = world();
+  for (let k = 0; k < 3; k++) w.comes({ game: toy(20000) });
+  const send = w.players[1].guest.receive;
+  // the right number, and other bytes behind it
+  w.players[1].guest.receive = (b) => send(b[0] === PART ? b.map((x, k) => (k === 9 ? x ^ 1 : x)) : b);
+  w.runs(95);
+  const { keeper } = w;
+  // of three times two are asked: he is among them twice
+  assert.equal(keeper.stats.wholes, 1);
+  for (const b of keeper.whole.slice(6)) assert.equal(b, 9);
+  assert.equal(keeper.stats.bad, 0);
+});
+/** One who writes messages by hand. `gives`: the bytes that he gives when he is asked. */
+function forger(w, gives) {
+  const f = { asked: [], got: [] }, g = w.keeper.comes({ send(b) { f.got.push(b[0]); if (b[0] === GIVE) { f.asked.push(new Reader(b.subarray(1)).u32()); if (gives) f.gives(); } }, close() {} });
+  f.gives = () => g.receive(new Writer(PART).u32(f.asked.at(-1)).bytes(gives ?? FALSE).done());
+  f.marks = (at, bytes = null, n = 5) => g.receive(new Writer(MARKED).u32(at).u32(bytes ? sum(bytes) : n).u32(bytes?.length ?? 0).done());
+  f.there = () => g.receive(new Writer(PRESSES).u32(w.keeper.now).u8(1).u32(0).f32(0).f32(0).done());
+  g.receive(new Writer(HELLO).u8(VERSION).text('toy 1').text('').done());
+  return f;
+}
+const FALSE = new Uint8Array(50).fill(0xee);
+test('one who votes twice, or votes and comes again, gives nobody a false game', () => {
+  const w = world({ many: 6 });
+  for (let k = 0; k < 3; k++) w.comes({ game: toy(50) });
+  w.runs(5);
+  let f = forger(w, FALSE), last = 0;
+  w.runs(45, () => {
+    const { now } = w.keeper, at = Math.floor(now / 1800) * 1800;
+    if (now % 60 === 0) f.there();
+    if (at && now >= at && now < at + 400) { f.marks(at, null, now); f.marks(at, FALSE); }
+    if (at && now > at + 20 && last !== at) { last = at; f = forger(w, FALSE); f.marks(at, FALSE); }
+  });
+  assert.equal(w.keeper.stats.wholes, 1);
+  assert.notEqual(w.keeper.whole[10], 0xee);
+  assert.deepEqual(f.asked, []);
+  const late = w.comes({ game: toy(50) }); w.runs(2);
+  const at = (p) => p.game.kept.get(p.many.kept)[0]; assert.equal(late.many.base, w.players[0].many.base); assert.equal(at(late), at(w.players[0]));
+  for (const p of w.players) assert.ok(p.said.every(([what]) => what === 'ready'));
+});
+test('of two who differ nobody is believed, and nobody gets the other\'s game', () => {
+  const w = world(), f = forger(w, FALSE), p = w.comes({ game: toy(50) });
+  w.runs(70, () => { const { now } = w.keeper; if (now % 60 === 0) { f.there(); if (now) f.marks(now, FALSE); } });
+  assert.deepEqual([f.asked, w.keeper.from, w.keeper.whole], [[], 0, null]);
+  assert.ok(f.got.includes(APART) && p.said.some(([what]) => what === 'apart'));
+  assert.equal(p.said.filter(([what]) => what === 'ready').length, 1);
+});
+test('an answer that comes much too late counts for nothing, and people still get in', () => {
+  const w = world(), f = forger(w);
+  w.runs(110, () => { const { now } = w.keeper; if (now % 60 === 0) f.there(); if (now === 1800) f.marks(1800, FALSE); });
+  assert.deepEqual(f.asked, [1800]);
+  f.gives();
+  assert.equal(w.keeper.whole, null);
+  const p = w.comes({ game: toy(50) }); w.runs(1);
+  assert.deepEqual(p.said, [['ready', 1]]);
+});
+test('messages that would end beside a compared step are refused', () => {
+  for (const each of [0, 7, 1.5, 120, -1]) assert.throws(() => new Timekeeper({ seed: 1, many: 1, each }), /can't be sent/);
+});
+test('a whole game that is too long isn\'t asked for, and one says so', () => {
+  const w = world(), p = w.comes({ game: toy(MOST_WHOLE + 1) }); w.runs(65);
+  assert.deepEqual(p.said, [['ready', 0], ['large', MOST_WHOLE + 1]]);
+  assert.deepEqual([w.keeper.from, w.keeper.stats.wholes], [0, 0]);
+});
 test('messages that no player would send end the connection and change nothing', () => {
   const press = (from, n, ...x) => { const w = new Writer(PRESSES).u32(from).u8(n); for (const v of x) w.f32(v); return w.done(); };
-  const bad = { empty: new Uint8Array(0), unknown: new Uint8Array([99]), cut: press(0, 3, 0, 0, 0), long: press(0, 0, 1), many: press(0, 255), 'far ahead': press(4e9, 1, 0, 0, 0), 'no number': press(0, 1, 0, NaN, 0), endless: press(0, 1, 0, 0, Infinity), 'hello again': new Writer(HELLO).u8(1).text('b').text('').done() };
+  const bad = { empty: new Uint8Array(0), unknown: new Uint8Array([99]), cut: press(0, 3, 0, 0, 0), long: press(0, 0, 1), many: press(0, 255), 'far ahead': press(4e9, 1, 0, 0, 0), 'no number': press(0, 1, 0, NaN, 0), endless: press(0, 1, 0, 0, Infinity), 'hello again': new Writer(HELLO).u8(VERSION).text('b').text('').done() };
   for (const [name, b] of Object.entries(bad)) {
     const keeper = new Timekeeper({ seed: 1, many: 2, build: 'b' }), out = []; let closed = 0;
     const g = keeper.comes({ send: (x) => out.push(x), close: () => { closed++; } });
-    g.receive(new Writer(HELLO).u8(1).text('b').text('').done());
+    g.receive(new Writer(HELLO).u8(VERSION).text('b').text('').done());
     g.receive(b); g.receive(b);
     assert.deepEqual([out.at(-1)[0], closed, keeper.guests.size], [NO, 1, 0], name);
     keeper.advance(1);
     assert.equal(keeper.now, 0);
   }
-  for (const hello of [new Writer(HELLO).u8(2).text('b').text(''), new Writer(HELLO).u8(1).text('other').text(''), new Writer(HELLO).u8(1).text('b').text('x'.repeat(65)), new Writer(PRESSES).u32(0).u8(0)]) {
+  for (const hello of [new Writer(HELLO).u8(1).text('b').text(''), new Writer(HELLO).u8(VERSION).text('other').text(''), new Writer(HELLO).u8(VERSION).text('b').text('x'.repeat(65)), new Writer(PRESSES).u32(0).u8(0)]) {
     const keeper = new Timekeeper({ seed: 1, many: 2, build: 'b' }), out = [], g = keeper.comes({ send: (x) => out.push(x), close() {} });
     g.receive(hello.done());
     assert.equal(out[0][0], NO);
   }
   const keeper = new Timekeeper({ seed: 1, many: 1, build: 'b' }), out = [], g = keeper.comes({ send: (x) => out.push(x), close() {} });
-  g.receive(new Writer(HELLO).u8(1).text('b').text('').done());
+  g.receive(new Writer(HELLO).u8(VERSION).text('b').text('').done());
   for (let k = 0; k < 300; k++) g.receive(new Writer(MARKED).u32(0).u32(k).done());
   assert.equal(out.at(-1)[0], NO, 'too many messages');
 });

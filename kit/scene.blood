@@ -36,7 +36,7 @@ namespace kit
 /// A shot begins with a cut `at` so many seconds and lasts until the next one. `lens` in degrees as in `kit.camera`, `aside` as in
 /// `kit.camera_beside`. Over its length the camera travels by `moves`, what it looks at by `follows`, and the lens by `zooms` degrees,
 /// at an even pace; without them it stands still, and a shot that stands still is seldom wrong.
-@derive(Copy)
+@derive(Copy, bind.Pack)
 pub struct Shot {
     pub at: f32
     pub eye: Vec3
@@ -82,7 +82,7 @@ pub fn Shot.jumps(a: Shot, b: Shot) -> bool {
 /// How long it takes to leave a scene that is skipped, in steps. In the middle of it is the cut.
 const LEAVES: u32 = 24
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Scene {
     /// Steps since it began, and how many it has. 0 of 0 is none.
     pub age: u32

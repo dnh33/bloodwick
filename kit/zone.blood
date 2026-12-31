@@ -5,9 +5,10 @@
 ///     match finish.look(0, hero.body()) { .Entered => win(), .Inside | .Left | .Outside => {} }
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Visit { Outside, Entered, Inside, Left }
 
+@derive(bind.Pack)
 pub struct Zone {
     /// May move and turn, like any other solid.
     pub solid: Solid

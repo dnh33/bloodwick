@@ -1,7 +1,7 @@
 /// Footprints and wheel tracks. Stamp on a footfall, step once per game step.
 namespace kit
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct PrintMark {
     pub at: Vec3
     pub way: Vec3
@@ -11,7 +11,7 @@ pub struct PrintMark {
     pub strength: f32
 }
 
-@derive(Eq, Show)
+@derive(Eq, Show, bind.Pack)
 pub struct Trail {
     priv prints: Vec<PrintMark> = []
     priv cap: u64

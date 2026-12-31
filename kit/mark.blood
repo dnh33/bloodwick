@@ -7,7 +7,7 @@
 namespace kit
 
 /// What a mark is made of. A `match` over it should have a line `_ => ..`: later versions bring more names.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Stain {
     /// A splash with drops around it. On what stands upright it runs down.
     Blood
@@ -20,6 +20,7 @@ pub enum Stain {
 }
 fn Stain.is_gore(s: Stain) -> bool { s == .Blood || s == .Cut }
 /// At rest (`Turn {}`) it lies on what faces `+z`, with right along `+x` and up along `+y`, as a `Sign` does. `kit.facing(out)` turns it to any surface.
+@derive(bind.Pack)
 pub struct Mark {
     /// Its middle, on the surface.
     pub at: Vec3
@@ -50,6 +51,7 @@ pub fn Picture.mark(mut p: Picture, m: Mark) { p.marks.push(m.clone()) }
 
 /// A mark on a figure: `Actor.mark`. It goes along with the skin, bends with it, and falls on no other figure and no wall. On its own body it lies on
 /// all that is in its box while that body stands at rest, as its file shows it: a large one on a thigh reaches the other thigh, or a hand beside it.
+@derive(bind.Pack)
 pub struct BodyMark {
     pub joint: str
     /// `at` in metres from the joint, `at` and `turn` by the axes of `p.held`. What runs, runs towards its own bottom, and stays so however the body turns.

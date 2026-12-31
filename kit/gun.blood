@@ -24,6 +24,7 @@
 /// For the short stop on a hit see impact.blood.
 namespace kit
 
+@derive(bind.Pack)
 pub struct Gun {
     /// How many leave the barrel at once, and how far they spread: degrees from the middle to the edge.
     pub pellets: u32 = 1
@@ -70,7 +71,7 @@ pub struct Gun {
 pub fn gun(holds: u32) -> Gun { Gun { holds, left: holds } }
 
 /// What happened in this step.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Did {
     pub shot: bool = false
     /// The trigger was pulled and nothing is in it.
@@ -192,7 +193,7 @@ pub fn Gun.seen(g: Gun, camera: Camera, between: f32) -> Camera {
 }
 
 /// Where the gun is held in the picture.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Grip { pub at: Vec3, pub turn: Turn }
 /// Where a part of it is that lies here from the grip: right, up, and ahead is -z.
 pub fn Grip.put(h: Grip, part: Vec3) -> Vec3 { h.at.plus(h.turn.apply(part)) }
@@ -259,6 +260,7 @@ pub fn Picture.flash(mut p: Picture, g: Gun, muzzle: Vec3, way: Vec3, between: f
 }
 
 /// One empty shell. Its whole way is known when it is thrown, so nothing has to be worked out in a step.
+@derive(bind.Pack)
 priv struct Shell { at: Vec3, go: Vec3, up: f32, floor: f32, wall: f32, yaw: f32, spin: f32, age: u32 }
 /// So many lie there before the oldest goes.
 priv const LIE: u64 = 16
@@ -277,7 +279,7 @@ pub fn Gun.throws(mut g: Gun, seed: u64, at: Vec3, way: Vec3, solids: [Solid]) {
     g.thrown.push(s)
 }
 /// An empty shell that met the floor in this step, for a sound there.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Clink {
     pub at: Vec3
     /// How hard: 1 when it falls, 0.4 after its hop.

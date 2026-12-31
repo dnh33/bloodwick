@@ -15,10 +15,11 @@ const REACH: f32 = 1.7
 const COLORS: [u32; 4] = [0xC8503C, 0x3C82C8, 0xD2AA3C, 0x5AA05A]
 
 /// `held` is what one that goes by itself held last, `lies` how many steps are left on the floor.
-@derive(Copy)
+@derive(Copy, bind.Pack)
 struct One { me: kit.Player, was: kit.Vec3, there: bool, held: u32, left: u32, swing: u32, lies: u32, won: u32, given: u32, taken: u32 }
 
 /// `mine` is whose eyes one looks through. No rule may read it.
+@derive(bind.Pack)
 pub struct Play { all: Vec<One>, mine: u32, steps: u32, dark: bool }
 
 /// What stands still: the floor first.
@@ -115,6 +116,9 @@ impl kit.Game for Play {
         }
     }
     fn seen_by(g: Self, seat: u32) -> Option<Self> { .Some(Play { all: g.all.clone(), mine: seat, steps: g.steps, dark: g.dark }) }
+    /// For somebody who comes later: all of it at once.
+    fn whole(g: Self) -> Vec<u8> { kit.packed(g) }
+    fn from_whole(bytes: [u8]) -> Option<Self> { kit.unpacked<Play>(bytes) }
     fn draw(g: Self, mut p: kit.Picture) {
         p.time = g.steps.to_f32() * kit.STEP
         let me = g.all[g.mine.to_u64()]
