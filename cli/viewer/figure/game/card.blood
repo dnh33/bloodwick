@@ -18,6 +18,14 @@ priv fn trouble(what: str, fix: str) -> str {
     w.finish()
 }
 
+/// Its joints and clips alone, for `orc bones`. Empty when it is no figure.
+@export("orc_bones")
+pub fn orc_bones(file: [u8], mut out: [u8]) -> u32 {
+    let b = std.bytes.Bytes.new()
+    match try figure.load(file) { .Ok(body) => { b = bones.pack(body) }, .Err(_) => {} }
+    if b.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, b.view_of()) }
+    b.len().to_u32()
+}
 /// The figure as it stands at rest, without its bones: what is drawn of it, corner by corner, its materials and its pictures.
 /// cli/lib/figure.mjs reads this in the same order. Empty when it is no figure.
 @export("orc_at_rest")
