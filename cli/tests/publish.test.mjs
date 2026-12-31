@@ -12,6 +12,8 @@ import { NOBODY } from '../lib/new.mjs';
 import { privacy } from '../lib/publish.mjs';
 import { BLOOD, folderOf } from '../lib/tools.mjs';
 import { visit } from '../lib/visit.mjs';
+import { sum } from '../lib/project.mjs';
+import { block, glb } from './glb.mjs';
 import { game, narrow, says } from './kit.mjs';
 import { WINDOWS, below, link } from './windows.mjs';
 
@@ -84,6 +86,22 @@ test('not published: a folder of somebody\'s computer in it, a game that stops w
     for (const g of [secret, stops]) assert.ok(!fs.existsSync(g.file('publish')));
     assert.deepEqual(fs.readdirSync(taken.file('site')), ['diary.txt']);
   } finally { for (const g of [secret, stops, taken]) g.end(); }
+});
+
+test('a new game waits for the verdict of each model, an older one is told, worst first', async () => {
+  const sums = (models) => JSON.stringify({ from: 'ORC BLOOD', version: '0.1.1', made: {}, files: {}, ...(models && { models }) }), theirs = glb([block([-1, 0, -1], [1, 1, 1])]);
+  const g = game(({ write }) => { write('assets/theirs.glb', theirs); write('assets/lazy.glb', glb([block([-2, 0, -1], [1, 1, 1])])); write('CREDITS.md', '- assets/theirs.glb, assets/lazy.glb: the tests, MIT\n'); write('engine/sums.json', sums({ 'theirs.glb': sum(theirs) })); });
+  try {
+    const stops = await g.orc('publish', '--json');
+    assert.equal(stops.code, 1, JSON.stringify(stops.json));
+    assert.deepEqual(stops.json.unjudged, ['lazy.glb']);
+    assert.match(stops.json.problems[0].what, /no verdict: orc model fails it: surface.*nobody has judged it/);
+    assert.ok(!fs.existsSync(g.file('publish')));
+    fs.writeFileSync(g.file('engine/sums.json'), sums());
+    const older = await g.orc('publish', '--json');
+    assert.equal(older.code, 0, JSON.stringify(older.json.problems));
+    assert.deepEqual(older.json.hints.filter((h) => /no verdict/.test(h.what)).map((h) => h.where), ['assets/lazy.glb', 'assets/theirs.glb']);
+  } finally { g.end(); }
 });
 
 test('--out never writes into the game itself, through a link, or over something else', async () => {
