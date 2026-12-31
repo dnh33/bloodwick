@@ -517,7 +517,7 @@ pub fn Run.place<G: Game>(mut r: Run<G>, name: str) -> Picture {
     if r.game.seen_by(r.seat) is .Some(g) { g.draw_place(name, mut p) } else { r.game.draw_place(name, mut p) }
     r.note(p.mend(r.camera))
     if !G.figures().is_empty() { r.note(p.mend_figures()) }
-    if p.things.is_empty() && p.actors.is_empty() && p.held.is_empty() && p.sprites.is_empty() && p.bodies.is_empty() && p.signs.is_empty() && p.marks.is_empty() && p.liquids.is_empty() && p.grounds.is_empty() && p.sea.is_none() { r.note("`about` names the place \"$name\", and `draw_place` draws nothing for it.") }
+    if p.things.is_empty() && p.actors.is_empty() && p.pieces.is_empty() && p.held.is_empty() && p.sprites.is_empty() && p.bodies.is_empty() && p.signs.is_empty() && p.marks.is_empty() && p.liquids.is_empty() && p.grounds.is_empty() && p.sea.is_none() { r.note("`about` names the place \"$name\", and `draw_place` draws nothing for it.") }
     p
 }
 /// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
@@ -531,9 +531,10 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     if r.game.seen_by(r.seat) is .Some(g) { g.draw(mut p) } else { r.game.draw(mut p) }
     r.note(p.mend(r.camera))
     // asked like this the compiler leaves all of it out where there are none
-    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.lines.len() > 0 {
+    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.pieces.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.lines.len() > 0 {
         r.note("The picture has a figure, and the game's `figures` names none. Name its file there: fn figures() -> Vec<str> { [\"fox.glb\"] }.")
         p.actors.clear()
+        p.pieces.clear()
         p.held.clear()
         p.borne.clear()
         p.sprites_on.clear()

@@ -77,6 +77,8 @@ fn Picture.mend_figures(mut p: Picture) -> str {
         if !odd.is_empty() { complain(mut why, "Figure $i in the picture, ${p.actors[i].seen(1.0).file}, $odd. ${if odd.contains("`front`") && p.actors[i].front.is_finite() { "Give it the way its feet point in the file; `orc model` tells it." } else { WHY }}") }
     }
     p.actors.retain { a => odd_actor(a).is_empty() }
+    for i in 0..p.pieces.len() { if odd_piece(p.pieces[i]) { complain(mut why, "Piece $i in the picture lies at ${say(p.pieces[i].at)}, is turned by a number that is none, or came off a figure that is wrong in itself. $WHY") } }
+    p.pieces.retain { q => !odd_piece(q) }
     for h in p.held {
         let odd = odd_held(h)
         if !odd.is_empty() { complain(mut why, "What is held at \"${h.joint}\" in the picture, a ${h.thing.shape}, $odd. $WHY") }
@@ -150,7 +152,8 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     if p.less_gore {
         p.marks.retain { m => !m.stain.is_gore() }
         for i in 0..p.worn.len() { p.worn[i].marks.retain { m => !m.stain.is_gore() } }
-        for i in 0..p.actors.len() { p.actors[i].marks.retain { m => !m.mark.stain.is_gore() } }
+        for i in 0..p.actors.len() { p.actors[i].marks.retain { m => !m.mark.stain.is_gore() } ; p.actors[i].cuts.clear() }
+        p.pieces.clear()
     }
     for l in p.lines {
         if odd_line(l) { complain(mut why, "A line in the picture goes from ${say(l.from.at)} to ${say(l.to.at)}, is ${l.width} wide, ${l.bright} bright and fades by ${l.fade}. $WHY") }
