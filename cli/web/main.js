@@ -9,7 +9,7 @@ import { Pads, TURN } from './pad.js';
 import { LEVELS, Player } from './play.js';
 import { Pair } from './pair.js';
 import { invited } from './invited.js';
-import { isLink, makeLink } from './link.js';
+import { isLink, linkable, makeLink } from './link.js';
 import { Keeper } from './saves.js';
 import { Settings } from './settings.js';
 import { Sounds, decoded, SoundLog, mixed, opus, readHeard } from './sound.js';
@@ -61,6 +61,10 @@ let begun = false;
 let beside = false;
 /** Keeps the player's progress at once, before the page stops or goes. */
 let keepNow = () => {};
+/** Whether two play, and a link has to wait until they have ended. */
+let busy = () => false;
+/** A link that is opened while the page is there already. */
+const follow = () => { if (isLink(location.hash) && !busy()) { keepNow(); location.reload(); } };
 
 function note(p) { if (p.kind === 'file' || p.kind === 'card') beside = true; if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
 /** Ends the game with a sentence for whoever plays. `again`: what a button says that loads the page anew. */
@@ -105,6 +109,7 @@ async function open() {
   // Whoever names a seed wants that game from its beginning, and the tools want it every time.
   if (game.about.saves && !tool && !params.has('seed')) {
     keeper = new Keeper(game.about.saves, { say: (text) => note({ kind: 'save', text }), away: () => stop('The game goes on in another tab', 'It was played further there. This page has stopped, so that nothing of that gets lost.', 'Go on here') });
+    if (game.about.link) addEventListener('hashchange', follow);
     if (game.about.link && isLink(location.hash)) guest = await invited(stopped, game.about.saves, keeper, anew);
     if (guest !== null) { keeper = null; game.load(guest); } else game = keeper.begin(game, anew);
   }
@@ -344,15 +349,16 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   const used = (pad) => { if (keys.pad === pad) return; keys.pad = pad; if (pad) touch?.use(false); game.hands(pad ? 2 : touch?.on ? 1 : 0); };
   let locked = false;      // the mouse was held when the settings came
   const progress = !game.about.link || (!keeper && guest === null) ? null : {
-    guest: guest !== null,
+    guest: () => solo && guest !== null,
     /** { href } or { why }. Of a game for two there is none, and of what is only looked at it is the link that was opened. */
     async link() {
+      if (!linkable(location.href)) return { why: 'A link needs the game on a web page' };
       const { text, wrong } = guest === null ? game.save() : { text: guest };
       if (!text) return { why: wrong ? 'This progress can\'t be put into a link' : 'There is no progress to share' };
       const href = await makeLink(game.about.saves, text, location.href).catch(() => null);
       return href ? { href } : { why: 'This progress is too long for a link' };
     },
-    earlier: () => !!keeper?.hasBefore(),
+    earlier: () => solo && !!keeper?.hasBefore(),
     /** False when the two couldn't be changed. */
     back() {
       if (!keeper) { location.reload(); return true; }
@@ -364,7 +370,6 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
       return true;
     },
   };
-  if (progress) addEventListener('hashchange', () => { if (isLink(location.hash)) { keepNow(); location.reload(); } });
   const settings = new Settings(keys, pads, comfort, { progress, calms: game.i.has('orc_calm'), fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
   const halted = () => !!(own?.paused || settings.open);
   /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
@@ -433,6 +438,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   sound = sounds({ game, module });
   if (touch) Object.assign(touch, { sound, settings: () => settings.shows(true) });
   const wrong = (e) => { if (running) keeper?.stopped(beside || !solo ? Infinity : game.steps); console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
+  busy = () => !solo;
   // A game for two is another game. The player's own waits meanwhile, and is there again after it.
   keepNow = () => { if (running && solo) try { keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } };
   addEventListener('pagehide', keepNow);
@@ -589,7 +595,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     /** The friend is gone: whoever is left goes on alone in the same night. */
     left() { pair?.close(); pair = null; last = null; owed = 0; },
     /** Back to a game for one, from its beginning. */
-    end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); safely(() => { if (keeper) keeper.again(game); else if (guest !== null) game.load(guest); }); values.again(); },
+    end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); safely(() => { if (keeper) keeper.again(game); else if (guest !== null) game.load(guest); }); values.again(); if (progress) follow(); },
   };
   /** For the game's own page: a screen of its own for the keys, or ours. */
   const chooses = { list: () => keys.list(), change: (name, code) => keys.change(name, code), set: (name, codes) => keys.set(name, codes), shared: (name, code) => keys.shared(name, code), reset: () => keys.reset(), next: () => settings.next(), label: (name) => keys.label(name), get pad() { return keys.pad; } };

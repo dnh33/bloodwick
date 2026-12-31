@@ -23,6 +23,8 @@ async function atMost(stream, most) {
 
 /** Whether an address's end is meant as such a link, good or bad. */
 export const isLink = (hash) => hash.startsWith(SIGN);
+/** Whether a page at this address can be reached from elsewhere. A file on this computer can't, and its address tells who lives here. */
+export const linkable = (href) => /^https?:/.test(href);
 /** The link, or null when it would be too long. `href`: the page's address; only the place of the game is taken from it. */
 export async function makeLink(id, text, href) {
   const packed = await new Response(new Blob([`${id}\n${text}`]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(), data = encode(new Uint8Array(packed));

@@ -12,7 +12,7 @@ import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
 import { proveSave, written } from '../lib/prove-save.mjs';
 import { Game, GameError, MOST_SAVE, lacks, readAbout } from '../web/game.js';
-import { MOST_LINK, isLink, makeLink, readLink } from '../web/link.js';
+import { MOST_LINK, isLink, linkable, makeLink, readLink } from '../web/link.js';
 import { Keeper, checkSum, unwrapped, wrapped } from '../web/saves.js';
 import { game } from './kit.mjs';
 import { APART, interrupt } from './windows.mjs';
@@ -254,7 +254,7 @@ test('taking progress over: the player\'s own stays beside it, and the two can b
   const store = shelf({ [KEY]: 'good mine', [STRIKES]: '1' }), k = new Keeper('square', { store });
   assert.equal(k.hasBefore(), false);
   assert.ok(k.takeOver('good theirs') && k.hasBefore());
-  assert.deepEqual(flat(store.all), { [BEFORE]: 'good mine', [KEY]: 'good theirs' });
+  assert.deepEqual(flat(store.all), { [BEFORE]: 'good mine', [KEY]: 'good theirs', [`${KEY} linked`]: '1' });
   assert.ok(k.back());
   assert.deepEqual(flat(store.all), { [BEFORE]: 'good theirs', [KEY]: 'good mine' });
   // without room for both nothing is touched
@@ -327,6 +327,25 @@ test('bad text and too many bytes are refused in both directions', () => {
 
 // --- progress as a link ---
 const HREF = 'https://example.com/play/?level=low#x', sealed = (bytes) => `#save=${zlib.gzipSync(bytes).toString('base64url')}`;
+test('two links taken over one after the other: the player\'s own is still beside them', () => {
+  const store = shelf({ [KEY]: 'good mine' }), { k } = visit(store), all = () => { const { [`${KEY} linked`]: linked, ...rest } = flat(store.all); return [rest[KEY], rest[BEFORE], linked]; };
+  assert.ok(k.takeOver('good one') && k.takeOver('good two'));
+  assert.deepEqual(all(), ['good two', 'good mine', '1']);
+  assert.ok(k.back());
+  assert.deepEqual(all(), ['good mine', 'good two', undefined]);
+  assert.ok(k.back());
+  assert.deepEqual(all(), ['good two', 'good mine', '1']);
+  assert.ok(k.back() && k.takeOver('good three'));
+  assert.deepEqual(all(), ['good three', 'good mine', '1']);
+  // what comes after a link's save that was put aside is the player's own again
+  k.putAside('good three', 'it was bad');
+  k.write('good new');
+  assert.ok(k.takeOver('good four'));
+  assert.deepEqual(all(), ['good four', 'good new', '1']);
+});
+test('only a page that others can reach gives a link', () => {
+  assert.deepEqual(['https://example.com/play/', 'http://127.0.0.1:4700/', 'file:///games/play.html', 'about:srcdoc', 'blob:https://example.com/1'].map(linkable), [true, true, false, false, false]);
+});
 test('a link gives back exactly what went in, holds only the place of the game, and is for this game alone', async () => {
   for (const text of ['a', 'orc-save 1 2\nname Grom Hellscream 字 é\nend 1\n', 'x'.repeat(MOST_SAVE)]) {
     const link = await makeLink('square', text, HREF), at = new URL(link);

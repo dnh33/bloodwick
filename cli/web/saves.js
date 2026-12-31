@@ -38,6 +38,7 @@ export class Keeper {
     this.slots = [`${this.key} a`, `${this.key} b`];
     this.aside = `${this.key} refused`;
     this.before = `${this.key} before`;
+    this.linked = `${this.key} linked`;
     this.trying = `${this.key} trying`;
     this.strikes = `${this.key} strikes`;
   }
@@ -95,6 +96,7 @@ export class Keeper {
     this.head = this.copies()[0]?.head ?? null;
     this.old = this.get(this.key);
     if (!all.length) {
+      this.drop(this.linked);
       if (broken.length) this.putAside(broken[0], 'it is broken'); else this.drop(this.strikes);
       return game;
     }
@@ -135,7 +137,7 @@ export class Keeper {
   }
   /** Out of the way, but not lost. The room it had is free before it is written again. */
   putAside(text, why) {
-    for (const key of [this.key, ...this.slots, this.strikes, this.trying]) this.drop(key);
+    for (const key of [this.key, ...this.slots, this.strikes, this.trying, this.linked]) this.drop(key);
     this.held.delete(this.key);
     this.head = this.old = null;
     this.keepBeside(text, why);
@@ -183,23 +185,32 @@ export class Keeper {
     return this.stored;
   }
 
-  /** Somebody's progress takes the place of the player's own, which stays beside it: `back` brings it again. False when there is no room, and
-   *  then the player's own is as it was. */
-  takeOver(text) {
-    const own = this.found()[0]?.text, held = this.held.get(this.key), beside = this.get(this.before);
-    if (own !== undefined && own !== text && !this.set(this.before, own)) return false;
-    if (!this.write(text)) {
+  /** Puts `text` where the progress lies, and `own` beside it when there is one to put there. `linked`: it came out of a link. False when there
+   *  is no room, and then all is as it was. */
+  change(text, own, linked) {
+    const held = this.held.get(this.key), [beside, was] = [this.before, this.linked].map((key) => this.get(key)), back = (key, v) => { this.drop(key); if (v !== null) this.set(key, v); };
+    if (own !== undefined && !this.set(this.before, own)) return false;
+    if ((linked && !this.set(this.linked, '1')) || !this.write(text)) {
       if (held === undefined) this.held.delete(this.key); else this.held.set(this.key, held);
-      this.drop(this.before);
-      if (beside !== null) this.set(this.before, beside);
+      back(this.before, beside);
+      back(this.linked, was);
       return false;
     }
+    if (!linked) this.drop(this.linked);
     for (const key of [this.strikes, this.trying]) this.drop(key);
     return true;
   }
+  /** Whether what is played now came out of a link. */
+  fromLink() { return this.get(this.linked) !== null; }
+  /** Somebody's progress takes the place of the player's own, which stays beside it: `back` brings it again. What came out of a link before
+   *  goes, however far it was played on: only so the player's own is never lost. */
+  takeOver(text) {
+    const own = this.found()[0]?.text, linked = this.fromLink();
+    return this.change(text, linked || own === text ? undefined : own, linked || own !== text);
+  }
   hasBefore() { return this.get(this.before) !== null; }
   /** Changes the two, so that nothing is lost by it either. */
-  back() { const text = this.get(this.before); return text !== null && this.takeOver(text); }
+  back() { const text = this.get(this.before); return text !== null && this.change(text, this.found()[0]?.text, !this.fromLink()); }
 
   /** Back from a game for two, which is never kept: the player's own goes on, in a game that has just begun anew. */
   again(game) {
