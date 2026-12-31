@@ -244,6 +244,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Flames that count nearly the same no longer take each other's shadows from one picture to the next, which made candles and the floor under them flash. A flame keeps its shadows until another counts half as much more, and then they change hands softly in 0.6 seconds.
 - `engine/art/sculpt.mjs` names the bounds of a model as they are in the file. Before, they missed the rounded corners by a few hundredths of a millimetre, and a material's name with letters such as ö put the data off the step of four bytes that glTF asks for. Shapes and pictures stay the same.
 - `kit/README.md` says how many own shapes a game may have (hundreds), and that an empty one does no harm.
+- Bars, ribs and slats thinner than a dot of the picture broke into pieces or vanished while the camera moved: a far railing, a grille, a radiator. Now they stay as one walks past, and what moves behind them leaves no trail. Nothing to change in `game/`; bars that you made thicker for the distance can be thin again.
 
 ## 0.1.1 (2026-12-28)
 
