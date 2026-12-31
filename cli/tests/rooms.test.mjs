@@ -18,6 +18,8 @@ const REPO = path.join(import.meta.dirname, '../..'), read = (f) => fs.readFileS
 const PIN = { url: 'https://registry.npmjs.org/@cloudflare/workerd-linux-64/-/workerd-linux-64-1.20261229.1.tgz', sha: '5a8895b05c9f44443dbfe35cc5a945d0f8b8ab5e578144a73bed075f5b393af7' };
 const PART = { name: 'workerd 1.20261229.1', folder: 'workerd-1.20261229.1', programs: ['bin/workerd'], size: '51 MB', wanted: (f) => f.slice(f.indexOf('/') + 1) || null };
 const skip = systemName === 'linux-x64' ? false : 'workerd is pinned here for Linux on x86-64 only';
+/** Most tests wait for a line to close, and it never does when somebody gets in who shouldn't. So each has an end, which names it. */
+const how = { skip, timeout: 120000 };
 const SITE = 'https://game.example.com', at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-rooms-'));
 let server, base, long, old;
 /** What wrangler.json says, as workerd wants it. The limits of `rooms.mjs` that are waited for are shorter here; everything else is the file as it is. */
@@ -27,7 +29,7 @@ function config(port, vars, disk, more) {
   const at = 'cli/web/timekeeper.js', sat = 'const SAT = 600;';
   assert.ok(files[at].includes(sat));
   files[at] = files[at].replace(sat, 'const SAT = 60;');
-  for (const [is, becomes] of [['const LOADS = 2 * MINUTE;', 'const LOADS = 4 * SECOND;'], ['const EMPTY = MINUTE;', 'const EMPTY = 2 * SECOND;'], ['HELLO_IN = 10 * SECOND, DEAD = 30 * SECOND, AWAY = 5 * MINUTE;', 'HELLO_IN = 2 * SECOND, DEAD = 3 * SECOND, AWAY = 5 * SECOND;'], ['const FLOODED = MINUTE,', 'const FLOODED = 3 * SECOND,'], ...more]) {
+  for (const [is, becomes] of [['const LOADS = 2 * MINUTE;', 'const LOADS = 4 * SECOND;'], ['const EMPTY = MINUTE;', 'const EMPTY = 2 * SECOND;'], ['HELLO_IN = 10 * SECOND, DEAD = 30 * SECOND, AWAY = 5 * MINUTE;', 'HELLO_IN = 2 * SECOND, DEAD = 3 * SECOND, AWAY = 5 * SECOND;'], ['const FLOODED = MINUTE,', 'const FLOODED = 10 * SECOND,'], ...more]) {
     assert.ok(files['cli/rooms/rooms.mjs'].includes(is), is);
     files['cli/rooms/rooms.mjs'] = files['cli/rooms/rooms.mjs'].replace(is, becomes);
   }
@@ -105,7 +107,7 @@ function player(code, who, build = 'toy', to = base, from) {
 const until = async (what, why, seconds = 10) => { for (const from = Date.now(); !await what(); await wait(50)) assert.ok(Date.now() - from < seconds * 1000, why); };
 const lists = async () => (await asks('/list')).says;
 
-test('friends open a room, come in by its code and play one game; whoever comes back has the same seat', { skip }, async () => {
+test('friends open a room, come in by its code and play one game; whoever comes back has the same seat', how, async () => {
   const { code, key } = await opens({ many: 3 });
   assert.match(code, /^[0-9a-hjkmnp-tv-z]{8}$/); assert.match(key, /^[0-9a-f]{32}$/);
   const a = player(code, 'a'), b = player(`${code.slice(0, 4).toUpperCase()}-${code.slice(4)}`, 'b');
@@ -147,7 +149,7 @@ test('friends open a room, come in by its code and play one game; whoever comes 
   assert.equal(await line(code).over, 'there is no such room, or it has ended');
   assert.equal((await asks(`/lets?code=${code}`, { body: { key, everybody: true } })).status, 403);
 });
-test('only the sites that are named get in', { skip }, async () => {
+test('only the sites that are named get in', how, async () => {
   const { code } = await opens();
   for (const origin of ['https://bad.example.com', 'http://game.example.com', 'https://game.example.com.example.org', 'null']) {
     for (const [way, how] of [['/open', { body: {} }], ['/list', {}], [`/lets?code=${code}`, { body: {} }], [`/away?code=${code}`, { body: {} }], ['/open', { method: 'OPTIONS' }]]) { const r = await asks(way, { ...how, origin }); assert.equal(r.status, 403, `${origin} ${way}`); assert.equal(r.head.get('access-control-allow-origin'), null); }
@@ -161,7 +163,7 @@ test('only the sites that are named get in', { skip }, async () => {
   const none = await runs({});
   try { assert.equal((await fetch(`${none.base}/list`)).status, 503); } finally { none.stop(); }
 });
-test('what is asked wrongly is refused with a reason', { skip }, async () => {
+test('what is asked wrongly is refused with a reason', how, async () => {
   for (const body of [{ many: 0 }, { many: 5 }, { many: 1.5 }, { many: '2' }, { build: 7 }, { build: 'x'.repeat(1025) }, { everybody: 1 }, '[]', 'x', 'null', `{"build":"${'x'.repeat(5000)}"}`]) { const r = await asks('/open', { body }); assert.equal(r.status, 400, JSON.stringify(body)); assert.ok(r.says.no.length > 5); }
   assert.equal((await asks('/open')).status, 405);
   assert.equal((await asks('/other')).status, 404);
@@ -170,7 +172,7 @@ test('what is asked wrongly is refused with a reason', { skip }, async () => {
   for (const key of [undefined, 7]) assert.equal((await asks('/lets?code=00000000', { body: { key } })).status, 400);
   for (const code of ['', '0000000', '000000000', 'iiiiiiii', '../hall00', '%00', '00000000']) assert.equal(await line(code).over, 'there is no such room, or it has ended', code);
 });
-test('nobody opens rooms without end, and nobody guesses for long', { skip }, async () => {
+test('nobody opens rooms without end, and nobody guesses for long', how, async () => {
   await until(async () => (await lists()).length === 0, 'the rooms before are gone'); await wait(3000);
   const one = somebody(), all = await Promise.all(Array.from({ length: 10 }, () => asks('/open', { body: {}, who: one })));
   assert.equal(all.filter((r) => r.status === 200).length, 3);
@@ -187,7 +189,7 @@ test('nobody opens rooms without end, and nobody guesses for long', { skip }, as
   await wait(3500);      // nobody came into any of them
   await opens();
 });
-test('who sends rubbish, too much or nothing at all is sent away, and the others play on', { skip }, async () => {
+test('who sends rubbish, too much or nothing at all is sent away, and the others play on', how, async () => {
   const { code } = await opens({ many: 2 }), good = player(code, 'good');
   await until(() => good.said.length, 'in');
   const hello = (who = '') => new Writer(HELLO).u8(VERSION).text('toy').text(who).done();
@@ -234,7 +236,7 @@ async function floods({ s, frame }, most = 400000) {
 }
 const soon = (what, seconds = 8) => Promise.race([what, wait(seconds * 1000)]);
 const TOO_MUCH = 'too much came from you, try again in a minute', GONE = 'whoever opened this room has sent you away';
-test('who doesn\'t close their line can\'t keep a room open, and who floods it is cut off alone', { skip }, async () => {
+test('who doesn\'t close their line can\'t keep a room open, and who floods it is cut off alone', how, async () => {
   const [first, second] = await Promise.all([opens({ many: 3 }), opens({ many: 3 })]), good = player(first.code, 'good'), other = player(second.code, 'other');
   await until(() => good.said.length && other.said.length, 'in');
   const quiet = await stubborn(first.code);
@@ -243,26 +245,30 @@ test('who doesn\'t close their line can\'t keep a room open, and who floods it i
   good.leaves();
   assert.equal(await soon(quiet.cut), true);
   // from many addresses, more in all than a room bears on lines that can't be cut; and one of them has a seat
-  const from = other.many.sure, t = Date.now(), loud = [];
+  const from = other.many.sure, t = Date.now();
   let behind = 0;
-  const looks = setInterval(() => { behind = Math.max(behind, other.many.now - other.many.sure); }, 10);
-  for (let k = 0; k < 5; k++) { const l = await stubborn(second.code, k ? {} : { who: 'loud' }); loud.push(l); await floods(l); assert.equal(await soon(l.cut), true, `line ${k} is cut`); }
+  const looks = setInterval(() => { behind = Math.max(behind, other.many.now - other.many.sure); }, 10).unref();
+  for (let k = 0; k < 5; k++) {
+    const l = await stubborn(second.code, k ? {} : { who: 'loud' });
+    await floods(l);
+    assert.equal(await soon(l.cut), true, `line ${k} is cut`);
+    // They stay out for a while, by address and by who they are, and nobody else does. Asked at once: on a slow computer the while is over soon.
+    if (k === 0) assert.equal(await soon(player(second.code, 'loud').l.over), TOO_MUCH);
+    if (k === 1) assert.equal(await soon(line(second.code, { who: l.from }).over), TOO_MUCH);
+  }
   clearInterval(looks);
   const speed = (other.many.sure - from) / (Date.now() - t) * 1000;
   assert.ok(speed > 50 && speed < 70, `${speed} steps a second`);
   assert.ok(behind < 60, `${behind} steps behind`);
   assert.deepEqual(other.said, [['ready', other.seat]]);
-  // they stay out for a while, by address and by who they are, and nobody else does
-  assert.equal(await line(second.code, { who: loud[1].from }).over, TOO_MUCH);
-  assert.equal(await player(second.code, 'loud').l.over, TOO_MUCH);
   const friend = player(second.code, 'friend'); await until(() => friend.said.length, 'a friend');
   assert.equal(friend.said[0][0], 'ready');
-  await wait(3500);
+  await wait(10500);
   const again = player(second.code, 'loud'); await until(() => again.said.length, 'after a while');
   assert.equal(again.said[0][0], 'ready');
   for (const p of [other, friend, again]) p.leaves();
 });
-test('where a line can\'t be cut alone, a flood ends the room and not the bill', { skip }, async () => {
+test('where a line can\'t be cut alone, a flood ends the room and not the bill', how, async () => {
   // it isn't exported, or it doesn't work where the room runs
   await Promise.all([['export class Line', 'class Line'], ['    return this.env.ROOM.get(this.ctx.id)', '    throw new Error(\'not here\');\n    return this.env.ROOM.get(this.ctx.id)']].map(async (change) => {
     const one = await runs({ SITES: SITE }, [change]);
@@ -276,7 +282,7 @@ test('where a line can\'t be cut alone, a flood ends the room and not the bill',
     } finally { one.stop(); }
   }));
 });
-test('where another class lets people in by itself, a room that is over still leaves nothing awake', { skip }, async () => {
+test('where another class lets people in by itself, a room that is over still leaves nothing awake', how, async () => {
   const more = `\nclass Mine extends Room { comes(ws, who) { if (this.n = (this.n ?? 0) + 1, this.n === 1) return super.comes(ws, who); if (this.n === 2) throw new Error('not you'); ws.send('no'); return undefined; } }\nexport { Mine as Room };`;
   const one = await runs({ SITES: SITE }, [['export class Room extends', 'class Room extends'], ['export default {', `${more}\nexport default {`]]);
   try {
@@ -288,7 +294,7 @@ test('where another class lets people in by itself, a room that is over still le
     assert.equal(await soon(other.cut), true);
   } finally { one.stop(); }
 });
-test('a line can still be cut when it has been open for longer than Cloudflare keeps an idle part', { skip }, async () => {
+test('a line can still be cut when it has been open for longer than Cloudflare keeps an idle part', how, async () => {
   await wait(Math.max(0, 15000 - (Date.now() - old.since)));
   clearInterval(old.clock);
   assert.deepEqual([old.s.destroyed, old.heard.includes('nothing was heard')], [false, false]);
@@ -298,7 +304,7 @@ test('a line can still be cut when it has been open for longer than Cloudflare k
   assert.deepEqual([old.friend.said, old.friend.l.no, old.friend.l.ws.readyState], [[['ready', old.friend.seat]], null, 1]);      // the room goes on: only that line was cut
   old.friend.leaves();
 });
-test('whoever opened a room sends somebody away with its key, and they stay out', { skip }, async () => {
+test('whoever opened a room sends somebody away with its key, and they stay out', how, async () => {
   const { code, key } = await opens({ many: 3 }), house = somebody(), a = player(code, 'a', 'toy', base, house), b = player(code, 'b', 'toy', base, house), c = player(code, 'c');
   await until(() => [a, b, c].every((p) => p.said.length), 'in');
   const away = (body) => asks(`/away?code=${code}`, { body });
@@ -321,7 +327,7 @@ test('whoever opened a room sends somebody away with its key, and they stay out'
   assert.deepEqual(c.said, [['ready', c.seat]]);
   for (const p of [back, c, d]) p.leaves();
 });
-test('eight play in one room, and whoever comes later begins with the whole game that the others gave', { skip }, async () => {
+test('eight play in one room, and whoever comes later begins with the whole game that the others gave', how, async () => {
   const [a] = long.players;
   await until(() => a.many.sure > 1980, 'half a minute', 40);
   const late = player(long.code, 'late', 'toy', long.server.base);
@@ -333,7 +339,7 @@ test('eight play in one room, and whoever comes later begins with the whole game
   assert.equal(await player(long.code, 'ninth', 'toy', long.server.base).l.over, 'all seats are taken');
   for (const p of all) { assert.deepEqual(p.said, [['ready', p.seat]]); p.leaves(); }
 });
-test('a house full of friends comes in at once, an empty room lets others in, and only who plays keeps one open', { skip }, async () => {
+test('a house full of friends comes in at once, an empty room lets others in, and only who plays keeps one open', how, async () => {
   const { code } = await opens({ many: 4 }), house = somebody(), lines = Array.from({ length: 4 }, () => line(code, { who: house }));
   await Promise.all(lines.map((l) => l.open)); await wait(200);
   lines.forEach((l, k) => l.ws.send(new Writer(HELLO).u8(VERSION).text('toy').text(`friend ${k}`).done()));
