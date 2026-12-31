@@ -435,3 +435,74 @@ test "a map laid of nothing takes no solid, for it has no edges" {
     takes_nothing(mut none)
     takes_nothing(mut odd)
 }
+
+test "a door a hand wider than the walker is a way, wherever it stands and however thick its wall" {
+    for wide in [0.9f32, 1.0, 1.1, 1.2] { for thick in [0.05f32, 0.2, 0.5] { for i in 0..6u32 { for j in 0..6u32 {
+        let (x, z) = (i.to_f32() * 0.0833, j.to_f32() * 0.0833)
+        let level = [floor_of(20.0), block(vec3(x - wide * 0.5 - 6.0, 1.0, z), vec3(12.0, 2.0, thick)), block(vec3(x + wide * 0.5 + 6.0, 1.0, z), vec3(12.0, 2.0, thick))]
+        let w = ways(level, 0.4)
+        let (from, goal) = (vec3(-1.5, 0.0, 3.0), vec3(1.0, 0.0, -3.0))
+        w.lead_to(goal)
+        assert (w.far(from) ?? 99.0) < 9.0
+        assert walks(mut w, from, goal, level, 400).is_some()
+    } } } }
+}
+
+test "who crawls goes up ramps and steps as the walker does" {
+    for (radius, tall) in [(0.3f32, 0.6f32), (0.4, 0.8), (0.4, 0.9)] {
+        for slope in [5.0f32, 10.0, 20.0, 30.0, 40.0] {
+            let (level, from, top) = deck(slope, 1.6, 0.0, Vec3 {})
+            let w = ways_for(level, radius, tall)
+            assert walks(mut w, from, top, level, 900).is_some()
+        }
+        let steps = [floor_of(12.0), block(vec3(0.0, 0.05, -2.0), vec3(6.0, 0.1, 2.0)), block(vec3(0.0, 0.1, -4.0), vec3(6.0, 0.2, 2.0))]
+        let w = ways_for(steps, radius, tall)
+        assert walks(mut w, vec3(0.0, 0.0, 2.0), vec3(0.0, 0.2, -4.0), steps, 300).is_some()
+    }
+}
+
+test "a gap beside something low is as wide as it is for the walker's feet" {
+    for (left, right) in [(0.25f32, 0.25f32), (0.3, 0.3), (2.0, 0.21), (2.0, 0.3), (2.0, 0.6)] { for wide in [0.5f32, 0.6, 0.7, 0.75, 0.9] { for i in 0..8u32 {
+        let x = i.to_f32() * 0.0625
+        // walls stand on both sides, so that the gap is the only way
+        let level: Vec<Solid> = [floor_of(16.0)]
+        for (side, high) in [(-1.0f32, left), (1.0, right)] {
+            level.push(block(vec3(x + side * (wide * 0.5 + 0.5), high * 0.5, 0.0), vec3(1.0, high, 1.5)))
+            level.push(block(vec3(x + side * (wide * 0.5 + 6.0), 1.0, 0.0), vec3(10.0, 2.0, 1.5)))
+        }
+        let w = ways(level, 0.4)
+        let (from, goal) = (vec3(0.5, 0.0, 3.0), vec3(-0.5, 0.0, -3.0))
+        w.lead_to(goal)
+        if wide > 0.8 { assert w.far(from).is_some() }
+        if w.far(from).is_some() { assert walks(mut w, from, goal, level, 500).is_some() }
+    } } }
+}
+
+test "who stands at the edge of an upper floor is up there, also with his middle a little beyond it" {
+    for high in [1.8f32, 2.5, 3.0] { for i in 0..10u32 {
+        let x = i.to_f32() * 0.05
+        // a gallery whose edge lies at x, and a ramp up to it
+        let level = [floor_of(30.0), block(vec3(x + 3.0, high - 0.1, 0.0), vec3(6.0, 0.2, 6.0)), ramp(vec3(x + 3.0, 0.0, 3.0 + high * 2.0), vec3(x + 3.0, high, 3.0), 2.0, 0.2)]
+        let w = ways(level, 0.4)
+        let below = vec3(x - 3.0, 0.0, 0.0)
+        for off in [0.1f32, 0.02, -0.1] {
+            w.lead_to(vec3(x + off, high - (if off < 0.0 { 0.013f32 } else { 0.0 }), 0.0))
+            assert (w.far(below) ?? 0.0) > 10.0
+            w.lead_to(below)
+            assert (w.far(vec3(x + off, high, 0.0)) ?? 0.0) > 10.0
+        }
+        // who jumps beside it is over the floor
+        w.lead_to(vec3(x - 1.0, 1.2, 0.0))
+        assert (w.far(below) ?? 99.0) < 4.0
+    } }
+}
+
+test "a house of eight storeys has eight floors" {
+    let level: Vec<Solid> = []
+    for k in 0..8u32 { level.push(block(vec3(0.0, k.to_f32() * 3.0 - 0.1, 0.0), vec3(8.0, 0.2, 8.0))) }
+    let w = ways(level, 0.4)
+    for k in 0..8u32 {
+        w.lead_to(vec3(2.0, k.to_f32() * 3.0, 0.0))
+        for m in 0..8u32 { assert w.far(vec3(-2.0, m.to_f32() * 3.0, 0.0)).is_some() == (m == k) }
+    }
+}
