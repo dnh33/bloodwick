@@ -38,6 +38,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `lean.blood` | A stick that is pushed only partly: slow walking | `i.axis(LEFT, RIGHT)`, `i.much(GAS)` |
 | `hands.blood` | Where the actions lie under two thumbs on a phone, and what somebody plays with, for the words | `.thumb("go", .Main, "Boost")`, `p.words.hands == .Touch` |
 | `values.blood` | What a page around the game may set while it runs: sliders, choices, colours | `.number("door_width", 0.6, 1.8, 0.78)` in `about`, `g.door = v.number(DOOR)` in `set_from` |
+| `seats.blood` | A game for up to 16 at once, each on a machine of their own, and who sits where | `.seats(4)` in `about`, `all.there(k)`, `g.all[k].step(all.at(k), g.level)` in `step_all`, `i.alone(4)` |
 | `sound.blood`, `tone.blood` | What is heard: once, or for as long as a step says it | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
@@ -115,6 +116,31 @@ A whole one: [The Grey Range](https://github.com/dnh33/bloodwick/blob/main/docs/
 ## Two players
 
 Say in `fn pairs` that the game becomes one for two, read the second player's presses in `step` as `i.other` (`i.turned()` is the input with the two changed over, so rules for one serve both), and give in `fn seen_by` the game as the second player has it: then `draw`, `numbers` and `auto` need to know only one player. `s.theirs(1, at)` before a player's own sounds, and `s.theirs(0, ..)` after them, lets the friend hear them from where that player stands, and `inner: true` in a `kit.How` keeps a sound to whoever it belongs to. In `step` nothing may ask who looks. The page needs a connection between the two: see "Two players" in `cli/CONTRACT.md`. A game that leaves `pairs` and `seen_by` away is for one, and pays nothing.
+
+## Many players
+
+Up to 16 in one game, each on a seat, 0 to 15. A seat has somebody on it or not, and that may change in any step: then the game plays there by itself, or leaves the seat empty.
+
+```
+kit.about("The Yard").first_person().seats(4)                                       // so many at most
+// in `impl kit.Game for Play`, whose `all` has a kit.Player for each seat
+fn seats(mut g: Self, many: u32) { g.all = players(many) }                          // so many it is this time; once, before the first step
+fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.step_all(i.alone(4), mut s) }   // one alone, with three that go by themselves
+fn step_all(mut g: Self, all: kit.Seats, mut s: kit.Sound) {
+    for k in 0..all.many() {
+        let i = if all.there(k) { all.at(k) } else { g.by_itself(k) }               // an Input like any other: i.pressed(STRIKE)
+        s.theirs(k + 1, g.all[k.to_u64()].hero.at)                                  // whose sounds these are: the others hear them from there
+        g.all[k.to_u64()].step(i, g.level)
+    }
+}
+fn seen_by(g: Self, seat: u32) -> Option<Self> { .Some(Play { all: g.all.clone(), mine: seat }) }
+```
+
+- **In `step_all` nothing may ask who looks.** `mine` is only for `draw`, `numbers` and `auto`. Otherwise the machines go apart.
+- **Somebody is first in every loop.** So that no seat is better than another, find out what all want, move all, and only then let all blows of that step land.
+- `numbers` should tell all that counts, for every seat: that is what the machines compare.
+- The page has no connection for more than two yet. How a host begins such a game and gives it each step's list stands in `cli/CONTRACT.md` of the engine, "Many players".
+- A whole one, with a pipe for each: [Grey Four](https://github.com/dnh33/bloodwick/blob/main/docs/examples/grey-four.blood).
 
 ## Values that a page sets
 

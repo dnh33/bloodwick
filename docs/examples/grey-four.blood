@@ -1,0 +1,189 @@
+/// Grey Four: a room with four seats (`.seats(4)`, `kit.Seats`), and whoever sits there has a pipe. Three blows and one lies down for a while. Where
+/// nobody sits the game plays by itself, and whoever comes back has the seat again. An example, not a game.
+///
+/// To see it: `orc new four --from space`, put this file in place of all files in `four/game/` but `package.blood` and `web.blood`, delete the plays in
+/// `four/plays/`, then `orc open four`: you and three that go by themselves. W A S D walks, the mouse looks, a click hits.
+namespace game
+
+const STRIKE: u32 = kit.OWN
+const MANY: u32 = 4
+/// Steps of a blow, the one in which it lands, and how long somebody lies.
+const SWING: u32 = 30
+const LANDS: u32 = 10
+const LIES: u32 = 150
+const REACH: f32 = 1.7
+const COLORS: [u32; 4] = [0xC8503C, 0x3C82C8, 0xD2AA3C, 0x5AA05A]
+
+/// `held` is what one that goes by itself held last, `lies` how many steps are left on the floor.
+@derive(Copy)
+struct One { me: kit.Player, was: kit.Vec3, there: bool, held: u32, left: u32, swing: u32, lies: u32, won: u32, given: u32, taken: u32 }
+
+/// `mine` is whose eyes one looks through. No rule may read it.
+pub struct Play { all: Vec<One>, mine: u32, steps: u32 }
+
+/// What stands still: the floor first.
+fn yard() -> Vec<kit.Solid> {
+    let all = kit.room(12.0, 12.0, 3.2, 0.3)
+    all.push(kit.block(kit.vec3(0.0, 3.35, 0.0), kit.vec3(12.6, 0.3, 12.6)))
+    for (x, z) in [(-2.4f32, -2.4f32), (2.4, 2.4)] { all.push(kit.block(kit.vec3(x, 1.6, z), kit.vec3(0.6, 3.2, 0.6))) }
+    all
+}
+/// Each in a corner, looking at the middle.
+fn corner(k: u32) -> (kit.Vec3, f32) {
+    let at = kit.vec3(if k == 0 || k == 3 { -4.0 } else { 4.0 }, 0.0, if k % 2 == 0 { 4.0 } else { -4.0 })
+    (at, kit.yaw_of(at.times(-1.0)))
+}
+fn one(k: u32) -> One {
+    let (at, yaw) = corner(k)
+    let me = kit.player(at, yaw, yard())
+    me.walks = 2.6
+    One { me, was: at, there: false, held: 0, left: 3, swing: 0, lies: 0, won: 0, given: 0, taken: 0 }
+}
+fn four(many: u32) -> Vec<One> { [one(k) for k in 0..many] }
+
+/// What somebody does who goes by himself: to the nearest one that stands, and hits.
+fn Play.thinks(g: Play, k: u32) -> kit.Moves {
+    let me = g.all[k.to_u64()]
+    if me.lies > 0 { return kit.Moves {} }
+    let (to, far) = (kit.Vec3 {}, 1000.0f32)
+    for j in 0..g.all.len() {
+        let way = g.all[j].me.hero.at.minus(me.me.hero.at)
+        if j != k.to_u64() && g.all[j].lies == 0 && way.length() < far { to = way ; far = way.length() }
+    }
+    if far > 999.0 { return kit.Moves {} }
+    // along whatever is in the way
+    let blocked = !kit.can_see(me.me.eyes.ray().from, me.me.eyes.ray().from.plus(to.level()), yard())
+    let turn = kit.turn_between(me.me.eyes.yaw, kit.yaw_of(to) + if blocked { 0.9 } else { 0.0 })
+    let held = if far > REACH * 0.7 { kit.holding([me.me.acts.ahead]) } else if turn.abs() < 0.3 && (g.steps + k * 17) % 50 == 0 { kit.holding([STRIKE]) } else { 0 }
+    kit.Moves { held, look_x: (-turn * 0.2).clamp(-0.07, 0.07), look_y: -me.me.eyes.tilt * 0.1 }
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("Grey Four").first_person().action("strike", ["Mouse0"]).seats(MANY) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { all: four(MANY), mine: 0, steps: 0 } }
+    fn seats(mut g: Self, many: u32) { g.all = four(many) }
+    /// One alone, and the others go by themselves.
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.step_all(i.alone(MANY), mut s) }
+    fn step_all(mut g: Self, all: kit.Seats, mut s: kit.Sound) {
+        g.steps += 1
+        let level = yard()
+        // what all want is known before anybody moves, so that no seat is better than another
+        let want: Vec<kit.Input> = []
+        for k in 0..all.many() {
+            want.push(if all.there(k) { all.at(k) } else { kit.Input { now: g.thinks(k), before: g.all[k.to_u64()].held, step: g.steps.to_u64() } })
+        }
+        for k in 0..g.all.len() {
+            let (o, i) = (g.all[k], want[k])
+            o.there = all.there(k.to_u32())
+            o.held = i.now.held
+            o.was = o.me.hero.at
+            if o.lies > 0 {
+                o.lies -= 1
+                if o.lies == 0 { let (at, yaw) = corner(k.to_u32()) ; o.me.put(at, yaw, level) ; o.was = at ; o.left = 3 }
+            }
+            o.me.waits = o.lies > 0
+            o.me.step(i, level)
+            s.theirs(k.to_u32() + 1, o.me.hero.at)
+            if o.me.eyes.stepped { s.play(.Step, kit.How { loud: 0.3 }) }
+            if o.swing > 0 { o.swing -= 1 } else if o.lies == 0 && i.pressed(STRIKE) { o.swing = SWING ; s.play(.Pass, kit.How { loud: 0.5, pitch: 1.4 }) }
+            g.all[k] = o
+        }
+        // all blows of a step land at once: two can fell each other
+        let blows: Vec<(u64, u64, kit.Vec3)> = []
+        for k in 0..g.all.len() {
+            if g.all[k].swing != SWING - LANDS || g.all[k].lies > 0 { continue }
+            let from = g.all[k].me.eyes.ray()
+            for j in 0..g.all.len() {
+                let to = g.all[j].me.hero.at.minus(g.all[k].me.hero.at).level()
+                if j != k && g.all[j].lies == 0 && to.length() < REACH && to.unit().dot(from.way.level().unit()) > 0.7 && kit.can_see(from.from, from.from.plus(to), level) { blows.push((k, j, to.unit())) }
+            }
+        }
+        for (k, j, way) in blows {
+            let (by, o) = (g.all[k], g.all[j])
+            by.given += 1
+            g.all[k] = by
+            o.taken += 1
+            o.me.hero.steer.velocity = o.me.hero.steer.velocity.plus(way.times(4.0))
+            if o.left > 0 { o.left -= 1 }
+            s.theirs(0, kit.Vec3 {})
+            s.play(.Hit, kit.How { at: .Some(o.me.hero.at.plus(kit.UP)), reach: 20.0 })
+            if o.left == 0 && o.lies == 0 { o.lies = LIES ; g.all[k].won += 1 }
+            g.all[j] = o
+        }
+    }
+    fn seen_by(g: Self, seat: u32) -> Option<Self> { .Some(Play { all: g.all.clone(), mine: seat, steps: g.steps }) }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        let me = g.all[g.mine.to_u64()]
+        p.camera = me.me.seen(p)
+        if me.lies > 0 { p.camera.at.y = 0.35 }
+        p.sun = kit.vec3(0.0, -1.0, 0.0)
+        p.sky = kit.rgb(0x0A0C10)
+        p.horizon = kit.rgb(0x0A0C10)
+        p.shade = 0.12
+        p.touch = 0.8
+        p.room = .Some(kit.Room { low: kit.vec3(-6.0, 0.0, -6.0), high: kit.vec3(6.0, 3.2, 6.0), middle: kit.vec3(0.0, 2.0, 0.0) })
+        for (x, z) in [(-3.0f32, 3.0f32), (3.0, -3.0), (0.0, 0.0)] {
+            p.lamps.push(kit.Lamp { at: kit.vec3(x, 2.9, z), color: kit.rgb(0xFFE4C0), reach: 10.0, bright: 2.0, casts: true, clear: 0.3 })
+            p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 3.17, z), size: kit.vec3(0.9, 0.06, 0.25), color: kit.rgb(0xFFF0D8), glow: 1.5, casts: false })
+        }
+        let still = yard()
+        for n in 0..still.len() { p.solid(still[n], kit.rgb(if n == 0 { 0x4A4D50 } else { 0x6A6E72 })) }
+        for k in 0..g.all.len() { if k != g.mine.to_u64() { g.all[k].figure(mut p, kit.rgb(COLORS[k % 4])) } }
+        if me.lies == 0 {
+            let b = blow(me, p.between)
+            let turn = kit.turn_about(kit.RIGHT, -0.5 - 1.1 * b).then(kit.turn_about(kit.UP, 0.5 * b))
+            p.add(me.me.hand(p, kit.Thing { shape: .Cylinder, at: kit.vec3(0.24 - 0.2 * b, -0.2 + 0.05 * b, -0.45 - 0.15 * b), size: kit.vec3(0.035, 0.6, 0.035), turn, color: kit.rgb(0x8C8F92), rough: 0.4, metal: 1.0, casts: false }))
+        }
+        let white = kit.rgb(0xFFFFFF)
+        p.words.text(.Bottom, 0.0, 5.0, 5.0, white, if me.lies > 0 { "Down" } else { "${me.left} left" })
+        for k in 0..g.all.len() {
+            let o = g.all[k]
+            p.words.text(.TopLeft, 4.0, 4.0 + 5.0 * k.to_f32(), 4.0, kit.rgb(COLORS[k % 4]), "${o.won}${if k == g.mine.to_u64() { "  you" } else if o.there { "" } else { "  by itself" }}")
+        }
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.count("seat", g.mine.to_i64())
+        for k in 0..g.all.len() {
+            let o = g.all[k]
+            n.place("at$k", o.me.hero.at)
+            n.number("yaw$k", o.me.eyes.yaw)
+            n.flag("there$k", o.there)
+            n.count("left$k", o.left.to_i64())
+            n.count("given$k", o.given.to_i64())
+            n.count("taken$k", o.taken.to_i64())
+            n.count("won$k", o.won.to_i64())
+        }
+    }
+    fn auto(g: Self) -> Option<kit.Moves> { .Some(g.thinks(g.mine)) }
+}
+
+/// How far a blow is, 0 to 1 and back.
+fn blow(o: One, between: f32) -> f32 {
+    if o.swing == 0 { return 0.0 }
+    let t = (SWING - o.swing).to_f32() + between
+    let lands = LANDS.to_f32()
+    if t < lands { (t / lands) * (t / lands) } else { (1.0 - (t - lands) / (SWING - LANDS).to_f32()).max(0.0) }
+}
+/// One of the others: grey, with a coloured chest, eyes, and a pipe in the right hand.
+fn One.figure(o: One, mut p: kit.Picture, color: kit.Color) {
+    let at = o.was.mix(o.me.hero.at, p.between)
+    let whole = kit.turn_about(kit.UP, o.me.eyes.yaw)
+    if o.lies > 0 { whole = kit.turn_about(kit.RIGHT, 1.45 * ((LIES - o.lies).to_f32() / 20.0).min(1.0)).then(whole) }
+    let b = blow(o, p.between)
+    let (grey, lift) = (kit.rgb(0x9A9DA0), if o.lies > 0 { 0.16f32 } else { 0.0 })
+    let parts = [
+        (kit.vec3(0.0, 1.15, 0.0), kit.vec3(0.42, 0.6, 0.24), color), (kit.vec3(0.0, 1.64, 0.0), kit.vec3(0.2, 0.26, 0.22), grey)
+        (kit.vec3(-0.11, 0.42, 0.0), kit.vec3(0.16, 0.84, 0.18), grey), (kit.vec3(0.11, 0.42, 0.0), kit.vec3(0.16, 0.84, 0.18), grey)
+        (kit.vec3(-0.27, 1.12, 0.0), kit.vec3(0.1, 0.62, 0.12), grey)
+        (kit.vec3(-0.05, 1.68, -0.11), kit.vec3(0.04, 0.03, 0.02), kit.rgb(0x101010)), (kit.vec3(0.05, 1.68, -0.11), kit.vec3(0.04, 0.03, 0.02), kit.rgb(0x101010))
+    ]
+    for (from, size, c) in parts { p.add(kit.Thing { shape: .Box, at: at.plus(kit.UP.times(lift)).plus(whole.apply(from)), size, turn: whole, color: c }) }
+    // the right arm and the pipe turn about the shoulder
+    let arm = kit.turn_about(kit.RIGHT, 0.9 + 1.5 * (1.0 - b) * (if o.swing > SWING - LANDS { 1.0 } else { 0.0 })).then(whole)
+    let shoulder = at.plus(kit.UP.times(lift)).plus(whole.apply(kit.vec3(0.27, 1.38, 0.0)))
+    p.add(kit.Thing { shape: .Box, at: shoulder.plus(arm.apply(kit.vec3(0.0, -0.28, 0.0))), size: kit.vec3(0.1, 0.6, 0.12), turn: arm, color: grey })
+    p.add(kit.Thing { shape: .Cylinder, at: shoulder.plus(arm.apply(kit.vec3(0.0, -0.56, -0.24))), size: kit.vec3(0.035, 0.6, 0.035), turn: kit.turn_about(kit.RIGHT, std.f32.PI * 0.5).then(arm), color: kit.rgb(0x8C8F92), rough: 0.4, metal: 1.0 })
+}

@@ -53,13 +53,15 @@ pub struct Sound {
     priv lines: str
     /// What the second player hears, in a game for two: see `theirs`.
     priv second: str
-    /// Whose doings are heard now: 0 nobody's or a game for one, 1 the first player's, 2 the second's; and where he is.
+    /// What those on the seats from the third on hear, in a game for many.
+    priv rest: Vec<str> = []
+    /// Whose doings are heard now: 0 nobody's or a game for one, 1 the first player's, 2 the second's and so on; and where he is.
     priv whose: u32
     priv stands: Vec3
     priv asked: u32
     /// The game's own: their names, and whether they go on.
     priv own: Vec<(str, bool, bool)>
-    /// For whom this step has said where one is: 1 the first player, 2 the second, 3 both.
+    /// For whom this step has said where one is: 1 the first player, 2 the second, 4 the third and so on, added up.
     priv housed: u32
 }
 
@@ -68,9 +70,13 @@ priv const MOST_ASKED: u32 = 64
 
 pub fn Sound.new(about: About) -> Sound { Sound { lines: "", second: "", whose: 0, stands: Vec3 {}, asked: 0, own: about.own_sounds(), housed: 0 } }
 /// Before each step.
-fn Sound.clear(mut s: Sound) { s.lines = "" ; s.second = "" ; s.whose = 0 ; s.asked = 0 ; s.housed = 0 }
-/// In a game for two: what is asked for from now on in this step is this player's doing (1 the first, 2 the second, 0 nobody's). What has no
-/// place is as it was for him, and for the other it comes from where he `stands`. A game for one never calls it.
+fn Sound.clear(mut s: Sound) { s.lines = "" ; s.second = "" ; s.whose = 0 ; s.asked = 0 ; s.housed = 0 ; for k in 0..s.rest.len() { s.rest[k] = "" } }
+/// For so many seats.
+fn Sound.for_many(mut s: Sound, many: u32) { s.rest = [] ; for _ in 2..std.num.max(many, 2) { s.rest.push("") } }
+priv fn Sound.seats(s: Sound) -> u32 { s.rest.len().to_u32() + 2 }
+priv fn Sound.push(mut s: Sound, seat: u32, line: str) { match seat { 0 => s.lines.push(line), 1 => s.second.push(line), _ => s.rest[seat.to_u64() - 2].push(line) } }
+/// In a game for two or many: what is asked for from now on in this step is this player's doing (1 the first, 2 the second and so on, so `k + 1` for
+/// the one on seat `k`; 0 nobody's). What has no place is as it was for him, and for the others it comes from where he `stands`. A game for one never calls it.
 pub fn Sound.theirs(mut s: Sound, whose: u32, stands: Vec3) { s.whose = whose ; s.stands = stands }
 /// Once, from its beginning to its end.
 pub fn Sound.play(mut s: Sound, what: Like, how: How) { s.ask("play", what, how) }
@@ -80,23 +86,22 @@ pub fn Sound.hold(mut s: Sound, what: Like, how: How) { s.ask("hold", what, how)
 /// The room one is in, one of the game's own `.echo(..)`, in every step in which one is there; the first of a step counts. Without it
 /// there is none.
 pub fn Sound.room(mut s: Sound, what: Like, around: Around) {
-    let whose = if s.whose == 0 { 3u32 } else { s.whose }
-    if s.housed & whose == whose { return }
     let line = s.room_line(what, around)
-    if whose & 1 != 0 && s.housed & 1 == 0 { s.lines.push(line) }
-    if whose & 2 != 0 && s.housed & 2 == 0 { s.second.push(line) }
-    s.housed = s.housed | whose
+    for seat in 0..s.seats() {
+        if (s.whose != 0 && s.whose != seat + 1) || s.housed >> seat & 1 == 1 { continue }
+        s.push(seat, line)
+        s.housed |= 1 << seat
+    }
 }
 /// How loud a whole channel is, 0 to 1, in every step in which it isn't as loud as it was made: `s.mix(.Music, 0.4)`. It goes there softly, and
-/// back when no step says it any more. The last of a step counts. In a game for two it is for whoever's doing it is (`theirs`), or for both.
+/// back when no step says it any more. The last of a step counts. In a game for several it is for whoever's doing it is (`theirs`), or for all.
 pub fn Sound.mix(mut s: Sound, channel: Channel, loud: f32) {
     let name = channel.name()
     if !whole(loud) { s.both("wrong $name mix\n") ; return }
     let line = "mix $name"
     add_number(mut line, loud.clamp(0.0, 1.0), 3)
     line.push("\n")
-    if s.whose != 2 { s.lines.push(line) }
-    if s.whose != 1 { s.second.push(line) }
+    if s.whose == 0 { s.both(line) } else if s.whose <= s.seats() { s.push(s.whose - 1, line) }
 }
 priv fn Sound.room_line(s: Sound, what: Like, around: Around) -> str {
     if what is .Own(k) {
@@ -121,8 +126,10 @@ priv fn Sound.ask(mut s: Sound, order: str, what: Like, how: How) {
         name = if none { "own.$k" } else { s.own[k.to_u64()].0.clone() }
         goes_on = !none && s.own[k.to_u64()].1
     }
-    if s.asked >= MOST_ASKED {
-        if s.asked == MOST_ASKED { s.asked += 1 ; s.both("wrong $name many\n") }
+    // sixteen who run and fight ask for more than one does
+    let most = std.num.max(MOST_ASKED, s.seats() * 16)
+    if s.asked >= most {
+        if s.asked == most { s.asked += 1 ; s.both("wrong $name many\n") }
         return
     }
     s.asked += 1
@@ -134,11 +141,12 @@ priv fn Sound.ask(mut s: Sound, order: str, what: Like, how: How) {
     if !(whole(how.loud) && whole(how.pitch) && whole(how.reach) && whole(how.behind) && whole3(at)) { s.both("wrong $name number\n") ; return }
     let own = line_of(order, name, how)
     if s.whose == 0 { s.both(own) ; return }
-    // to the other it comes from where he stands, unless it is within him
+    // to the others it comes from where he stands, unless it is within him
     let far = if how.inner { "" } else if how.at is .Some(_) { own.clone() } else { line_of(order, name, How { at: .Some(s.stands), reach: how.reach.min(12.0), ..how }) }
-    if s.whose == 1 { s.lines.push(own) ; s.second.push(far) } else { s.second.push(own) ; s.lines.push(far) }
+    for seat in 0..s.seats() { s.push(seat, if seat + 1 == s.whose { own } else { far }) }
 }
-priv fn Sound.both(mut s: Sound, line: str) { s.lines.push(line) ; s.second.push(line) }
+/// For everybody.
+priv fn Sound.both(mut s: Sound, line: str) { for seat in 0..s.seats() { s.push(seat, line) } }
 priv fn add_number(mut out: str, x: f32, places: u8) { out.push(" ") ; std.text.push_f64_trimmed(mut out, x.to_f64(), places) }
 priv fn line_of(order: str, name: str, how: How) -> str {
     let out = "$order $name"
@@ -148,8 +156,8 @@ priv fn line_of(order: str, name: str, how: How) -> str {
     out.push("\n")
     out
 }
-/// What one player hears of it, 1 is the second.
-pub fn Sound.lines_for(s: Sound, seat: u32) -> view str from { s } { if seat == 1 { s.second } else { s.lines } }
+/// What one player hears of it, 1 is the second and so on.
+pub fn Sound.lines_for(s: Sound, seat: u32) -> view str from { s } { if seat == 1 { s.second } else if seat > 1 && seat < s.seats() { s.rest[seat.to_u64() - 2] } else { s.lines } }
 /// For the host (cli/CONTRACT.md, "Sound").
 pub fn Sound.lines(s: Sound) -> view str from { s } { s.lines }
 
