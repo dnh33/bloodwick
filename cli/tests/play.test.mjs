@@ -5,6 +5,7 @@ import { after, test } from 'node:test';
 import { inLine } from '../lib/line.mjs';
 import { build } from '../lib/project.mjs';
 import { runPlay } from '../lib/run.mjs';
+import { Instance } from '../web/game.js';
 import { readPlay } from '../web/play.js';
 import { game, says } from './kit.mjs';
 
@@ -43,6 +44,18 @@ test('several at once: each mistake with its line, what it is and what to do', a
   assert.ok(says(json, /unread\.play:1$/, /no time/));
   assert.ok(json.problems.every((p) => p.fix));
   assert.deepEqual(Object.keys(JSON.parse(g.read('plays/kept.json'))), ['plays/win.play'], 'only what passed is kept');
+});
+
+test('a broken `requires`, a broken `ensures` and a game taken as another type are told in words, not as a number', async () => {
+  const odd = game(({ swap, write }) => { swap('game/web.blood', '@export("orc_abi")', '@export("orc_t_asks")\npub fn t_asks(n: u64) -> u64 { asks(n) }\n@export("orc_t_gives")\npub fn t_gives(n: u64) -> u64 { gives(n) }\n@export("orc_t_type")\npub fn t_type(h: u64) { let o = std.hot.box_take<Odd>(h) ; std.hot.box_put(h, move o) }\n@export("orc_abi")'); write('game/odd.blood', 'namespace game\n\npub struct Odd { a: u64 = 1 }\nfn asks(n: u64) -> u64 requires n > 3 { n }\nfn gives(n: u64) -> u64 ensures { r => r > 3 } { n }\n'); });
+  try {
+    const made = await inLine(odd.at, 'a test', () => build(odd.at));
+    assert.deepEqual(made.problems ?? [], []);
+    const told = (name, ...args) => { const i = new Instance(made.module), h = i.call('orc_new', 1n, 1); assert.throws(() => i.call(name, ...(args.length ? args : [h])), (e) => { told.last = e.message; return e.kind === 'trap'; }); return told.last; };
+    assert.match(told('orc_t_asks', 1n), /inside orc_t_asks: .*`requires`/);
+    assert.match(told('orc_t_type'), /another type than it is/);
+    assert.match(told('orc_t_gives', 1n), /`ensures`/);
+  } finally { odd.end(); }
 });
 
 test('a play that expects nothing doesn\'t count: exit code 2', async () => {

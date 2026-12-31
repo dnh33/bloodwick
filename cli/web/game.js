@@ -56,7 +56,7 @@ export class Instance {
       const at = this.e.__blood_last_trap_ptr?.() >>> 0;
       if (!at) return '';
       const [code] = new Uint32Array(this.e.memory.buffer, at, 1);
-      return { 0: '', 1: 'a number got too big or below zero for its type', 2: 'a division by zero', 3: 'a shift by more bits than the number has', 4: 'an index past the end of a list', 9: 'an assert was not true', 10: 'a text was cut inside a letter' }[code] ?? `trap code ${code}`;
+      return { 0: '', 1: 'a number got too big or below zero for its type', 2: 'a division by zero', 3: 'a shift by more bits than the number has', 4: 'an index past the end of a list', 5: 'a function got what it refuses (its `requires`), or the game was asked for as another type than it is (`plain.commands<..>` and its like in game/)', 6: 'a function gave back what it promises not to (its `ensures`)', 9: 'an assert was not true', 10: 'a text was cut inside a letter' }[code] ?? `trap code ${code}`;
     } catch { return ''; }
   }
   alloc(size) {
