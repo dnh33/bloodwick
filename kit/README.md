@@ -39,6 +39,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ease.blood` | Curves for a movement, and the short way from one turn to another | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `breath.blood` | Running until one is out of breath, and getting it back | `kit.breath(10.0)`, `g.breath.step(wants_to_run)`, `g.breath.share()` |
 | `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
+| `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -120,6 +121,19 @@ p.words.box(.Middle, x, y, 2.0, 2.0, 1.0, ink)
 ```
 
 `kit.damage_angle` is the same direction in radians, positive to the right of ahead.
+
+## Seeing and hearing
+
+`kit.Eyes` looks for somebody within a view and not through walls, a `kit.Noise` is heard half as far behind a wall, and a `kit.Memory`, begun with `kit.memory()`, grows surer while it sees and forgets with time. For sight in the dark ask in `step` how much light there is, with the lamps that still burn. Only lamps with `casts: true` are stopped by walls. Give the night a little `ambient` if somebody should still be seen from near.
+
+```blood
+let light = kit.lit_at(hero.at.plus(kit.UP), 0.15, lamps, level)
+let seen = eyes.sees(at, yaw, kit.Prey { at: hero.at, seen_scale: light }, level)
+g.memory.step(if seen { .Some(hero.at) } else { .None })
+if kit.Noise { at: stone, loud: 8.0 }.reaches(at, level) { g.memory.told(stone, .Sound) }
+```
+
+`seen_scale` is taken times both distances of the eyes. It is 1 by itself, 2 at most, and 0 hides completely.
 
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad.
