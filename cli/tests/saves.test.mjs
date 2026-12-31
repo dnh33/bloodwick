@@ -532,3 +532,44 @@ test('orc play tries the save after a clean replay and tells a load that traps',
     } finally { g.end(); }
   }
 });
+
+test('the example with the kit: it goes on at the next visit, and a game for two in between is not kept and takes nothing away', async () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-lanterns-')), from = path.join(at, 'from'), to = path.join(at, 'lanterns'), REPO = path.join(import.meta.dirname, '../..');
+  const orc = (cwd, ...args) => spawnSync(process.execPath, [path.join(REPO, 'cli/orc.mjs'), ...args], { cwd, encoding: 'utf8' });
+  let browser, o;
+  try {
+    assert.equal(orc(at, 'new', from, '--from', 'space').status, 0);
+    for (const f of ['engine', 'workspace.blood', 'package.lock', 'AGENTS.md', 'CREDITS.md', 'game/package.blood', 'game/web.blood']) fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true });
+    fs.mkdirSync(path.join(to, 'assets/page'), { recursive: true });
+    fs.copyFileSync(path.join(REPO, 'docs/examples/five-lanterns.blood'), path.join(to, 'game/game.blood'));
+    // a page of the game's own that hands the test what it gets
+    fs.writeFileSync(path.join(to, 'assets/page/page.js'), 'export default async () => ({ look: { x: 1, y: 1 }, held: () => window.hold ?? [], show({ numbers }) { window.numbers = numbers; window.shown = (window.shown ?? 0) + 1; }, live({ two }) { window.two = two; } });\n');
+    const played = JSON.parse(orc(to, 'play', '--auto', '--json').stdout);
+    assert.deepEqual([played.verdict, played.look, played.numbers?.lit], ['pass', undefined, 5], JSON.stringify(played.problems));
+
+    [browser, o] = [await launch(), await serve({ at: to })];
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } }), wrong = [];
+    page.on('pageerror', (e) => wrong.push(String(e)));
+    page.on('console', (m) => { if (m.type() === 'error') wrong.push(m.text()); });
+    const lit = () => page.evaluate(() => (document.querySelector('#loading') ? NaN : window.numbers?.lit ?? NaN)).catch(() => NaN), lies = async () => (await page.evaluate(() => ['a', 'b'].map((s) => localStorage.getItem(`orc save five-lanterns ${s}`)))).map(unwrapped).filter(Boolean).sort((a, b) => b.n - a.n)[0]?.text;
+    const walks = async (n) => { await page.evaluate(() => { window.hold = ['ahead']; }); assert.ok(await until(async () => await lit() >= n, 60000), `${n} burn`); await page.evaluate(async () => { window.hold = []; for (const from = window.shown; window.shown < from + 6;) await new Promise((r) => { setTimeout(r, 20); }); }); return lit(); };
+    await page.goto(`${o.url}?level=low`);
+    assert.ok(await until(async () => await lit() === 0, 60000));
+    const two = await walks(1);
+    assert.ok(await until(async () => (await lies())?.includes(`\nlit ${two}\n`)), await lies());
+    await page.reload();
+    assert.ok(await until(async () => await lit() === two, 60000), 'it goes on');
+    assert.ok(Math.abs(await page.evaluate(() => window.numbers['at.z']) - (1 - two * 6)) < 0.1, 'beside the last one that burns');
+    const kept = await lies();
+    await page.evaluate(() => { window.two.begin({ seed: 7, seat: 0, send() {}, say() {} }); });
+    assert.ok(await until(async () => await lit() === 0), 'a game for two begins at its beginning');
+    await new Promise((r) => { setTimeout(r, 1300); });
+    await page.evaluate(() => { dispatchEvent(new Event('pagehide')); });
+    assert.equal(await lies(), kept);
+    await page.evaluate(() => { window.two.end(); });
+    assert.ok(await until(async () => await lit() === two), 'and one\'s own is there again');
+    const more = await walks(two + 1);
+    assert.ok(await until(async () => (await lies()).includes(`\nlit ${more}\n`)));
+    assert.deepEqual(wrong, []);
+  } finally { await browser?.close(); await o?.end(); throwAway(at); }
+});
