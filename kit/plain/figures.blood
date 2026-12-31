@@ -40,6 +40,8 @@ struct Guest {
     /// For each material its pictures, by their place in the painter's `sets`.
     sets: Vec<Option<u64>>
     glows: Vec<figure.Glow>
+    /// Where its joints at rest are among those of all who had a mark.
+    still: Option<u64> = .None
     /// How many throw a shadow in this picture; they are put in first.
     casting: u32 = 0
     /// Each of those as a ball round it, when a lamp throws shadows.
@@ -61,6 +63,7 @@ struct Cast {
     posed: Option<(kit.Seen, kit.Vec3, u64)> = .None
     /// So many poses were worked out for this picture.
     poses: u32 = 0
+    wounds: WoundRoom = WoundRoom {}
 }
 
 /// Makes everything at the opening: a pipeline in the middle of play is a gap one sees.
@@ -94,7 +97,7 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
 /// The same surface as a thing's: only where a corner is comes from the joints.
 fn other(wgsl: str) -> str { wgsl.replace("@vertex fn vs(", "@vertex fn stiff(") }
 fn figure_text() -> str { "$FRAME_WGSL$THIN_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$CUBE_WGSL$ROOM_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL" }
-priv fn Cast.slots(c: Cast) -> Vec<render.VertexSlot> {
+fn Cast.slots(c: Cast) -> Vec<render.VertexSlot> {
     let slots: Vec<render.VertexSlot> = [thing_slots()[0].clone()]
     for s in c.crew.skin_slots(SKIN_AT) { slots.push(s.clone()) }
     slots
@@ -189,6 +192,7 @@ priv fn Cast.role(c: Cast, file: str) -> Option<u64> { c.roles.view_of().find_in
 fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.names(picture, mut p)
     c.looks.clear()
+    c.wounds.clear()
     c.shining.clear()
     c.standing.clear()
     c.posed = .None
@@ -259,6 +263,7 @@ priv fn Guest.pose(mut g: Guest, s: kit.Seen, front: kit.Vec3) { bones.stand(mut
 priv fn Cast.put(mut c: Cast, a: kit.Actor, between: f32, mut p: Painter) {
     let .Some(r) = c.stand_up(a, between) else { return }
     let number = (c.looks.len() / 4).to_u32()
+    c.wears(r, a, mut p)
     let g = c.roles[r].guest[0]
     if !c.crew.put(g.kind, g.body, g.figure, number) { p.says("There are more figures in the picture than a graphics card can hold.") ; return }
     let (tint, glow) = (a.color.light(), a.glow.clamp(-1.0, 1000.0))
@@ -302,6 +307,7 @@ impl Others for Cast {
         let _ = o.crew.send(mut p.out)
         if many > o.room { o.widen(many * 2, mut p) }
         if anew { o.group(mut p) }
+        o.send_wounds(anew, mut p)
         if many == 0 { return }
         // what the polished floor needs of them, now: no shader can be made in a pass
         if p.uses.polish && !o.polished {
@@ -326,10 +332,11 @@ impl Others for Cast {
 /// `only`: those that this one sees from this eye.
 priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, only: Option<(Look, kit.Vec3)>, mut p: Painter) {
     if c.crew.parts().is_empty() { return }
-    p.out.use_pipeline(FIGURE_PIPELINES + pipeline)
+    let worn = pipeline == 0 && c.wounds.any
+    p.out.use_pipeline(if worn { WOUND_PIPELINE } else { FIGURE_PIPELINES + pipeline })
     let mirrored = FIGURE_PIPELINES + pipeline == FIGURE_POLISH_PIPELINE
     let viewed = FIGURE_PIPELINES + pipeline == FIGURE_VIEW_PIPELINE
-    p.out.use_group(0, if mirrored { FIGURE_POLISH_GROUP } else if viewed { FIGURE_VIEW_GROUP } else { FIGURE_GROUP })
+    p.out.use_group(0, if worn { WOUND_GROUP } else if mirrored { FIGURE_POLISH_GROUP } else if viewed { FIGURE_VIEW_GROUP } else { FIGURE_GROUP })
     if pipeline == 0 { p.out.use_group(3, SEEN_GROUPS + p.turn) }
     for part in c.crew.parts() {
         for r in c.roles {

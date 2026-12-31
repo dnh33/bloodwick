@@ -162,6 +162,24 @@ if g.bones.first(g.fox, tip_was, tip, 0.01) is .Some(met) {           // a blade
 - It adds about 65 KB to the game for a clip of 1.5 seconds with 65 joints, and nothing to one that has none. A game for two puts all of it by with every step, so leave clips that nobody plays out of the file.
 - A body whose joints the game sets itself (`p.bones`) has its places already: give them to `kit.first_limb`.
 
+### Wounds: marks that go along with a figure
+```blood
+if g.bones.first(g.fox, tip_was, tip, 0.01) is .Some(met) {           // `g.bones` as above, with its limbs
+    let m = kit.Mark { at: met.at, turn: kit.facing(met.out), wide: 0.14, high: 0.24, deep: 0.08, seed: g.steps, wet: 1.0, grown: 0.1 }
+    g.bones.mark(mut g.fox, met.limb, m, 4.0, 60.0)                   // it has spread after 4 seconds and is dry after 60
+    g.bones.mark(mut g.fox, met.limb, kit.Mark { stain: .Cut, wide: 0.03, high: 0.09, ..m }, 0.5, 0.0)
+}
+```
+The mark is a `kit.Mark` as in "Marks that stay" below, given as it lies in the world at that moment. From then on it belongs to the actor: `p.actor(g.fox)` shows it, it sits on the skin wherever the joints carry it, bends where the skin bends, and falls on nothing else, neither the wall behind an arm nor the belly beside it. `Actor.step` lets it grow and dry, so it is the same in every replay.
+- **Without a blow,** or without the bones in the rules: `g.fox.mark(kit.BodyMark { joint: "head", mark: kit.Mark { at: kit.vec3(0.03, 0.1, -0.1), .. }, grows: 3.0 })`, with `at` and `turn` by the axes of `p.held`: metres from the joint, ahead is -z.
+- **Stains:** `.Blood`, `.Cut` (one open cut along the mark's height; lay blood below it), `.Scratches`, `.Soot`. Blood runs towards the mark's own bottom and stays so when the body turns or falls. `grown` 0 to 1 is how far it has spread, and works for `p.mark` too.
+- `deep` reaches through to thin things: about the thickness of the limb, 0.05 on a hand, 0.15 on a chest under cloth.
+- **Eight on one figure;** the ninth takes the place of the oldest. `g.fox.marks` is the list, `g.fox.marks.clear()` washes it. A body out of several files is several actors: each has its own marks.
+- **Less gore:** `p.less_gore = true` leaves out all blood and cuts, on figures and in the room; soot, scratches and writing in them stay. Give players a switch for it.
+- **Ready behind the loading page:** the first wound needs a shader of its own. Give a figure in the first picture, or in a `place`, one mark with `much: 0.0`.
+- **What it costs:** each pixel of a figure looks through that figure's own marks, so only bodies near the camera cost something. A picture in which nobody has any is drawn as before. Not timed on a graphics card yet.
+- **Not in it:** writing, small pictures, all mirrors, and bodies whose joints the game sets itself (`p.bones`).
+
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:
 ```blood
@@ -274,7 +292,7 @@ p.add(kit.Thing { shape: .Box, at, size: kit.vec3(2.2, 0.04, 0.64), covering: .S
 
 **Marks that stay:** `p.mark(kit.Mark { at, turn: kit.facing(out), wide: 0.5, high: 0.5, seed })` lays blood, soot (`stain: .Soot`) or scratches (`.Scratches`) on whatever is solid inside its box: a wall, a chest and the cloth over it, the edge between them. `kit.facing` takes the way that the surface looks, such as the `normal` of a hit. On what stands upright blood runs down (`runs`) and soot is drawn upwards; `wet` blood shines and stands out a little, dry blood is dull and brown. With `text` it is writing in that stain: with a finger in blood, with coal, or cut in. The kit keeps no marks: hold them in the game, lay them on in every `draw`, and let the oldest go. `deep` is how far before and behind the surface it takes, so keep it small where somebody may walk through and larger over folds.
 
-For the light their number hardly matters: each pixel looks once, not once for each mark. Drawing them costs by how much of the picture they cover, and marks piled on one another each cost anew, so don't throw a hundred at one spot. The first one brings a step of its own. 4,000 in view are the most, and each letter counts. A game without marks is drawn as before. If a mark comes only later, give the first picture or a `place` one with `much: 0.0`, and its shaders are made behind the loading page. **Limits:** a mark lies in the world, so a thing that moves slides out from under it. The figures of `p.actor`, glass, ribbons as thin as hair, screens, small pictures and all mirrors don't show marks, nor does a picture whose shorter side is over 4,096 dots (an 8K screen on `high`). A whole one: [The Marked Room](https://github.com/dnh33/bloodwick/blob/main/docs/examples/marks.blood).
+For the light their number hardly matters: each pixel looks once, not once for each mark. Drawing them costs by how much of the picture they cover, and marks piled on one another each cost anew, so don't throw a hundred at one spot. The first one brings a step of its own. 4,000 in view are the most, and each letter counts. A game without marks is drawn as before. If a mark comes only later, give the first picture or a `place` one with `much: 0.0`, and its shaders are made behind the loading page. **Limits:** a mark lies in the world, so a thing that moves slides out from under it. The figures of `p.actor` have marks of their own ("Wounds", above) and don't show these; nor do glass, ribbons as thin as hair, screens, small pictures and all mirrors, or a picture whose shorter side is over 4,096 dots (an 8K screen on `high`). A whole one: [The Marked Room](https://github.com/dnh33/bloodwick/blob/main/docs/examples/marks.blood).
 
 **Perfectly even:** everything that is `.Plain` gets a little unevenness, spots and wear by itself, because no paint is quite even. `smooth: true` on a Thing takes that away: for a product, moulded plastic, lacquer, a wall in a clean studio. In a model it is for the materials whose names say no stuff, and for those with a picture of their own, whatever their name: they then show only that. A material called wood that has no picture stays wood. The soft edges of boxes and cylinders stay.
 

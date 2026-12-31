@@ -31,7 +31,7 @@ priv fn Painter.make_mark_room(mut p: Painter, letters: bool) {
     if p.mark_room.ready { return }
     p.mark_room.ready = true
     p.out.layout(MARK_LAYOUT, [.DepthTexture, .Texture, .Texture, .Texture, .Sampler])
-    p.out.shader(MARK_SHADER, "$FRAME_WGSL${lens.NORMAL_WGSL}$MARKS_WGSL")
+    p.out.shader(MARK_SHADER, "$FRAME_WGSL${lens.NORMAL_WGSL}$STAIN_WGSL$MARKS_WGSL")
     let box = render.VertexSlot { stride: MARK_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4), (4, 64, .F32x4), (5, 80, .F32x4)] }
     // the far sides of each box, so that it is there when the eye is inside it too, and once for each pixel
     p.out.pipeline(MARK_PIPELINE, render.Pipeline { shader: MARK_SHADER, layouts: [FRAME_LAYOUT, MARK_LAYOUT], slots: [box], targets: [.Rgba16Float], cull: 1, clockwise: true, blend: 1 })
@@ -76,10 +76,8 @@ fn Painter.expects_marks(mut p: Painter, first: kit.Picture, coated: bool) {
     if coated { let _ = p.lit_by(PIPELINES + COAT_LIGHT, 1) }
     if p.frost_ready { let _ = p.lit_by(FROST_LIGHT, 1) }
 }
-/// The shader of things for a picture with marks: it reads them where it read the sky, which stands beside them.
-fn with_marks(wgsl: str) -> str {
-    let call = r#"let mark = textureLoad(sky_seen, vec2i(p.at.xy), 0);
-  let bare = 1.0 - mark.a;
+/// What a mark does to the surface below it. `mark`: its colour and how much it covers; `on_marks`: how rough and how high.
+const MARK_ON_IT: str = r#"let bare = 1.0 - mark.a;
   let mark_x = clamp(dpdx(on_marks.g * 0.001), -most, most);
   let mark_y = clamp(dpdy(on_marks.g * 0.001), -most, most);
   if (mark_x != 0.0 || mark_y != 0.0) { s.normal = bumped(s.normal, across, down, mark_x, mark_y); }
@@ -94,21 +92,29 @@ fn with_marks(wgsl: str) -> str {
     s.soft *= bare;
     shine_of_its_own *= bare;
   }"#
+/// The shader of things for a picture with marks: it reads them where it read the sky, which stands beside them.
+fn with_marks(wgsl: str) -> str {
+    let call = "let mark = textureLoad(sky_seen, vec2i(p.at.xy), 0);\n  $MARK_ON_IT"
     let sky = "let there = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;"
     "${wgsl.replace(sky, "let on_marks = textureLoad(sky_seen, marks_beside(p.at.xy), 0);\n  let there = on_marks.b;").replace("// MARKS", call)}\n$MARKED_WGSL"
 }
 
 /// What such a stain looks like when the game names no colour.
-priv fn color_of(m: kit.Mark) -> kit.Color {
+fn color_of(m: kit.Mark) -> kit.Color {
     if m.color is .Some(c) { return c }
-    match m.stain { .Blood => kit.rgb(0x4E0705), .Soot => kit.rgb(0x14110F), .Scratches => kit.rgb(0x2A1F16) }
+    match m.stain { .Blood => kit.rgb(0x4E0705), .Soot => kit.rgb(0x14110F), .Scratches => kit.rgb(0x2A1F16), .Cut => kit.rgb(0x5A0B08) }
+}
+/// Which stain it is, and behind the point how much of it has still to grow.
+fn stain_of(m: kit.Mark) -> f32 {
+    let which: f32 = match m.stain { .Blood => 0.0, .Soot => 1.0, .Scratches => 2.0, .Cut => 3.0 }
+    which + (1.0 - m.grown.clamp(0.0, 1.0)) * 0.9
 }
 /// Appends one box (24 numbers). `mid`: seen from the eye.
 priv fn push_mark(mut b: std.bytes.Bytes, m: kit.Mark, mid: kit.Vec3, half: kit.Vec3, seed: u32, letter: [f32; 4]) {
     let turn = m.turn.tidy()
     let (r, u, o) = (turn.apply(kit.RIGHT).times(half.x), turn.apply(kit.UP).times(half.y), turn.apply(kit.vec3(0.0, 0.0, 1.0)).times(half.z))
     let c = color_of(m).light()
-    let which: f32 = match m.stain { .Blood => 0.0, .Soot => 1.0, .Scratches => 2.0 }
+    let which = stain_of(m)
     // a number that the card holds exactly
     let own = (seed % 65536).to_f32()
     let _ = put(mut b, [mid.x, mid.y, mid.z, which, r.x, r.y, r.z, m.wet.clamp(0.0, 1.0), u.x, u.y, u.z, m.much.clamp(0.0, 1.0), o.x, o.y, o.z, m.runs.clamp(0.0, 1.0), c.x, c.y, c.z, own, letter[0], letter[1], letter[2], letter[3]])
@@ -150,8 +156,8 @@ priv fn mark_boxes(mut b: std.bytes.Bytes, m: kit.Mark, eye: kit.Vec3, limit: u3
     count
 }
 /// Whether there is anything of it to draw.
-priv fn is_there(m: kit.Mark) -> bool {
-    m.much > 0.0 && m.wide > 0.0 && m.high > 0.0 && m.deep >= 0.0
+fn is_there(m: kit.Mark) -> bool {
+    m.much > 0.0 && m.grown > 0.0 && m.wide > 0.0 && m.high > 0.0 && m.deep >= 0.0
 }
 /// Brings the marks that are in view to the card. Returns how many boxes to draw, 0 for none.
 fn Painter.build_marks(mut p: Painter, picture: kit.Picture, eye: Look) -> u32 {
@@ -163,7 +169,7 @@ fn Painter.build_marks(mut p: Painter, picture: kit.Picture, eye: Look) -> u32 {
     let (count, letters) = (0u32, false)
     for i in 0..picture.marks.len() {
         let m = picture.marks[i]
-        if !(m.at.is_finite() && m.turn.x.is_finite() && m.turn.y.is_finite() && m.turn.z.is_finite() && m.turn.w.is_finite() && m.wide.is_finite() && m.high.is_finite() && m.deep.is_finite() && m.wet.is_finite() && m.runs.is_finite() && m.much.is_finite()) {
+        if !(m.at.is_finite() && m.turn.x.is_finite() && m.turn.y.is_finite() && m.turn.z.is_finite() && m.turn.w.is_finite() && m.wide.is_finite() && m.high.is_finite() && m.deep.is_finite() && m.wet.is_finite() && m.runs.is_finite() && m.much.is_finite() && m.grown.is_finite()) {
             p.says("Mark number $i of the picture has a place, turn or size that is infinite or none at all (NaN). Something was divided by 0.")
             continue
         }
