@@ -18,6 +18,66 @@ test "homing lock counts steps, favours the lowest tied index and loses sight" {
     assert !l.locked && l.candidate.is_none()
 }
 
+test "a lock stays on its target while that is in view, though another stands nearer the middle" {
+    let l = lock_on(0.3, 100.0, 0.65)
+    // the aim sways between two that are both in view all the time
+    let two = [vec3(-1.0, 0.0, -10.0), vec3(1.0, 0.0, -10.0)]
+    for i in 0..240u32 {
+        let aim = ray(Vec3 {}, vec3(if i / 15 % 2 == 0 { -0.5 } else { 0.5 }, 0.0, -10.0))
+        assert l.step(aim, two, []) == if i < 39 { .None } else { .Some(0) }
+    }
+    // it is gone from view: now the other one, from the start
+    assert l.step(ray(Vec3 {}, AHEAD), [RIGHT, two[1]], []) is .None && l.candidate == .Some(1) && l.progress == 0.0
+    // and so when there are fewer targets than before
+    assert l.step(ray(Vec3 {}, AHEAD), [two[0]], []) is .None && l.candidate == .Some(0)
+}
+
+test "a lock runs back twice as fast as it came, however long it takes" {
+    for seconds in [0.8f32, 3.0] {
+        let l = lock_on(0.3, 100.0, seconds)
+        let aim = ray(Vec3 {}, AHEAD)
+        let steps = steps_of(seconds)
+        for _ in 0..=steps { let _ = l.step(aim, [AHEAD], []) }
+        assert l.locked
+        for _ in 0..steps / 4 { assert l.step(aim, [], []) is .None }
+        assert near(l.progress, 0.5) && l.candidate == .Some(0)
+        for _ in 0..steps / 4 { let _ = l.step(aim, [], []) }
+        assert l.progress == 0.0 && l.candidate.is_none()
+    }
+}
+
+test "a missile flies through its target, and meets says when it was there" {
+    let goal = AHEAD.times(12.0)
+    // 10 metres a step: far past it from one step to the next
+    for speed in [24.0f32, 600.0] {
+        let (m, met) = (missile(Vec3 {}, AHEAD, speed, 2.0, 0), 0u32)
+        for _ in 0..60u32 {
+            assert m.step(.None, [], 0.1) is .None
+            if m.meets(goal, 0.3) { met += 1 }
+            assert !m.meets(goal.plus(RIGHT), 0.3) && !m.meets(vec3(std.f32.NAN, 0.0, 0.0), 0.3)
+        }
+        assert met >= 1 && met <= 3
+    }
+    let still = missile(goal, AHEAD, 0.0, 2.0, 0)
+    assert !still.meets(goal, 0.0)
+    let _ = still.step(.None, [], 0.0)
+    assert still.meets(goal, 0.0) && !still.meets(Vec3 {}, 1.0)
+    still.active = false
+    assert still.step(.Some(goal), [], 0.1) is .None && !still.meets(goal, 1.0)
+}
+
+test "a target just before a wall is met once, however the steps fall, and then the missile stands still" {
+    let (goal, wall) = (AHEAD.times(12.0), [block(AHEAD.times(12.7), vec3(4.0, 4.0, 1.0))])
+    for i in 0..20u32 {
+        let (m, met) = (missile(AHEAD.times(i.to_f32() * 0.05), AHEAD, 60.0, 2.0, 0), 0u32)
+        for _ in 0..30u32 {
+            let _ = m.step(.None, wall, 0.1)
+            if m.meets(goal, 0.3) { met += 1 ; m.active = false }
+        }
+        assert met == 1 && !m.active && m.seen_at(0.0) == m.at && m.seen_turn(0.0) == m.seen_turn(1.0)
+    }
+}
+
 test "homing curves by a bounded angle to meet a crossing target, identically twice" {
     let m = missile(Vec3 {}, AHEAD, 15.0, 3.0, 1)
     let other = m.clone()

@@ -54,6 +54,7 @@ pub fn PackGrid.at(g: PackGrid, col: u32, row: u32) -> Option<PackItem> {
     .None
 }
 
+/// Whether a thing so many cells wide and high, as it lies there, has room. `ignore_id` is one that doesn't count, such as itself.
 pub fn PackGrid.fits(g: PackGrid, col: u32, row: u32, w: u32, h: u32, ignore_id: Option<u32>) -> bool {
     let (cols, rows) = g.sides()
     if w == 0 || h == 0 || w > cols || h > rows || col > cols - w || row > rows - h { return false }
@@ -104,42 +105,30 @@ pub fn PackGrid.remove(mut g: PackGrid, id: u32) -> Option<PackItem> {
     found
 }
 
-/// Save ids as well as positions, so removing an item never renumbers the rest.
+/// One line for each thing, so that a game can keep many bags. Ids are kept too, so removing an item never renumbers the rest.
 pub fn PackGrid.save(g: PackGrid, mut s: Save, prefix: str) {
     s.count("${prefix}.n", g.entries.len().to_i64())
     s.count("${prefix}.next", g.next_id.to_i64())
     for i in 0..g.entries.len() {
         let e = g.entries[i]
-        let key = "${prefix}.i$i"
-        s.count("${key}.id", e.id.to_i64())
-        s.count("${key}.k", e.kind.to_i64())
-        s.count("${key}.c", e.col.to_i64())
-        s.count("${key}.r", e.row.to_i64())
-        s.count("${key}.w", e.wide.to_i64())
-        s.count("${key}.h", e.high.to_i64())
-        s.flag("${key}.rot", e.rotated)
-        s.count("${key}.cnt", e.count.to_i64())
+        let turned: u32 = if e.rotated { 1 } else { 0 }
+        s.counts("${prefix}.i$i", [n.to_i64() for n in [e.id, e.kind, e.col, e.row, e.wide, e.high, turned, e.count]])
     }
 }
 
-/// Keep the old bag unless the entire save fits its current dimensions.
+/// Keep the old bag unless the entire save fits its current dimensions. Says whether it did.
 pub fn PackGrid.load(mut g: PackGrid, s: Saved, prefix: str) -> bool {
     let .Some(n) = s.count("${prefix}.n", 0, 128) else { return false }
     let .Some(next) = s.count("${prefix}.next", 1, std.u32.MAX.to_i64()) else { return false }
     let bag = pack_grid(g.cols, g.rows)
     for i in 0..n.to_u64() {
-        let key = "${prefix}.i$i"
-        let .Some(id) = s.count("${key}.id", 1, next - 1) else { return false }
-        let .Some(kind) = s.count("${key}.k", 0, std.u32.MAX.to_i64()) else { return false }
-        let .Some(col) = s.count("${key}.c", 0, 15) else { return false }
-        let .Some(row) = s.count("${key}.r", 0, 15) else { return false }
-        let .Some(wide) = s.count("${key}.w", 1, 16) else { return false }
-        let .Some(high) = s.count("${key}.h", 1, 16) else { return false }
-        let .Some(rotated) = s.flag("${key}.rot") else { return false }
-        let .Some(count) = s.count("${key}.cnt", 1, std.u32.MAX.to_i64()) else { return false }
-        if id.to_u32() < bag.next_id { return false }
-        bag.next_id = id.to_u32()
-        if bag.place(kind.to_u32(), col.to_u32(), row.to_u32(), wide.to_u32(), high.to_u32(), rotated, count.to_u32()).is_none() { return false }
+        let .Some(all) = s.counts("${prefix}.i$i", 8, 0, std.u32.MAX.to_i64()) else { return false }
+        if all.len() != 8 { return false }
+        let e: Vec<u32> = [n.to_u32() for n in all]
+        if e[0] < bag.next_id || all[0] >= next || e[6] > 1 { return false }
+        bag.next_id = e[0]
+        // what lies outside, on another one or has no size is refused by `place`
+        if bag.place(e[1], e[2], e[3], e[4], e[5], e[6] == 1, e[7]).is_none() { return false }
     }
     bag.next_id = next.to_u32()
     g = bag

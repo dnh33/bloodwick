@@ -3,11 +3,17 @@ namespace kit
 
 @derive(Copy, Eq, Show)
 pub struct Radar {
+    /// The place in its middle.
     pub origin: Vec3 = Vec3 {}
+    /// Where the viewer looks, radians.
     pub yaw: f32 = 0.0
+    /// From the middle to the edge, metres in the world.
     pub range: f32 = 40.0
+    /// The same on the screen, in the hundredths of `p.words`.
     pub radius: f32 = 12.0
+    /// The way one looks is up. Else north is, -z.
     pub rotate: bool = true
+    /// Else it is square.
     pub round: bool = true
 }
 

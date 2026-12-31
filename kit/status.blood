@@ -2,15 +2,28 @@
 namespace kit
 
 @derive(Copy, Eq, Show)
-pub enum StackRule { Refresh, Stack, Ignore }
+pub enum StackRule {
+    /// The longer time and the greater strength of the two.
+    Refresh
+    /// Both added up, to the limits of the new one.
+    Stack
+    /// The first one stays as it is.
+    Ignore
+}
 
 @derive(Copy, Eq, Show)
 pub struct Effect {
+    /// Which effect it is: a number of the game's own.
     pub tag: u32
+    /// So many steps it still lasts. 60 are a second.
     pub left: u32
+    /// How strong, 0 or more. What it means is up to the game.
     pub strength: f32 = 1.0
+    /// What happens when the same tag is there already.
     pub rule: StackRule = StackRule.Refresh
+    /// It never lasts longer than this, steps.
     pub max_steps: u32 = 3600
+    /// Nor gets stronger than this.
     pub max_strength: f32 = 10.0
 }
 
@@ -74,7 +87,7 @@ pub fn Statuses.step(mut s: Statuses) -> Vec<u32> {
 }
 
 /// A prefix uses the letters, digits, underscores and dots of a save field.
-pub fn Statuses.save(s: Statuses, prefix: str, mut out: Save) {
+pub fn Statuses.save(s: Statuses, mut out: Save, prefix: str) {
     // Save refuses an empty field name and reports it. Never write a partial save.
     if prefix.is_empty() || prefix.len() > 52 { out.flag("", false) ; return }
     out.counts("${prefix}.t", [e.tag.to_i64() for e in s.items])
@@ -82,19 +95,20 @@ pub fn Statuses.save(s: Statuses, prefix: str, mut out: Save) {
     for i in 0..s.items.len() { out.number("${prefix}.s.$i", s.items[i].strength) }
 }
 
-/// A bad tag or time spoils the list. A bad strength loses just that entry.
-pub fn Statuses.load(mut s: Statuses, prefix: str, saved: Saved, max_items: u64, max_steps: u32, max_strength: f32) {
-    s.clear_all()
-    if prefix.is_empty() || prefix.len() > 52 || !max_strength.is_finite() { return }
+/// Keep the old list unless the entire save fits these limits, as `PackGrid.load` does. Says whether it did.
+pub fn Statuses.load(mut s: Statuses, saved: Saved, prefix: str, max_items: u64, max_steps: u32, max_strength: f32) -> bool {
+    if prefix.is_empty() || prefix.len() > 52 { return false }
     let cap = std.num.min(64u64, max_items)
-    let .Some(tags) = saved.counts("${prefix}.t", cap, 0, std.u32.MAX.to_i64()) else { return }
-    let .Some(times) = saved.counts("${prefix}.l", cap, 1, max_steps.to_i64()) else { return }
-    if tags.len() != times.len() { return }
+    let .Some(tags) = saved.counts("${prefix}.t", cap, 0, std.u32.MAX.to_i64()) else { return false }
+    let .Some(times) = saved.counts("${prefix}.l", cap, 1, max_steps.to_i64()) else { return false }
+    if tags.len() != times.len() { return false }
+    let all = statuses()
     for i in 0..tags.len() {
-        if saved.number("${prefix}.s.$i", 0.0, max_strength) is .Some(strength) {
-            let left = times[i].to_u32()
-            let tag = tags[i].to_u32()
-            if !s.has(tag) { s.apply(Effect { tag, left, strength, max_steps: left, max_strength: strength }) }
-        }
+        let .Some(strength) = saved.number("${prefix}.s.$i", 0.0, max_strength) else { return false }
+        let (tag, left) = (tags[i].to_u32(), times[i].to_u32())
+        if all.has(tag) { return false }
+        all.apply(Effect { tag, left, strength, max_steps: left, max_strength: strength })
     }
+    s = all
+    true
 }

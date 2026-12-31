@@ -46,10 +46,24 @@ test "pack grid saves gaps in ids and rejects overlapping saves without losing t
     let .Some(saved) = read_save(std.bytes.of_str(text), 1) else { assert false ; return }
     let copy = pack_grid(4, 2)
     assert copy.load(saved, "bag") && copy == bag
-    let damaged = text.replace("bag.i1.c 2", "bag.i1.c 1")
-    let .Some(bad) = read_save(std.bytes.of_str(damaged), 1) else { assert false ; return }
-    assert !copy.load(bad, "bag") && copy == bag
+    // id, kind, col, row, wide, high, turned, count
+    assert text.contains("bag.i1 3 3 2 0 2 1 1 4\n")
+    for line in ["3 3 1 0 2 1 1 4", "1 3 2 0 2 1 1 4", "4 3 2 0 2 1 1 4", "3 3 2 0 2 1 2 4", "3 3 2 0 2 0 1 4", "3 3 2 0 2 1 1 0", "3 3 2 0 2 1 1", "3 3 2 0 2 1 1 4 1", ""] {
+        let damaged = text.replace("bag.i1 3 3 2 0 2 1 1 4", "bag.i1 $line")
+        let .Some(bad) = read_save(std.bytes.of_str(damaged), 1) else { assert false ; return }
+        assert !copy.load(bad, "bag") && copy == bag
+    }
     assert copy.auto_place(4, 1, 1, 1) == .Some(4)
+}
+
+test "many full bags fit into one save" {
+    let bag = pack_grid(16, 8)
+    for i in 0..128u32 { assert bag.auto_place(i, 1, 1, 1).is_some() }
+    let out = Save.new(1)
+    for i in 0..20u32 { bag.save(mut out, "bag$i") }
+    let .Some(saved) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
+    let copy = pack_grid(16, 8)
+    assert copy.load(saved, "bag19") && copy == bag
 }
 
 test "a bag whose sides a game changes counts and places by the cells it may have" {

@@ -39,7 +39,7 @@ pub fn Eyes.sees(e: Eyes, at: Vec3, yaw: f32, who: Prey, solids: [Solid]) -> boo
     let to = who.at.minus(at)
     if !(to.length() <= e.far * scale) { return false }
     let flat = to.level()
-    if !(flat.length() <= e.close * scale) {
+    if !(to.length() <= e.close * scale) {
         // asked so that a number that is none sees nobody
         if !yaw.is_finite() || !(e.wide > 0.0) { return false }
         if e.wide < std.f32.TAU && !(flat.unit().dot(way_of(yaw, 0.0)) >= (e.wide * 0.5).cos()) { return false }
@@ -115,9 +115,10 @@ pub struct Memory {
 
 /// It knows of nobody yet. Set `gain`, `fades` and `alert_at` on it as the game likes.
 pub fn memory() -> Memory { Memory {} }
-/// One step: where it sees somebody now, or that it sees nobody.
+/// One step: where it sees somebody now, or that it sees nobody. A place that is no number is nobody.
 pub fn Memory.step(mut m: Memory, seen: Option<Vec3>) {
-    if seen is .Some(at) {
+    let whole: Option<Vec3> = if seen is .Some(at) { if at.is_finite() { seen } else { .None } } else { .None }
+    if whole is .Some(at) {
         m.sure = std.f32.clamp(m.sure + m.gain * STEP, 0.0, 1.0)
         m.last = .Some(at)
         m.by = .Some(.Sight)
@@ -132,6 +133,7 @@ pub fn Memory.step(mut m: Memory, seen: Option<Vec3>) {
 }
 /// Makes it aware at once: it heard something there, or was told.
 pub fn Memory.told(mut m: Memory, at: Vec3, by: Source) {
+    if !at.is_finite() { return }
     m.sure = 1.0
     m.last = .Some(at)
     m.by = .Some(by)

@@ -44,36 +44,30 @@ test "statuses save what is left, even when empty" {
     for prefix in ["", "bad name", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzx"] {
         let bad = Save.new(1)
         bad.count("level", 3)
-        s.save(prefix, mut bad)
+        s.save(mut bad, prefix)
         assert bad.whole() == "wrong - name\n"
     }
-    s.save("fx", mut out)
+    s.save(mut out, "fx")
     s.clear_all()
-    s.save("empty", mut out)
+    s.save(mut out, "empty")
     let .Some(r) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
-    s.load("fx", r, 1, 7, 2.0)
+    assert s.load(r, "fx", 1, 7, 2.0)
     assert s.active() == [Effect { tag: 8, left: 7, strength: 1.25, max_steps: 7, max_strength: 1.25 }]
-    s.load("empty", r, 1, 7, 2.0)
+    assert s.load(r, "empty", 1, 7, 2.0)
     assert s.active().is_empty() && r.counts("empty.t", 1, 0, 8) == .Some([])
 }
 
-test "statuses reject mismatched or excessive lists and skip bad strengths" {
-    let out = Save.new(1)
-    out.counts("fx.t", [7, 7, 3, 4])
-    out.counts("fx.l", [5, 6, 7, 8])
-    out.number("fx.s.0", 0.5)
-    out.number("fx.s.1", 0.75)
-    out.number("fx.s.2", 2.0)
-    out.counts("bad.t", [1])
-    out.counts("bad.l", [])
-    let .Some(r) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
+test "statuses keep the old list unless all of a save fits" {
     let s = statuses()
-    s.load("fx", r, 4, 8, 1.0)
-    assert s.active().len() == 1 && s.strength(7) == 0.5
-    s.load("bad", r, 4, 8, 1.0)
-    assert s.active().is_empty()
-    s.load("fx", r, 4, 7, 1.0)
-    assert s.active().is_empty()
-    s.load("fx", r, 3, 8, 1.0)
-    assert s.active().is_empty()
+    s.apply(Effect { tag: 1, left: 9 })
+    let before = s.clone()
+    let good = "orc-save 1 1\nfx.t 7 3\nfx.l 5 8\nfx.s.0 0.5\nfx.s.1 0.75\nend 4\n"
+    for (from, to) in [("fx.t 7 3", "fx.t 7 7"), ("fx.t 7 3", "fx.t 7"), ("fx.l 5 8", "fx.l 5 0"), ("fx.s.1 0.75", "fx.s.1 2"), ("fx.s.1", "other")] {
+        let .Some(r) = read_save(std.bytes.of_str(good.replace(from, to)), 1) else { assert false ; return }
+        assert !s.load(r, "fx", 2, 8, 1.0) && s == before
+    }
+    let .Some(r) = read_save(std.bytes.of_str(good), 1) else { assert false ; return }
+    assert !s.load(r, "fx", 1, 8, 1.0) && !s.load(r, "fx", 2, 7, 1.0) && !s.load(r, "fx", 2, 8, 0.6)
+    assert !s.load(r, "fx", 2, 8, std.f32.NAN) && !s.load(r, "", 2, 8, 1.0) && !s.load(r, "none", 2, 8, 1.0) && s == before
+    assert s.load(r, "fx", 2, 8, 1.0) && s.active().len() == 2 && s.left(3) == 8 && s.strength(7) == 0.5 && !s.has(1)
 }

@@ -3,10 +3,15 @@ namespace kit
 
 @derive(Copy, Eq, Show)
 pub struct LockOn {
+    /// Half the angle of the view, radians: so far a target may stand beside the aim. `Eyes.wide` is a whole angle.
     pub cone: f32 = 0.24
+    /// Metres.
     pub max_range: f32 = 120.0
+    /// Seconds in view until it locks.
     pub lock_time: f32 = 0.65
+    /// Which of the targets it is on, locked or not yet.
     pub candidate: Option<u64> = .None
+    /// The share of `lock_time` that is done, 0 to 1.
     pub progress: f32 = 0.0
     pub locked: bool = false
 }
@@ -23,40 +28,44 @@ pub fn LockOn.clear(mut l: LockOn) {
     l.progress = 0.0
 }
 
+/// How near the middle of the aim it stands, 1 at most. None: outside the cone, too far, or behind a solid.
+priv fn LockOn.score(l: LockOn, aim: Ray, target: Vec3, solids: [Solid]) -> Option<f32> {
+    let d = target.minus(aim.from)
+    let dist = d.length()
+    if !(dist > 0.000001 && dist <= l.max_range) { return .None }
+    let line = ray(aim.from, d)
+    let score = aim.way.unit().dot(line.way)
+    if !(score >= l.cone.cos()) || line.first(solids, (dist - 0.1).max(0.0)).is_some() { return .None }
+    .Some(score)
+}
+
+/// The one it is on for as long as that is in view, whatever else stands nearer the middle. Else the nearest to the middle.
 priv fn LockOn.pick(l: LockOn, aim: Ray, targets: [Vec3], solids: [Solid]) -> Option<u64> {
     if !aim.from.is_finite() || !aim.way.is_finite() { return .None }
-    let forward = aim.way.unit()
+    if l.candidate is .Some(i) { if i < targets.len() && l.score(aim, targets[i], solids).is_some() { return .Some(i) } }
     let best: Option<u64> = .None
-    let dot = l.cone.cos()
+    let most: f32 = -2.0
     for i in 0..targets.len() {
-        let d = targets[i].minus(aim.from)
-        let dist = d.length()
-        if !(dist > 0.000001 && dist <= l.max_range) { continue }
-        let line = ray(aim.from, d)
-        let score = forward.dot(line.way)
-        if score < dot || (best.is_some() && score == dot) { continue }
-        if line.first(solids, (dist - 0.1).max(0.0)).is_some() { continue }
-        best = .Some(i)
-        dot = score
+        if l.score(aim, targets[i], solids) is .Some(score) { if score > most { best = .Some(i) ; most = score } }
     }
     best
 }
 
-/// Keep target indices stable. The first sighting starts the timer.
+/// Keep target indices stable. The first sighting starts the timer. With no target in view it runs back, twice as fast as it came.
 pub fn LockOn.step(mut l: LockOn, aim: Ray, targets: [Vec3], solids: [Solid]) -> Option<u64> {
-    let settings = lock_on(l.cone, l.max_range, l.lock_time)
+    let settings = LockOn { candidate: l.candidate, ..lock_on(l.cone, l.max_range, l.lock_time) }
+    // Counted in whole steps so a rounding error cannot cost an extra step.
+    let steps = steps_of(settings.lock_time).to_f32()
     let best = settings.pick(aim, targets, solids)
     if !l.progress.is_finite() { l.clear() }
     if best.is_none() {
-        l.progress = (l.progress - STEP * 2.0).max(0.0)
+        l.progress = if steps > 0.0 { (((l.progress * steps + 0.5).floor() - 2.0) / steps).max(0.0) } else { 0.0 }
         if l.progress == 0.0 { l.clear() }
     } else {
         if best != l.candidate {
             l.clear()
             l.candidate = best
         } else {
-            // Count whole steps so a rounding error cannot cost an extra step.
-            let steps = steps_of(settings.lock_time).to_f32()
             if steps > 0.0 { l.progress = (((l.progress * steps + 0.5).floor() + 1.0) / steps).min(1.0) }
         }
         if settings.lock_time < STEP * 0.5 { l.progress = 1.0 }
@@ -68,16 +77,27 @@ pub fn LockOn.step(mut l: LockOn, aim: Ray, targets: [Vec3], solids: [Solid]) ->
 @derive(Eq, Show)
 pub struct Missile {
     pub at: Vec3
+    /// Where it was a step ago.
     pub prev_at: Vec3
+    /// Where it flies, one long.
     pub way: Vec3
+    /// Whether it moved in its last step.
+    priv flew: bool = false
     priv prev_turn: Turn
     priv turn: Turn
+    /// Metres a second.
     pub speed: f32
+    /// So far it turns in a second at most, radians.
     pub turn_rate: f32
+    /// Seconds it still flies.
     pub fuel: f32 = 6.0
+    /// Which target it was shot at, as `LockOn.step` gave it. The game looks up where that is now.
     pub target: u64
+    /// False once it has hit something solid or its fuel is gone.
     pub active: bool = true
+    /// Its fuel ran out.
     pub expired: bool = false
+    /// Where it was, the newest first, 16 at most.
     pub trail: Vec<Vec3> = []
 }
 
@@ -101,11 +121,12 @@ priv fn towards_turn(from: Vec3, to: Vec3, limit: f32) -> Turn {
     turn_about(axis, angle.min(limit))
 }
 
-/// Fuel and turn rate are seconds and radians per second. A lost target means straight flight.
+/// `radius` is its own, metres. A lost target means straight flight. Only solids stop it: ask `meets` whether it got its target.
 pub fn Missile.step(mut m: Missile, target_at: Option<Vec3>, solids: [Solid], radius: f32) -> Option<Hit> {
-    if !m.active { return .None }
+    m.flew = false
     m.prev_at = m.at
     m.prev_turn = m.turn
+    if !m.active { return .None }
     m.fuel = positive_rate(m.fuel) - STEP
     if m.fuel <= 0.0 {
         m.active = false
@@ -129,6 +150,7 @@ pub fn Missile.step(mut m: Missile, target_at: Option<Vec3>, solids: [Solid], ra
     } else {
         m.at = m.at.plus(m.way.times(dist))
     }
+    m.flew = true
     if m.trail.len() >= 16 { m.trail.truncate(15) }
     m.trail.push(m.at)
     for i in 1..m.trail.len() {
@@ -139,6 +161,15 @@ pub fn Missile.step(mut m: Missile, target_at: Option<Vec3>, solids: [Solid], ra
     hit
 }
 
+/// Whether it came this near to a place in its last step, metres. Looked at along the way, so that a fast one doesn't jump past.
+/// It counts too when a wall stopped it in that same step. One that has stopped before meets nothing, so a target is got once.
+pub fn Missile.meets(m: Missile, place: Vec3, near: f32) -> bool {
+    if !m.flew { return false }
+    let d = m.at.minus(m.prev_at)
+    let long = d.dot(d)
+    let k = if long > 0.0 { (place.minus(m.prev_at).dot(d) / long).clamp(0.0, 1.0) } else { 0.0 }
+    m.prev_at.plus(d.times(k)).far_from(place) <= near
+}
 pub fn Missile.seen_at(m: Missile, between: f32) -> Vec3 { m.prev_at.mix(m.at, between) }
 pub fn Missile.seen_turn(m: Missile, between: f32) -> Turn {
     if between == 0.0 { return m.prev_turn }

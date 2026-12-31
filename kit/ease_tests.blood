@@ -21,6 +21,7 @@ test "ease: curves hit endpoints, stay monotone, clamp and shape kit mixes" {
     assert near(Ease.Smooth.span(10.0, 20.0, 15.0), 0.5) && near(Ease.Smooth.span(20.0, 10.0, 15.0), 0.5)
     assert near(Ease.Linear.span(5.0, 5.0, 5.0), 1.0) && near(Ease.Linear.span(5.0, 5.0, 4.0), 0.0)
     assert !Ease.Linear.span(0.0, 1.0, std.f32.NAN).is_finite()
+    assert near(Ease.Linear.span(-3.0e38, 3.0e38, 1.5e38), 0.75)
     assert near3(Vec3 {}.mix(vec3(8.0, 0.0, 0.0), Ease.Out.at(0.5)), vec3(7.0, 0.0, 0.0))
     let a = camera(vec3(0.0, 2.0, 6.0), Vec3 {}, 50.0)
     let b = camera(vec3(4.0, 2.0, 6.0), Vec3 {}, 70.0)

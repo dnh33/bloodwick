@@ -26,7 +26,7 @@ pub struct Cue {
     /// Step at which it fires (60 steps are one second). `at: 0` fires on step 1 (`0 -> 1`), `at: 1` on step 2 (`1 -> 2`),
     /// and `at: long` on the final step.
     pub at: u32 = 0
-    /// How many steps it stays active. 0 for a single-step event (returned by `step`/`advance` only, never `active`/`progress`).
+    /// How many steps it stays active. In a loop it is cut off at the end of the round and doesn't go on in the next. 0 for a single-step event (returned by `step`/`advance` only, never `active`/`progress`).
     pub long: u32 = 0
     /// Curve applied to `ActiveCue.eased` and `Cues.progress`.
     pub ease: Ease = Ease.Linear
@@ -90,7 +90,7 @@ pub fn Cues.reset(mut s: Cues) {
 
 /// Jumps directly to `step` (clamped to `0..=long`). Cues strictly before `step` (`at < step`) count as already fired,
 /// while cues at `step` fire on the next `step()` (so `seek(0)` matches `reset()`). Seeking to `long` on a one-shot
-/// sequence cues it finished.
+/// sequence marks it finished.
 pub fn Cues.seek(mut s: Cues, step: u32) {
     let clamped = std.num.min(step, s.long)
     s.at = clamped

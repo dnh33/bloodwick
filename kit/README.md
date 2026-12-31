@@ -114,6 +114,7 @@ Every game can be played by touch, on a phone held sideways, without a line for 
 - **Room.** Corners move inwards past the thumbs by themselves. A wide box at the lower edge doesn't: keep it below 110 wide, or higher up.
 
 Look at it with `orc see --phone`. How the page guesses in full stands in `cli/CONTRACT.md` of the engine, "Touch"; there is also how a game with a page of its own keeps, replaces or refuses the controls.
+
 ## A map, and where a blow came from
 
 `rotate: false` keeps north at the top, `round: false` makes the map square. What `project` gives counts right and down, in the hundredths of `p.words`; from `.TopRight` the first number counts left. Beyond the range `clamped` is set, also when you pass `false` and it isn't held at the edge.
@@ -136,14 +137,14 @@ p.words.box(.Middle, x, y, 2.0, 2.0, 1.0, ink)
 let light = kit.lit_at(hero.at.plus(kit.UP), 0.15, lamps, level)
 let seen = eyes.sees(at, yaw, kit.Prey { at: hero.at, seen_scale: light }, level)
 g.memory.step(if seen { .Some(hero.at) } else { .None })
-if kit.Noise { at: stone, loud: 8.0 }.reaches(at, level) { g.memory.told(stone, .Sound) }
+if (kit.Noise { at: stone, loud: 8.0 }).reaches(at, level) { g.memory.told(stone, .Sound) }
 ```
 
 `seen_scale` is taken times both distances of the eyes. It is 1 by itself, 2 at most, and 0 hides completely.
 
 ## A shot that follows
 
-Keep a `kit.LockOn {}` in the game, and the targets in the same order from step to step. A new target starts the time anew, and out of sight it runs back. In `step`:
+Keep a `kit.LockOn {}` in the game, and the targets in the same order from step to step. It stays on a target for as long as that is in view, though another may stand nearer the middle. A new one starts the time anew, and with none in view it runs back, twice as fast as it came. In `step`:
 
 ```blood
 let locked = g.lock.step(aim, targets, level)          // aim: a kit.ray
@@ -151,6 +152,8 @@ if fire && locked is .Some(id) { g.shots.push(kit.missile(muzzle, aim.way, 24.0,
 for shot in mut g.shots {
     let goal: Option<kit.Vec3> = if shot.target < targets.len() { .Some(targets[shot.target]) } else { .None }
     if shot.step(goal, level, 0.1) is .Some(hit) { g.blast = .Some(hit.at) }
+    // only what is solid stops it: whether it got its target is yours to ask
+    if goal is .Some(place) && shot.meets(place, 0.6) { g.blast = .Some(place) ; shot.active = false }
 }
 ```
 

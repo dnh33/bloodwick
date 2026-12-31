@@ -12,6 +12,17 @@ test "eyes see ahead, as far and as wide as they say, and whoever is close" {
     assert Eyes { wide: 7.0 }.sees(Vec3 {}, 0.0, prey(vec3(0.0, 0.0, 5.0)), [])
     assert !e.sees(Vec3 {}, 0.0, prey(vec3(0.0, 0.0, std.f32.NAN)), [])
 }
+test "somebody high above is not close" {
+    let e = Eyes {}
+    assert !e.sees(Vec3 {}, 0.0, prey(vec3(0.0, 10.0, 0.5)), []) && e.sees(Vec3 {}, 0.0, prey(vec3(0.0, 1.0, 0.5)), [])
+}
+test "a memory leaves out a place that is no number" {
+    let m = Memory {}
+    let bad = vec3(std.f32.NAN, 0.0, 0.0)
+    m.step(.Some(bad))
+    m.told(bad, .Sound)
+    assert m.last.is_none() && m.sure == 0.0 && m.level() == .Unaware
+}
 test "eyes with a number that is none see nobody, or only who is close" {
     let (near, ahead) = (prey(vec3(0.0, 0.0, 1.2)), prey(vec3(0.0, 0.0, -5.0)))
     for bad in [Eyes { wide: std.f32.NAN }, Eyes { wide: 0.0 }, Eyes { wide: -2.0 }] {

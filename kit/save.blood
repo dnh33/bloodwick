@@ -18,7 +18,8 @@ priv const LONGEST_NAME: u64 = 64
 /// Where a game writes what is to be kept: names and values, each name once.
 pub struct Save { priv version: u32, priv lines: str, priv names: Set<str>, priv fields: u64, priv wrong: str }
 
-fn Save.new(version: u32) -> Save { Save { version, lines: "", names: Set.new<str>(), fields: 0, wrong: "" } }
+/// Versions begin at 1: a save of version 0 would never be read again, so it is refused at once.
+fn Save.new(version: u32) -> Save { Save { version, lines: "", names: Set.new<str>(), fields: 0, wrong: if version == 0 { "wrong - version\n" } else { "" } } }
 
 /// Letters, digits, _ and . only, 1 to 64 of them.
 priv fn is_field(name: str) -> bool {
@@ -29,7 +30,7 @@ priv fn is_field(name: str) -> bool {
     true
 }
 /// Signs that end a line or do something unseen, and those that turn the writing direction. A text has none of them.
-priv fn is_odd_sign(c: u32) -> bool { c < 32 || (c >= 127 && c < 160) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069) }
+priv fn is_odd_sign(c: u32) -> bool { c < 32 || (c >= 127 && c < 160) || c == 0x061C || c == 0x200E || c == 0x200F || (c >= 0x2028 && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069) }
 priv fn has_odd_sign(text: str) -> bool {
     for c in text.chars() { if is_odd_sign(c) { return true } }
     false
