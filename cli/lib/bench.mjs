@@ -58,9 +58,9 @@ export function asked({ messages, pictures = [] }) {
 }
 const codeOf = (t) => (/limit|quota/i.test(t) ? 'rate_limited' : /sign(ed)? ?in|log(ged)? ?in|authenticat|api key/i.test(t) ? 'session_expired' : /too long|too large/i.test(t) ? 'prompt_too_large' : /connect|network|socket|timed? ?out|overloaded|ECONN|ENOTFOUND|(error|status)\D{0,12}5\d\d\b/i.test(t) ? 'upstream_error' : 'told');      // told: it says itself what is wrong, and asking again wouldn't help
 /** Asks once and calls add(text) for each piece. Gives { truncated } or { code, message }. */
-export function ask(what, { claude = theirs(), model, signal, env = process.env }, add) {
+export function ask(what, { claude = theirs(), model, signal, env = process.env, system = SYSTEM }, add) {
   const room = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-bench-'));      // an empty folder: there is nothing here to know about
-  fs.writeFileSync(path.join(room, 'system.txt'), SYSTEM);
+  fs.writeFileSync(path.join(room, 'system.txt'), system);
   return new Promise((done) => {
     let rest = '', end = null, wrong = ''; const effort = ['low', 'medium', 'high'].includes(what.effort) ? what.effort : 'low';
     const [name, ...before] = [claude].flat(), p = spawn(name, [...before, '-p', '--input-format=stream-json', '--output-format=stream-json', '--include-partial-messages', '--verbose', '--tools=', '--strict-mcp-config', '--setting-sources=', '--disable-slash-commands', '--no-session-persistence', '--system-prompt-file=system.txt', `--effort=${effort}`, ...(model ? [`--model=${model}`] : [])], { cwd: room, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });

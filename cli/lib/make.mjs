@@ -20,6 +20,7 @@ export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [-
           sculpt(box('seat', (.40, .30, .035), (0, 0, .43), oak), 'wood', .004)
   A lazy one fails: parts without sculpt(), one flat colour, no relief. If a thing is meant to be plain, the script says why:
       PLAIN = 'A sheet of tracing paper, new and clean, that lies under a lamp'
+  Begin with a photo of a real one, models/NAME.photo.jpg, and build what it shows. orc judge NAME sets the two side by side.
   engine/docs/models.md has a whole one and everything it can use. No other program is needed: the first time brings what
   makes models, about 20 MB, once for all games. A script runs shut in, without files, network or programs.
   With surface() instead of build() a script makes a surface that repeats without a seam, such as concrete, stone or metal:
@@ -33,6 +34,8 @@ export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [-
   --triangles    about so many: 1000 for a small thing, 9000 for a pillar that one stands before, 25000 for a figure.
                  Without it, TRIS in the script`;
 
+/** What a photo beside a script may end with: models/NAME.photo.jpg. */
+export const PHOTOS = ['.jpg', '.jpeg', '.png', '.webp'];
 const kindOf = (f) => fs.lstatSync(f, { throwIfNoEntry: false });
 /** Whether a model is one that orc make wrote. */
 export const isOurs = (file) => { try { return isMade(fs.readFileSync(file)); } catch { return false; } };
@@ -89,7 +92,8 @@ export async function make(argv) {
   // its own turn in the line: it draws with the viewer
   const answer = await model([target], { trial: !!named.draft });
   return { ...answer, file: `assets/${name}.glb`, floating: made.floating, open: made.open, ...(made.joints && { joints: made.joints, clips: made.clips }), ...(said.length && { said }), lines: [...lines, ...(answer.lines ?? [])],
-    hints: [...(made.floating.length ? [{ where, what: `touching nothing: ${names(made.floating)}`, fix: 'Move it to what holds it.' }] : []),
+    // a thing made out of one's head looks like it: the photo comes before the script
+    hints: [...(PHOTOS.some((e) => fs.existsSync(path.join(game, 'models', `${name}.photo${e}`))) ? [] : [{ where, what: 'no photo of a real one lies beside it', fix: `Bring one before you go on, and build what it shows: models/${name}.photo.jpg. orc judge ${name} sets it beside the model.` }]), ...(made.floating.length ? [{ where, what: `touching nothing: ${names(made.floating)}`, fix: 'Move it to what holds it.' }] : []),
       ...(made.triangles > made.asked * 1.1 ? [{ where, what: `${made.triangles} triangles, and ${made.asked} were asked for`, fix: 'Every part keeps a few, and glass and leaves are never thinned: make fewer or simpler ones.' }] : []), ...(answer.hints ?? [])] };
 }
 

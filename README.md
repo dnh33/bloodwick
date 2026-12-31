@@ -153,6 +153,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | | |
 |---|---|
 | `orc make` | A model or a surface that repeats without a seam, out of a short script: parts that are cut, turned, forged or carved, each worn, dirtied and rusted, or painted with a picture, in a file that is ready for a game. No Blender, no Python and no compiler to install |
+| `orc judge` | Sets a model beside a photo of a real one and the best there is, in your game's own light, and lets a second Claude name what is weakest. `orc model` and `orc publish` refuse lazy ones |
 | `orc bench` | Say or type what you want and watch it grow in your browser. It asks Claude through your own Claude Code, with your own account; nothing comes with the engine but the page |
 | Fine detail | Cracks, pits, chisel marks, hammered metal, weave and grain, baked into the pictures. They cost no triangles |
 | Figures | Joints and movements stand in the same script, for beings of stone, clay or metal |

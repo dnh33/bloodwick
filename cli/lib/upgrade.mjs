@@ -73,7 +73,7 @@ function plan(game, anyway) {
   }
   const space = readIf(path.join(game, 'workspace.blood')).toString(), wants = workspaceFor(space, names);
   if (wants !== space) small['workspace.blood'] = Buffer.from(wants);
-  return { fit, had, small, aside, record: record(files, next) };
+  return { fit, had, small, aside, record: record(files, next, had?.models) };
 }
 
 /** Puts the engine from before back, and says what it didn't: files outside engine/ that were changed since stay as they

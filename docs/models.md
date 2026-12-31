@@ -237,6 +237,20 @@ PLAIN = 'New enamel, smooth as glass: only the rim is chipped, and that is sculp
 
 That goes into the file, and `orc model` shows it to everybody who looks. For a file without a script: `orc model FILE.glb --plain "why"`. It is for the rare thing that has to be plain. It is no way round the work.
 
+## Beside the real thing: orc judge
+
+PASS from `orc model` says that a model isn't lazy. Whether it is good, somebody has to see, and not the one who made it.
+
+1. **Before the script, a photo** of a real one, as `models/NAME.photo.jpg`. Look at it and write down what one knows the thing by. It is only looked at here and never goes online with the game.
+2. **The best model there is** of something like it, as `models/NAME.best.glb`, if there is one: a scan, or one of yours that has passed. With a folder of good models, set `ORC_BANK` to it, and the one whose name fits best is taken.
+3. `orc make NAME`, until it passes and you find nothing more yourself.
+4. `orc judge NAME --ask`. It draws one sheet, `.orc/see/judge-NAME.png`: the photo, the best one and yours, in the light of your own game, from 0.5, 1.5 and 4 m. A second Claude, which knows nothing but the sheet, names the three weakest things and says of each whether a player would see it. Without `--ask` give the sheet and the question beside it to a fresh agent, and its answer to `--answer FILE.json`. Never answer for what you made yourself.
+5. Mend what it named, make it again, judge it again. It has passed when nothing is left open. The same file isn't judged twice.
+
+`orc judge NAME win --at 9s` takes the light from that moment of `plays/win.play`, and `--stand 2,0,-7` puts the model where it will stand in the game. A figure stands at rest, `--tall 1.8` metres high; the nearest picture looks at its face, or where `--near 0,1.1,0` says, such as its hands. The first time builds the game once more, so it takes a minute or two.
+
+What was said is kept in `models/NAME.judged.json` and holds for that very file. `orc publish` wants it of every model in `assets/`: a new game isn't published without. A game from before that is, and the models that lack it are listed, the worst first.
+
 ## When somebody asks you for a model
 
 "Make me a brass lantern" is enough to begin with. Take the likeliest reading and the most striking believable design, not the first ordinary one, build it, and say in a sentence what you chose. What they see first should be finished work and no rough draft: for a thing that one looks at closely 60 to 150 parts, out of loops and small helper functions, in 100 to 220 lines.
@@ -272,6 +286,7 @@ What often stops a script: lists of points whose shapes don't fit together; the 
 How many triangles: 1,000 for a small thing, 3,000 to 7,000 for a lamp or a chair, 9,000 for a pillar one stands before, 12,000 to 25,000 for a figure. A picture of 1024 makes a file of 0.4 to 1.2 MB. Without a graphics card a model takes half a minute to two minutes, and `--draft` a fraction of that.
 
 What it may say:
+- *no photo of a real one lies beside it*: [Beside the real thing](#beside-the-real-thing-orc-judge).
 - *nobody sculpted .., one flat colour, no relief*: [What is too lazy to pass](#what-is-too-lazy-to-pass).
 - *.. triangles, and .. were asked for*: every part keeps a few, and glass and leaves are never thinned.
 - *touching nothing*: the part floats. Move it to what holds it, or leave it if it is meant.

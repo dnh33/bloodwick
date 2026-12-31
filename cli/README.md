@@ -17,7 +17,9 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 | `lib/cache.mjs` | Keeps what Blood keeps below a limit, also while others build |
 | `lib/open.mjs` | Serves a game for a person's own browser, and builds again when a file changes |
 | `maker/`, `lib/maker.mjs` | What `orc make` runs in a browser without a window: Python with a modelling kit, and the baking. What it stands on is fetched at the first `orc make`, 20 MB |
-| `viewer/` | The two small games that show a model or a figure for `orc model` |
+| `viewer/` | The small games that show a model or a figure for `orc model` and a surface for `orc make`; `stand/` stands in front of a game's own code and borrows its light for `orc judge` |
+| `lib/finish.mjs`, `lib/pixels.mjs` | What makes a model a lazy one, and what its pictures show |
+| `lib/judge.mjs`, `lib/stand.mjs`, `lib/verdict.mjs` | The sheet beside a photo, who judges it, and what is kept of that |
 | `CONTRACT.md` | What a game exports so that this command and the page can run it |
 | `orc.mjs`, `lib/` | The commands |
 | `web/` | The page of every game, and what plays its drawing commands. `game.js` and `play.js` run in Node too |
@@ -41,4 +43,5 @@ Settings, as environment variables. Without a graphics card one picture can take
 | `ORC_STEP_PATIENCE` | Seconds that one step of a play may take. Loading a game's files has 60, or this when it is more | 15 |
 | `ORC_WARM` | How many times a moment is drawn before its picture is taken, so that light, mirrors and edges have come together. Fewer is quicker and grainier | 12, and 4 for the sheets of `orc model` |
 | `ORC_MOVING` | With it the game plays on between those drawings, as it does for a player: this shows what smears | off |
+| `ORC_BANK` | A folder of good models. `orc judge` sets the one beside a model whose name fits best | none |
 | `ORC_SIDE` | How many plays `orc check` runs side by side | 4 |
