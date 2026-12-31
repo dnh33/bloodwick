@@ -5,16 +5,13 @@
 /// way twice, creatures that one hears where they are, and one's own heart and breath once something sits on one's head. Best with headphones.
 ///
 /// To see it: `orc new hunt --from space`, put this file in place of all files in `hunt/game/` but `package.blood` and `web.blood`, and what lies in
-/// `grey-hunt/assets/` and `grey-hunt/CREDITS.md` in place of `hunt/assets/` and `hunt/CREDITS.md`, delete the plays in `hunt/plays/`, then `orc open hunt`. W A S D walks, the mouse looks and fires, R loads. On a phone: two thumbs.
+/// `grey-hunt/assets/` and `grey-hunt/CREDITS.md` in place of `hunt/assets/` and `hunt/CREDITS.md`, delete the plays in `hunt/plays/`, then `orc open hunt`. W A S D walks, Shift runs, Space jumps, C crouches, the mouse looks and fires, R loads. On a phone: two thumbs.
 namespace game
 
-const LEFT: u32 = 0
-const RIGHT: u32 = 1
-const AHEAD: u32 = 2
-const BACK: u32 = 3
-const FIRE: u32 = 4
-const LOAD: u32 = 5
-const AGAIN: u32 = 6
+/// `kit.Player` has the actions before these.
+const FIRE: u32 = kit.OWN
+const LOAD: u32 = kit.OWN + 1
+const AGAIN: u32 = kit.OWN + 2
 
 const MANY: u32 = 12
 const AT_ONCE: u64 = 4
@@ -41,8 +38,6 @@ struct Ears {
     /// Something small in the empty room, and the claws at one's ear.
     lone: kit.Restless
     at_ear: kit.Restless
-    /// Metres walked since the last step.
-    walked: f32
 }
 fn ears() -> Ears {
     let of = Play.about()
@@ -52,19 +47,14 @@ fn ears() -> Ears {
         scuttle: of.several("scuttle"), looks: of.several("looks"), warns: of.several("warns"), leaps: of.several("leaps"), hurt: of.several("hurt"), wet: of.several("wet"), lands: of.several("lands"), drops: of.several("drops"), ear: of.several("ear")
         step: of.several("step"), out: of.several("out"), drip: of.several("drip"), far: of.several("far")
         onme: of.own("onme"), flies: of.own("flies"), ring: of.own("ring"), heart: of.own("heart"), tone: of.own("tone"), panic: of.own("panic"), hall: of.own("hall")
-        fear: kit.fear(), lone: kit.restless(100, 190), at_ear: kit.restless(13, 21), walked: 0.0
+        fear: kit.fear(), lone: kit.restless(100, 190), at_ear: kit.restless(13, 21)
     }
 }
 
 pub struct Play {
     seed: u64
     steps: u32
-    me: kit.Walker
-    was_me: kit.Vec3
-    yaw: f32
-    tilt: f32
-    was_yaw: f32
-    was_tilt: f32
+    me: kit.Player
     gun: kit.Gun
     hit: kit.Impact
     imps: Vec<Imp>
@@ -92,8 +82,8 @@ fn room() -> Vec<kit.Solid> {
     all.push(kit.block(kit.vec3(-1.0, 0.4, -5.6), kit.vec3(1.4, 0.8, 1.0)))
     all
 }
-fn eye(at: kit.Vec3, yaw: f32, tilt: f32) -> kit.Camera { let from = at.plus(kit.UP.times(1.62)) ; kit.Camera { near: 0.05, ..kit.camera(from, from.plus(kit.way_of(yaw, tilt)), 62.0) } }
-fn Play.eye(g: Play) -> kit.Camera { eye(g.me.at, g.yaw, g.tilt) }
+/// Our eyes as the rules have them: without what only moves the picture.
+fn Play.eye(g: Play) -> kit.Camera { let look = g.me.eyes.ray() ; kit.camera(look.from, look.from.plus(look.way), g.me.eyes.lens) }
 /// The eye is the last of the seats, after the room.
 fn Play.seats(g: Play, room: [kit.Solid]) -> Vec<kit.Seat> { let all = kit.seats(room) ; all.push(g.eye().seat()) ; all }
 
@@ -139,7 +129,7 @@ fn Play.aim(g: Play) -> (f32, f32) {
         let much = way.length() + (if n.body.does == .Flies { 0.0f32 } else { 20.0 })
         if much < best { best = much ; to = way }
     }
-    (-kit.turn_between(g.yaw, kit.yaw_of(to)), std.f32.atan2(to.y, to.level().length()) - g.tilt)
+    (-kit.turn_between(g.me.eyes.yaw, kit.yaw_of(to)), std.f32.atan2(to.y, to.level().length()) - g.me.eyes.tilt)
 }
 /// Where the next one comes from: up under the ceiling.
 fn Play.comes(g: Play) -> kit.Vec3 { let r = kit.dice(g.seed, "comes ${g.came}") ; kit.vec3(r.range_f32(-5.0, 5.0), 3.0, r.range_f32(-5.0, -1.0)) }
@@ -159,7 +149,7 @@ fn Play.stirs(mut g: Play, on_eye: u64, mut s: kit.Sound) {
 fn Play.listens(mut g: Play, on_eye: u64, mut s: kit.Sound) {
     let sits = g.imps.any { i => i.body.on() == .Some(on_eye) && !i.body.limp }
     let near = 1000.0f32
-    for i in g.imps { if !i.body.limp { near = near.min(i.body.at.far_from(g.me.at)) } }
+    for i in g.imps { if !i.body.limp { near = near.min(i.body.at.far_from(g.me.hero.at)) } }
     let fear = if g.state != .Playing { 0.0 } else if sits { 1.0f32 } else { ((5.0 - near) / 5.0).clamp(0.0, 0.45) + 0.1 * g.bites.to_f32() }
     let beats = g.ears.fear.step(fear, sits)
     let much = g.ears.fear.much
@@ -193,7 +183,7 @@ fn Play.creep(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
                     let .Some(h) = kit.ray(g.imps[n].body.at, way).first(room, 9.0) else { continue }
                     let there = kit.perch(seats, h.which, h.at, h.normal)
                     // within sight of whoever has the gun, and not at the far end
-                    let ahead = h.at.minus(g.me.at).dot(kit.way_of(g.yaw, 0.0))
+                    let ahead = h.at.minus(g.me.hero.at).dot(kit.way_of(g.me.eyes.yaw, 0.0))
                     if h.far > 2.0 && ahead > 1.5 && ahead < 9.0 && g.imps[n].body.can_reach(there, seats, room) { goal = .Some(there) }
                 }
                 if goal is .Some(to) { if g.imps[n].body.jump(to, seats) { s.play(g.ears.warns.next(g.seed), kit.How { loud: if to.seat == on_eye { 0.45 } else { 0.32 }, at: .Some(g.imps[n].body.at) }) } } else { g.imps[n].rest = 10 }
@@ -235,8 +225,7 @@ fn Play.creep(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
 
 impl kit.Game for Play {
     fn about() -> kit.About {
-        kit.about("The Grey Hunt").mouse(.Look)
-            .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
+        kit.about("The Grey Hunt").first_person()
             .action("fire", ["Mouse0"]).action("load", ["KeyR"]).action("restart", ["Enter"])
             .cuts("crack", "gun.wav", 0.00, 0.16, 6)
             .cuts("body", "gun.wav", 0.96, 1.48, 6)
@@ -277,7 +266,12 @@ impl kit.Game for Play {
     }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(seed: u64, _detail: u32) -> Self {
-        let at = kit.vec3(0.0, 0.0, 4.5)
+        let me = kit.player(kit.vec3(0.0, 0.0, 4.5), 0.0, room())
+        me.eyes.tilt = -0.05
+        me.eyes.lens = 62.0
+        // one has to get away from them
+        me.walks = 3.0
+        me.runs = 4.2
         let gun = kit.gun(6)
         gun.pellets = 9
         gun.spread = 3.6
@@ -286,7 +280,7 @@ impl kit.Game for Play {
         gun.load = 26
         gun.one_by_one = true
         Play {
-            seed, steps: 0, me: kit.walker(at), was_me: at, yaw: 0.0, tilt: -0.05, was_yaw: 0.0, was_tilt: -0.05, gun, hit: kit.Impact.new(),
+            seed, steps: 0, me, gun, hit: kit.Impact.new(),
             imps: [], marks: [], puffs: [], came: 0, killed: 0, in_air: 0, bites: 0, state: .Menu, over: 0, quiet: 230, ears: ears(),
         }
     }
@@ -295,10 +289,9 @@ impl kit.Game for Play {
         if i.pressed(AGAIN) || (g.over > 40 && i.pressed(FIRE)) { g = Play.start(g.seed + 1, 0) ; g.state = .Playing ; return }
         g.steps += 1
         g.puffs.retain { (f: Puff) -> bool => g.steps - f.step < 60 }
-        g.was_me = g.me.at
-        g.was_yaw = g.yaw
-        g.was_tilt = g.tilt
         if g.state != .Playing {
+            g.me.waits = true
+            g.me.step(i, room())
             // the gun comes to rest. Whoever is still firing sees the end first
             let did = g.gun.step(false, false)
             g.ears.gun.says(did, g.gun, g.seed, mut s)
@@ -308,16 +301,12 @@ impl kit.Game for Play {
             return
         }
         let room = room()
-        g.yaw -= i.now.look_x
-        g.tilt = (g.tilt + i.now.look_y).clamp(-1.4, 1.4)
-        g.me.steer.speed = 3.4
-        g.me.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.yaw), false, false, room)
+        g.me.step(i, room)
         // the creatures wait for a moment when one was hit; the hands and the eye never do
         if g.hit.step(i).is_some() { g.creep(room, mut s) }
         g.stirs(room.len(), mut s)
         g.listens(room.len(), mut s)
-        g.ears.walked += g.me.at.minus(g.was_me).level().length()
-        if g.ears.walked > 0.92 { g.ears.walked = 0.0 ; s.play(g.ears.step.next(g.seed), kit.How { loud: 0.3, at: .Some(g.me.at) }) }
+        if g.me.eyes.stepped { s.play(g.ears.step.next(g.seed), kit.How { loud: 0.3, at: .Some(g.me.hero.at) }) }
         g.gun.makes_room(g.eye(), HAND, 0.57, room)
         let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))
         g.ears.gun.says(did, g.gun, g.seed, mut s)
@@ -334,7 +323,7 @@ impl kit.Game for Play {
         p.time = g.steps.to_f32() * kit.STEP
         // nothing moves any more once it is over
         let k = if g.state == .Playing { p.between } else { 1.0 }
-        let eye = eye(g.was_me.mix(g.me.at, k), g.was_yaw + (g.yaw - g.was_yaw) * k, g.was_tilt + (g.tilt - g.was_tilt) * k)
+        let eye = kit.Camera { near: 0.05, ..g.me.seen(p) }
         p.camera = g.gun.seen(eye, k)
         p.sun = kit.vec3(0.0, -1.0, 0.0)
         p.sky = kit.rgb(0x0A0C10)
