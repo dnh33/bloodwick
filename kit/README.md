@@ -535,6 +535,22 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - Eyes that are joints of their own follow somebody with `look`, as a neck does: `g.man.look("eye.L", place)`, the same for the right one, and `look("neck", place)`.
 - Not in it: an arm that points.
 
+### Feet that stay where they came down
+With `pace` the feet slide a little in every turn, stop and start, and on steps they hang in the air or stand in the stone. With `stride`, `stands` and `ground` each foot stays where it came down until its next step, soles lie on steps and slopes, and the hips go down as far as the lower foot needs.
+```blood
+// in EVERY `step`, before `g.fox.step`
+g.fox.ground(g.level)                                           // the solids it walks on; it keeps those that are near
+if walking { g.fox.stride("Walk", 0.7, 1.07, [0.13, 0.66]) } else { g.fox.play("Idle") ; g.fox.stands() }
+g.fox.step(g.hero.at, way)
+```
+- **The three numbers are the clip's own,** `orc model` tells them: heights a second that its feet go, how long it is, and when each foot comes down. For `Walk` and `Run` begin with the same foot, and they change into each other in step.
+- The clip goes on by the way covered, not by time: `pace` isn't needed, and one that is stopped by a wall stops walking. Slower than the clip it takes shorter steps, and shorter ones uphill and downhill.
+- `stands()` belongs to any clip in which it stands: the feet stay, and when it is turned or pushed they come after, one at a time. It turns no faster than its feet can step round, half round in three quarters of a second, so let it turn before it goes. In a jump, a fall or a crawl call neither of them, and the feet do what the clip does.
+- **It is made for walks.** Look at a clip that floats, with both feet in the air for long: it goes on floating. Steps up to about 0.2 m and slopes up to about 30 degrees, for two to eight legs. A creature on a wall or a ceiling can't use it.
+- The rules find the same feet with `bones.joint`. Bones that `orc bones` wrote before there were feet don't know them; `orc check` says so.
+- Where it stops, the foot in the air takes one more step on the spot, a quarter of a second. Give a walker some `steer.grip` instead of stopping it at once.
+- To see it, and the difference: [Standing Feet](https://github.com/dnh33/bloodwick/blob/main/docs/examples/standing-feet.blood).
+
 ### Where a joint is, for the rules
 Which limb does a blow meet, where is the blade in that hand? `orc bones assets/fox.glb` writes the figure's joints and clips, without its shape and pictures, into `fox_bones.blood` in the game's own `game/`, a part of its code. So the rules have them from the first step on, and answer the same in every replay, on both computers of a game for two, and whether anything is drawn or not. It is the joint of the picture at the end of the step, to the bit, with all that clips, fades, `play_on` and `look` do to it.
 ```blood
