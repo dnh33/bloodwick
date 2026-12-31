@@ -166,7 +166,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 
 Tell your coding agent what you want, as in "make me a brass lantern, old and dented". It reads the guide, writes the script, looks at the pictures from all sides and makes it better. The agent has to be one that can run commands and see pictures. You can write a script yourself just as well.
 
-The cross and the lantern are two scripts of about 40 and 25 lines, drawn by this engine: [wayside-cross.py](docs/examples/wayside-cross.py), and the lantern in [docs/models.md](docs/models.md). The guide has a figure that moves, too. Making one takes from half a minute to two without a graphics card. Faces and hands of people still want a sculptor's program.
+The cross and the lantern are two scripts of about 40 and 25 lines, drawn by this engine: [wayside-cross.py](docs/examples/wayside-cross.py), and the lantern in [docs/models.md](docs/models.md). The guide has a figure that moves, too. Making one takes from half a minute to two without a graphics card. People and creatures that walk on two legs come with skin, a face, clothes, hair, a skeleton and poses.
 
 **Loading and speed**
 
@@ -212,6 +212,7 @@ A fault that also happens there is best reported there. What concerns anything l
 | `bench` | For a person: say or type what you want, and a model grows in your browser |
 | `speed` | Pictures a second on this computer's own graphics card, at chosen moments of a play, and how much of the processor the game takes. It uses the card fully, so an agent asks you first |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
+| `bend` | Turns every joint of a figure as far as it goes and shows where its skin tears |
 | `bones` | Writes a figure's joints and clips into the game's code, so that its rules know where a hand is and which limb a blow meets |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences. Asks whose each model, picture, sound and font is. You put it online yourself |

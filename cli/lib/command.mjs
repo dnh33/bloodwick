@@ -15,6 +15,7 @@ const COMMANDS = {
   bench: ['say what you want and see a model grow', async () => { const m = await import('./bench.mjs'); return { run: m.bench, help: m.help }; }],
   model: ['is this .glb fit for a game?', async () => { const m = await import('./model.mjs'); return { run: m.model, help: m.help }; }],
   judge: ['does this model stand beside a photo and the best one?', async () => { const m = await import('./judge.mjs'); return { run: m.judgeModel, help: m.help }; }],
+  bend: ['does a figure\'s skin hold when it moves?', async () => { const m = await import('./bend.mjs'); return { run: m.bend, help: m.help }; }],
   bones: ['let the rules know where a figure\'s joints are', async () => { const m = await import('./bones.mjs'); return { run: m.bones, help: m.help }; }],
   upgrade: ['bring a newer engine into a game', async () => { const m = await import('./upgrade.mjs'); return { run: m.upgrade, help: m.help }; }],
   publish: ['make the folder that goes online', async () => { const m = await import('./publish.mjs'); return { run: m.publish, help: m.help }; }],

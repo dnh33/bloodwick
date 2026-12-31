@@ -3,29 +3,32 @@
 import * as THREE from 'three';
 import { near } from './near.js';
 import { pictures } from './pictures.js';
-import { figure, skeleton, weights, worn } from './joints.js';
+import { eased, figure, skeleton, told, weights, worn } from './joints.js';
 import { SURF, uniforms, isGlass, isLeaf } from './surf.js';
 import { lighten, unwrap } from './unwrap.js';
 
 const OUT = 'layout(location = 0) out vec4 oBase; layout(location = 1) out vec4 oOrm; layout(location = 2) out vec4 oNormal; layout(location = 3) out vec4 oGlow;';
-const FRAG = `precision highp float; precision highp int; ${OUT}
+/** close: the skin nearest to the light mesh is painted and not the outermost, or the inside of a nostril gets the colour of the nose. Only where the light mesh lies on the fine one. */
+const frag = (close) => `precision highp float; precision highp int; ${OUT}
 in vec3 vR, vL, vMask, vN, vPic; in vec4 vAux; in float vD; uniform sampler2D ground; uniform vec3 ax, ay, an; uniform vec4 box; uniform float reach; uniform bool fine; ${SURF}
 vec3 srgb(vec3 c) { return mix(12.92*c, 1.055*pow(max(c, 0.), vec3(1./2.4))-.055, step(.0031308, c)); }
 void main() {
   vec4 g = texelFetch(ground, ivec2(gl_FragCoord.xy), 0); vec3 n = normalize(vN), pos = vec3(-vR.x, vR.z, vR.y);
   Surf s = surf(vR, vL, vAux, vMask, n.y, vPic); n = tilted(pos, n, s.height, s.slope);
   if (dot(g.xyz, g.xyz) < .1) discard; vec3 N = normalize(g.xyz);
-  if (fine && (any(lessThan(gl_FragCoord.xy, box.xy)) || any(greaterThan(gl_FragCoord.xy, box.zw)) || abs(vD-g.w) > reach || dot(normalize(vN), an) < .05)) discard;
+  if (fine && (any(lessThan(gl_FragCoord.xy, box.xy)) || any(greaterThan(gl_FragCoord.xy, box.zw)) || abs(vD-g.w) > reach || dot(normalize(vN), an) < .05)) discard;${close ? '\n  gl_FragDepth = min(abs(vD-g.w)/reach, 1.);' : ''}
   vec3 T = normalize(ax-N*dot(ax, N)), B = cross(N, T); vec3 t = vec3(dot(n, T), dot(n, B), max(dot(n, N), .05));
   oBase = vec4(srgb(s.col), 1.); oOrm = vec4(vAux.w*s.open, s.rough, s.metal, 1.); oNormal = vec4(normalize(t)*.5+.5, 1.); oGlow = vec4(srgb(s.glow/max(1., max(s.glow.r, max(s.glow.g, s.glow.b)))), 1.);
 }`;
 
 /** gl: a WebGLRenderer. parts: [{ name, mat, tris, mesh: { geometry } }] as fine.js makes them, model: what the kit gave. */
 export async function bake({ gl, parts }, model, { size = 1024, tris = 0, step = () => {} } = {}) {
-  const meshes = parts.map((p) => ({ ...p, kit: model.materials[p.mat], geo: p.mesh.geometry })), solid = meshes.filter((p) => !isGlass(p.kit) && !isLeaf(p.kit)), rest = meshes.filter((p) => !solid.includes(p)), lift = -model.low[2];
-  const kept = rest.reduce((n, p) => n + p.tris, 0), budget = Math.max(400, Math.min(50000, tris || 12000) - Math.min(kept, 8000));
+  const meshes = parts.map((p) => ({ ...p, kit: model.materials[p.mat], geo: p.mesh.geometry })), solid = meshes.filter((p) => !isGlass(p.kit) && !isLeaf(p.kit) && !p.strand), rest = meshes.filter((p) => !solid.includes(p)), lift = -model.low[2];
+  const kept = rest.reduce((n, p) => n + p.tris, 0), all = Math.min(50000, tris || 12000), budget = Math.max(400, all - Math.min(kept, model.joints?.length ? Math.max(8000, all * .5) : 8000));
   step('Fewer triangles'); await rest_();
-  const light = await lighten(solid.map((p) => ({ pos: p.geo.attributes.position.array, idx: p.geo.index.array })), budget);
+  // which joint moves which corner is worked out before there are fewer triangles, so that they are kept where the skin bends
+  const fig = model.joints?.length ? figure(model, lift) : null, held = (p) => fig.joints.findIndex((b) => b.name === p.joint), placed = (P) => { const r = P.slice(); for (let i = 0; i < r.length; i += 3) { r[i] = -r[i]; r[i + 1] += lift; r[i + 2] = -r[i + 2]; } return r; };
+  const light = await lighten(solid.map((p) => ({ pos: p.geo.attributes.position.array, idx: p.geo.index.array, light: p.light, near: p.near, ...(fig && p.hang ? { hangs: (P, F, at) => told(p.hang, at, fig.joints.length) } : fig && !p.light && held(p) < 0 && { hangs: (P, F) => weights(placed(P), F, fig.joints, -1, fig.skin) }) })), budget); light.forEach((m, i) => { m.near = solid[i].near; });
   step('Flattening the surface'); await rest_();
   const u = solid.length ? unwrap(light, size) : null, prims = []; let peak = 0, images = {};
   if (u) {
@@ -37,11 +40,11 @@ export async function bake({ gl, parts }, model, { size = 1024, tris = 0, step =
     const shared = { ground: { value: ground.texture }, ax: { value: new THREE.Vector3() }, ay: { value: new THREE.Vector3() }, an: { value: new THREE.Vector3() }, box: { value: new THREE.Vector4() }, low: { value: new THREE.Vector4() }, reach: { value: 1 }, size: { value: size }, depth: { value: new THREE.Vector2(0, 1) } };
     const base = { glslVersion: THREE.GLSL3, side: THREE.DoubleSide, blending: THREE.NoBlending }, head = 'in vec3 lpos, mask, pic; in vec4 aux; out vec3 vR, vL, vMask, vN, vPic; out vec4 vAux; out float vD; uniform vec3 ax, ay, an; uniform vec4 low, box; uniform float size; uniform vec2 depth; void pass() { vR = vec3(-position.x, position.z, position.y); vL = lpos; vMask = mask; vAux = aux; vPic = pic; vN = normal; vD = dot(position, an); }';
     const floor = new THREE.RawShaderMaterial({ ...base, uniforms: shared, vertexShader: 'precision highp float; in vec3 position, normal; in vec2 uv; uniform vec3 an; out vec4 v; void main() { v = vec4(normal, dot(position, an)); gl_Position = vec4(uv.x*2.-1., 1.-uv.y*2., 0., 1.); }', fragmentShader: 'precision highp float; in vec4 v; out vec4 o; void main() { o = vec4(normalize(v.xyz), v.w); }', depthTest: false });
-    const paints = new Map(), paint = (p, fine) => { const k = p.mat + fine; if (!paints.has(k)) paints.set(k, new THREE.ShaderMaterial({ ...base, uniforms: { ...shared, ...uniforms(p.kit), fine: { value: fine } }, depthTest: fine, depthWrite: fine,
-      vertexShader: `${head} void main() { pass(); ${fine ? 'vec2 q = (vec2(dot(position, ax), dot(position, ay))-low.xy)*low.z+box.xy+low.w; gl_Position = vec4(q/size*2.-1., clamp((depth.x-vD)/depth.y, -1., 1.), 1.);' : 'gl_Position = vec4(uv.x*2.-1., 1.-uv.y*2., 0., 1.);'} }`, fragmentShader: FRAG })); return paints.get(k); };
-    const cam = new THREE.Camera(), scene = new THREE.Scene(), mesh = new THREE.Mesh(geo, floor); mesh.frustumCulled = false; scene.add(mesh); const fines = solid.map((p) => { const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(p.geo.attributes)) g.setAttribute(k, a); const m = new THREE.Mesh(g); m.frustumCulled = false; const { position } = p.geo.attributes; return Object.assign(m, { reach: Math.max(p.geo.boundingSphere.radius * .07, 2.5 / u.scale), beside: near(position.array, p.geo.index.array, Math.max(p.geo.boundingSphere.radius * .07, 2.5 / u.scale)) }); });
+    const paints = new Map(), paint = (p, fine) => { const close = fine && !!p.light, k = `${p.mat}${fine}${close}`; if (!paints.has(k)) paints.set(k, new THREE.ShaderMaterial({ ...base, uniforms: { ...shared, ...uniforms(p.kit), fine: { value: fine } }, depthTest: fine, depthWrite: fine,
+      vertexShader: `${head} void main() { pass(); ${fine ? 'vec2 q = (vec2(dot(position, ax), dot(position, ay))-low.xy)*low.z+box.xy+low.w; gl_Position = vec4(q/size*2.-1., clamp((depth.x-vD)/depth.y, -1., 1.), 1.);' : 'gl_Position = vec4(uv.x*2.-1., 1.-uv.y*2., 0., 1.);'} }`, fragmentShader: frag(close) })); return paints.get(k); };
+    const cam = new THREE.Camera(), scene = new THREE.Scene(), mesh = new THREE.Mesh(geo, floor); mesh.frustumCulled = false; scene.add(mesh); const fines = solid.map((p) => { const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(p.geo.attributes)) g.setAttribute(k, a); const m = new THREE.Mesh(g); m.frustumCulled = false; const { position } = p.geo.attributes; const reach = Math.max(p.geo.boundingSphere.radius * (p.light ? .02 : .07), 2.5 / u.scale); return Object.assign(m, { reach, beside: near(position.array, p.geo.index.array, reach) }); });
     const was = { target: gl.getRenderTarget(), clear: gl.autoClear, tone: gl.toneMapping, color: gl.getClearColor(new THREE.Color()), alpha: gl.getClearAlpha(), shadow: gl.shadowMap.needsUpdate }; gl.autoClear = false; gl.toneMapping = THREE.NoToneMapping; gl.setClearColor(0, 0); gl.shadowMap.needsUpdate = false;
-    const set = (c) => { shared.ax.value.set(...c.x); shared.ay.value.set(...c.y); shared.an.value.set(...c.n); shared.box.value.set(c.px - 1, c.py - 1, c.px + c.pw + 1, c.py + c.ph + 1); shared.low.value.set(c.low[0], c.low[1], u.scale, 1); };
+    const set = (c) => { shared.ax.value.set(...c.x); shared.ay.value.set(...c.y); shared.an.value.set(...c.n); shared.box.value.set(c.px - 1, c.py - 1, c.px + c.pw + 1, c.py + c.ph + 1); shared.low.value.set(c.low[0], c.low[1], c.scale, 1); };
     for (const t of [ground, a, b]) { gl.setRenderTarget(t); gl.clear(); }
     const touch = (m) => { m.uniformsNeedUpdate = true; return m; };
     try {
@@ -67,13 +70,12 @@ export async function bake({ gl, parts }, model, { size = 1024, tris = 0, step =
   }
   if (u) { step('Writing the pictures'); images = await pictures(images, size); }
   const extra = [];
-  for (const m of new Set(rest.map((p) => p.mat))) { const g = rest.filter((p) => p.mat === m), pos = [], nor = [], idx = []; let at = 0; const count = []; for (const p of g) { count.push([p, p.geo.attributes.position.count]); pos.push(p.geo.attributes.position.array); nor.push(p.geo.attributes.normal.array); idx.push(p.geo.index.array.map((i) => i + at)); at += p.geo.attributes.position.count; } extra.push({ kit: model.materials[m], pos: joinF(pos), nor: joinF(nor), idx: join(idx), count }); }
+  for (const m of new Set(rest.map((p) => p.mat))) { const g = rest.filter((p) => p.mat === m), pos = [], nor = [], idx = [], strand = g.every((p) => p.strand) ? joinF(g.map((p) => p.strand)) : null; let at = 0; const count = []; for (const p of g) { count.push([p, p.geo.attributes.position.count]); pos.push(p.geo.attributes.position.array); nor.push(p.geo.attributes.normal.array); idx.push(p.geo.index.array.map((i) => i + at)); at += p.geo.attributes.position.count; } extra.push({ kit: model.materials[m], pos: joinF(pos), nor: joinF(nor), idx: join(idx), strand, count }); }
   step('Writing the file'); await rest_();
-  let fig = null;
-  if (model.joints?.length) {      // which joint moves which corner: worked out on the light mesh, where neighbours are known
-    fig = figure(model, lift); const n = fig.joints.length, held = (p) => fig.joints.findIndex((b) => b.name === p.joint), placed = (P) => { const r = P.slice(); for (let i = 0; i < r.length; i += 3) { r[i] = -r[i]; r[i + 1] += lift; r[i + 2] = -r[i + 2]; } return r; };
-    if (u) { const each = light.map(({ P, F }, i) => weights(placed(P), F, fig.joints, held(solid[i]))), w = new Float32Array(u.corner.length * n); u.corner.forEach((v, i) => w.set(each[u.part[i]].subarray(v * n, v * n + n), i * n)); u.worn = worn(w, n); }
-    for (const e of extra) e.worn = worn(joinF(e.count.map(([p]) => weights(placed(p.geo.attributes.position.array), p.geo.index.array, fig.joints, held(p)))), n);
+  if (model.joints?.length) {      // which joint moves which corner. Not on the light mesh: over its long edges a sleeve would even out as far as the elbow, and stay behind the arm in it
+    const n = fig.joints.length;
+    if (u) { const each = light.map(({ P, F, w }, i) => (w && fig.skin && !solid[i].hang ? eased(P, F, w, n, fig.skin.cell) : w) ?? weights(placed(P), F, fig.joints, held(solid[i]), fig.skin)), w = new Float32Array(u.corner.length * n); u.corner.forEach((v, i) => w.set(each[u.part[i]].subarray(v * n, v * n + n), i * n)); u.worn = worn(w, fig.joints); }
+    for (const e of extra) e.worn = worn(joinF(e.count.map(([p]) => weights(placed(p.geo.attributes.position.array), p.geo.index.array, fig.joints, held(p), fig.skin))), fig.joints);
   }
   const file = write(model.name || 'model', u, prims, images, peak, extra, lift, fig, { sculpted: model.sculpted, ...(model.eased && { eased: model.eased }), ...(model.plain && { plain: model.plain }), ...(model.draft && { draft: true }) });
   return { ...file, tris: (u ? u.idx.length / 3 : 0) + kept, fine: meshes.reduce((n, p) => n + p.tris, 0), charts: u?.charts.length ?? 0, size, images };
@@ -100,7 +102,7 @@ function write(name, u, prims, images, peak, extra, lift, fig, notes) {
     const attributes = { POSITION: acc(raise(u.pos), 'VEC3', 5126, 34962, true), NORMAL: acc(way(u.nor), 'VEC3', 5126, 34962), TEXCOORD_0: even(acc(Uint16Array.from(u.uv, (v) => Math.round(Math.max(0, Math.min(1, v)) * 65535)), 'VEC2', 5123, 34962)), ...wear(u.worn) };
     for (const p of prims) { primitives.push({ attributes, indices: index(p.idx, u.pos.length / 3), material: materials.length }); materials.push({ name: p.name, pbrMetallicRoughness: { baseColorTexture: tex('base'), metallicRoughnessTexture: tex('orm') }, normalTexture: tex('normal'), occlusionTexture: tex('orm'), ...(peak && { emissiveTexture: tex('glow'), emissiveFactor: [1, 1, 1] }) }); }
   }
-  for (const e of extra) { const glass = isGlass(e.kit); primitives.push({ attributes: { POSITION: acc(raise(e.pos), 'VEC3', 5126, 34962, true), NORMAL: acc(way(e.nor), 'VEC3', 5126, 34962), ...wear(e.worn) }, indices: index(e.idx, e.pos.length / 3), material: materials.length }); materials.push({ name: e.kit.name, doubleSided: true, ...(glass && { alphaMode: 'BLEND' }), ...(e.kit.emit && e.kit.strength > 0 && { emissiveFactor: lit(e.kit) }), pbrMetallicRoughness: { baseColorFactor: [...e.kit.base, glass ? .26 : 1], metallicFactor: e.kit.metal, roughnessFactor: e.kit.rough } }); }
+  for (const e of extra) { const glass = isGlass(e.kit); primitives.push({ attributes: { POSITION: acc(raise(e.pos), 'VEC3', 5126, 34962, true), NORMAL: acc(way(e.nor), 'VEC3', 5126, 34962), ...(e.strand && { TEXCOORD_0: even(acc(Uint16Array.from(e.strand, (v) => Math.round(Math.max(0, Math.min(1, v)) * 65535)), 'VEC2', 5123, 34962)) }), ...wear(e.worn) }, indices: index(e.idx, e.pos.length / 3), material: materials.length }); materials.push({ name: e.kit.name, doubleSided: true, ...(glass && { alphaMode: 'BLEND' }), ...(e.kit.emit && e.kit.strength > 0 && { emissiveFactor: lit(e.kit) }), pbrMetallicRoughness: { baseColorFactor: [...e.kit.base, glass ? .26 : 1], metallicFactor: e.kit.metal, roughnessFactor: e.kit.rough } }); }
   if (fig) { doc.nodes[0].skin = 0; skeleton(doc, fig, (a, type, more = {}) => { const i = acc(a, type, 5126); accessors[i].count = a.length / { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 }[type]; Object.assign(accessors[i], more); return i; }); }
   doc.buffers = [{ byteLength: at }]; let json = new TextEncoder().encode(JSON.stringify(doc)); json = new Uint8Array([...json, ...new Array((4 - json.length % 4) % 4).fill(32)]);
   const all = new Uint8Array(12 + 8 + json.length + 8 + at), v = new DataView(all.buffer); v.setUint32(0, 0x46546c67, true); v.setUint32(4, 2, true); v.setUint32(8, all.length, true); v.setUint32(12, json.length, true); v.setUint32(16, 0x4e4f534a, true); all.set(json, 20); let o = 20 + json.length; v.setUint32(o, at, true); v.setUint32(o + 4, 0x004e4942, true); o += 8; for (const b of bin) { all.set(b, o); o += b.length; }

@@ -17,15 +17,39 @@ function weld(P) {
 /** parts: [{ pos, idx }] in engine axes. Gives for each { at: corner numbers in the fine part, idx } with about `budget` triangles in all. */
 export async function lighten(parts, budget) {
   await MeshoptSimplifier.ready;
-  const fine = parts.map(({ pos, idx }) => { const w = weld(pos), P = new Float32Array(w.at.length * 3), F = new Uint32Array(idx.length); w.at.forEach((v, i) => { P.set(pos.subarray(v * 3, v * 3 + 3), i * 3); }); let n = 0; for (let i = 0; i < idx.length; i += 3) { const a = w.to[idx[i]], b = w.to[idx[i + 1]], c = w.to[idx[i + 2]]; if (a !== b && b !== c && a !== c) { F[n++] = a; F[n++] = b; F[n++] = c; } }
-    const f = F.slice(0, n); let area = 0; const x = [], y = []; for (let i = 0; i < n; i += 3) area += Math.hypot(...cross(sub(P, f[i + 1], f[i], x), sub(P, f[i + 2], f[i], y))) / 2; return { P, F: f, at: w.at, area }; });
-  const need = fine.map((f) => f.area ** .6), all = need.reduce((a, b) => a + b, 0), most = fine.map((f) => f.F.length / 3); let left = budget, sum = all; const share = new Array(fine.length).fill(0);
+  const fine = parts.map(({ pos, idx, light, hangs }) => { const w = weld(pos), P = new Float32Array(w.at.length * 3), F = new Uint32Array(idx.length); w.at.forEach((v, i) => { P.set(pos.subarray(v * 3, v * 3 + 3), i * 3); }); let n = 0; for (let i = 0; i < idx.length; i += 3) { const a = w.to[idx[i]], b = w.to[idx[i + 1]], c = w.to[idx[i + 2]]; if (a !== b && b !== c && a !== c) { F[n++] = a; F[n++] = b; F[n++] = c; } }
+    const f = F.slice(0, n); let area = 0; const x = [], y = []; for (let i = 0; i < n; i += 3) area += Math.hypot(...cross(sub(P, f[i + 1], f[i], x), sub(P, f[i + 2], f[i], y))) / 2; return { P, F: f, at: w.at, area, w: hangs?.(P, f, w.at), laid: light && Uint32Array.from(light, (v) => w.to[v]) }; });
+  const need = fine.map((f) => f.area ** .6 * (f.laid ? 3 : 1)), all = need.reduce((a, b) => a + b, 0), most = fine.map((f) => (f.laid ?? f.F).length / 3); let left = budget, sum = all; const share = new Array(fine.length).fill(0);
   // what a simple part doesn't need goes to the others
   for (const i of fine.map((_, i) => i).sort((a, b) => most[a] / need[a] - most[b] / need[b])) { share[i] = Math.min(most[i], Math.max(24, left * need[i] / sum)); left = Math.max(0, left - share[i]); sum -= need[i]; }
   return fine.map((f, i) => {
+    if (f.laid) return { P: f.P, F: share[i] < most[i] * .97 ? thinned(f, parts[i].near, Math.floor(share[i])) : f.laid, at: f.at, w: f.w };
+    if (f.w && share[i] < most[i]) return { P: f.P, F: bending(f, Math.floor(share[i])), at: f.at, w: f.w };
     let F = f.F; if (share[i] < most[i]) { F = MeshoptSimplifier.simplify(f.F, f.P, 3, Math.floor(share[i]) * 3, .12)[0]; if (F.length > share[i] * 3 * 1.6) { const g = MeshoptSimplifier.simplifySloppy?.(f.F, f.P, 3, null, Math.floor(share[i]) * 3, .2)?.[0]; if (g?.length > 60) F = g; } }
-    return { P: f.P, F, at: f.at };
+    return { P: f.P, F, at: f.at, w: f.w };
   });
+}
+
+/** Skin over joints with fewer triangles: which joints pull at a corner counts like a place, or a smooth trunk would become a few long threads that can't bend. */
+function bending({ P, F, w }, many) {
+  const n = P.length / 3, j = w.length / n, own = Array.from({ length: j * 6 }, (_, k) => Math.sin(k * 12.9898 + 4.1) * 43758.5453 % 1), much = new Float32Array(n * 6); for (let i = 0; i < n; i++) for (let k = 0; k < j; k++) { const x = w[i * j + k]; if (x) for (let q = 0; q < 6; q++) much[i * 6 + q] += x * own[k * 6 + q]; }
+  return MeshoptSimplifier.simplifyWithAttributes(F, P, 3, much, 6, Array(6).fill(.25), null, many * 3, .2)[0];
+}
+
+/** A well laid mesh with fewer triangles, but not where it is looked at from close by: there each of them is a lid or a lip. */
+function thinned({ laid, P }, near, many) {
+  const n = P.length / 3, kept = new Uint8Array(n); for (let i = 0; i < n; i++) for (let k = 0; k < (near?.length ?? 0); k += 5) if (near[k + 4] > 2 && Math.hypot(P[i * 3] - near[k], P[i * 3 + 1] - near[k + 1], P[i * 3 + 2] - near[k + 2]) < near[k + 3] * .8) kept[i] = 1;
+  return MeshoptSimplifier.simplifyWithAttributes(laid, P, 3, new Float32Array(n), 1, [0], kept, many * 3, .12)[0];
+}
+
+/** Whether two flat triangles lie over each other by more than a hair. Two that only share an edge or a corner don't. */
+function covers(a, b) {
+  for (const [p, q] of [[a, b], [b, a]]) for (let k = 0; k < 3; k++) {
+    const e = p[k], g = p[(k + 1) % 3], n = [g[1] - e[1], e[0] - g[0]], l = Math.hypot(...n); if (l < 1e-12) return false;
+    const on = (t) => t.map((c) => (c[0] * n[0] + c[1] * n[1]) / l), [s, t] = [on(p), on(q)], [s0, s1, t0, t1] = [Math.min(...s), Math.max(...s), Math.min(...t), Math.max(...t)];
+    if (Math.min(s1, t1) - Math.max(s0, t0) < .03 * Math.min(s1 - s0, t1 - t0) + 1e-9) return false;
+  }
+  return true;
 }
 
 /** Cuts a light mesh into charts: [{ faces, x, y, n, low: [u, v], wide, high }], in metres. */
@@ -34,14 +58,17 @@ function charts(P, F) {
   for (let i = 0; i < count; i++) { const c = cross(sub(P, F[i * 3 + 1], F[i * 3], a), sub(P, F[i * 3 + 2], F[i * 3], b)), l = Math.hypot(...c); A[i] = l / 2; if (l) N.set([c[0] / l, c[1] / l, c[2] / l], i * 3); }
   const edges = new Map(), next = new Int32Array(count * 3).fill(-1), V = P.length / 3;
   for (let i = 0; i < count * 3; i++) { const u = F[i], v = F[i - i % 3 + (i + 1) % 3], k = Math.min(u, v) * V + Math.max(u, v), o = edges.get(k); if (o === undefined) edges.set(k, i); else { next[i] = o / 3 | 0; next[o] = i / 3 | 0; } }
+  const long = (f) => Math.max(...[0, 1, 2].map((k) => Math.hypot(...sub(P, F[f * 3 + k], F[f * 3 + (k + 1) % 3], []))));
   const own = new Int32Array(count).fill(-1), order = Array.from({ length: count }, (_, i) => i).sort((i, j) => A[j] - A[i]), out = [];
   const grow = (seed, n, id, take) => {
-    const y0 = Math.abs(n[1]) < .9 ? [0, 1, 0] : [0, 0, 1], x = unit(cross(y0, n)), y = cross(n, x), size = Math.sqrt(A[seed] || 1e-12) * 1.5, layer = new Map(), got = [], open = [seed], was = new Set(open);
+    const y0 = Math.abs(n[1]) < .9 ? [0, 1, 0] : [0, 0, 1], x = unit(cross(y0, n)), y = cross(n, x), size = Math.max(Math.sqrt(A[seed] || 1e-12) * 1.5, long(seed) / 2, 1e-7), layer = new Map(), got = [], open = [seed], was = new Set(open);
     while (open.length) {
       const f = open.pop(); if (own[f] >= 0) continue; const m = [N[f * 3], N[f * 3 + 1], N[f * 3 + 2]]; if (f !== seed && dot(m, n) < .64) continue;
-      // a coil may lie over itself: then the upper turn gets a chart of its own
-      let u = 0, v = 0, w = 0; for (let k = 0; k < 3; k++) { const p = [P[F[f * 3 + k] * 3], P[F[f * 3 + k] * 3 + 1], P[F[f * 3 + k] * 3 + 2]]; u += dot(p, x) / 3; v += dot(p, y) / 3; w += dot(p, n) / 3; }
-      const cell = `${Math.round(u / size)},${Math.round(v / size)}`, z = layer.get(cell); if (z !== undefined && Math.abs(z - w) > size * 3) continue; layer.set(cell, w);
+      // a coil lies over itself, and so do the inside and the outside of a nostril: two places would share one spot of the picture. The upper gets a chart of its own
+      const q = []; for (let k = 0; k < 3; k++) { const p = [P[F[f * 3 + k] * 3], P[F[f * 3 + k] * 3 + 1], P[F[f * 3 + k] * 3 + 2]]; q.push([dot(p, x), dot(p, y)]); }
+      const cells = []; let over = false; const [u0, u1, v0, v1] = [0, 1].flatMap((k) => [Math.min(q[0][k], q[1][k], q[2][k]), Math.max(q[0][k], q[1][k], q[2][k])].map((v) => Math.floor(v / size)));
+      for (let u = u0; u <= u1 && !over; u++) for (let v = v0; v <= v1 && !over; v++) { const c = u * 8388608 + v; cells.push(c); for (const o of layer.get(c) ?? []) if (covers(q, o)) { over = true; break; } }
+      if (over) continue; for (const c of cells) { const l = layer.get(c); if (l) l.push(q); else layer.set(c, [q]); }
       got.push(f); if (take) own[f] = id; for (let k = 0; k < 3; k++) { const g = next[f * 3 + k]; if (g >= 0 && own[g] < 0 && !was.has(g)) { was.add(g); open.unshift(g); } }
     }
     return { faces: got, x, y, n };
@@ -62,7 +89,7 @@ function charts(P, F) {
 function pack(list, scale, size, gap) {
   let line = [[0, 0, size]];      // x, y, width
   for (const c of list) {
-    const w = Math.ceil(c.wide * scale) + gap * 2, h = Math.ceil(c.high * scale) + gap * 2; if (w > size || h > size) return false; let best = null;
+    const w = Math.ceil(c.wide * c.dense * scale) + gap * 2, h = Math.ceil(c.high * c.dense * scale) + gap * 2; if (w > size || h > size) return false; let best = null;
     for (let i = 0; i < line.length; i++) { const x = line[i][0]; if (x + w > size) break; let y = 0, left = w; for (let j = i; left > 0; j++) { y = Math.max(y, line[j][1]); left -= line[j][2]; } if (y + h <= size && (!best || y + h < best.y + h)) best = { x, y, i }; }
     if (!best) return false; c.px = best.x + gap; c.py = best.y + gap; c.pw = w - gap * 2; c.ph = h - gap * 2;
     const fresh = []; let put = false; for (const s of line) { const e = s[0] + s[2]; if (e <= best.x || s[0] >= best.x + w) { if (!put && s[0] >= best.x + w) { fresh.push([best.x, best.y + h, w]); put = true; } fresh.push(s); continue; } if (s[0] < best.x) fresh.push([s[0], s[1], best.x - s[0]]); if (!put) { fresh.push([best.x, best.y + h, w]); put = true; } if (e > best.x + w) fresh.push([best.x + w, s[1], e - best.x - w]); }
@@ -71,10 +98,16 @@ function pack(list, scale, size, gap) {
   return true;
 }
 
+/** How many times finer a chart is painted than the rest: a face is looked at from nearer than a back. near: x, y, z, how far round it, how many times, and so on. */
+function dense(c, { P, F, near }) {
+  if (!near?.length) return 1; const m = [0, 0, 0]; for (const f of c.faces) for (let k = 0; k < 9; k++) m[k % 3] += P[F[f * 3 + (k / 3 | 0)] * 3 + k % 3] / c.faces.length / 3; let most = 1;
+  for (let i = 0; i < near.length; i += 5) most = Math.max(most, 1 + (near[i + 4] - 1) * Math.max(0, Math.min(1, 2 - Math.hypot(m[0] - near[i], m[1] - near[i + 1], m[2] - near[i + 2]) / near[i + 3]))); return most;
+}
+
 /** Everything the bake needs: one list of corners with uv, smooth normals and tangents, and the charts with their place. */
 export function unwrap(light, size) {
-  const all = []; light.forEach((m, part) => { for (const c of charts(m.P, m.F)) all.push({ ...c, part }); });
-  all.sort((a, b) => b.high - a.high || b.wide - a.wide); const area = all.reduce((s, c) => s + c.wide * c.high, 0), gap = size > 1024 ? 3 : 2; let lo = 0, hi = size / Math.sqrt(area || 1);
+  const all = []; light.forEach((m, part) => { for (const c of charts(m.P, m.F)) all.push({ ...c, part, dense: dense(c, m) }); });
+  all.sort((a, b) => b.high * b.dense - a.high * a.dense || b.wide * b.dense - a.wide * a.dense); const area = all.reduce((s, c) => s + c.wide * c.high * c.dense ** 2, 0), gap = size > 1024 ? 3 : 2; let lo = 0, hi = size / Math.sqrt(area || 1);
   for (let k = 0; k < 14; k++) { const s = (lo + hi) / 2; if (pack(all, s, size, gap)) lo = s; else hi = s; } if (!pack(all, lo, size, gap)) throw Error('its surface does not fit into one picture');
   const pos = [], nor = [], tan = [], uv = [], from = [], corner = [], idx = [], part = [];
   // smooth normals over edges flatter than 60 degrees, per part
@@ -82,10 +115,10 @@ export function unwrap(light, size) {
   const flat = (n) => !n[0] && !n[1] && !n[2];
   const smooth = light.map(({ P, F }) => { const n = F.length / 3, fn = []; const at = Array.from({ length: P.length / 3 }, () => []); for (let i = 0; i < n; i++) { const c = cross(sub(P, F[i * 3 + 1], F[i * 3], []), sub(P, F[i * 3 + 2], F[i * 3], [])); fn.push({ c, u: unit(c) }); for (let k = 0; k < 3; k++) at[F[i * 3 + k]].push(i); } return (f, v) => { const o = [0, 0, 0], u = flat(fn[f].u) ? fn[at[v].reduce((a, g) => (dot(fn[g].c, fn[g].c) > dot(fn[a].c, fn[a].c) ? g : a), f)].u : fn[f].u; if (flat(u)) return [0, 1, 0]; for (const g of at[v]) if (dot(fn[g].u, u) > .5) for (let k = 0; k < 3; k++) o[k] += fn[g].c[k]; return unit(o); }; });
   for (const c of all) {
-    const { P, F, at } = light[c.part], known = new Map(); c.scale = lo; c.first = idx.length;
+    const { P, F, at } = light[c.part], known = new Map(); const fine = lo * c.dense; c.scale = fine; c.first = idx.length;
     for (const f of c.faces) for (let k = 0; k < 3; k++) {
       const v = F[f * 3 + k], n = smooth[c.part](f, v), key = `${v},${n.map((q) => Math.round(q * 60))}`; let i = known.get(key);
-      if (i === undefined) { i = pos.length / 3; known.set(key, i); const p = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]; pos.push(...p); nor.push(...n); const along = Math.abs(dot(c.x, n)) < .999 ? c.x : c.y, d = dot(along, n), t = unit(along.map((q, j) => q - n[j] * d)); tan.push(...t, 1); uv.push((c.px + (dot(p, c.x) - c.low[0]) * lo) / size, 1 - (c.py + (dot(p, c.y) - c.low[1]) * lo) / size); from.push(at[v]); corner.push(v); part.push(c.part); }
+      if (i === undefined) { i = pos.length / 3; known.set(key, i); const p = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]; pos.push(...p); nor.push(...n); const along = Math.abs(dot(c.x, n)) < .999 ? c.x : c.y, d = dot(along, n), t = unit(along.map((q, j) => q - n[j] * d)); tan.push(...t, 1); uv.push((c.px + (dot(p, c.x) - c.low[0]) * fine) / size, 1 - (c.py + (dot(p, c.y) - c.low[1]) * fine) / size); from.push(at[v]); corner.push(v); part.push(c.part); }
       idx.push(i);
     }
     c.count = idx.length - c.first;
