@@ -1,4 +1,4 @@
-/// The keypad: keys and pointer alike, wrong codes, and what it draws.
+/// The keypad, the dial and the lockpick: how they open, what they refuse, and what they draw.
 namespace kit
 
 priv fn move_keypad_to(mut k: Keypad, target: u32) {
@@ -99,11 +99,163 @@ test "lock: a click beside the keypad types nothing, and a mouse that only rests
     assert long.step(false, false, false, false, true, false, Moves {}) == .Wrong && long.entered == ""
 }
 
-test "lock: a keypad bears a pointer that is no number, and draws" {
+priv fn spin_dial_to(mut d: DialLock, target: u32, dir: f32) -> u32 {
+    let ticks: u32 = 0
+    for _ in 0..400u32 {
+        let stop = d.value.floor().to_u32() % d.stops
+        if stop == target && dial_distance(d.value, target, d.stops) <= 0.6 {
+            return ticks
+        }
+        if d.step(dir, false) == .Ticked { ticks += 1 }
+    }
+    ticks
+}
+
+test "lock: DialLock opens on 3 alternating stops, emits ticks, rejects wrong stop/dir, and wraps cleanly" {
+    let d = dial_lock(40, [8, 32, 4])
+    let ticks = spin_dial_to(mut d, 8, 1.0)
+    assert ticks >= 7 && d.step(0.0, true) == .Ticked && d.stage == 1 && !d.opened
+
+    let ticks2 = spin_dial_to(mut d, 32, -1.0)
+    assert ticks2 >= 10 && d.step(0.0, true) == .Ticked && d.stage == 2 && !d.opened
+
+    let ticks3 = spin_dial_to(mut d, 4, 1.0)
+    assert ticks3 >= 10 && d.step(0.0, true) == .Opened && d.opened
+
+    // Wrong direction resets to stage 0 (turning CCW on stage 0)
+    let bad_dir = dial_lock(40, [35, 10])
+    let _ = spin_dial_to(mut bad_dir, 35, -1.0)
+    assert bad_dir.step(0.0, true) == .Wrong && bad_dir.stage == 0 && !bad_dir.opened
+
+    // Wrong direction on stage 1 (turning CW instead of CCW) resets to stage 0
+    let bad_dir2 = dial_lock(40, [4, 10])
+    let _ = spin_dial_to(mut bad_dir2, 4, 1.0)
+    assert bad_dir2.step(0.0, true) == .Ticked && bad_dir2.stage == 1
+    let _ = spin_dial_to(mut bad_dir2, 10, 1.0)
+    assert bad_dir2.step(0.0, true) == .Wrong && bad_dir2.stage == 0
+
+    // Wrong stop resets to stage 0
+    let bad_stop = dial_lock(40, [4, 20])
+    let _ = spin_dial_to(mut bad_stop, 4, 1.0)
+    assert bad_stop.step(0.0, true) == .Ticked && bad_stop.stage == 1
+    assert bad_stop.step(0.0, true) == .Wrong && bad_stop.stage == 0
+
+    // Clamping stops (8..100), target bounds, target cap (6), and reset
+    let clamped = dial_lock(2, [99, 1, 2, 3, 4, 5, 6, 7])
+    assert clamped.stops == 8 && clamped.targets.len() == 6 && clamped.targets[0] == 7
+    assert dial_distance(39.8, 0, 40) < 0.25
+    clamped.reset()
+    assert clamped.value == 0.0 && clamped.stage == 0 && !clamped.opened
+}
+
+test "lock: PinLock opens on sweet spot, breaks off-spot picks, stays deterministic, and resets" {
+    let a = pin_lock(42, "vault", 0.5, 3)
+    let b = pin_lock(42, "vault", 0.5, 3)
+    let c = pin_lock(42, "chest", 0.5, 3)
+    assert a.sweet_spot == b.sweet_spot && a.sweet_spot != c.sweet_spot
+    assert near(pin_lock(1, "d", 0.0, 3).window, 0.24)
+    assert near(pin_lock(1, "d", 1.0, 3).window, 0.07)
+
+    // Steer to sweet spot and hold tension until opened
+    let steer_dir = if a.sweet_spot >= a.pick { 1.0f32 } else { -1.0f32 }
+    for _ in 0..120u32 {
+        if (a.pick - a.sweet_spot).abs() <= a.window * 0.5 { break }
+        let _ = a.step(steer_dir, false)
+    }
+    let opened = false
+    for _ in 0..120u32 {
+        if a.step(0.0, true) == .Opened { opened = true ; break }
+    }
+    assert opened && a.opened && a.picks_left == 3
+
+    // Off-spot tension binds, raises stress, and breaks a pick
+    let off = pin_lock(42, "vault", 1.0, 2)
+    off.pick = if off.sweet_spot > 0.0 { -0.95 } else { 0.95 }
+    let broke = false
+    for _ in 0..180u32 {
+        if off.step(0.0, true) == .Wrong { broke = true ; break }
+    }
+    assert broke && off.picks_left == 1 && off.stress == 0.0 && off.turn == 0.0 && !off.opened
+
+    // Release relaxes turn and stress
+    for _ in 0..20u32 { let _ = off.step(0.0, true) }
+    let t_before = off.turn
+    let _ = off.step(0.0, false)
+    assert off.turn < t_before
+
+    // Exhausting picks never underflows
+    for _ in 0..180u32 { let _ = off.step(0.0, true) }
+    assert off.picks_left == 0
+    assert off.step(0.0, true) == .Working && off.picks_left == 0
+
+    off.reset()
+    assert off.picks_left == 2 && off.pick == 0.0 && off.turn == 0.0 && off.stress == 0.0 && !off.opened
+}
+
+test "lock: NaN/Inf inputs stay safe and draw emits clean Words output" {
+    let nan = std.f32.NAN
+    let inf = std.f32.INFINITY
+
     let pad = keypad("1234")
-    let _ = pad.step(false, false, false, false, false, false, Moves { point_x: std.f32.NAN, point_y: std.f32.INFINITY })
+    let _ = pad.step(false, false, false, false, false, false, Moves { point_x: nan, point_y: inf })
     assert pad.cursor == 0
+
+    let dial = dial_lock(40, [10, 20, 30])
+    let _ = dial.step(nan, false)
+    let _ = dial.step(inf, false)
+    assert dial.value.is_finite() && dial.closeness.is_finite()
+
+    let pin = pin_lock(7, "safe", nan, 3)
+    let _ = pin.step(nan, false)
+    let _ = pin.step(inf, true)
+    assert pin.pick.is_finite() && pin.turn.is_finite() && pin.stress.is_finite() && pin.window.is_finite()
+
     let w = Words.new()
     pad.draw(mut w)
     assert !w.lines().is_empty() && !w.is_odd()
+
+    w.clear()
+    dial.draw(mut w)
+    assert !w.lines().is_empty() && !w.is_odd()
+
+    w.clear()
+    pin.draw(mut w)
+    assert !w.lines().is_empty() && !w.is_odd()
+}
+
+test "lock: the dial takes the number it shows, wherever within it the dial stands" {
+    let taken: u32 = 0
+    for n in 20..60u32 {
+        let d = dial_lock(40, [8, 30])
+        for _ in 0..n { let _ = d.step(1.0, false) }
+        let w = Words.new()
+        d.draw(mut w)
+        if w.lines().contains(" 08\n") {
+            taken += 1
+            assert d.step(0.0, true) == .Ticked && d.stage == 1
+        }
+    }
+    assert taken >= 4
+
+    // a dial whose stops a game has set to none stands still and draws
+    let none = dial_lock(40, [8])
+    none.stops = 0
+    let _ = none.step(1.0, true)
+    let w = Words.new()
+    none.draw(mut w)
+    assert none.value == 0.0 && none.closeness >= 0.0 && !none.opened
+
+    // without targets there is nothing to find
+    let free = dial_lock(40, [])
+    assert free.step(0.0, true) == .Opened
+}
+
+test "lock: the drawn dial doesn't tell how near the target is" {
+    let near_it = dial_lock(40, [8, 30])
+    let far_off = dial_lock(40, [25, 30])
+    for _ in 0..34u32 { let _ = near_it.step(1.0, false) ; let _ = far_off.step(1.0, false) }
+    let (a, b) = (Words.new(), Words.new())
+    near_it.draw(mut a)
+    far_off.draw(mut b)
+    assert near_it.closeness < 0.6 && far_off.closeness > 10.0 && a.lines() == b.lines()
 }

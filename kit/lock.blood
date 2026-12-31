@@ -1,4 +1,5 @@
-/// A keypad that opens something, for the keyboard, and for mouse and finger in a game with `.mouse(.Point).even()`.
+/// A keypad, the dial of a safe and a lockpick, for the keyboard. The keypad takes mouse and finger by itself in a game with
+/// `.mouse(.Point).even()`; kit/README.md, "Locks", shows how the other two do.
 ///
 ///     // in `start`: 4-digit keypad with code "0451"
 ///     let pad = kit.keypad("0451")
@@ -18,9 +19,9 @@ namespace kit
 @derive(Copy, Eq, Show)
 pub enum LockState {
     Working
-    /// A key was taken (play click sound).
+    /// A key, a number or a quarter turn was taken (play click sound).
     Ticked
-    /// Wrong code (play fail sound).
+    /// Wrong code, or the pick broke (play fail sound).
     Wrong
     /// Lock opened cleanly.
     Opened
@@ -44,12 +45,49 @@ pub struct Keypad {
     priv beside: bool = false
 }
 
+/// Rotary combination dial (`0..stops-1`, e.g., 40 stops): turn right -> left -> right past each target stop.
+pub struct DialLock {
+    /// How many numbers are on it.
+    pub stops: u32 = 40
+    /// Where it stands, in stops, 0 up to `stops`.
+    pub value: f32 = 0.0
+    /// How many of the numbers are found.
+    pub stage: u32 = 0
+    pub opened: bool = false
+    /// Distance in stops to the current target, for a click or a tremble that lets the player feel the way. `draw` doesn't show it.
+    pub closeness: f32 = 0.0
+    priv targets: Vec<u32>
+    priv last_dir: i32 = 0
+    priv last_tick: u32 = 0
+    priv wrong_flash: u32 = 0
+}
+
+/// Sweet-spot angle lockpick: steer pick angle (`-1..1`), hold tension to turn cylinder; closer to sweet spot turns further before binding.
+@derive(Copy, Eq, Show)
+pub struct PinLock {
+    /// How the pick stands, -1 to 1.
+    pub pick: f32 = 0.0
+    /// How far the lock has turned. At 1 it opens.
+    pub turn: f32 = 0.0
+    /// How near the pick is to breaking, 0 to 1.
+    pub stress: f32 = 0.0
+    /// At 0 nothing works any more.
+    pub picks_left: u32 = 3
+    pub opened: bool = false
+    priv sweet_spot: f32 = 0.0
+    priv window: f32 = 0.16
+    priv start_picks: u32 = 3
+    priv last_quarter: u32 = 0
+}
+
 priv const KEYPAD_MAX_LEN: u32 = 8
 priv const KEYPAD_W: f32 = 13.0
-/// 44 pixels on a phone that lies on its side, for a finger.
+/// For a finger: 44 pixels on a phone 390 high as it lies on its side, 38 on one of 331.
 priv const KEYPAD_H: f32 = 11.4
 priv const KEYPAD_GAP: f32 = 1.6
 priv const KEYPAD_TOP_Y: f32 = -12.4
+priv const DIAL_SPEED: f32 = 14.0
+priv const DIAL_TOLERANCE: f32 = 0.6
 priv const FLASH_STEPS: u32 = 30
 
 priv fn sanitize_digits(code: str, max_len: u32) -> str {
@@ -101,7 +139,7 @@ priv fn keypad_hit(pointer: Moves) -> Option<u32> {
     .None
 }
 
-/// Creates a 3x4 keypad whose secret code keeps only ASCII digits (capped at 8).
+/// Creates a 3x4 keypad whose secret code keeps only ASCII digits (capped at 8). A code without any opens at the first OK.
 pub fn keypad(code: str) -> Keypad {
     Keypad { entered: "", code: sanitize_digits(code, KEYPAD_MAX_LEN), max_len: KEYPAD_MAX_LEN }
 }
@@ -152,7 +190,9 @@ priv fn Keypad.activate_key(mut k: Keypad, idx: u32) -> LockState {
 }
 
 /// Advances the keypad for one step. Pass `i.now` for `pointer`. For mouse and finger it needs `.mouse(.Point).even()` in
-/// `about()` and `Mouse0` among the keys of `press`, and a window that isn't higher than wide. A click beside the keys types nothing.
+/// `about()` and `Mouse0` among the keys of `press`, and a window that isn't higher than wide.
+/// A click beside the keys types nothing once the pointer has moved since the keypad opened. A click without moving takes the chosen key:
+/// after a direction that is the one it chose, and not the one under the arrow.
 pub fn Keypad.step(mut k: Keypad, left: bool, right: bool, up: bool, down: bool, press: bool, back: bool, pointer: Moves) -> LockState {
     if k.wrong_flash > 0 { k.wrong_flash -= 1 }
     if k.opened { return .Working }
@@ -249,4 +289,235 @@ pub fn Keypad.draw(k: Keypad, mut w: Words) {
         w.box(.Middle, cx, cy, kw, kh, 1.2, bg)
         w.text(.Middle, cx, cy, 4.0, fg, keypad_label(idx))
     }
+}
+
+priv fn dial_distance(value: f32, target: u32, stops: u32) -> f32 {
+    let s = stops.to_f32()
+    let raw = (value - target.to_f32()).abs()
+    if s > raw { raw.min(s - raw) } else { raw }
+}
+
+priv fn dial_closeness(value: f32, stage: u32, targets: Vec<u32>, stops: u32) -> f32 {
+    if stage.to_u64() >= targets.len() { return 0.0 }
+    dial_distance(value, targets[stage.to_u64()], stops)
+}
+
+/// The number the dial shows: the stop it is nearest to. So whoever sees the right number is always within the tolerance of it.
+priv fn dial_shown(value: f32, stops: u32) -> u32 { (value + 0.5).floor().to_u32() % std.num.max(stops, 1) }
+
+priv fn two_digits(n: u32) -> str {
+    if n < 10 { "0$n" } else { "$n" }
+}
+
+/// Creates a rotary combination dial. `stops` is clamped to `8..100`, each target to `0..stops-1`, and targets capped at 6.
+/// Without targets it opens at the first `confirm`.
+pub fn dial_lock(stops: u32, targets: [u32]) -> DialLock {
+    let clamped_stops = std.num.min(std.num.max(stops, 8), 100)
+    let list: Vec<u32> = []
+    for t in targets {
+        if list.len() >= 6 { break }
+        list.push(std.num.min(t, clamped_stops - 1))
+    }
+    let closeness = dial_closeness(0.0, 0, list, clamped_stops)
+    DialLock { stops: clamped_stops, value: 0.0, stage: 0, opened: false, closeness, targets: list }
+}
+
+pub fn DialLock.reset(mut d: DialLock) {
+    d.value = 0.0
+    d.stage = 0
+    d.opened = false
+    d.last_dir = 0
+    d.last_tick = 0
+    d.wrong_flash = 0
+    d.closeness = dial_closeness(0.0, 0, d.targets, d.stops)
+}
+
+/// `turn_axis` in `-1..1` (negative left/CCW, positive right/CW); `confirm` submits the current stop when aligned.
+pub fn DialLock.step(mut d: DialLock, turn_axis: f32, confirm: bool) -> LockState {
+    if d.wrong_flash > 0 { d.wrong_flash -= 1 }
+    if d.opened { return .Working }
+
+    let axis = if turn_axis.is_finite() { turn_axis.clamp(-1.0, 1.0) } else { 0.0 }
+    if axis > 0.01 { d.last_dir = 1 } else if axis < -0.01 { d.last_dir = -1 }
+
+    let stops_f = d.stops.to_f32()
+    let next = std.f32.rem_euclid(d.value + axis * DIAL_SPEED * STEP, stops_f)
+    if !next.is_finite() || next >= stops_f || next < 0.0 { next = 0.0 }
+    d.value = next
+
+    let tick = dial_shown(d.value, d.stops)
+    let ticked = tick != d.last_tick
+    d.last_tick = tick
+    d.closeness = dial_closeness(d.value, d.stage, d.targets, d.stops)
+
+    if !confirm {
+        return if ticked { .Ticked } else { .Working }
+    }
+
+    if d.targets.is_empty() || d.stage.to_u64() >= d.targets.len() {
+        d.opened = true
+        d.closeness = 0.0
+        return .Opened
+    }
+
+    let dir_ok = if (d.stage % 2) == 0 { d.last_dir >= 0 } else { d.last_dir <= 0 }
+    let dist = dial_distance(d.value, d.targets[d.stage.to_u64()], d.stops)
+    if dir_ok && dist <= DIAL_TOLERANCE {
+        d.stage += 1
+        if d.stage.to_u64() >= d.targets.len() {
+            d.opened = true
+            d.closeness = 0.0
+            return .Opened
+        }
+        d.closeness = dial_closeness(d.value, d.stage, d.targets, d.stops)
+        return .Ticked
+    }
+
+    d.stage = 0
+    d.last_dir = 0
+    d.wrong_flash = FLASH_STEPS
+    d.closeness = dial_closeness(d.value, 0, d.targets, d.stops)
+    .Wrong
+}
+
+pub fn DialLock.draw(d: DialLock, mut w: Words) {
+    let panel = if d.wrong_flash > 0 {
+        rgb(0x3B1518).faded(0.92)
+    } else if d.opened {
+        rgb(0x143322).faded(0.92)
+    } else {
+        rgb(0x141922).faded(0.9)
+    }
+    w.box(.Middle, 0.0, 0.0, 44.0, 36.0, 2.0, panel)
+
+    let total = d.targets.len()
+    let header = if d.opened {
+        "OPEN"
+    } else if d.wrong_flash > 0 {
+        "WRONG"
+    } else if total == 0 {
+        "DIAL"
+    } else {
+        "DIAL ${d.stage + 1}/$total"
+    }
+    let header_color = if d.opened { rgb(0x78E08F) } else if d.wrong_flash > 0 { rgb(0xFF7B72) } else { rgb(0xC9D1D9) }
+    w.text(.Middle, 0.0, -13.0, 4.0, header_color, header)
+
+    let dir_hint = if d.opened {
+        "UNLOCKED"
+    } else if (d.stage % 2) == 0 {
+        "CW >"
+    } else {
+        "< CCW"
+    }
+    w.text(.Middle, 0.0, -7.5, 4.0, rgb(0x9BA6B2), dir_hint)
+
+    w.text(.Middle, 0.0, -0.5, 6.5, if d.opened { rgb(0x78E08F) } else { rgb(0xE9E4D8) }, two_digits(dial_shown(d.value, d.stops)))
+
+    // Where the dial stands, and never how near the target is: that would open every safe without its combination.
+    let around = if d.opened { 1.0 } else { d.value / d.stops.to_f32().max(1.0) }
+    w.bar(.Middle, 0.0, 7.5, 34.0, 2.6, around, if d.opened { rgb(0x78E08F) } else { rgb(0x5B9BD5) })
+
+    if total > 0 {
+        let pip_w: f32 = 4.0
+        let pip_gap: f32 = 1.6
+        let span = (total.to_f32() - 1.0) * (pip_w + pip_gap)
+        for i in 0..total {
+            let px = i.to_f32() * (pip_w + pip_gap) - span * 0.5
+            let pip_color = if d.opened || i < d.stage.to_u64() {
+                rgb(0x78E08F)
+            } else if i == d.stage.to_u64() {
+                rgb(0xF5C542)
+            } else {
+                rgb(0x2F3745)
+            }
+            w.box(.Middle, px, 13.0, pip_w, 2.0, 1.0, pip_color)
+        }
+    }
+}
+
+/// Creates a deterministic lockpick puzzle from `(seed, name)`. `difficulty` (`0..1`) narrows the sweet-spot window from `0.24` down to `0.07`.
+pub fn pin_lock(seed: u64, name: str, difficulty: f32, picks: u32) -> PinLock {
+    let r = dice(seed, name)
+    let sweet_spot = r.range_f32(-0.85, 0.85)
+    let d = if difficulty.is_finite() { difficulty.clamp(0.0, 1.0) } else { 0.5 }
+    let window = 0.24 - d * 0.17
+    PinLock { pick: 0.0, turn: 0.0, stress: 0.0, picks_left: picks, opened: false, sweet_spot, window, start_picks: picks }
+}
+
+pub fn PinLock.reset(mut l: PinLock) {
+    l.pick = 0.0
+    l.turn = 0.0
+    l.stress = 0.0
+    l.picks_left = l.start_picks
+    l.opened = false
+    l.last_quarter = 0
+}
+
+/// `steer` in `-1..1` moves pick angle; `tension` holds cylinder pressure to test the sweet spot.
+pub fn PinLock.step(mut l: PinLock, steer: f32, tension: bool) -> LockState {
+    if l.opened || l.picks_left == 0 { return .Working }
+
+    if !tension {
+        let s = if steer.is_finite() { steer.clamp(-1.0, 1.0) } else { 0.0 }
+        l.pick = (l.pick + s * 1.6 * STEP).clamp(-1.0, 1.0)
+        l.turn = (l.turn - 2.0 * STEP).max(0.0)
+        l.stress = (l.stress - 1.5 * STEP).max(0.0)
+        l.last_quarter = (l.turn * 4.0).floor().to_u32()
+        return .Working
+    }
+
+    let err = (l.pick - l.sweet_spot).abs()
+    let max_turn = if err <= l.window { 1.0 } else { (1.0 - (err - l.window) / 0.6).clamp(0.05, 0.92) }
+    l.turn = (l.turn + 1.4 * STEP).min(max_turn)
+
+    if l.turn >= 1.0 {
+        l.turn = 1.0
+        l.stress = 0.0
+        l.opened = true
+        return .Opened
+    }
+
+    let quarter = (l.turn * 4.0).floor().to_u32()
+    let ticked = quarter > l.last_quarter
+    l.last_quarter = quarter
+
+    if max_turn < 1.0 && l.turn >= max_turn - 0.0001 {
+        l.stress += 1.2 * STEP
+        if l.stress >= 1.0 {
+            l.picks_left -= 1
+            l.stress = 0.0
+            l.turn = 0.0
+            l.last_quarter = 0
+            return .Wrong
+        }
+    }
+
+    if ticked { .Ticked } else { .Working }
+}
+
+pub fn PinLock.draw(l: PinLock, mut w: Words) {
+    let panel = if l.opened {
+        rgb(0x143322).faded(0.92)
+    } else if l.picks_left == 0 {
+        rgb(0x3B1518).faded(0.92)
+    } else {
+        rgb(0x141922).faded(0.9)
+    }
+    w.box(.Middle, 0.0, 0.0, 46.0, 34.0, 2.0, panel)
+
+    let title = if l.opened { "OPEN" } else if l.picks_left == 0 { "NO PICKS" } else { "LOCKPICK" }
+    let title_color = if l.opened { rgb(0x78E08F) } else if l.picks_left == 0 { rgb(0xFF7B72) } else { rgb(0xC9D1D9) }
+    w.text(.Middle, 0.0, -12.0, 4.0, title_color, title)
+
+    // Pick angle track; never shows sweet_spot so the player finds it by tension feel.
+    w.box(.Middle, 0.0, -5.5, 36.0, 2.0, 1.0, rgb(0x28303D).faded(0.95))
+    let pick_x = l.pick.clamp(-1.0, 1.0) * 16.5
+    let pick_color = if l.opened { rgb(0x78E08F) } else if l.stress > 0.5 { rgb(0xFF7B72) } else { rgb(0xE9E4D8) }
+    w.box(.Middle, pick_x, -5.5, 2.6, 5.0, 0.8, pick_color)
+
+    let turn_color = if l.opened { rgb(0x78E08F) } else { rgb(0xE8B94A) }
+    w.bar(.Middle, 0.0, 1.5, 34.0, 2.6, l.turn, turn_color)
+    w.bar(.Middle, 0.0, 6.5, 34.0, 2.6, l.stress, rgb(0xE05A47))
+    w.text(.Middle, 0.0, 12.0, 4.0, rgb(0xC9D1D9), "PICKS ${l.picks_left}")
 }

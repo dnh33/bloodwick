@@ -44,7 +44,8 @@ For those who change the engine: whoever changes something that a game notices w
 - On an iPhone the sound of a game is also heard while the phone's switch is on silence. Music from another app ends when the game's sound begins, but not while the game is muted.
 - `orc see --phone` shows a game as on a phone held sideways, with the controls.
 - The rules can ask where a joint of an actor is, and which limb a blow meets first and how far along it: `orc bones assets/fox.glb` writes the figure's joints and clips into the game's code, then `g.bones.joint(g.fox, "hand.R")` and `g.bones.first(g.fox, from, to, 0.01)`. It is the joint that is drawn, the same in every replay and on both computers of a game for two (`kit/README.md`, "Where a joint is"). `kit.limb` and `kit.first_limb` do the same with places of your own. A game that doesn't ask is as before.
-- `kit.Keypad`: a keypad with a code, by keys, mouse or finger (`kit/README.md`, "A keypad"). `kit.over` and `kit.over_at` say whether the pointer is on a box of `p.words`.
+- `kit.Keypad`: a keypad with a code, by keys, mouse or finger (`kit/README.md`, "Locks"). `kit.over` and `kit.over_at` say whether the pointer is on a box of `p.words`.
+- `kit.DialLock` and `kit.PinLock`: the dial of a safe, and a lockpick that the player feels for (`kit/README.md`, "Locks").
 - `.mouse(.Point).even()` in `about()`: `point_x` is counted in halves of the picture's height, as `point_y` is, so that a place under the arrow is the same in a window of any width. Without it nothing changes.
 - On a phone, in a game with `.mouse(.Point)` and an action on `Mouse0`, the stick begins only left of the picture's middle, so that a finger can tap what stands there.
 - `kit.Trail` keeps footprints or wheel tracks that fade, and `seen_by` finds the newest that somebody sees (`kit/README.md`, "Footprints").
