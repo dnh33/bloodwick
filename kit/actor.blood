@@ -17,7 +17,7 @@ priv struct Voice { clip: str, once: bool, still: Option<f64>, other: Option<f64
 priv struct Wish { clip: str, once: bool, still: Option<f64> = .None, other: Option<f64> = .None, anew: bool }
 /// Clips that fade into each other. `paused`: nothing was asked for before the last step.
 priv struct Voices { all: Vec<Voice> = [], wish: Option<Wish> = .None, paused: bool = true }
-priv struct Limb { joint: str, voices: Voices, shows: f32 = 1.0, was_shows: f32 = 1.0, goes: bool = false }
+priv struct Laid { joint: str, voices: Voices, shows: f32 = 1.0, was_shows: f32 = 1.0, goes: bool = false }
 /// Where a joint looks, seen from the actor's eyes: round, up, and how far.
 priv struct Glance { joint: str, yaw: f32, tilt: f32, far: f32, was: Vec3, now: Vec3, to: Vec3, much: f32 = 0.0, was_much: f32 = 0.0, goes: bool = false }
 /// A shape of its face, or of anything else on it: how much of it there is, and is wanted.
@@ -50,7 +50,7 @@ pub struct Actor {
     /// in which one was asked for was never drawn.
     priv clips: Vec<str> = []
     priv joints: Vec<str> = []
-    priv limbs: Vec<Limb> = []
+    priv limbs: Vec<Laid> = []
     priv looks: Vec<Glance> = []
     priv shapes: Vec<str> = []
     priv miens: Vec<Mien> = []
@@ -117,7 +117,7 @@ priv fn Actor.lay_on(mut a: Actor, joint: str, clip: str, once: bool) {
     note(mut a.joints, joint)
     note(mut a.clips, clip)
     let k = a.limbs.view_of().find_index { l => l.joint == joint } ?? a.limbs.len()
-    if k == a.limbs.len() { a.limbs.push(Limb { joint: joint.clone(), voices: Voices {} }) }
+    if k == a.limbs.len() { a.limbs.push(Laid { joint: joint.clone(), voices: Voices {} }) }
     a.limbs[k].goes = false
     a.limbs[k].voices.ask(clip, once, false)
 }
