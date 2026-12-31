@@ -15,6 +15,7 @@ import { namedIn, pack } from './pack.mjs';
 import { assetsOf, filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
 import { options, stopped } from './say.mjs';
 import { uncredited, WHOSE } from './credits.mjs';
+import { unjudged } from './verdict.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
 import { visit } from './visit.mjs';
 
@@ -26,6 +27,8 @@ orc publish --one-file [--out FILE.html]     the whole game as one page: publish
   CREDITS.md in the game's folder who made the game and what in assets/ is by others: it comes first on that page.
   Every sound, model, picture and font in assets/ needs a line there, or the game isn't published. One form is read, for a
   file or for a folder below assets/:  - assets/rain.wav: WHO MADE IT, LICENCE
+  Every model in assets/ needs a verdict by orc judge, or a new game isn't published. A game from before orc judge is, and
+  its models without one are listed, the worst first.
   Nothing is put online. Upload what is in the folder to any web host that has https, for example Vercel, Netlify or
   GitHub Pages; no special settings are needed.
   Models and sounds in the folder are packed: hosts send them as they are, so what several of them have in common is kept
@@ -150,8 +153,14 @@ export async function publish(argv) {
     if (answer.verdict !== 'pass') return { ...answer, lines: [...answer.lines, 'Nothing was published: first the game has to be without a fault.'] };
     const { about, sounds } = new Game(made.module), whose = uncredited(game);
     if (whose.length) return { ...answer, verdict: 'fail', problems: whose, lines: [...answer.lines, 'Nothing was published: first CREDITS.md has to say whose the files in assets/ are.'] };
+    // A game from before orc judge has no list of its starter's models: there it is only told, for it was good enough to go online until now.
+    let born;
+    try { born = JSON.parse(fs.readFileSync(path.join(game, 'engine/sums.json'), 'utf8')).models; } catch { /* then it is an old one */ }
+    const { left, starters } = unjudged(game, born), unseen = left.map(({ file, why }) => ({ where: `assets/${file}`, what: `it has no verdict: ${why}`, fix: `Run: orc judge ${file.replace(/\.glb$/i, '')} --ask. engine/docs/models.md, "Beside the real thing"` }));
+    const notes = starters.length ? [`${starters.length} of the starter's own models are still in assets/, and nobody judged them for this game: ${starters.slice(0, 8).join(', ')}${starters.length > 8 ? ', ..' : ''}`] : [];
+    if (born && left.length) return { ...answer, verdict: 'fail', problems: unseen, unjudged: left.map((l) => l.file), lines: [...answer.lines, ...notes, `Nothing was published: ${left.length} model${left.length > 1 ? 's have' : ' has'} not passed orc judge, the worst first.`] };
     remove(stage);
-    const hints = [...(answer.hints ?? []), ...writeFolder(game, stage, made.bytes, about)], sizes = () => filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size }));
+    const hints = [...(answer.hints ?? []), ...unseen, ...writeFolder(game, stage, made.bytes, about)], sizes = () => filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size }));
     // What is private is looked for before anything is packed: then nobody could read it any more.
     const own = privacy(stage), { problems } = own;
     hints.push(...own.hints);
@@ -163,7 +172,7 @@ export async function publish(argv) {
       if (packed.before) fs.writeFileSync(page, namedIn(fs.readFileSync(page, 'utf8'), packed.list));
     }
     const files = sizes(), total = files.reduce((n, f) => n + f.bytes, 0);
-    const keys = about.actions.flatMap((a) => a.keys.slice(0, 1)).slice(0, 8), more = files.some((f) => /^assets\/(?!engine\/)/.test(f.file) && WHOSE.test(f.file)) ? ['whether what CREDITS.md says of the files in assets/ is true, and whether their licences allow this game'] : [];
+    const keys = about.actions.flatMap((a) => a.keys.slice(0, 1)).slice(0, 8), more = [...notes, ...(files.some((f) => /^assets\/(?!engine\/)/.test(f.file) && WHOSE.test(f.file)) ? ['whether what CREDITS.md says of the files in assets/ is true, and whether their licences allow this game'] : [])];
     if (one) {
       // What is private is looked for above, in the folder: packed into the page nobody could read it any more.
       const alone = path.join(game, '.orc/one-file'), page = path.join(alone, 'index.html'), lines = [...answer.lines];

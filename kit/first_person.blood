@@ -162,7 +162,7 @@ pub fn FirstPerson.step(mut e: FirstPerson, hero: Walker, look_x: f32, look_y: f
 
     // A ramp rises with the walk. Only a steeper change, or the edge of a level step, needs smoothing.
     let rise = hero.at.y - carried_to.y
-    let flat = hero.ground.form is .Block { .. } || hero.ground.form is .Cylinder { .. }
+    let flat = upright(hero.ground) && (hero.ground.form is .Block { .. } || hero.ground.form is .Cylinder { .. })
     if on && e.stood && (flat || rise.abs() > travel * 1.03 + ROUNDING) { e.lag = (e.lag - rise).clamp(-RISE, RISE) }
     e.lag -= e.lag * closes_in(14.0)
 

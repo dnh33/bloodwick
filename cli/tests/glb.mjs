@@ -1,5 +1,6 @@
 // Makes small .glb files for the tests: `glb([{ name, points, triangles, normals, at, colour, uv, picture }], change)`. `uv` has a pair for each point, `picture` is a PNG.
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], sub = (a, b) => a.map((x, i) => x - b[i]);
+/** `skin`: { color, rough, relief }, pictures (PNG or JPEG) that lie on every side of the part from edge to edge. */
 export function glb(parts, change = () => {}) {
   const json = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: parts.map((_, i) => i) }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [] }, bins = [];
   const put = (array, type, more = {}) => { const b = Buffer.from(array.buffer, array.byteOffset, array.byteLength), at = bins.reduce((n, x) => n + x.length, 0); bins.push(b, Buffer.alloc((4 - b.length % 4) % 4)); json.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: b.length }); json.accessors.push({ bufferView: json.bufferViews.length - 1, componentType: array instanceof Uint32Array ? 5125 : 5126, count: array.length / { VEC3: 3, VEC2: 2, SCALAR: 1 }[type], type, ...more }); return json.accessors.length - 1; };
@@ -9,7 +10,15 @@ export function glb(parts, change = () => {}) {
     const attributes = { POSITION: put(Float32Array.from(points.flat()), 'VEC3', { min: [0, 1, 2].map((k) => Math.min(...points.map((q) => q[k]))), max: [0, 1, 2].map((k) => Math.max(...points.map((q) => q[k]))) }) };
     if (p.normals !== null) attributes.NORMAL = put(Float32Array.from(normals.flat()), 'VEC3');
     if (p.uv) attributes.TEXCOORD_0 = put(Float32Array.from(p.triangles.flatMap((t) => t.flatMap((k) => p.uv[k]))), 'VEC2');
-    json.materials.push({ pbrMetallicRoughness: { baseColorFactor: p.colour ?? [0.8, 0.2, 0.1, 1] } });
+    const material = { ...(p.stuff && { name: p.stuff }), pbrMetallicRoughness: { baseColorFactor: p.colour ?? [0.8, 0.2, 0.1, 1] } };
+    if (p.skin) {
+      const lo = [0, 1, 2].map((k) => Math.min(...points.map((q) => q[k]))), hi = [0, 1, 2].map((k) => Math.max(...points.map((q) => q[k])));
+      attributes.TEXCOORD_0 = put(Float32Array.from(points.flatMap((q, k) => { const n = normals[k].map(Math.abs), away = n.indexOf(Math.max(...n)); return [0, 1, 2].filter((x) => x !== away).map((x) => (q[x] - lo[x]) / (hi[x] - lo[x])); })), 'VEC2');
+      json.images ??= []; json.textures ??= [];
+      const lay = (picture) => { if (!picture) return undefined; const at = bins.reduce((n, x) => n + x.length, 0); bins.push(picture, Buffer.alloc((4 - picture.length % 4) % 4)); json.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: picture.length }); json.images.push({ bufferView: json.bufferViews.length - 1 }); json.textures.push({ source: json.images.length - 1 }); return { index: json.textures.length - 1 }; };
+      Object.assign(material.pbrMetallicRoughness, { baseColorTexture: lay(p.skin.color), metallicRoughnessTexture: lay(p.skin.rough) }); material.normalTexture = lay(p.skin.relief);
+    }
+    json.materials.push(material);
     if (p.picture) {
       const at = bins.reduce((n, x) => n + x.length, 0); bins.push(p.picture, Buffer.alloc((4 - p.picture.length % 4) % 4));
       json.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: p.picture.length });

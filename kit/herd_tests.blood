@@ -1,0 +1,246 @@
+namespace kit
+
+priv fn meadow() -> Vec<Solid> { [block(vec3(0.0, -0.5, 0.0), vec3(80.0, 1.0, 80.0))] }
+/// How often in a second the way they go turns back: a change of heading or speed that goes the other way than the last one did.
+priv struct Count { last: Vec<Vec3>, way: Vec<f32>, sign: Vec<f32>, turns: u32 = 0 }
+priv fn Count.look(mut c: Count, places: [Vec3]) {
+    for k in 0..places.len() {
+        let go = places[k].minus(c.last[k]).level()
+        c.last[k] = places[k]
+        let speed = go.length()
+        let change = speed - c.way[k]
+        c.way[k] = speed
+        // from 0.3 millimetres a step on
+        if change.abs() < 0.0003 { continue }
+        if c.sign[k] != 0.0 && (change > 0.0) != (c.sign[k] > 0.0) { c.turns += 1 }
+        c.sign[k] = change
+    }
+}
+priv fn count(places: [Vec3]) -> Count { Count { last: places.to_vec(), way: Vec.filled(places.len(), 0.0f32), sign: Vec.filled(places.len(), 0.0f32) } }
+
+priv fn crowd(many: u32) -> Vec<Walker> { [walker(vec3((k % 15).to_f32() * 1.3 - 9.0, 0.0, (k / 15).to_f32() * 1.3 + 6.0)) for k in 0..many] }
+/// Lets them go for so many seconds, by the herd or by ways and apart_all, and gives the turns a second of each in the last five.
+priv fn runs(mut all: Vec<Walker>, mut w: Ways, mut p: Herd, calm: bool, seconds: u32) -> f32 {
+    let level = meadow()
+    let c = count([m.at for m in all])
+    for n in 0..seconds * 60 {
+        let places = [m.at for m in all]
+        let go: Vec<Vec3> = if calm { p.step(w, places) } else {
+            let room = apart_all(0.4, places)
+            [w.from(places[k]).plus(room[k]).at_most(1.0) for k in 0..places.len()]
+        }
+        for k in 0..all.len() { all[k].step(go[k], false, false, level) }
+        if n + 300 == seconds * 60 { c = count([m.at for m in all]) }
+        if n + 300 > seconds * 60 { c.look([m.at for m in all]) }
+    }
+    c.turns.to_f32() / (all.len().to_f32() * 5.0)
+}
+
+test "a crowd at a goal comes to rest, where ways and apart_all tremble for ever" {
+    let w = ways(meadow(), 0.4)
+    w.lead_to(Vec3 {})
+    let (before, after, p) = (crowd(120), crowd(300), herd(0.4))
+    let trembles = runs(mut before, mut w, mut p, false, 14)
+    let calm = runs(mut after, mut w, mut p, true, 24)
+    // the measure sees what it is there for
+    assert trembles > 20.0
+    assert calm < 1.0
+    // all have arrived, none stands deeper than 0.2 m in another, and they stand round
+    // the goal and not in a queue: at 0.9 m from each other a round of 300 reaches 8.2 m
+    let (out, apart) = (0.0f32, 0.0f32)
+    for k in 0..after.len() {
+        assert p.arrived(k)
+        out = out.max(after[k].at.length())
+        let next = 9.0f32
+        for j in 0..after.len() { if j != k { next = next.min(after[k].at.far_from(after[j].at)) } }
+        assert next > 0.6
+        apart += next / after.len().to_f32()
+    }
+    assert apart > 0.7
+    assert out < 11.5
+}
+
+test "when the goal moves away everybody goes again, and comes to rest there" {
+    let w = ways(meadow(), 0.4)
+    w.lead_to(Vec3 {})
+    let (all, p) = (crowd(150), herd(0.4))
+    let _ = runs(mut all, mut w, mut p, true, 14)
+    let from = [m.at for m in all]
+    w.lead_to(vec3(20.0, 0.0, 0.0))
+    // all at once, and not row by row from the front
+    let _ = runs(mut all, mut w, mut p, true, 1)
+    for k in 0..all.len() { assert !p.arrived(k) && all[k].at.far_from(from[k]) > 0.5 }
+    // 20 metres in a queue, where those behind slow down for those ahead: the last of 150 stand after about 15 seconds
+    assert runs(mut all, mut w, mut p, true, 21) < 1.0
+    for k in 0..all.len() { assert p.arrived(k) && all[k].at.far_from(vec3(20.0, 0.0, 0.0)) < 8.5 }
+}
+
+test "round somebody at the goal the herd leaves the room it is told to" {
+    let w = ways(meadow(), 0.4)
+    w.lead_to(Vec3 {})
+    let (all, p) = (crowd(40), herd(0.4))
+    p.stops = 1.4
+    assert runs(mut all, mut w, mut p, true, 12) < 1.0
+    let first = 9.0f32
+    for k in 0..all.len() { assert p.arrived(k) ; first = first.min(all[k].at.length()) }
+    assert first > 1.2 && first < 1.8
+}
+
+/// Behind a goal that runs in a circle, 3.5 metres a second: how deep they stand in each other on the mean, metres, and how fast they glide sideways.
+priv fn chases(calm: bool) -> (f32, f32) {
+    let (level, w, p, all) = (meadow(), ways(meadow(), 0.4), herd(0.4), crowd(120))
+    let (deep, side, many) = (0.0f32, 0.0f32, 0.0f32)
+    for n in 0..600u32 {
+        let a = n.to_f32() * 3.5 / 9.0 / 60.0
+        w.lead_to(vec3(a.sin() * 9.0, 0.0, a.cos() * 9.0))
+        let places = [m.at for m in all]
+        let (go, room) = (p.step(w, places), apart_all(0.4, places))
+        for k in 0..all.len() { all[k].step(if calm { go[k] } else { w.from(places[k]).plus(room[k]).at_most(1.0) }, false, false, level) }
+        if n < 420 || n % 10 != 0 { continue }
+        for k in 0..all.len() {
+            let next = 0.8f32
+            for j in 0..all.len() { if j != k { next = next.min(all[k].at.far_from(all[j].at)) } }
+            let look = p.looks(k)
+            deep += 0.8 - next
+            side += (all[k].at.minus(places[k]).dot(vec3(-look.z, 0.0, look.x)) * 60.0).abs()
+            many += 1.0
+        }
+    }
+    (deep / many, side / many)
+}
+
+test "behind a goal that runs they keep more room than by ways and apart_all, and hardly glide sideways" {
+    let ((before, _), (deep, side)) = (chases(false), chases(true))
+    assert deep < before * 0.75
+    assert side < 0.5
+}
+
+test "a herd looks where it goes, and at rest as it came" {
+    let w = ways(meadow(), 0.4)
+    w.lead_to(Vec3 {})
+    let (all, p) = (crowd(40), herd(0.4))
+    let _ = runs(mut all, mut w, mut p, true, 10)
+    let was = [p.looks(k) for k in 0..all.len()]
+    let _ = runs(mut all, mut w, mut p, true, 5)
+    for k in 0..all.len() { assert p.looks(k).minus(was[k]).length() < 0.01 }
+    p.face(0, RIGHT)
+    assert p.looks(0).x > 0.99
+}
+
+test "who is gone takes only their own memory along, and a save brings all of it back" {
+    let w = ways(meadow(), 0.4)
+    w.lead_to(Vec3 {})
+    let p = herd(0.4)
+    let places = [Vec3 {}, vec3(0.9, 0.0, 0.0), vec3(20.0, 0.0, 0.0)]
+    for _ in 0..30u32 { let _ = p.step(w, places) }
+    assert p.arrived(0) && p.arrived(1) && !p.arrived(2)
+    let s = Save.new(1)
+    p.save(mut s, "herd")
+    let q = herd(0.4)
+    let .Some(read) = read_save(std.bytes.of_str(s.whole()), 1) else { assert false ; return }
+    assert q.load(read, "herd", 10) && !q.load(read, "nothing", 10) && !q.load(read, "herd", 1)
+    assert q.arrived(1) && !q.arrived(2) && q.looks(2) == p.looks(2)
+    let look = p.looks(2)
+    p.leave(0)
+    assert p.arrived(0) && !p.arrived(1) && p.looks(1) == look && p.looks(7) == AHEAD
+}
+
+test "who has no way has not arrived" {
+    let w = ways(meadow(), 0.4)
+    w.lead_to(Vec3 {})
+    let p = herd(0.4)
+    for _ in 0..30u32 { let _ = p.step(w, [vec3(std.f32.NAN, 0.0, 0.0), vec3(900000.0, 0.0, 0.0), Vec3 {}]) }
+    assert !p.arrived(0) && !p.arrived(1) && p.arrived(2)
+}
+
+test "a first goal near the middle of the world is a goal like any other" {
+    let w = ways(meadow(), 0.4)
+    w.lead_to(vec3(0.5, 0.0, 0.0))
+    let places = [vec3(0.5, 0.0, 0.3), vec3(1.4, 0.0, 0.3)]
+    let p = herd(0.4)
+    for _ in 0..30u32 { let _ = p.step(w, places) }
+    assert p.arrived(0) && p.arrived(1)
+    w.lead_to(vec3(-0.5, 0.0, 0.0))
+    let _ = p.step(w, places)
+    assert !p.arrived(0) && !p.arrived(1)
+}
+
+test "stops that are no number or below nothing don't stop a crowd far off" {
+    let w = ways(meadow(), 0.4)
+    w.lead_to(Vec3 {})
+    for stops in [std.f32.INFINITY, std.f32.NAN, -5.0f32] {
+        let p = herd(0.4)
+        p.stops = stops
+        let go = p.step(w, [vec3(0.0, 0.0, 5.0), Vec3 {}])
+        assert go[0].z < -0.9 && !p.arrived(0)
+        assert p.arrived(1)
+    }
+}
+
+test "behind a thin wall nobody has arrived, though the goal is near" {
+    let level = meadow()
+    level.push(block(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 0.1)))
+    let w = ways(level, 0.4)
+    w.lead_to(vec3(0.0, 0.0, 0.7))
+    let (at, p) = (vec3(0.0, 0.0, -0.7), herd(0.4))
+    p.stops = 1.6
+    let .Some(far) = w.far(at) else { assert false ; return }
+    // on foot further than that, straight through the wall nearer
+    assert far > 1.7 && far < 2.35
+    let go = p.step(w, [at])
+    assert !p.arrived(0) && go[0].length() > 0.1
+}
+
+test "no places, one that is no number, no way and no radius: nobody moves and nothing stops" {
+    let w = ways(meadow(), 0.4)
+    w.lead_to(Vec3 {})
+    let p = herd(0.4)
+    assert p.step(w, []).is_empty()
+    let go = p.step(w, [vec3(std.f32.NAN, 0.0, 0.0), vec3(0.0, 0.0, 5.0), vec3(900000.0, 0.0, 0.0)])
+    assert go[0] == Vec3 {} && go[1].z < -0.9 && go[2] == Vec3 {}
+    let none = herd(std.f32.NAN)
+    assert none.step(w, [vec3(0.0, 0.0, 5.0)])[0] == Vec3 {}
+}
+
+// A herd and a map that changes by parts, in one state: a house with a door, the goal inside, the crowd in front of it.
+priv fn house() -> Vec<Solid> {
+    [block(vec3(0.0, -0.5, 0.0), vec3(80.0, 1.0, 80.0)),
+     block(vec3(0.0, 1.5, -10.0), vec3(20.4, 3.0, 0.4)), block(vec3(-10.0, 1.5, 0.0), vec3(0.4, 3.0, 20.4)), block(vec3(10.0, 1.5, 0.0), vec3(0.4, 3.0, 20.4)),
+     block(vec3(-6.0, 1.5, 10.0), vec3(8.4, 3.0, 0.4)), block(vec3(6.0, 1.5, 10.0), vec3(8.4, 3.0, 0.4))]
+}
+priv fn house_door() -> Solid { block(vec3(0.0, 1.5, 10.0), vec3(4.0, 3.0, 0.4)) }
+/// Lets them go; gives how many steps differ from the same herd on a map laid anew.
+priv fn go_on(mut all: Vec<Walker>, w: Ways, new: Ways, mut p: Herd, level: [Solid], steps: u32) -> u32 {
+    let q = p.clone()
+    let other = 0u32
+    for _ in 0..steps {
+        let places = [m.at for m in all]
+        let go = p.step(w, places)
+        if q.step(new, places) != go { other += 1 }
+        for k in 0..all.len() { all[k].step(go[k], false, false, level) }
+    }
+    other
+}
+test "a crowd waits, comes in when the door opens, rests, and stays when it shuts" {
+    let open = house()
+    let shut = house()
+    shut.push(house_door())
+    let door = open.len()
+    let (w, new_shut, new_open) = (ways(shut, 0.4), ways(shut, 0.4), ways(open, 0.4))
+    w.lead_to(Vec3 {})
+    new_shut.lead_to(Vec3 {})
+    new_open.lead_to(Vec3 {})
+    let all: Vec<Walker> = [walker(vec3((k % 10).to_f32() * 1.2 - 5.4, 0.0, (k / 10).to_f32() * 1.2 + 13.0)) for k in 0..60u32]
+    let p = herd(0.4)
+    assert go_on(mut all, w, new_shut, mut p, shut, 180) == 0
+    for k in 0..all.len() { assert !p.arrived(k) && all[k].at.z > 10.0 }
+    assert w.remove_solid(door)
+    w.lead_to(Vec3 {})
+    assert go_on(mut all, w, new_open, mut p, open, 2400) == 0
+    for k in 0..all.len() { assert p.arrived(k) && all[k].at.z < 10.0 && all[k].at.length() < 8.0 }
+    let from = [m.at for m in all]
+    assert w.replace_solid(door, house_door())
+    w.lead_to(Vec3 {})
+    assert go_on(mut all, w, new_shut, mut p, shut, 300) == 0
+    for k in 0..all.len() { assert p.arrived(k) && all[k].at.far_from(from[k]) < 0.5 }
+}

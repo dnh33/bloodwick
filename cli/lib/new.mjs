@@ -106,13 +106,16 @@ export function engineFor(from) {
 /** engine/sums.json: which engine a game holds, and what every file was when it came. `made` are the files outside engine/
  *  that are orc's as long as nobody changes them: { 'AGENTS.md': its text, ... }. `commit` is the whole number.
  *
+ *  `models` are the starter's own models, by their names below assets/. Only a game that was made since orc judge has it: orc publish wants a
+ *  verdict of every other model there, and from an older game, which has no such list, it wants none.
+ *
  *  A bigger project that holds copies of some packages writes the same record with a script of its own, from one tag, and may add:
  *    folders   ["basis", "sun"]: only these in engine/ are copies, and they completely. Without it, all of engine/
  *    patches   [{ file, sha256, why, since }]: open changes. `files` keeps the sum from the tag, and `sha256` is the only one
  *              that passes instead; null for a file that the patch takes away. A file that a patch brings stands only here */
-export function record(files, texts) {
+export function record(files, texts, models) {
   const { version, commit, changed, blood } = thisEngine(), made = Object.fromEntries(Object.entries(texts).map(([f, text]) => [f, sum(text)]));
-  return `${JSON.stringify({ from: 'ORC BLOOD', version, commit, ...(changed && { changed }), blood, made, files: Object.fromEntries([...files].map(([f, bytes]) => [f, sum(bytes)])) }, null, 1)}\n`;
+  return `${JSON.stringify({ from: 'ORC BLOOD', version, commit, ...(changed && { changed }), blood, made, ...(models && { models }), files: Object.fromEntries([...files].map(([f, bytes]) => [f, sum(bytes)])) }, null, 1)}\n`;
 }
 /** The file that every game begins with, as it lies in engine/. */
 export const ENTRY = 'kit/example/game/web.blood';
@@ -133,7 +136,7 @@ const LINE_ENDS = '# Every file stays as it is, also with Git on Windows: orc ch
 export function assemble(from, stage, name) {
   const engine = engineFor(from), { names } = engine, web = path.join(from, 'game/web.blood'), entry = engine.files.get(ENTRY);
   // A starter may have one of its own; then it is the game's and not orc's.
-  const texts = textsFor(name, engine, entry && fs.existsSync(web) && entry.equals(fs.readFileSync(web)) && entry), about = record(engine.files, texts);
+  const texts = textsFor(name, engine, entry && fs.existsSync(web) && entry.equals(fs.readFileSync(web)) && entry), models = Object.fromEntries(filesIn(from).filter((f) => /^assets\/.*\.glb$/i.test(f)).map((f) => [f.slice(7), sum(fs.readFileSync(path.join(from, f)))])), about = record(engine.files, texts, models);
   const write = (file, bytes) => { fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true }); fs.writeFileSync(path.join(stage, file), bytes); };
   for (const f of filesIn(from)) if (!f.startsWith('engine/') && f !== 'workspace.blood') write(f, fs.readFileSync(path.join(from, f)));
   for (const [f, bytes] of engine.files) write(`engine/${f}`, bytes);
@@ -176,7 +179,7 @@ export async function create(argv) {
   } finally { remove(stage); }
   return {
     verdict: 'pass', folder: plain[0], starter: named.from, engine: names, version, commit,
-    lines: [`Made ${here ? 'the game in this folder' : plain[0]} from the starter ${named.from}, with ORC BLOOD ${version}: ${names.join(', ') || 'nothing'}.`, 'Next:', ...(here ? [] : [`  cd ${quoted(plain[0])}`]), '  read AGENTS.md there: the rules, and how to make this starter your own', `  ${me()} check        # is all well?`, `  ${me()} see          # what does it look like?`, 'To play it, a person runs this and stops it with Ctrl+C:', `  ${me()} open ${quoted(to)}`], play: `${me()} open ${quoted(to)}`,
+    lines: [`Made ${here ? 'the game in this folder' : plain[0]} from the starter ${named.from}, with ORC BLOOD ${version}: ${names.join(', ') || 'nothing'}.`, 'Next:', ...(here ? [] : [`  cd ${quoted(plain[0])}`]), '  read AGENTS.md there: the rules, and how to make this starter your own. Every model of yours has to pass orc model: a plain grey shape fails', `  ${me()} check        # is all well?`, `  ${me()} see          # what does it look like?`, 'To play it, a person runs this and stops it with Ctrl+C:', `  ${me()} open ${quoted(to)}`], play: `${me()} open ${quoted(to)}`,
     unchecked: ['whether it builds on this computer: orc check does that'],
   };
 }

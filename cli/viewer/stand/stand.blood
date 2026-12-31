@@ -1,0 +1,41 @@
+/// The game's own light with nothing in it but one model: for `orc judge`. It is laid beside a copy of the game's code and stands in front of its
+/// `Play`: the game plays on as it is, draws its picture, and then all that stands in that picture is taken out and only sun, sky, lamps, air and
+/// film stay. The tools say by the input what stands there and where, so nothing has to be built anew for another model.
+namespace game
+
+/// The names here are odd, because the game's own code stands beside them. No player turns a wheel this far in one step: with it an input is an order of the tools and not a move.
+const ORC_STAND_ORDER: f32 = 71077.0
+
+/// `shown`, what the wheel has more than ORC_STAND_ORDER: 0 the model that is judged, 1 the one beside it, 2 none.
+pub struct OrcStand { own: Play, on: bool = false, at: kit.Vec3, turn: f32 = 0.0, shown: u32 = 0 }
+
+impl kit.Game for OrcStand {
+    fn about() -> kit.About { Play.about().add_models(["orc-judged.glb", "orc-beside.glb"]) }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { Play.meshes(level) }
+    fn surface() -> str { Play.surface() }
+    fn figures() -> Vec<str> { Play.figures() }
+    fn start(seed: u64, level: u32) -> OrcStand { OrcStand { own: Play.start(seed, level), at: kit.vec3(0.0, 0.0, 0.0) } }
+    fn step(mut g: OrcStand, i: kit.Input, mut s: kit.Sound) {
+        if i.now.wheel >= ORC_STAND_ORDER {
+            g.on = true
+            g.at = kit.vec3(i.now.look_x, i.now.look_y, i.now.point_x)
+            g.shown = (i.now.wheel - ORC_STAND_ORDER).to_u32()
+            g.turn = i.now.point_y
+        } else if !g.on { g.own.step(i, mut s) }
+    }
+    fn draw(g: OrcStand, mut p: kit.Picture) {
+        g.own.draw(mut p)
+        if !g.on { return }
+        p.things.clear() ; p.actors.clear() ; p.pieces.clear() ; p.held.clear() ; p.borne.clear() ; p.sprites_on.clear() ; p.lines.clear()
+        p.sprites.clear() ; p.bodies.clear() ; p.signs.clear() ; p.marks.clear() ; p.worn.clear() ; p.shades.clear() ; p.liquids.clear() ; p.grounds.clear() ; p.bones.clear()
+        p.sea = .None ; p.polish = .None ; p.closeup = .None ; p.sun_closeup = .None
+        // something it stands on, or nobody sees whether it touches the ground
+        p.box(kit.vec3(g.at.x, g.at.y - 0.05, g.at.z), kit.vec3(60.0, 0.1, 60.0), kit.rgb(0x6E6C68))
+        let many = Play.about().models().len()
+        if g.shown < 2 { p.add(kit.Thing { shape: .Model((many + g.shown.to_u64()).to_u32()), at: g.at, turn: kit.turn_about(kit.vec3(0.0, 1.0, 0.0), g.turn) }) }
+    }
+    fn state(g: OrcStand) -> kit.State { g.own.state() }
+    fn numbers(g: OrcStand, mut n: kit.Numbers) { g.own.numbers(mut n) }
+    fn auto(g: OrcStand) -> Option<kit.Moves> { g.own.auto() }
+    fn set_from(mut g: OrcStand, v: kit.Values) { g.own.set_from(v) }
+}

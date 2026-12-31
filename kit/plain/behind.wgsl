@@ -36,16 +36,19 @@ fn behind(o: Own, normal: vec3f, bends: f32) -> Behind {
   let ahead = first.z;
   let straight = first.xy;
   var uv = straight;
+  var aside = vec2f(0.0);
   let n = normalize(normal);
   let facing = dot(o.view, n);
   if (bends > 1.0 && facing > 0.01) {
     var way = refract(look, n, 1.0 / bends);
     // as long as it is to what stands straight behind, if that lay even with the surface, and a little more
     let even = clamp(o.far * (far_at(straight) / ahead - 1.0) * facing / max(-dot(way, n), 0.01), 0.0, 24.0);
-    // Past the edge of the picture nothing is known, so near it light is bent less: never further than half the way there without that
-    let shift = abs(seen_from(at + way * even).xy - straight);
-    let room = select(1.0 - straight, straight, seen_from(at + way * even).xy < straight);
-    let fits = select(vec2f(1.0), room * (1.0 - room / max(shift * 4.0, vec2f(1e-6))) / max(shift, vec2f(1e-6)), shift > room * 0.5);
+    // Past the edge of the picture nothing is known, so towards it light is bent less, evenly: never further than six tenths of the way there,
+    // or a whole strip beside the edge would show the same last row
+    let aim = seen_from(at + way * even).xy;
+    let shift = abs(aim - straight);
+    let room = 0.6 * select(1.0 - straight, straight, aim < straight);
+    let fits = room / (shift + room + 1e-6);
     way = normalize(mix(look, way, clamp(min(fits.x, fits.y), 0.0, 1.0)));
     let long = even * 1.25 + 0.02;
     // Along the bent way, in steps that get longer, until it goes into something, or behind it, or behind what stands before the surface, or
@@ -54,30 +57,41 @@ fn behind(o: Own, normal: vec3f, bends: f32) -> Behind {
     var near = 0.0;
     var next = 0.0;
     var halves = 0;
-    var hides = false;
+    // 0 to 1: how surely it went behind something
+    var hides = 0.0;
     for (var i = 1; i <= steps && halves < 7; i++) {
       let k = f32(i) / f32(steps);
       let to = select(long * k * k, (near + next) * 0.5, halves > 0);
       let here = seen_from(at + way * to);
       let stands = far_at(here.xy);
       if (all(here.xy > vec2f(0.0)) && all(here.xy < vec2f(1.0)) && stands > ahead && stands >= here.z) { near = to; uv = here.xy; }
-      else { next = to; halves = max(halves, 1); hides = stands <= ahead || here.z - stands > 0.02 + ahead * 0.002 + (next - near) * 2.0; }
+      else { next = to; halves = max(halves, 1); let least = 0.02 + ahead * 0.002 + (next - near) * 2.0; hides = select(smoothstep(least, least * 3.0, here.z - stands), 1.0, stands <= ahead); }
       // from here on it is halved: the same loop goes on for that, whatever `i` was
       if (halves > 0) { halves += 1; i = 0; }
     }
     // What is hidden can't be known. As far as the way would go on behind that edge, so far one looks back from it: the ground there goes on
     // without a seam, and nothing is drawn out into streaks
-    if (hides) {
-      let back = 2.0 * uv - seen_from(at + way * max(even, next)).xy;
-      let here = clamp(back + normalize(back - uv + vec2f(1e-7)) * frame.size.zw * 1.5, vec2f(0.0), vec2f(1.0));
-      if (far_at(here) > ahead) { uv = here; }
+    if (hides > 0.0) {
+      let back = uv - seen_from(at + way * max(even, next)).xy;
+      let here = clamp(uv + (back + normalize(back + vec2f(1e-7)) * frame.size.zw * 1.5) * hides, vec2f(0.0), vec2f(1.0));
+      if (far_at(here) > ahead) { aside = (here - uv) * 0.35; uv = here; }
     }
   }
   let there = far_at(uv);
   let q = (uv * 2.0 - 1.0) * vec2f(1.0, -1.0);
   let found = (frame.ahead.xyz + frame.right.xyz * q.x + frame.up.xyz * q.y) * min(there, 1e5);
   let deep = clamp(length(found - at), 0.0, 1000.0);
-  return Behind(shown_at(uv, at), select(deep, 0.0, there <= ahead), found + sun.eye.xyz);
+  var color = shown_at(uv, at);
+  // what is only guessed is shown soft, or its edge would be ragged
+  if (any(aside != vec2f(0.0))) {
+    let across = vec2f(-aside.y, aside.x) * 0.5;
+    for (var i = 0; i < 4; i++) {
+      let to = uv + aside * (f32(i & 1) * 2.0 - 1.0) + across * (f32(i >> 1u) * 2.0 - 1.0);
+      color += select(shown_at(uv, at), shown_at(clamp(to, vec2f(0.0), vec2f(1.0)), at), far_at(to) > ahead);
+    }
+    color *= 0.2;
+  }
+  return Behind(color, select(deep, 0.0, there <= ahead), found + sun.eye.xyz);
 }
 // What stands straight behind a pixel, or nothing where nothing is clear.
 fn straight_behind(pixel: vec2f, at: vec3f) -> vec3f {

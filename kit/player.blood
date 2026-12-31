@@ -18,7 +18,7 @@ namespace kit
 
 /// Which actions he goes by. `first_person` puts them first in `about`, in this order. `.None`: he can't do that in this game.
 @derive(Copy, Eq, Show)
-pub struct Ways {
+pub struct Acts {
     ahead: u32 = 0
     back: u32 = 1
     left: u32 = 2
@@ -42,7 +42,7 @@ pub struct Player {
     pub hero: Walker
     pub crouch: Crouch
     pub eyes: FirstPerson
-    pub ways: Ways = Ways {}
+    pub acts: Acts = Acts {}
     /// Metres a second, ahead.
     pub walks: f32 = 1.7
     pub runs: f32 = 2.9
@@ -90,8 +90,8 @@ priv fn Input.begins(i: Input, action: Option<u32>) -> bool { if action is .Some
 /// One step: he looks, crouches, walks and jumps by what is pressed. Move the solids before.
 pub fn Player.step(mut m: Player, input: Input, solids: [Solid]) {
     // a key that is still held stays held, or he would get up from crouching when a film begins
-    let i = if m.waits { Input { now: Moves { held: if m.crouch.toggles { 0 } else { input.now.held & only(m.ways.crouch) } }, step: input.step } } else { input }
-    let w = m.ways
+    let i = if m.waits { Input { now: Moves { held: if m.crouch.toggles { 0 } else { input.now.held & only(m.acts.crouch) } }, step: input.step } } else { input }
+    let w = m.acts
     m.crouch.step(mut m.hero, i.begins(w.crouch), i.does(w.crouch), solids)
 
     let go = vec3(i.axis(w.left, w.right), 0.0, -i.axis(w.back, w.ahead)).at_most(1.0)

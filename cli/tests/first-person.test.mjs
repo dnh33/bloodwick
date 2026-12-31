@@ -211,7 +211,7 @@ test('and wrong where it is wrong: a view that is upside down', async () => {
 });
 test('a craft that loops hangs upside down and is right all the same, keys that steer a hull are left alone, and a stop keeps what was found', async () => {
   // up and right are by the craft's own axes
-  const loops = await spoilt('loops', ['game/game.blood', '        g.me.step(i, g.level)', '        let over = i\n        over.now.look_x = -i.now.look_x\n        over.now.look_y = -i.now.look_y\n        g.me.ways.left = 3\n        g.me.ways.right = 2\n        g.me.step(over, g.level)'],
+  const loops = await spoilt('loops', ['game/game.blood', '        g.me.step(i, g.level)', '        let over = i\n        over.now.look_x = -i.now.look_x\n        over.now.look_y = -i.now.look_y\n        g.me.acts.left = 3\n        g.me.acts.right = 2\n        g.me.step(over, g.level)'],
     ['game/picture.blood', '    p.camera = g.me.seen(p)', '    let seen = g.me.seen(p)\n    p.camera = kit.Camera { up: seen.up.times(-1.0), ..seen }']);
   assert.deepEqual([loops.problems, loops.what], [[], 'mouse up looks up, right looks right, the keys go where one looks, who lets go stands']);
   // walks to the south whatever he looks at: no key is said to be the wrong one

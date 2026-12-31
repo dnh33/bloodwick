@@ -122,6 +122,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `.echo` | A room answers: its echo is worked out from its size and walls, and changes as you walk into the next one |
 | `behind`, `open` | A sound behind a wall gets dull, and under water everything does |
 | `.cut` | Many short sounds in one file, such as the steps of one real walk |
+| `.channel`, `s.mix` | Music and what is around sink while somebody speaks, and a voice is never cut off |
 | `orc see --film --sound` | A film with everything the game asks to be heard, rooms and walls included |
 | `.preload` | A sound that has to be there in the first second comes with the loading page |
 | A logo that fills | While a game loads, colour rises through its name or its own logo, as far as it has really got |
@@ -153,6 +154,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | | |
 |---|---|
 | `orc make` | A model or a surface that repeats without a seam, out of a short script: parts that are cut, turned, forged or carved, each worn, dirtied and rusted, or painted with a picture, in a file that is ready for a game. No Blender, no Python and no compiler to install |
+| `orc judge` | Sets a model beside a photo of a real one and the best there is, in your game's own light, and lets a second Claude name what is weakest. `orc model` and `orc publish` refuse lazy ones |
 | `orc bench` | Say or type what you want and watch it grow in your browser. It asks Claude through your own Claude Code, with your own account; nothing comes with the engine but the page |
 | Fine detail | Cracks, pits, chisel marks, hammered metal, weave and grain, baked into the pictures. They cost no triangles |
 | Figures | Joints and movements stand in the same script, for beings of stone, clay or metal |

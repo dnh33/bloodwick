@@ -224,7 +224,7 @@ impl kit.Game for Play {
         for c in g.crates { let way = c.at.minus(from.at) ; if way.unit().dot(from.ahead) > to.unit().dot(from.ahead) { to = way } }
         let (right, up) = (-kit.turn_between(g.me.eyes.yaw, kit.yaw_of(to)), std.f32.atan2(to.y, to.level().length()) - g.me.eyes.tilt)
         let there = right.abs() < 0.02 && up.abs() < 0.02
-        let held = if there && g.steps % 2 == 0 { kit.holding([FIRE]) } else if to.length() > 5.0 { kit.holding([g.me.ways.ahead]) } else { 0 }
+        let held = if there && g.steps % 2 == 0 { kit.holding([FIRE]) } else if to.length() > 5.0 { kit.holding([g.me.acts.ahead]) } else { 0 }
         .Some(kit.Moves { held, look_x: (right * 0.2).clamp(-0.06, 0.06), look_y: (up * 0.2).clamp(-0.04, 0.04) })
     }
 }

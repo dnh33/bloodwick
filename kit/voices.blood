@@ -1,0 +1,116 @@
+/// What horror and shooting games do with sound again and again: a gun that is heard in all its parts, one's own fear, and creatures that are never
+/// quite silent. None of them changes a play; they only say what is heard and when.
+///
+///     // in `start`: names instead of counting `.Own`s
+///     let of = Play.about()
+///     let voice = kit.gun_voice().fires(of.several("crack"), 1.0).fires(of.several("body"), 0.6).fires(of.several("thump"), 0.5)
+///         .pulls(of.several("back"), 0.5).pushes(of.several("on"), 0.55).puts_in(of.several("shell"), 0.5).clicks(of.several("dry"), 0.5).drops(of.several("falls"), 0.45)
+///     // in every step
+///     let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))
+///     g.voice.says(did, g.gun, g.seed, mut s)
+namespace kit
+
+/// One of the parts, and how loud. Many 0: the gun has no such sound.
+@derive(Copy)
+struct Part { of: Several, loud: f32 }
+priv const NO_PART: Part = Part { of: Several { first: 0, many: 0 }, loud: 0.0 }
+priv fn Part.plays(mut p: Part, seed: u64, how: How, mut s: Sound) { if p.of.many > 0 { s.play(p.of.next(seed), How { loud: p.loud * how.loud, ..how }) } }
+
+/// The sounds of a `Gun`. Each part is one of `.cuts` or a single one, and what isn't named isn't heard.
+pub struct GunVoice { priv layers: Vec<Part>, priv pull: Part, priv push: Part, priv shell: Part, priv dry: Part, priv fall: Part, priv loads: u32 }
+pub fn gun_voice() -> GunVoice { GunVoice { layers: [], pull: NO_PART, push: NO_PART, shell: NO_PART, dry: NO_PART, fall: NO_PART, loads: 0 } }
+/// A layer of the shot: crack, body, thump. They all begin in the step in which it goes off. Name each of them in `.hushes`, too.
+pub fn GunVoice.fires(move v: GunVoice, of: Several, loud: f32) -> GunVoice { v.layers.push(Part { of, loud }) ; v }
+/// The hand pulls the pump or the bolt back, and pushes it forward again as the empty shell flies out, for a gun with `ejects`; and it pushes it
+/// forward after the last one was put in, for every gun.
+pub fn GunVoice.pulls(move v: GunVoice, of: Several, loud: f32) -> GunVoice { v.pull = Part { of, loud } ; v }
+pub fn GunVoice.pushes(move v: GunVoice, of: Several, loud: f32) -> GunVoice { v.push = Part { of, loud } ; v }
+/// It is loaded: once for each shell with `one_by_one`, and once for a whole magazine.
+pub fn GunVoice.puts_in(move v: GunVoice, of: Several, loud: f32) -> GunVoice { v.shell = Part { of, loud } ; v }
+/// The trigger was pulled and nothing is in it.
+pub fn GunVoice.clicks(move v: GunVoice, of: Several, loud: f32) -> GunVoice { v.dry = Part { of, loud } ; v }
+/// An empty shell meets the floor, where it does, and fainter after its hop. For a gun whose shells fly (`Gun.throws`).
+pub fn GunVoice.drops(move v: GunVoice, of: Several, loud: f32) -> GunVoice { v.fall = Part { of, loud } ; v }
+/// Once in every step, after `Gun.step`: plays whatever belongs to it.
+pub fn GunVoice.says(mut v: GunVoice, did: Did, gun: Gun, seed: u64, mut s: Sound) { v.says_at(did, gun, seed, .None, mut s) }
+/// The same for a gun in somebody else's hands, heard from `at`.
+pub fn GunVoice.says_at(mut v: GunVoice, did: Did, gun: Gun, seed: u64, at: Option<Vec3>, mut s: Sound) {
+    let how = How { at }
+    if did.shot { for n in 0..v.layers.len() { v.layers[n].plays(seed, how, mut s) } }
+    if did.clicked { v.dry.plays(seed, how, mut s) }
+    if did.pulled { v.pull.plays(seed, how, mut s) }
+    // the game begins to load after `Gun.step`, so it is heard one step later
+    let begins = gun.loads > 0 && gun.loads > v.loads && !did.went_in
+    // and one that takes a single step to load begins and is done in it
+    if begins || did.went_in && (!did.loaded || v.loads == 0) { v.shell.plays(seed, how, mut s) }
+    if did.ejected && gun.ejects > 0 || did.went_in && did.loaded { v.push.plays(seed, how, mut s) }
+    v.loads = gun.loads
+    if v.fall.of.many > 0 { for c in gun.clinks() { v.fall.plays(seed, How { loud: c.hard, at: .Some(c.at) }, mut s) } }
+}
+
+/// One's own fear: it goes up at once and comes down slowly, the heart beats faster with it, and something on one's head makes the world dull.
+///
+///     // in `Play`: fear: kit.Fear, and in `start`: fear: kit.fear()
+///     if g.fear.step(if near < 5.0 { 0.45 } else { 0.0 }, false) { s.play(.Own(HEART), kit.How { loud: 0.3 * g.fear.much }) }
+///     s.room(.Own(HALL), kit.Around { wet: 0.1, open: g.fear.opens() })
+@derive(Copy, Eq, Show)
+pub struct Fear {
+    /// 0 calm to 1.
+    pub much: f32 = 0.0
+    /// How much of the way it goes in a step: up, and down.
+    pub up: f32 = 0.05
+    pub down: f32 = 0.006
+    /// From here on one hears one's own heart.
+    pub heart: f32 = 0.22
+    /// How far the ears are open, 0 to 1.
+    pub ears: f32 = 1.0
+    priv beat: u32 = 0
+    /// Steps since a bang close by.
+    priv bang: u32 = 9999
+}
+/// Calm, with open ears.
+pub fn fear() -> Fear { Fear {} }
+/// Once in every step. `wants`: how much there is to fear now, 0 to 1. `covered`: something lies on one's head, so all else sounds dull.
+/// Says whether the heart beats in this step: 68 times a minute when calm, 160 at the most.
+pub fn Fear.step(mut f: Fear, wants: f32, covered: bool) -> bool {
+    let to = if whole(wants) { wants.clamp(0.0, 1.0) } else { 0.0 }
+    f.much = (f.much + (to - f.much) * (if to > f.much { f.up } else { f.down })).clamp(0.0, 1.0)
+    f.bang = std.num.min(f.bang + 1, 9999)
+    let open: f32 = if covered && f.bang > 8 { 0.0 } else { 1.0 }
+    // a bang blows them open at once, else they close fast and open slowly
+    f.ears += (open - f.ears) * (if open < f.ears { 0.25 } else if f.bang < 3 { 1.0 } else { 0.03 })
+    if f.much <= f.heart { f.beat = 0 ; return false }
+    if f.beat > 0 { f.beat -= 1 ; return false }
+    f.beat = (3600.0 / (68.0 + 92.0 * f.much)).to_u32() - 1
+    true
+}
+/// A scare: it is there at once, and the next beat comes a tenth of a second later.
+pub fn Fear.scares(mut f: Fear, much: f32) { if whole(much) { f.much = f.much.max(much.clamp(0.0, 1.0)) ; f.beat = 6 } }
+/// A bang close by, such as one's own shot: covered ears are free for a moment. Says whether they were covered, for a ringing in them.
+pub fn Fear.bangs(mut f: Fear) -> bool { f.bang = 0 ; f.ears < 0.5 }
+/// The highest tone that gets to the ears, for `Around.open`: 900 Hz when they are covered.
+pub fn Fear.opens(f: Fear) -> f32 { (900.0 * (1.0 + 21.0 * f.ears * f.ears)).min(20000.0) }
+
+/// Something that is heard now and then, never evenly: the claws of a creature that rests, a drop, a creaking far away.
+///
+///     // in the creature: restless: kit.restless(38, 85), a pause of 38 to 85 steps between two
+///     if m.restless.step(g.seed + n) { s.play(g.claws.next(g.seed), kit.How { at: .Some(m.at), loud: 0.5 }) }
+@derive(Copy, Eq, Show)
+pub struct Restless { pub least: u32, pub most: u32, priv left: Option<u32> = .None, priv count: u32 = 0 }
+pub fn restless(least: u32, most: u32) -> Restless { Restless { least, most } }
+/// Once in every step in which it could be heard. `seed`: another one for each creature, or they all stir together.
+pub fn Restless.step(mut w: Restless, seed: u64) -> bool {
+    // the first time comes anywhere in between, or all that begin together would stir together
+    let left = w.left ?? w.draws(seed, 0)
+    if left > 0 { w.left = .Some(left - 1) ; return false }
+    w.count += 1
+    w.left = .Some(w.draws(seed, w.least))
+    true
+}
+/// It is silent for so many steps from now on, such as after it was hit or while it jumps.
+pub fn Restless.rests(mut w: Restless, steps: u32) { w.left = .Some(steps) }
+priv fn Restless.draws(w: Restless, seed: u64, least: u32) -> u32 {
+    let (a, b) = (std.num.min(least, 1000000), std.num.min(w.most, 1000000))
+    let r = dice(seed ^ std.rand.splitmix_mix(w.count.to_u64()), "restless")
+    r.range_i32(std.num.min(a, b).to_i32(), std.num.max(a, b).to_i32() + 1).to_u32()
+}

@@ -77,7 +77,7 @@ export function print(command, answer, json) {
 /** News while it works, on standard error, so that --json stays clean. */
 export const tell = (line) => process.stderr.write(`${line}\n`);
 
-/** Reads `--name value`, `--name=value` and `--name`. `known`: { name: true for a value, false for a switch, 'many' for a list of values }. */
+/** Reads `--name value`, `--name=value` and `--name`. `known`: { name: true for a value, 'any' for one that may be empty, false for a switch, 'many' for a list of values }. */
 export function options(argv, known) {
   const named = {}, plain = [];
   const all = { json: false, help: false, ...known };
@@ -89,7 +89,7 @@ export function options(argv, known) {
     if (!all[name]) { if (given.length) throw stopped(`--${name} takes no value`, `Write only --${name}.`); named[name] = true; continue; }
     // A value may begin with a minus, as in --from -3,2,5, but not with two.
     const value = given.length ? given.join('=') : argv[++i];
-    if (!value || (!given.length && value.startsWith('--'))) throw stopped(`--${name} needs a value`, 'See: orc help');
+    if ((!value && !(all[name] === 'any' && value === '')) || (!given.length && value.startsWith('--'))) throw stopped(`--${name} needs a value`, 'See: orc help');
     if (all[name] === 'many') (named[name] ??= []).push(value); else named[name] = value;
   }
   return { named, plain };

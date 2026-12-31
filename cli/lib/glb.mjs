@@ -32,7 +32,12 @@ export function readGlb(bytes) {
   return { json, bin };
 }
 
-function numbers({ json, bin }, index, what) {
+/** The name orc make signs its files with. */
+export const GENERATOR = 'Bloodwick, orc make';
+/** Whether orc make wrote these bytes. */
+export const isMade = (bytes) => { try { return readGlb(bytes).json.asset.generator === GENERATOR; } catch { return false; } };
+
+export function numbers({ json, bin }, index, what) {
   const a = json.accessors?.[index], v = json.bufferViews?.[a?.bufferView], kind = KINDS[a?.componentType], wide = WIDTH[a?.type];
   if (!a || !kind || !wide) throw broken(`${what} point at data that isn't there`);
   const [Type, full] = kind, size = Type.BYTES_PER_ELEMENT, stride = v?.byteStride || size * wide, from = (v?.byteOffset ?? 0) + (a.byteOffset ?? 0);
@@ -58,7 +63,7 @@ const box = () => ({ lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infini
 const grow = (b, p) => { for (let k = 0; k < 3; k++) { b.lo[k] = Math.min(b.lo[k], p[k]); b.hi[k] = Math.max(b.hi[k], p[k]); } };
 
 /** The nodes its scene begins with. Without scenes, whatever is nobody's child is a beginning. */
-function beginnings(json) {
+export function beginnings(json) {
   const below = new Set((json.nodes ?? []).flatMap((n) => n.children ?? []));
   return json.scenes?.[json.scene ?? 0]?.nodes ?? (json.scenes ? [] : (json.nodes ?? []).map((_, i) => i).filter((i) => !below.has(i)));
 }
@@ -78,9 +83,10 @@ function unplaced(json) {
   return null;
 }
 
-/** All triangles where they stand, in metres: { points, normals, triangles: [a, b, c]…, parts, box }. */
+/** All triangles where they stand, in metres: { points, normals, triangles: [a, b, c]…, parts, box, pieces }. `pieces` is what each
+ *  part is made of: { made, base, first, many }, the primitive itself, and where its corners and its triangles begin here. */
 export function flatten(glb) {
-  const { json } = glb, points = [], normals = [], triangles = [], parts = [], all = box();
+  const { json } = glb, points = [], normals = [], triangles = [], parts = [], pieces = [], all = box();
   const scene = beginnings(json);
   let bad = 0, noNormals = 0, oddNormals = 0;
   const seen = new Set();
@@ -117,13 +123,14 @@ export function flatten(glb) {
           triangles.push(t);
           part.triangles += 1;
         }
+        pieces.push({ made: p, base, first: triangles.length - Math.floor(order.length / 3), many: Math.floor(order.length / 3) });
       }
       parts.push(part);
     }
     for (const c of node.children ?? []) walk(c, m);
   };
   for (const i of scene) walk(i, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-  return { points, normals, triangles, parts, box: all, bad, noNormals, oddNormals };
+  return { points, normals, triangles, parts, pieces, box: all, bad, noNormals, oddNormals };
 }
 
 const unit = (v) => v.map((x) => x / len(v));

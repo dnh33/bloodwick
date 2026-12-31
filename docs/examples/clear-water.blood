@@ -1,5 +1,5 @@
-/// Water And Ice You Look Through: what `clear` on a thing and `behind` in its surface can do. A brook over pebbles that bends and tints its
-/// bed, and a block of ice that turns blue the deeper one looks into it. An example, not a game.
+/// Water And Ice You Look Through: what `clear` on a thing and `behind` in its surface can do. A brook that bends and tints its bed of gravel,
+/// with light that its ripples gather there, and a block of ice with a stone frozen in it. All of it is worked out, there are no files. An example, not a game.
 ///
 /// To see it: `orc new brook --from space`, put this file in place of all files in `brook/game/` but `package.blood` and `web.blood`, delete the
 /// plays in `brook/plays/`, then `orc open brook`. C makes both solid and clear again.
@@ -9,59 +9,231 @@ const CLEAR: u32 = 0
 /// The numbers of its surfaces, the same as in the text below.
 const WATER: u32 = 0
 const ICE: u32 = 1
+const STONE: u32 = 2
+const GROUND: u32 = 3
 
 const SURFACE: str = r#"
-fn my_dots(at: vec2f) -> f32 {
-  let c = vec2u(vec2i(floor(at)) + 40000) * vec2u(1597334677u, 3812015801u);
-  return f32(((c.x ^ c.y) * 1597334677u) >> 8u) / 16777216.0;
+fn my_dots(c: vec3i) -> f32 {
+  var h = (u32(c.x + 40000) * 1597334677u) ^ (u32(c.y + 40000) * 3812015801u) ^ (u32(c.z + 40000) * 2798796415u);
+  h = (h ^ (h >> 15u)) * 2246822519u;
+  return f32((h ^ (h >> 13u)) >> 8u) / 16777216.0;
 }
-fn my_soft(at: vec2f) -> f32 {
+// Soft chance in space, 0 to 1.
+fn my_soft(at: vec3f) -> f32 {
+  let c = vec3i(floor(at));
   let f = fract(at);
   let w = f * f * (3.0 - 2.0 * f);
-  return mix(mix(my_dots(at), my_dots(at + vec2f(1.0, 0.0)), w.x), mix(my_dots(at + vec2f(0.0, 1.0)), my_dots(at + vec2f(1.0, 1.0)), w.x), w.y);
+  let low = mix(mix(my_dots(c), my_dots(c + vec3i(1, 0, 0)), w.x), mix(my_dots(c + vec3i(0, 1, 0)), my_dots(c + vec3i(1, 1, 0)), w.x), w.y);
+  let high = mix(mix(my_dots(c + vec3i(0, 0, 1)), my_dots(c + vec3i(1, 0, 1)), w.x), mix(my_dots(c + vec3i(0, 1, 1)), my_dots(c + vec3i(1, 1, 1)), w.x), w.y);
+  return mix(low, high, w.z);
 }
-// How high the brook stands, metres: ripples that run with it, two that go at different speeds, so that they never repeat.
-fn my_ripples(uv: vec2f, time: f32) -> f32 {
-  return 0.016 * my_soft(vec2f(uv.x * 3.0 - time * 1.9, uv.y * 5.0)) + 0.007 * my_soft(vec2f(uv.x * 8.0 - time * 3.4, uv.y * 11.0 + 7.0));
+// 1 while something this many metres large can still be seen, 0 where it would only flicker.
+fn my_seen(large: f32, pixel: f32) -> f32 { return smoothstep(1.0, 4.0, large / pixel); }
+
+// How high the brook stands, metres: ripples that run with it at different speeds and change on the way, so that they never repeat.
+fn my_ripples(uv: vec2f, time: f32, pixel: f32) -> f32 {
+  let bent = uv + 0.10 * vec2f(my_soft(vec3f(uv * 2.0, time * 0.3)), my_soft(vec3f(uv * 2.0 + 9.0, time * 0.3)));
+  var high = 0.022 * my_soft(vec3f(bent.x * 2.6 - time * 1.1, bent.y * 4.0, time * 0.5));
+  high += 0.0085 * my_soft(vec3f(bent.x * 7.0 - time * 2.8, bent.y * 10.0, time * 0.9)) * my_seen(0.12, pixel);
+  high += 0.0024 * my_soft(vec3f(bent.x * 21.0 - time * 6.0, bent.y * 29.0, time * 1.7)) * my_seen(0.04, pixel);
+  return high;
 }
 fn my_water(o: Own) -> Own {
   var out = o;
   // metres along the brook and across it. It runs ahead, which is -z
-  let step = 0.02;
-  let here = my_ripples(o.uv, o.time);
-  let along = (my_ripples(o.uv + vec2f(step, 0.0), o.time) - here) / step;
-  let across = (my_ripples(o.uv + vec2f(0.0, step), o.time) - here) / step;
+  let step = max(0.008, o.pixel);
+  let here = my_ripples(o.uv, o.time, o.pixel);
+  let along = (my_ripples(o.uv + vec2f(step, 0.0), o.time, o.pixel) - here) / step;
+  let across = (my_ripples(o.uv + vec2f(0.0, step), o.time, o.pixel) - here) / step;
   out.normal = normalize(vec3f(-across, 1.0, along));
-  out.rough = 0.05;
+  out.rough = 0.04;
   let b = behind(o, out.normal, 1.33);
-  // water swallows red first, then green
-  out.through = b.color * exp(-b.deep * vec3f(1.5, 0.45, 0.30));
-  // foam where it gets thin at the banks and round stones, torn and carried along
-  let torn = my_soft(vec2f(o.uv.x * 7.0 - o.time * 2.2, o.uv.y * 16.0)) * 0.6 + my_soft(vec2f(o.uv.x * 23.0 - o.time * 6.0, o.uv.y * 40.0)) * 0.4;
-  let foam = smoothstep(0.45, 0.75, torn + 0.35 * (1.0 - smoothstep(0.0, 0.09, b.deep))) * (1.0 - smoothstep(0.02, 0.14, b.deep));
+  // where it runs out it is a film on wet stones, and mirrors no sky
+  out.open = smoothstep(0.0, 0.035, b.deep);
+  // water swallows red first; what melts off a glacier carries stone as fine as flour, which makes it milky with depth
+  out.through = b.color * exp(-b.deep * vec3f(0.95, 0.30, 0.34));
+  out.color = vec3f(0.13, 0.20, 0.20);
   // where it is drawn as a solid thing, `o.clear` is 0 and the water has only this colour
-  out.color = mix(vec3f(0.02, 0.09, 0.10), vec3f(0.85), foam);
-  out.rough = mix(out.rough, 0.8, foam);
-  out.clear = o.clear * (1.0 - foam) * 0.94;
+  out.clear = o.clear * exp(-b.deep * 0.12);
   return out;
+}
+// How much light the ripples gather on the bed: a net of bright lines that runs with them.
+fn my_net(at: vec2f, time: f32, pixel: f32) -> f32 {
+  let p = vec3f(at.x * 8.0, at.y * 8.0 + time * 1.2, time * 0.8);
+  let bent = p + 0.9 * vec3f(my_soft(p * 0.9 + 4.0), my_soft(p * 0.9 + 17.0), 0.0);
+  let one = 1.0 - abs(2.0 * my_soft(bent) - 1.0);
+  let two = 1.0 - abs(2.0 * my_soft(bent * 1.7 + 31.0) - 1.0);
+  return (pow(one, 9.0) * 1.9 + pow(two, 11.0) * 1.1) * my_seen(0.05, pixel);
+}
+// Stone and gravel in and beside the brook, whose top is at 0: dark and smooth where it is wet, and with moving light under water.
+fn my_wet(o: Own, color: vec3f, bare: f32) -> Own {
+  var out = o;
+  let splashed = 0.02 + 0.05 * my_soft(o.place * vec3f(6.0, 0.0, 6.0));
+  let wet = 1.0 - smoothstep(splashed - 0.015, splashed + 0.015, o.place.y);
+  out.color = color * mix(1.0, 0.5, wet);
+  let under = smoothstep(0.0, 0.02, -o.place.y);
+  // wet stone shines in the air, but not under water
+  out.rough = mix(mix(bare, 0.45, wet), 0.9, under);
+  // it falls along the sun's way through the water
+  let fell = o.place.xz + o.to_sun.xz / max(o.to_sun.y, 0.2) * o.place.y * 0.7;
+  out.glow = o.glow + out.color * o.sunlight * (0.6 * under * max(dot(o.even, o.to_sun), 0.0) * my_net(fell, o.time, o.pixel));
+  return out;
+}
+fn my_stone(o: Own) -> Own {
+  // each has a colour and grain of its own
+  let own = f32(o.seed) * 3.7;
+  let p = o.within + own;
+  let cloud = my_soft(p * 14.0) * 0.6 + my_soft(p * 37.0) * 0.4;
+  let grain = mix(0.5, my_soft(p * 260.0), my_seen(0.004, o.pixel));
+  // some have a pale vein
+  let lies = normalize(vec3f(sin(own), 0.6, cos(own * 1.7)));
+  let vein = (1.0 - smoothstep(0.001, 0.004, abs(dot(o.within, lies) + 0.012 * my_soft(p * 18.0) - 0.01))) * step(0.8, fract(own * 0.37)) * (0.4 + 0.6 * my_soft(p * 60.0));
+  // pits, and a green film where water stood on it long
+  let pits = smoothstep(0.62, 0.78, my_soft(p * 210.0)) * my_seen(0.005, o.pixel);
+  let film = smoothstep(0.45, 0.75, my_soft(p * 9.0 + 30.0)) * (1.0 - smoothstep(-0.03, 0.02, o.place.y));
+  var color = o.color * (0.55 + 0.55 * cloud) * (0.8 + 0.4 * grain);
+  color = mix(color, vec3f(0.62, 0.58, 0.52), vein * 0.8) * (1.0 - 0.18 * pits);
+  color = mix(color, vec3f(0.17, 0.16, 0.06), film * 0.45);
+  var out = my_wet(o, color, 0.85);
+  out.high = 0.0012 * cloud + 0.0004 * grain - 0.0006 * pits;
+  return out;
+}
+// Round stones of many sizes that lie over each other: how high the topmost stands, 0 to about 1, which one it is, and how steep it is there.
+fn my_gravel(at: vec2f) -> vec4f {
+  let c = vec2i(floor(at));
+  var top = vec4f(0.0);
+  for (var i = 0; i < 25; i++) {
+    let k = vec3i(c + vec2i(i % 5, i / 5) - 2, 5);
+    let turn = my_dots(k + 33) * 6.28;
+    let across = vec2f(cos(turn), sin(turn));
+    let down = vec2f(-across.y, across.x);
+    let to = vec2f(k.xy) + vec2f(my_dots(k), my_dots(k + 71)) - at;
+    let thin = 1.2 + 0.7 * my_dots(k + 57);
+    let large = 0.35 + 0.75 * my_dots(k + 91) * my_dots(k + 13);
+    let on = vec2f(dot(to, across), dot(to, down) * thin) / large;
+    let d = dot(on, on);
+    if (d >= 1.0) { continue; }
+    let full = (0.35 + 0.65 * large) * (0.6 + 0.4 * my_dots(k + 171));
+    let round_ = pow(1.0 - d, 0.4);
+    if (full * round_ > top.x) {
+      let steep = min(0.8 * full * round_ / (1.0 - d), 3.0) / large;
+      top = vec4f(full * round_, my_dots(k + 139), (across * on.x + down * on.y * thin) * steep);
+    }
+  }
+  return top;
+}
+fn my_ground(o: Own) -> Own {
+  let p = o.place;
+  let bent = p.xz + 0.012 * vec2f(my_soft(p * 28.0), my_soft(p * 28.0 + 9.0));
+  let seen = my_seen(0.05, o.pixel);
+  let grit = mix(0.5, my_soft(p * 210.0) * 0.6 + my_soft(p * 95.0) * 0.4, my_seen(0.006, o.pixel));
+  var one = vec4f(0.45, 0.5, 0.0, 0.0);
+  if (seen > 0.0) {
+    one = my_gravel(bent * 17.0);
+    // between them smaller ones, and those lie lower
+    let small = my_gravel(bent * 55.0 + 7.0) * vec4f(0.35, 1.0, 0.8, 0.8);
+    if (small.x > one.x) { one = small; }
+  }
+  let high = mix(0.45, one.x, seen);
+  let which = mix(0.5, one.y, seen);
+  // spots and veins of its own in each
+  let spots = my_soft(vec3f(bent * 70.0, which * 40.0)) * 0.6 + my_soft(vec3f(bent * 190.0, which * 90.0)) * 0.4;
+  let vein = (1.0 - smoothstep(0.0008, 0.002, abs(fract((bent.x * cos(which * 90.0) + bent.y * sin(which * 90.0)) * 11.0 + 0.12 * my_soft(p * 25.0) + which * 9.0) - 0.5) / 11.0)) * step(0.86, fract(which * 5.1)) * seen;
+  var color = o.color * mix(vec3f(0.55, 0.56, 0.57), vec3f(1.3, 1.18, 1.0), which);
+  // a few are red or nearly white
+  color = mix(color, o.color * vec3f(1.25, 0.82, 0.66), step(0.88, fract(which * 7.3)) * seen);
+  color = mix(color, vec3f(0.5, 0.47, 0.42), max(step(0.94, fract(which * 13.7)) * seen, vein * 0.7));
+  color *= 0.45 + 1.1 * spots;
+  // sand and grit fill what is left between them, and lie in the shade
+  let deep = smoothstep(0.05, 0.4, high);
+  color = mix(o.color * (0.18 + 0.4 * grit), color * mix(0.6, 1.0, smoothstep(0.1, 0.6, high)), deep) * (0.75 + 0.5 * my_soft(p * 1.7));
+  var out = my_wet(o, color, 0.95);
+  let steep = one.zw * 0.55 * seen * deep;
+  out.normal = normalize(o.normal - vec3f(steep.x, 0.0, steep.y));
+  out.high = 0.0008 * grit;
+  return out;
+}
+// The dimples that air and water melt into ice: round hollows with a sharp ridge between them, metres.
+fn my_dimples(at: vec3f) -> f32 {
+  let c = vec3i(floor(at));
+  var near = 0.0;
+  for (var i = 0; i < 27; i++) {
+    let k = c + vec3i(i % 3, (i / 3) % 3, i / 9) - 1;
+    let to = vec3f(k) + vec3f(my_dots(k), my_dots(k + 71), my_dots(k + 139)) - at;
+    near += exp(-60.0 * dot(to, to));
+  }
+  // rounded where hollows meet, so that no edge is a line
+  return -log(near) / 60.0;
+}
+// Half as large as the block is: it is nearly an egg, and so light's way through it can be worked out.
+const MY_HALF = vec3f(0.56, 0.42, 0.47);
+fn my_way_out(p: vec3f, way: vec3f) -> f32 {
+  let a = way / MY_HALF;
+  let c = p / MY_HALF;
+  let half_ = dot(a, c);
+  return max((-half_ + sqrt(max(half_ * half_ - dot(a, a) * (dot(c, c) - 1.0), 0.0))) / dot(a, a), 0.0);
 }
 fn my_ice(o: Own) -> Own {
   var out = o;
-  let uneven = vec3f(my_soft(o.within.yz * 5.0), my_soft(o.within.zx * 5.0 + 3.0), my_soft(o.within.xy * 5.0 + 8.0)) - 0.5;
-  out.normal = normalize(o.even + uneven * 0.22);
-  out.rough = 0.12;
-  let b = behind(o, out.normal, 1.31);
-  out.through = b.color * exp(-b.deep * vec3f(2.6, 0.75, 0.32));
-  // light goes into it and comes back blue, all the more the deeper it is: that is paint
-  out.color = vec3f(0.16, 0.50, 0.72);
+  let p = o.within;
+  // hollows as wide as a hand, by their slope in three directions
+  let e = 0.01;
+  let at = (p + 0.14 * vec3f(my_soft(p * 4.0), my_soft(p * 4.0 + 7.0), my_soft(p * 4.0 + 19.0))) * vec3f(5.0, 8.0, 5.0);
+  let here = my_dimples(at);
+  let slope = vec3f(my_dimples(at + vec3f(e * 5.0, 0.0, 0.0)) - here, my_dimples(at + vec3f(0.0, e * 8.0, 0.0)) - here, my_dimples(at + vec3f(0.0, 0.0, e * 5.0)) - here) / e;
+  out.normal = normalize(o.normal - 0.13 * (slope - o.even * dot(slope, o.even)));
+  // on top the sun has made it rough and white
+  let rind = smoothstep(0.62, 0.95, my_soft(p * 6.0) * 0.5 + my_soft(p * 90.0) * 0.1 + my_soft(p * 260.0) * 0.2 + o.even.y * 0.3) * 0.7;
+  out.rough = mix(0.05, 0.7, rind);
+  // ice is never quite clear: a few ways beside each other, further apart the deeper they go
+  let many = select(4, 1, o.level == 0u);
+  var seen = vec3f(0.0);
+  var stands = 0.0;
+  for (var i = 0; i < many; i++) {
+    let aside = vec3f(my_dots(vec3i(i, 1, 0)), my_dots(vec3i(i, 2, 0)), my_dots(vec3i(i, 3, 0))) - 0.5;
+    let b = behind(o, normalize(mix(o.even, out.normal, 0.35) + 0.07 * aside), 1.31);
+    seen += b.color / f32(many);
+    stands += b.deep / f32(many);
+  }
+  // it goes on to whatever stands behind the block, so the block's own thickness has the last word
+  let way = refract(-o.view, out.normal, 1.0 / 1.31);
+  let deep = max(min(stands, my_way_out(p, way)), 0.001);
+  // On the way through, light of the sun comes in from its side and is thrown to the eye by bubbles and cracks: the longer it was in the ice,
+  // the bluer it is. Clear ice has few of them, clouds many
+  let steps = select(8, 4, o.level == 0u);
+  let long = deep / f32(steps);
+  var light = vec3f(0.0);
+  var left = 1.0;
+  for (var i = 0; i < steps; i++) {
+    let far = (f32(i) + 0.5) * long;
+    let q = p + way * far;
+    let clouds = smoothstep(0.55, 0.85, my_soft(q * 4.0 + 5.0) * 0.6 + my_soft(q * 23.0) * 0.4);
+    // bubbles as small as pinheads, in trains that stood upright when it froze
+    let bubbles = smoothstep(0.80, 0.90, my_soft(q * vec3f(330.0, 210.0, 330.0))) * smoothstep(0.45, 0.7, my_soft(q * vec3f(9.0, 2.0, 9.0) + 20.0)) * my_seen(0.003, o.pixel);
+    // two flat cracks, each a part of a plane
+    let rough_ = 0.03 * my_soft(q * 12.0);
+    let one = (1.0 - smoothstep(0.0, long * 0.5, abs(dot(q, vec3f(0.80, 0.36, 0.48)) - 0.06 - rough_))) * smoothstep(0.42, 0.62, my_soft(q * 4.0 + 50.0));
+    let two = (1.0 - smoothstep(0.0, long * 0.5, abs(dot(q, vec3f(-0.42, 0.64, 0.64)) - 0.12 - rough_))) * smoothstep(0.45, 0.62, my_soft(q * 5.0 + 80.0));
+    let thick = 0.8 + 4.0 * clouds + 14.0 * bubbles + (one + two) * 0.35 / long;
+    let thrown = 1.0 - exp(-thick * long);
+    let inside = far + my_way_out(q, o.to_sun);
+    light += left * thrown * exp(-inside * vec3f(3.1, 1.15, 0.85));
+    left *= 1.0 - thrown;
+  }
+  // what stands behind, and the light from everywhere as paint over it
+  out.through = seen * exp(-deep * vec3f(3.1, 1.15, 0.85));
+  out.glow = o.glow + light * o.sunlight * 0.13 * (1.0 - rind) * step(0.001, o.clear);
+  out.color = mix(vec3f(0.13, 0.28, 0.33), vec3f(0.78, 0.84, 0.86), rind);
   out.soft = 1.0;
-  out.clear = o.clear * exp(-b.deep * 0.75);
+  out.clear = o.clear * left * (1.0 - rind);
   return out;
 }
 fn surface(o: Own) -> Own {
   switch (o.which) {
     case 0u: { return my_water(o); }
     case 1u: { return my_ice(o); }
+    case 2u: { return my_stone(o); }
+    case 3u: { return my_ground(o); }
     default: { return o; }
   }
 }
@@ -71,7 +243,7 @@ pub struct Play { clear: bool, steps: u64 }
 
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("Water And Ice You Look Through").action("clear", ["KeyC"]) }
-    fn meshes(_level: u32) -> Vec<kit.Mesh> { [brook()] }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [brook(), ground(), stone(3, 10, 0.5), stone(11, 10, 0.5), stone(23, 10, 0.5), stone(37, 40, 0.24)] }
     fn surface() -> str { SURFACE }
     fn start(_seed: u64, _detail: u32) -> Self { Play { clear: true, steps: 0 } }
     fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
@@ -80,34 +252,107 @@ impl kit.Game for Play {
     }
     fn draw(g: Self, mut p: kit.Picture) {
         p.time = g.steps.to_f32() * kit.STEP
-        p.camera = kit.camera(kit.vec3(0.5, 1.35, 2.7), kit.vec3(0.05, -0.15, -0.3), 52.0)
-        p.sun = kit.vec3(-0.5, 0.75, 0.35)
-        // the bed, the banks, and pebbles between them
-        let stone = kit.rgb(0x8A8278)
-        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.75, 0.0), size: kit.vec3(12.0, 0.5, 12.0), color: kit.rgb(0xA08E70), rough: 0.9, stuff: .Stone })
-        for side in [-1.0f32, 1.0] { p.add(kit.Thing { shape: .Box, at: kit.vec3(side * 3.5, -0.45, 0.0), size: kit.vec3(5.0, 0.9, 12.0), color: stone, rough: 0.9, stuff: .Stone, seed: if side > 0.0 { 1 } else { 2 } }) }
-        for k in 0..70u32 {
-            let (a, b) = ((k * 37 % 71).to_f32() / 71.0, (k * 53 % 73).to_f32() / 73.0)
-            let big = 0.10 + 0.16 * ((k * 29 % 31).to_f32() / 31.0)
-            p.add(kit.Thing { shape: .Ball, at: kit.vec3(a * 1.8 - 0.9, -0.48, b * 6.0 - 3.6), size: kit.vec3(big * 1.3, big * 0.8, big), color: if k % 3 == 0 { kit.rgb(0xB65C3E) } else if k % 3 == 1 { kit.rgb(0xD8CDB4) } else { kit.rgb(0x5E6A70) }, rough: 0.7, seed: k })
+        p.camera = kit.camera(kit.vec3(0.35, 1.45, 2.6), kit.vec3(0.15, 0.0, 0.2), 50.0)
+        p.sun = kit.vec3(-0.7, 0.85, 0.05)
+        p.sun_color = kit.rgb(0xFFF1DC)
+        p.sky = kit.rgb(0x7C98B8)
+        p.horizon = kit.rgb(0xC9D3DA)
+        p.add(kit.Thing { shape: .Own(1), at: kit.Vec3 {}, color: kit.rgb(0x7A6E60), own: .Some(GROUND) })
+        // gravel everywhere, and larger ones that the brook has left
+        for k in 0..1500u64 {
+            let (z, side) = (dice(k, 1) * 11.0 - 8.2, (dice(k, 2) + dice(k, 11)) * 3.4 - 3.4)
+            let x = middle(z) + side
+            let big = if k < 34 { 0.16 + 0.18 * dice(k, 3) } else { 0.045 + 0.09 * dice(k, 3) }
+            p.add(kit.Thing { shape: .Own(2 + (k % 3).to_u32()), at: kit.vec3(x, floor_at(x, z) + big * 0.06, z), size: kit.vec3(big * (1.1 + 0.5 * dice(k, 8)), big * (0.6 + 0.35 * dice(k, 10)), big)
+                turn: kit.turn_about(kit.vec3(dice(k, 5) - 0.5, 2.0, dice(k, 6) - 0.5), dice(k, 7) * 6.28), color: tint(k), own: .Some(STONE), seed: k.to_u32() })
         }
-        // one that stands out of the water
-        p.ball(kit.vec3(-0.35, -0.28, 0.35), 0.24, stone)
+        // one that lies frozen in the ice
+        p.add(kit.Thing { shape: .Own(3), at: kit.vec3(0.96, 0.3, -0.36), size: kit.vec3(0.36, 0.24, 0.26), turn: kit.turn_about(kit.vec3(1.0, 0.4, 0.2), 0.8), color: kit.rgb(0x9A5A38), own: .Some(STONE), seed: 4, casts: false })
         // light goes into both, so neither throws a shadow on what is in it
-        p.add(kit.Thing { shape: .Own(0), at: kit.vec3(0.0, -0.14, 0.0), own: .Some(WATER), clear: g.clear, casts: false })
-        p.ball(kit.vec3(1.55, 0.36, -0.95), 0.16, kit.rgb(0xD03020))
-        p.add(kit.Thing { shape: .Box, at: kit.vec3(1.55, 0.5, -0.7), size: kit.vec3(0.9, 1.0, 0.9), turn: kit.turn_about(kit.UP, 0.5), own: .Some(ICE), clear: g.clear, casts: false })
+        p.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {}, own: .Some(WATER), clear: g.clear, casts: false })
+        p.add(kit.Thing { shape: .Own(5), at: kit.vec3(1.0, 0.24, -0.5), size: kit.vec3(1.36, 1.1, 1.14), own: .Some(ICE), clear: g.clear, casts: false })
     }
     fn state(_g: Self) -> kit.State { .Playing }
     fn numbers(g: Self, mut n: kit.Numbers) { n.flag("clear", g.clear) }
     fn auto(_g: Self) -> Option<kit.Moves> { .None }
 }
-/// Two metres wide and twelve long, from behind the camera to far ahead. `m.uv` tells each corner how far along it is and how far across.
+/// Chance that is the same every time.
+priv fn dice(k: u64, n: u64) -> f32 {
+    let h = (k * 1103 + n * 7853 + 17) % 65521
+    for _ in 0..4 { h = (h * h + h * 31 + k + 7) % 65521 }
+    h.to_f32() / 65521.0
+}
+priv fn tint(k: u64) -> kit.Color {
+    let all = [kit.rgb(0x8C8478), kit.rgb(0x6E6A66), kit.rgb(0xA08A6C), kit.rgb(0x565A5C), kit.rgb(0x8A6450), kit.rgb(0xB0A898), kit.rgb(0x74706A)]
+    all[(dice(k, 9) * 6.99).to_u64()]
+}
+/// Where the middle of the brook is, and how high the ground lies: its top is at 0.
+priv fn middle(z: f32) -> f32 { 0.38 * (z * 0.75).sin() - 0.25 }
+priv fn floor_at(x: f32, z: f32) -> f32 {
+    let far = (x - middle(z)).abs()
+    let bank = ((far - 0.35) / 0.75).clamp(0.0, 1.0)
+    bank * bank * (3.0 - 2.0 * bank) * 0.34 - 0.2 + (far - 1.6).max(0.0) * 0.35 * (0.7 + 0.3 * (z * 1.3 + x).sin()) + 0.02 * (x * 5.0 + z * 2.0).sin() * (z * 4.0 - x).cos() + 0.018 * (x * 13.0 - z * 9.0).sin() * (z * 17.0 + x * 6.0).sin() * (2.0 - far).clamp(0.0, 1.0)
+}
+priv fn ground() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let (wide, long) = (180u32, 200u32)
+    for i in 0..long + 1 { for j in 0..wide + 1 {
+        let (x, z) = (j.to_f32() * 0.06 - 5.4, 4.0 - i.to_f32() * 0.077)
+        let e = 0.03
+        let up = kit.vec3(floor_at(x - e, z) - floor_at(x + e, z), 2.0 * e, floor_at(x, z - e) - floor_at(x, z + e)).unit()
+        let _ = m.corner(kit.vec3(x, floor_at(x, z), z), up)
+    } }
+    for i in 0..long { for j in 0..wide {
+        let a = i * (wide + 1) + j
+        m.join(a, a + 1, a + wide + 2)
+        m.join(a, a + wide + 2, a + wide + 1)
+    } }
+    m
+}
+/// The brook's top. `m.uv` tells each corner how far along it is and how far across, so that the ripples follow its bends.
 priv fn brook() -> kit.Mesh {
     let m = kit.Mesh.new()
-    let corners = [m.corner(kit.vec3(-1.0, 0.0, 6.0), kit.UP), m.corner(kit.vec3(1.0, 0.0, 6.0), kit.UP), m.corner(kit.vec3(1.0, 0.0, -6.0), kit.UP), m.corner(kit.vec3(-1.0, 0.0, -6.0), kit.UP)]
-    for (k, u, v) in [(0u64, 0.0f32, 0.0f32), (1, 0.0, 2.0), (2, 12.0, 2.0), (3, 12.0, 0.0)] { m.uv(corners[k], u, v) }
-    m.join(corners[0], corners[1], corners[2])
-    m.join(corners[0], corners[2], corners[3])
+    let long = 85u32
+    for i in 0..long + 1 { for j in 0..2u32 {
+        let z = 4.0 - i.to_f32() * 0.18
+        let k = m.corner(kit.vec3(middle(z) + j.to_f32() * 2.4 - 1.2, 0.0, z), kit.UP)
+        m.uv(k, i.to_f32() * 0.18, j.to_f32() * 2.4)
+    } }
+    for i in 0..long {
+        let a = i * 2
+        m.join(a, a + 1, a + 3)
+        m.join(a, a + 3, a + 2)
+    }
+    m
+}
+/// A ball that lost pieces on flat sides and was worn round again. `round`: how sharp its edges are, more is softer.
+priv fn stone(seed: u64, sides: u32, round: f32) -> kit.Mesh {
+    let cuts: Vec<(kit.Vec3, f32)> = []
+    for k in 0..11u64 {
+        let (y, a) = (dice(k, seed) * 2.0 - 1.0, dice(k, seed + 50) * 6.2832)
+        let r = (1.0 - y * y).sqrt()
+        cuts.push((kit.vec3(r * a.cos(), y, r * a.sin()), 0.27 + 0.22 * dice(k, seed + 90)))
+    }
+    let around = sides * 2
+    let place: Vec<kit.Vec3> = []
+    for i in 0..sides + 1 { for j in 0..around {
+        let (a, b) = (i.to_f32() / sides.to_f32() * 3.14159265, j.to_f32() / around.to_f32() * 6.2831853)
+        let way = kit.vec3(a.sin() * b.cos(), a.cos(), 0.0 - a.sin() * b.sin())
+        let much = (2.0f32).pow(5.0 / round)
+        for (n, d) in cuts { let c = way.dot(n) / d ; if c > 0.0 { much += c.pow(5.0 / round) } }
+        place.push(way.times(much.pow(0.0 - round / 5.0)))
+    } }
+    let m = kit.Mesh.new()
+    for i in 0..sides + 1 { for j in 0..around {
+        let here = place[((i) * around + (j) % around).to_u64()]
+        let up = if i == 0 || i == sides { here } else { place[((i) * around + (j + around - 1) % around).to_u64()].minus(place[((i) * around + (j + 1) % around).to_u64()]).cross(place[((i - 1) * around + (j) % around).to_u64()].minus(place[((i + 1) * around + (j) % around).to_u64()])) }
+        let out = if up.dot(here) < 0.0 { up.times(-1.0) } else { up }
+        let _ = m.corner(here, out.unit())
+    } }
+    for i in 0..sides { for j in 0..around {
+        let (a, b) = (i * around + j, i * around + (j + 1) % around)
+        if i > 0 { m.join(a, a + around, b) }
+        if i + 1 < sides { m.join(b, a + around, b + around) }
+    } }
     m
 }

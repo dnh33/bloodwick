@@ -81,7 +81,10 @@ priv fn later(steps: u32) -> u32 { if steps < LONG_AGO { steps + 1 } else { LONG
 
 /// Where a point goes that is carried along by a solid which moves and turns from `old` to `new`.
 pub fn carried(point: Vec3, old: Solid, new: Solid) -> Vec3 {
-    point.minus(old.middle).turned(new.yaw - old.yaw).plus(new.middle)
+    if upright(old) && upright(new) { return point.minus(old.middle).turned(new.yaw - old.yaw).plus(new.middle) }
+    // there and back again would be a step by rounding, for somebody who only stands there
+    if old.turn == new.turn && old.yaw == new.yaw { return point.plus(new.middle.minus(old.middle)) }
+    shows(new, sees(old, point.minus(old.middle))).plus(new.middle)
 }
 
 /// Somebody who walks about in a list of solids. For collisions a ball that stands on `at`: it slips round corners, and
@@ -160,7 +163,13 @@ pub fn Walker.step(mut w: Walker, want: Vec3, pressed: bool, held: bool, solids:
             let _ = settle(mut s, radius, radius * 0.5, solids)
         } else if s.bumped && falls < 0.0 && s.middle.y > from + go.y * 0.05 {
             // held from two sides, as in a gap that is a little too narrow: that is standing, too
-            if first_met(s.middle, radius, DOWN, 0.01, solids, .None) is .Some(h) { s.ground = .Some(h.which) ; s.velocity.y = 0.0 }
+            if first_met(s.middle, radius, DOWN, 0.01, solids, .None) is .Some(h) {
+                // Running into one steep slope cannot renew a jump. A second face must hold us there.
+                if upright(solids[h.which]) || first_met(s.middle, radius, DOWN, 0.01, solids, .Some(h.which)).is_some() {
+                    s.ground = .Some(h.which)
+                    s.velocity.y = 0.0
+                }
+            }
         }
     }
     w.at = s.middle.minus(UP.times(radius))
@@ -249,16 +258,34 @@ priv fn glide(mut s: Slid, slope: Option<Vec3>, radius: f32, head: f32, go: Vec3
         let (h, above) = met
         s.middle = s.middle.plus(way.times(h.far))
         rest = way.times(most - h.far)
+        let incoming = s.velocity
         if touch(mut s, h, above, solids) {
             floor = .Some(h.normal)
             rest = along(rest, h.normal)
             continue
         }
-        let wall = if floor.is_some() { h.normal.level().unit_or(h.normal) } else { h.normal }
+        let wall = h.normal
+        if floor is .Some(n) {
+            let tilted = !upright(solids[h.which]) || (if s.ground is .Some(g) { !upright(solids[g]) } else { false })
+            // Along a slope a step in x or z changes height too. Take that into account
+            // when finding which level steps lead out of a leaning wall or a ceiling.
+            if tilted {
+                wall = h.normal.level().minus(n.level().times(h.normal.y / n.y)).unit()
+                if wall == (Vec3 {}) { return }
+                // Speed on ground is horizontal too. A 3D rebound would send the walker off the wall every other step.
+                s.velocity = incoming.minus(wall.times(incoming.dot(wall).min(0.0)))
+            } else { wall = h.normal.level().unit_or(h.normal) }
+        }
         if floor.is_some() { rest = rest.level() }
         let before = rest
         // twice, because on a long way even the rounding is long
         for _ in 0..2u32 { rest = rest.minus(wall.times(rest.dot(wall).min(0.0))) }
+        // A push against a steep face in the air cannot lift us higher than the jump.
+        if floor.is_none() && !upright(solids[h.which]) && wall.y > 0.0 && wall.y <= GROUND_NORMAL && rest.y > before.y.max(0.0) {
+            rest.y = before.y.max(0.0)
+            let out = wall.level()
+            rest = rest.minus(out.times(rest.dot(wall) / out.dot(out)))
+        }
         for other in walls {
             if rest.dot(other) >= -0.00001 * most { continue }
             // between two walls there is only the way along their corner, and on the ground none

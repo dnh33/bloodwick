@@ -1,6 +1,6 @@
 """The modelling kit of orc make. A script in models/ says `from kit import *` and builds a model out of parts.
 It needs numpy alone. Metres, Z up, the front looks to -Y. docs/models.md is its guide."""
-import ast, contextlib, io, math, zlib
+import ast, contextlib, io, math, re, zlib
 import numpy as np
 from sheets import SIDE, Sheet, concrete, metal, sheet, step, stone, _surface
 
@@ -17,7 +17,7 @@ class Part:
         self.name, self.mat, self.smooth = str(name), mat, smooth
         self.P, self.F = np.asarray(P, 'f8').reshape(-1, 3), np.asarray(F, 'i8').reshape(-1, 3)
         self.location, self.rotation_euler, self.scale, self.masks, self.round = (0, 0, 0), (0, 0, 0), (1, 1, 1), {}, {40: 5, 50: 50}.get(smooth, 40)
-        self.joint = self.pic = self.uv = None
+        self.joint = self.pic = self.uv = None; self.worked = False      # whether it was given a real surface: sculpted, or carved out of a formula
         if mat is None or not isinstance(mat, Material):
             raise TypeError(f'part "{name}" needs a material made with material(...), got {mat!r}')
         if not np.isfinite(self.P).all():
@@ -167,7 +167,7 @@ def from_sdf(name, fn, lo, hi, res, mat, tris=None):
         q = np.stack(ring, 1); f = ~s[tuple(i.T)]; q[f] = q[f][:, ::-1]; quads.append(q)
     q = np.concatenate(quads); use, q = np.unique(q, return_inverse=True); q = q.reshape(-1, 4)
     P = (total.reshape(-1, 3)[use]/count.ravel()[use][:, None])*res+lo
-    return Part(name, P, np.r_[q[:, [0, 1, 2]], q[:, [0, 2, 3]]], mat, 180)
+    o = Part(name, P, np.r_[q[:, [0, 1, 2]], q[:, [0, 2, 3]]], mat, 180); o.worked = True; return o
 
 
 # ---------- placing and joining
@@ -192,13 +192,13 @@ def turn(o, angle, about=(0, 0, 0), axis='z'):
 
 def copy(o, name, loc=None, rot=None, scale=None):
     c = Part(name, o.P.copy(), o.F.copy(), o.mat, o.smooth); c.location, c.rotation_euler, c.scale = o.location, o.rotation_euler, o.scale
-    c.masks = {k: v.copy() for k, v in o.masks.items()}; c.pic, c.uv = o.pic, o.uv; return place(c, loc, rot, scale)
+    c.masks = {k: v.copy() for k, v in o.masks.items()}; c.pic, c.uv, c.worked = o.pic, o.uv, o.worked; return place(c, loc, rot, scale)
 
 
 def mirror(o, name, axis='x'):
     """a mirrored copy on the other side of the middle"""
     k = 'xyz'.index(axis); P = o.world(); P[:, k] *= -1; c = Part(name, P, o.F[:, ::-1].copy(), o.mat, o.smooth)
-    c.masks = {k: v.copy() for k, v in o.masks.items()}; c.pic, c.uv = o.pic, o.uv; return c
+    c.masks = {k: v.copy() for k, v in o.masks.items()}; c.pic, c.uv, c.worked = o.pic, o.uv, o.worked; return c
 
 
 def _flat(P, F): return np.ascontiguousarray(P, 'f4').ravel(), np.ascontiguousarray(F, 'u4').ravel()
@@ -476,7 +476,7 @@ def sculpt(o, style, res=.004, wear=1., depth=1., wide=0.):
     elif style == 'stone': D += depth*(.006*nz(9, 5, 1)+.0016*nz(90, 3, 2)-.004*(1-step(np.abs(nz(7, 3, 3)), 0, .03)))
     if callable(style): D = D+depth*np.asarray(style(v.astype('f'), N), 'f8').ravel()
     thin = min(np.ptp(v, 0))*.22; D = np.clip(D, -thin, thin); v = v+N*D[:, None]; c2 = ((v-blur(v, 5))*N).sum(1)/size
-    o.P, o.F, o.masks, o.smooth, o.pic, o.uv, o.scale = v, F, {}, 180, None, None, (1, 1, 1); paint(o, 'edge', np.clip(edge*.75+step(c2, .15, .6)*.5, 0, 1)); paint(o, 'cavity', np.maximum(step(-c2, .08, .5), step(-C, .06, .3)*.8) if wide else step(-c2, .08, .5)); return o
+    o.worked = True; o.P, o.F, o.masks, o.smooth, o.pic, o.uv, o.scale = v, F, {}, 180, None, None, (1, 1, 1); paint(o, 'edge', np.clip(edge*.75+step(c2, .15, .6)*.5, 0, 1)); paint(o, 'cavity', np.maximum(step(-c2, .08, .5), step(-C, .06, .3)*.8) if wide else step(-c2, .08, .5)); return o
 
 
 # ---------- running a script, for the page
@@ -502,8 +502,13 @@ def _halve(o):
         o.P = mid(np.asarray(o.P, 'f8'))
 
 
+def _slick(name):      # light finds no relief in the real one either: the same words as in cli/lib/finish.mjs
+    w = [x for x in re.split('[^a-z]+', re.sub('([a-z])([A-Z])', r'\1 \2', name).lower()) if x]
+    return bool(w) and (w[-1] in ('ice', 'water', 'oil') or any(x in ('hair', 'hairs', 'eyeball', 'eyeballs', 'paper', 'page', 'pages', 'parchment', 'feather', 'feathers') for x in w))
+
+
 def _collect():
-    out, boxes, painted = [], [], {}
+    out, boxes, painted, area, skin = [], [], {}, [0., 0.], [0., 0.]
     for o in PARTS:
         if len(o.F) < 1200 and not o.mat.name.lower().startswith(('glass', 'leaf')): _halve(o)      # those are never thinned again
         P, F = o.world(), np.asarray(o.F, 'i8')
@@ -512,6 +517,9 @@ def _collect():
         W = np.unique(np.round(P, 6), axis=0, return_inverse=True)[1].ravel()[F] if np.unique(np.sort(np.c_[F.ravel(), F[:, [1, 2, 0]].ravel()], 1), axis=0, return_counts=True)[1].min() < 2 else F; e = np.sort(np.c_[W.ravel(), W[:, [1, 2, 0]].ravel()], 1); e = e[e[:, 0] != e[:, 1]];      # an outline that comes back to its first point is closed, too
         _, c = np.unique(e[:, 0]*len(P)+e[:, 1], return_counts=True); closed = bool((c % 2 == 0).all())
         if closed and np.einsum('ij,ij->i', P[F[:, 0]], np.cross(P[F[:, 1]], P[F[:, 2]])).sum() < 0: F = F[:, ::-1]      # inside out
+        if not o.mat.name.lower().startswith(('glass', 'leaf')):
+            size = float(np.linalg.norm(np.cross(P[F[:, 1]]-P[F[:, 0]], P[F[:, 2]]-P[F[:, 0]]), axis=1).sum()); slick = _slick(o.mat.name); skin[slick] += size
+            if closed and not o.mat.emit and not slick: area[bool(o.worked)] += size
         at, F, N = _shade(P, F, o.smooth); lp = grain(o.P*np.abs(o.scale), o.name)[at]; m = o.mat; z = np.zeros(len(P), 'f'); g = lambda k: o.masks.get(k, z)[at]
         if o.pic is not None and o.uv is not None and len(o.uv) == len(o.P):
             key = (m.name, id(o.pic))
@@ -533,7 +541,7 @@ def _collect():
             if not touch.any() and lo[i][2] > lo[:, 2].min()+gap: far.append(out[i]['name'])
     for o in PARTS:
         if o.joint is not None and not any(j['name'] == o.joint for j in JOINTS): raise ValueError(f'"{o.name}" is held by "{o.joint}", and there is no such joint')
-    return dict(parts=out, joints=[dict(j) for j in JOINTS], clips=dict(CLIPS), floating=far, size=[float(x) for x in hi.max(0)-lo.min(0)], low=[float(x) for x in lo.min(0)], high=[float(x) for x in hi.max(0)],
+    return dict(eased=round(skin[1]/sum(skin), 2) if sum(skin) else 0., sculpted=round(area[1]/sum(area), 2) if sum(area) else 1., parts=out, joints=[dict(j) for j in JOINTS], clips=dict(CLIPS), floating=far, size=[float(x) for x in hi.max(0)-lo.min(0)], low=[float(x) for x in lo.min(0)], high=[float(x) for x in hi.max(0)],
                 materials={m.name: {**m.__dict__, 'masks': list(m.mask), 'maskColors': [list(c) for c in m.mask.values()]} for m in [*MATERIALS.values(), *painted.values()]})
 
 
@@ -581,7 +589,7 @@ def _run(code, side=0):
             if not side: raise ValueError('surface() is for orc make. Here a script makes a thing: give it a build()')
             return dict(sheet=_surface(repeats()))
         if callable(f): f(*(['high'] if f.__code__.co_argcount else []))
-        r = _collect(); r['tris'] = int(tris.get('game', 0) if isinstance(tris, dict) else tris); return r
+        r = _collect(); r['tris'] = int(tris.get('game', 0) if isinstance(tris, dict) else tris); r['plain'] = str(space.get('PLAIN') or '').strip()[:400]; return r
     try:
         with contextlib.redirect_stdout(said): return _twice(code, fresh, made)
     finally: print(said.getvalue(), end='')

@@ -35,8 +35,9 @@ const orc = (cwd, ...args) => spawnSync(process.execPath, [ORC, ...args], { cwd,
 before(() => {
   const from = path.join(at, 'from');
   assert.equal(orc(at, 'new', from, '--from', 'space').status, 0);
-  for (const f of ['engine', 'workspace.blood', 'package.lock', 'AGENTS.md', 'CREDITS.md', 'game/package.blood', 'game/web.blood']) fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true });
-  for (const d of ['assets', 'plays']) fs.mkdirSync(path.join(to, d));
+  for (const f of ['engine', 'workspace.blood', 'package.lock', 'AGENTS.md', 'game/package.blood', 'game/web.blood']) fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true });
+  fs.mkdirSync(path.join(to, 'plays'));
+  for (const f of ['assets', 'CREDITS.md']) fs.cpSync(path.join(REPO, 'docs/examples/grey-hunt', f), path.join(to, f), { recursive: true });
   fs.copyFileSync(path.join(REPO, 'docs/examples/grey-hunt.blood'), path.join(to, 'game/game.blood'));
   fs.writeFileSync(path.join(to, 'plays/idle.play'), PLAY);
 });
@@ -50,8 +51,9 @@ test('its own player wins and gets most of them in the air, and nobody wins by w
   assert.ok(Number(/in_air (\d+)/.exec(won.stdout)[1]) >= 6, won.stdout);
   const checked = JSON.parse(orc(to, 'check', '--json').stdout);
   assert.equal(checked.verdict, 'pass', JSON.stringify(checked.problems));
-  // it still turns the view by itself; that hint goes with the change to kit.Player
-  assert.deepEqual((checked.hints ?? []).filter((h) => !/turns the view by code of its own/.test(h.what)), []);
+  // thumps, a heart and drops of water are meant to lie as low or as high as they do; no other hint may be there
+  // but that it still turns the view by itself, which goes with the change to kit.Player
+  assert.deepEqual((checked.hints ?? []).filter((h) => !/hardly play it|thin and sharp|by code of its own/.test(h.what)), [], JSON.stringify(checked.hints));
 });
 
 test('on a phone one thumb aims and the other shoots a creature out of the air', async () => {
@@ -100,6 +102,13 @@ test('on a phone one thumb aims and the other shoots a creature out of the air',
       shots = seen.shots;
     }
     assert.ok(seen.in_air >= 1, `${shots} shots and none was hit in the air: ${JSON.stringify(seen)}`);
+    // the settings have a row for all sound and one for each kind the game has, and what is chosen there stays
+    await page.keyboard.press('F1');
+    const loud = () => page.locator('#settings .rows button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')).filter((t) => /^(Sound|Effects|Music|Voices|Surroundings): /.test(t)));
+    assert.deepEqual(await loud(), ['Sound: 100 %', 'Effects: 100 %', 'Surroundings: 100 %']);
+    await page.getByRole('button', { name: /^Surroundings/ }).tap();
+    assert.deepEqual(await loud(), ['Sound: 100 %', 'Effects: 100 %', 'Surroundings: 80 %']);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('orc comfort'))), { loud: { ambient: 0.8 } });
     assert.deepEqual(wrong, []);
   } finally { await browser?.close(); await stage?.close(); }
 });

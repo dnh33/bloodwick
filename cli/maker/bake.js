@@ -75,7 +75,7 @@ export async function bake({ gl, parts }, model, { size = 1024, tris = 0, step =
     if (u) { const each = light.map(({ P, F }, i) => weights(placed(P), F, fig.joints, held(solid[i]))), w = new Float32Array(u.corner.length * n); u.corner.forEach((v, i) => w.set(each[u.part[i]].subarray(v * n, v * n + n), i * n)); u.worn = worn(w, n); }
     for (const e of extra) e.worn = worn(joinF(e.count.map(([p]) => weights(placed(p.geo.attributes.position.array), p.geo.index.array, fig.joints, held(p)))), n);
   }
-  const file = write(model.name || 'model', u, prims, images, peak, extra, lift, fig);
+  const file = write(model.name || 'model', u, prims, images, peak, extra, lift, fig, { sculpted: model.sculpted, ...(model.eased && { eased: model.eased }), ...(model.plain && { plain: model.plain }), ...(model.draft && { draft: true }) });
   return { ...file, tris: (u ? u.idx.length / 3 : 0) + kept, fine: meshes.reduce((n, p) => n + p.tris, 0), charts: u?.charts.length ?? 0, size, images };
 }
 
@@ -85,7 +85,8 @@ const rest_ = () => new Promise((r) => setTimeout(r, 0));
 const join = (l) => { const r = new Uint32Array(l.reduce((n, a) => n + a.length, 0)); let i = 0; for (const a of l) { r.set(a, i); i += a.length; } return r; };
 const joinF = (l) => { const r = new Float32Array(l.reduce((n, a) => n + a.length, 0)); let i = 0; for (const a of l) { r.set(a, i); i += a.length; } return r; };
 
-function write(name, u, prims, images, peak, extra, lift, fig) {
+/** `notes`: what orc model asks of its making (finish.mjs). */
+function write(name, u, prims, images, peak, extra, lift, fig, notes) {
   const even = (i) => { accessors[i].normalized = true; return i; };
   const bin = [], views = [], accessors = []; let at = 0;
   const view = (a, target) => { const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength), pad = (4 - b.length % 4) % 4; views.push({ buffer: 0, byteOffset: at, byteLength: b.length, ...(target && { target }) }); bin.push(b, new Uint8Array(pad)); at += b.length + pad; return views.length - 1; };
@@ -93,7 +94,7 @@ function write(name, u, prims, images, peak, extra, lift, fig) {
   // places are rounded to what nobody sees, so that a host packs them smaller
   const long = Math.max(...(u ? [u.pos] : []).concat(extra.map((e) => e.pos)).map((p) => p.reduce((m, v) => Math.max(m, Math.abs(v)), 0)), 1e-3), fine = 2 ** (15 - Math.ceil(Math.log2(long))), about = (v, k) => Math.round(v * k) / k, turn = fig ? -1 : 1;
   const raise = (p) => { const r = p.slice(); for (let i = 0; i < r.length; i += 3) { r[i] = about(r[i] * turn, fine); r[i + 1] = about(r[i + 1] + lift, fine); r[i + 2] = about(r[i + 2] * turn, fine); } return r; }, way = (p) => { const r = p.slice(); for (let i = 0; i < r.length; i++) r[i] = about(r[i] * (i % 3 === 1 ? 1 : turn), 1024); return r; }, wear = (w) => (w ? { JOINTS_0: acc(w.ids, 'VEC4', 5121, 34962), WEIGHTS_0: even(acc(w.much, 'VEC4', 5121, 34962)) } : {}), index = (idx, n) => (n < 65536 ? acc(Uint16Array.from(idx), 'SCALAR', 5123, 34963) : acc(idx, 'SCALAR', 5125, 34963));
-  const materials = [], primitives = [], doc = { asset: { version: '2.0', generator: 'Bloodwick, orc make' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name }], meshes: [{ name, primitives }], materials, accessors, bufferViews: views };
+  const materials = [], primitives = [], doc = { asset: { version: '2.0', generator: 'Bloodwick, orc make', extras: notes }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name }], meshes: [{ name, primitives }], materials, accessors, bufferViews: views };
   if (prims.length) {
     const order = Object.keys(images); doc.images = order.map((k) => ({ name: k, mimeType: 'image/jpeg', bufferView: view(images[k]) })); doc.samplers = [{ magFilter: 9729, minFilter: 9987 }]; doc.textures = order.map((_, i) => ({ sampler: 0, source: i })); const tex = (k) => ({ index: order.indexOf(k) });
     const attributes = { POSITION: acc(raise(u.pos), 'VEC3', 5126, 34962, true), NORMAL: acc(way(u.nor), 'VEC3', 5126, 34962), TEXCOORD_0: even(acc(Uint16Array.from(u.uv, (v) => Math.round(Math.max(0, Math.min(1, v)) * 65535)), 'VEC2', 5123, 34962)), ...wear(u.worn) };

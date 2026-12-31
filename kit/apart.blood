@@ -1,0 +1,87 @@
+/// Keeps those who walk from standing in each other. `kit.Herd` does it for a crowd by itself.
+///
+///     let room = kit.apart_all(0.4, places)       // once in a step, for all of them
+///     let want = way.plus(room[k]).at_most(1.0)   // for number k
+namespace kit
+
+/// Keeps a crowd from standing in each other: which way number `k` of these places has to give, 0 with room all round and 1 or more in the thick of it.
+/// Add it to the way it goes. `radius` is that of one of them. For more than a few dozen ask once for all of them: `apart_all`.
+pub fn apart(k: u64, radius: f32, places: [Vec3]) -> Vec3 {
+    let out = Vec3 {}
+    if k >= places.len() || !(radius > 0.0 && radius.is_finite()) || !places[k].is_finite() { return out }
+    let room = radius * 2.4
+    for j in 0..places.len() { if j != k { out = out.plus(gives(k, places[k], places[j], room)) } }
+    out.times(2.0)
+}
+
+/// `apart` for every one of these places at once, to the last bit the same: a thousand cost little more than ten times a hundred.
+pub fn apart_all(radius: f32, places: [Vec3]) -> Vec<Vec3> {
+    let out: Vec<Vec3> = Vec.filled(places.len(), Vec3 {})
+    if !(radius > 0.0 && radius.is_finite()) { return out }
+    // A little wider than anybody reaches, so that rounding never puts two that touch two cells apart.
+    let room = radius * 2.4
+    let wide = room * 1.01
+    if places.len() < 24 || !in_cells(wide, places) {
+        for k in 0..places.len() { out[k] = apart(k, radius, places) }
+        return out
+    }
+    // Number after number gives its part to all beside it. So each adds up its parts in the order of `apart`, and rounds the same.
+    let (cells, near) = (cells_of(wide, places), Vec.new<u32>())
+    for j in 0..places.len() {
+        cells.near(j, mut near)
+        for n in near { let k = n.to_u64() ; out[k] = out[k].plus(gives(k, places[k], places[j], room)) }
+    }
+    for k in 0..out.len() { out[k] = out[k].times(2.0) }
+    out
+}
+/// Places sorted into square cells. Many cells share a drawer, so each place also keeps its cell. One that is no number is in none.
+struct Cells { drawers: u64, first: Vec<u32>, next: Vec<u32>, of: Vec<Option<(i32, i32)>> }
+fn cells_of(wide: f32, places: [Vec3]) -> Cells {
+    let drawers: u64 = 64
+    while drawers < places.len() * 2 { drawers *= 2 }
+    let c = Cells { drawers, first: Vec.filled(drawers, NO_SPOT), next: Vec.filled(places.len(), NO_SPOT), of: Vec.filled(places.len(), Option<(i32, i32)>.None) }
+    for k in 0..places.len() {
+        let p = places[k]
+        if !p.is_finite() { continue }
+        let (x, z) = ((p.x / wide).floor().to_i32(), (p.z / wide).floor().to_i32())
+        let d = drawer(x, z, drawers)
+        c.of[k] = .Some((x, z))
+        c.next[k] = c.first[d]
+        c.first[d] = k.to_u32()
+    }
+    c
+}
+/// The numbers of all others in its cell and the eight round it.
+fn Cells.near(c: Cells, j: u64, mut out: Vec<u32>) {
+    out.clear()
+    let .Some((cx, cz)) = c.of[j] else { return }
+    for x in cx - 1..cx + 2 {
+        for z in cz - 1..cz + 2 {
+            let n = c.first[drawer(x, z, c.drawers)]
+            while n != NO_SPOT {
+                let k = n.to_u64()
+                if k != j && c.of[k] == .Some((x, z)) { out.push(n) }
+                n = c.next[k]
+            }
+        }
+    }
+}
+/// Whether f32 still tells neighbours apart in cells so wide. Beyond that everybody is asked by themselves.
+fn in_cells(wide: f32, places: [Vec3]) -> bool {
+    if !wide.is_finite() { return false }
+    for p in places { if p.is_finite() && !((p.x / wide).abs() < 100000.0 && (p.z / wide).abs() < 100000.0) { return false } }
+    true
+}
+priv fn drawer(x: i32, z: i32, drawers: u64) -> u64 { ((x.to_i64() * 73856093) ^ (z.to_i64() * 19349663)).abs().to_u64() % drawers }
+
+/// How far the one at `at`, number `k`, gives way to one at `other`.
+fn gives(k: u64, at: Vec3, other: Vec3, room: f32) -> Vec3 {
+    let off = at.minus(other)
+    // Most of a crowd is far away along one axis already: that needs no root. A place that is no number ends here, too.
+    if !(off.x.abs() < room && off.z.abs() < room) || !(off.y.abs() <= TALL) { return Vec3 {} }
+    let far = off.level().length()
+    if far >= room { return Vec3 {} }
+    // two in the same place part by their numbers, each its own way
+    let way = if far > 0.0001 { off.level().times(1.0 / far) } else { way_of(k.to_f32() * 2.4, 0.0) }
+    way.times(1.0 - far / room)
+}

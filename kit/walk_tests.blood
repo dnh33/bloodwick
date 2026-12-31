@@ -287,3 +287,22 @@ test "nobody jumps without a press, and odd settings don't break the speed" {
         for i in 0..10u64 { w.step(Vec3 {}, i == 2, true, [floor()]) ; assert w.at.is_finite() && w.steer.velocity.is_finite() }
     }
 }
+test "goes along with what tilts, and stands still on what stands still" {
+    let deck = block(vec3(0.0, -0.5, 0.0), vec3(8.0, 1.0, 8.0))
+    let w = walker(vec3(2.0, 0.0, 0.0))
+    rest(mut w, [deck], 5)
+    // up on the right by twenty degrees in two seconds, about its middle
+    for i in 1..=120u64 {
+        w.step(Vec3 {}, false, false, [deck.turned(turn_about(vec3(0.0, 0.0, 1.0), degrees(20.0) * i.to_f32() / 120.0))])
+        assert w.on_ground() && w.at.y > -0.001
+    }
+    let tilted = deck.turned(turn_about(vec3(0.0, 0.0, 1.0), degrees(20.0))).facing(0.4)
+    assert (tilted.facing(0.0).nearest(w.body().middle).far - 0.4).abs() < 0.001 && w.at.y > 0.6
+    // ten seconds on a deck far from the world's middle
+    let far = tilted.moved_to(vec3(900.0, 30.0, -700.0))
+    let v = walker(far.middle.plus(UP.times(1.0)))
+    rest(mut v, [far], 60)
+    let at = v.at
+    rest(mut v, [far], 600)
+    assert v.on_ground() && v.at.far_from(at) < 0.002
+}

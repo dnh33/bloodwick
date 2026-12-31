@@ -34,7 +34,7 @@ fn Play.stand(mut g: Play) {
 
 impl kit.Game for Play {
     fn about() -> kit.About {
-        kit.about("Five Lanterns").saves("five-lanterns", 1)
+        kit.about("Five Lanterns").saves("five-lanterns", 1).save_link()
             .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
             .action("restart", ["KeyR"])
     }

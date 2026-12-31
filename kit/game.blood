@@ -64,6 +64,11 @@ pub enum Mouse {
     Point
 }
 
+/// Sounds that belong together, and get louder and quieter together.
+@derive(Copy, Eq, Show)
+pub enum Channel { Effects, Music, Speech, Ambient }
+pub fn Channel.name(c: Channel) -> str { match c { .Effects => "effects", .Music => "music", .Speech => "speech", .Ambient => "ambient" } }
+
 /// What a sound is made of.
 pub enum Made {
     Tone(Tone)
@@ -109,14 +114,14 @@ pub struct Covering {
     pub grain: bool = false
 }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv coverings: Vec<Covering>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv places: Vec<str> = [], priv values: Vec<Value>, priv pages: Vec<str>, priv every: bool = false, priv small: Small = Small {}, priv saves: Option<str> = .None, priv version: u32 = 0, priv thumbs: Vec<(str, Thumb, str)> }
+pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv coverings: Vec<Covering>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv channels: Vec<(str, Channel)>, priv under: f32 = 0.35, priv keep: Vec<str> = [], priv ears: Vec<str> = [], priv hushes: Vec<(str, f32, f32)> = [], priv families: Vec<str> = [], priv preloads: Vec<str>, priv places: Vec<str> = [], priv values: Vec<Value>, priv pages: Vec<str>, priv every: bool = false, priv small: Small = Small {}, priv saves: Option<str> = .None, priv version: u32 = 0, priv link: bool = false, priv thumbs: Vec<(str, Thumb, str)> }
 /// The small pictures of `About.views`: how many, and how large.
 @derive(Copy, Eq, Show)
 pub struct Small { pub many: u32 = 0, pub wide: u32 = 0, pub high: u32 = 0 }
 /// A value that a page may set. `words` are those of a choice.
 priv struct Value { name: str, takes: Takes, first: f32, words: Vec<str> }
 
-pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], coverings: [], sounds: [], tones: [], close: [], preloads: [], values: [], pages: [], thumbs: [] } }
+pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], coverings: [], sounds: [], tones: [], close: [], channels: [], preloads: [], values: [], pages: [], thumbs: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
 /// For a game that aims at what stands on the screen: `.mouse(.Point).even()`. Then `point_x` has the same measure as `point_y`, halves of
 /// the picture's height, and goes beyond 1 in a wide window. `kit.over` needs it.
@@ -170,7 +175,7 @@ pub fn About.retune(move a: About, what: Like, tone: Tone) -> About { a.tones.pu
 /// late: `.preload("radio")` for a file or own sound, or `.preload("hit")` for one of the kit's. Keep the list small so first load stays fast.
 pub fn About.preload(move a: About, name: str) -> About { a.preloads.push(name.clone()) ; a }
 /// Whether `about` asked to preload this sound.
-pub fn About.preloaded(a: About, name: str) -> bool { a.preloads.contains(name) }
+pub fn About.preloaded(a: About, name: str) -> bool { a.said(a.preloads, name) }
 /// A place to get ready: it is drawn once, unseen, behind the loading page, by the game's `draw_place`, so that the drawing programs it
 /// needs are made there and not when somebody first comes in, which stops the picture. See `Game.draw_place`.
 pub fn About.place(move a: About, name: str) -> About { a.places.push(name.clone()) ; a }
@@ -190,15 +195,76 @@ pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
 /// One of many in a file, such as single steps out of a walk: `.cut("step1", "steps.wav", 0.5, 0.35)`. Take a .wav where the moment counts: unpacking
 /// may move an .mp3 by a twentieth of a second.
 pub fn About.cut(move a: About, name: str, file: str, from: f32, long: f32) -> About { a.sounds.push((name.clone(), Made.Cut(file.clone(), from, long))) ; a }
+/// Many of one kind that lie one after the other in a file, each `long` seconds: `.cuts("step", "steps.wav", 0.0, 0.3, 12)` adds step0 to step11, each an
+/// `.Own` of its own. `kit.several` draws one of them, never the same twice running. `.channel`, `.close`, `.keeps`, `.ears`, `.hushes` and
+/// `.preload` take "step" for all of them.
+pub fn About.cuts(move a: About, name: str, file: str, from: f32, long: f32, many: u32) -> About {
+    a.families.push(name.clone())
+    for k in 0..many { a.sounds.push(("$name$k", Made.Cut(file.clone(), from + long * k.to_f32(), long))) }
+    a
+}
+/// The `.Own` for a name that `about` doesn't have; `orc` knows it (cli/lib/run.mjs).
+priv const NOT_THERE: u32 = 9999
+/// All of one kind by the name `about` gave them, or a single one, for `start`: `steps: Play.about().several("step")`. So nobody has to count which
+/// `.Own` it is. A name that isn't there plays nothing, and `orc play` and `orc check` tell of it.
+pub fn About.several(a: About, name: str) -> Several {
+    // the cuts of one kind stand in a row; "step2" may be a cut of "step", or a kind of its own
+    let (first, many, kind) = (0u64, 0u64, a.families.contains(name))
+    for k in 0..a.sounds.len() {
+        let wanted = if kind { "$name$many" } else { name.clone() }
+        if a.sounds[k].0 == wanted { if many == 0 { first = k } ; many += 1 ; if !kind { break } } else if many > 0 { break }
+    }
+    if many == 0 { Several { first: NOT_THERE, many: 1 } } else { Several { first: first.to_u32(), many: many.to_u32() } }
+}
+/// The same for a single one, or the first of many: `let gate = Play.about().own("gate")`.
+pub fn About.own(a: About, name: str) -> Like { .Own(a.several(name).first) }
+/// Whether `said` is this sound's name, or that of the `.cuts` it is one of: the same ones that `several` finds.
+priv fn About.means(a: About, said: str, name: str) -> bool {
+    if !a.families.contains(said) { return said == name }
+    let row = a.several(said)
+    for k in 0..row.many { let n = (row.first + k).to_u64() ; if n < a.sounds.len() && a.sounds[n].0 == name { return true } }
+    false
+}
+priv fn About.said(a: About, all: [str], name: str) -> bool { all.any { s => a.means(s, name) } }
+priv fn About.names_one(a: About, said: str, all: [str]) -> bool { all.any { s => a.means(said, s) } }
 /// A room to be heard in, counted among the game's own sounds: `.echo("hall", kit.Hall { wide: 9.0, high: 4.0, deep: 14.0 })`, and in
 /// every step in which one is there `s.room(.Own(0), kit.Around {})`. All sounds then answer from its walls.
 pub fn About.echo(move a: About, name: str, hall: Hall) -> About { a.sounds.push((name.clone(), Made.Echo(hall))) ; a }
 /// One's own body, such as breath and heart, or the interface: this sound of the game's own is heard past the room.
 pub fn About.close(move a: About, name: str) -> About { a.close.push(name.clone()) ; a }
-pub fn About.is_close(a: About, name: str) -> bool { a.close.contains(name) }
+pub fn About.is_close(a: About, name: str) -> bool { a.said(a.close, name) }
+/// One that the player has to hear, such as the step of who hunts him: when more than 24 sound at once it is never the one that is cut off, however
+/// faint it is, as long as there is another.
+pub fn About.keeps(move a: About, name: str) -> About { a.keep.push(name.clone()) ; a }
+pub fn About.is_kept(a: About, name: str) -> bool { a.said(a.keep, name) }
+/// One whose place matters: it is heard as two ears hear it, so with headphones one also knows whether it is above, or behind. Only with a place
+/// (`at`). It costs more than the others, so take it for a few.
+pub fn About.ears(move a: About, name: str) -> About { a.ears.push(name.clone()) ; a }
+pub fn About.has_ears(a: About, name: str) -> bool { a.said(a.ears, name) }
+/// For a shot or a blow: all other sounds step back at once, so much of them is `left` (0 to 1), and within `back` seconds they are there again:
+/// `.hushes("shot", 0.25, 0.5)`. One that is far away does less. Those that hush don't hush each other.
+/// Only for what `s.play` begins: a loop that `s.hold` keeps going makes nothing step back.
+pub fn About.hushes(move a: About, name: str, left: f32, back: f32) -> About { a.hushes.push((name.clone(), left, back)) ; a }
+pub fn About.hush_of(a: About, name: str) -> Option<(f32, f32)> {
+    for (n, left, back) in a.hushes { if a.means(n, name) { return .Some((if whole(left) { left.clamp(0.0, 1.0) } else { 0.25 }, if whole(back) { back.clamp(0.01, 10.0) } else { 0.5 })) } }
+    .None
+}
+/// What kind of sound this is, for one of the game's own or of the kit's: `.channel("theme", .Music)`. All others are `.Effects`. While somebody
+/// speaks (`.Speech`), music and `.Ambient` sink by themselves, and a voice is never cut off because too much sounds at once. `s.mix` makes a
+/// whole channel quieter.
+pub fn About.channel(move a: About, name: str, channel: Channel) -> About { a.channels.push((name.clone(), channel)) ; a }
+/// The one it was given last.
+pub fn About.channel_of(a: About, name: str) -> Channel {
+    let found = Channel.Effects
+    for (n, c) in a.channels { if a.means(n, name) { found = c } }
+    found
+}
+/// How much of music and `.Ambient` is left while somebody speaks, 0 to 1. Without it 0.35, and with 1 they stay as they are.
+pub fn About.under_speech(move a: About, left: f32) -> About { a.under = left ; a }
+pub fn About.left_under_speech(a: About) -> f32 { if whole(a.under) { a.under.clamp(0.0, 1.0) } else { 0.35 } }
 /// What `about` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
 /// played once, nor the other way), `own` (the game's own are made as they should be, in `.sound`) or `like` (its `like` is an
-/// `.Own`, and only the kit's can be built on), `close` (`.close` names no sound, or an echo), `preload` (`.preload` names no sound) or `hall` (a room whose numbers can't be).
+/// `.Own`, and only the kit's can be built on), `close` (`.close` names no sound, or an echo), `channel` (`.channel` does), `preload` (`.preload` names no sound) or `hall` (a room whose numbers can't be).
 pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for (what, tone) in a.tones {
@@ -208,11 +274,15 @@ pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     }
     let heard: Vec<str> = []
     for (name, made) in a.all_sounds() { if !(made is .Echo(_)) { heard.push(name.clone()) } }
-    for name in a.close { if !heard.contains(name) { out.push((name.clone(), "close")) } }
+    for name in a.keep { if !a.names_one(name, heard) { out.push((name.clone(), "keeps")) } }
+    for name in a.ears { if !a.names_one(name, heard) { out.push((name.clone(), "ears")) } }
+    for (name, _, _) in a.hushes { if !a.names_one(name, heard) { out.push((name.clone(), "hushes")) } }
+    for name in a.close { if !a.names_one(name, heard) { out.push((name.clone(), "close")) } }
+    for (name, _) in a.channels { if !a.names_one(name, heard) { out.push((name.clone(), "channel")) } }
     for (name, made) in a.sounds { if made is .Echo(h) { if !h.can_be() { out.push((name.clone(), "hall")) } } }
     for (name, made) in a.sounds { if made is .Tone(tone) { if tone.like is .Own(_) { out.push((name.clone(), "like")) } } }
     let all = [s.0.clone() for s in a.all_sounds()]
-    for name in a.preloads { if !all.contains(name) { out.push((name.clone(), "preload")) } }
+    for name in a.preloads { if !a.names_one(name, all) { out.push((name.clone(), "preload")) } }
     out
 }
 /// A number that a page around the game may set while it runs, from `low` to `high`, and what it is at first: `.number("door_width", 0.6, 1.4,
@@ -245,6 +315,10 @@ pub fn About.action(move a: About, name: str, keys: [str]) -> About {
 /// the game is called something else: small letters, digits and -. The second is the version of what `save` writes, from 1 on. A new
 /// value needs no new version, it is `.None` in an older save; raise it when a value means something else, and look at `s.version()`.
 pub fn About.saves(move a: About, id: str, version: u32) -> About { a.saves = .Some(id.clone()) ; a.version = version ; a }
+/// The player can take their progress along as one link, by a button in the settings: to another device, as a copy, or to show it to somebody.
+/// Whoever opens it chooses between looking and taking it over. Needs `.saves(..)`. All of the save goes into the link, so keep it
+/// short, and nothing in it that isn't for others. Anybody can write such a link by hand: `load` has to refuse what the game can't bear.
+pub fn About.save_link(move a: About) -> About { a.link = true ; a }
 /// For the host (cli/CONTRACT.md, "Actions").
 pub fn About.json(a: About) -> str {
     let w = std.json.Writer.new()
@@ -267,6 +341,7 @@ pub fn About.json(a: About) -> str {
     a.thumbs_json(mut w)
     if !a.font.is_empty() { w.key("font") ; w.str(a.font) }
     if a.saves is .Some(id) { w.key("saves") ; w.str(if a.version < 1 { "" } else { id }) }
+    if a.link { w.key("link") ; w.bool(true) }
     if !a.places.is_empty() {
         w.key("places")
         w.begin_array()
