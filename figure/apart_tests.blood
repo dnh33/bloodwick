@@ -47,7 +47,7 @@ priv fn open_edges(b: Body, a: Apart, part: u64) -> u64 {
     let corners: Vec<str> = []
     let l = a.parts[part]
     for i in l.whole[0]..l.whole[0] + l.whole[1] { corners.push(spot_key(rest[a.whole[i]])) }
-    for run in [l.skin, l.flesh] { for i in run[0]..run[0] + run[1] { if a.fresh[i].tissue != .Bone { corners.push(spot_key(a.fresh[i].rest)) } else { corners.push("") } } }
+    for run in [l.skin, l.flesh] { for i in run[0]..run[0] + run[1] { if a.fresh[i].tissue != .Bone && a.fresh[i].tissue != .Drop { corners.push(spot_key(a.fresh[i].rest)) } else { corners.push("") } } }
     for t in 0..corners.len() / 3 { for i in 0..3u64 {
         let (p, q) = (corners[t * 3 + i].clone(), corners[t * 3 + (i + 1) % 3].clone())
         if p.is_empty() || p == q { continue }
@@ -67,20 +67,22 @@ test "without a cut all of the body is left as it was" {
     assert a.whole.view_of() == b.model.meshes[0].indices.view_of() && a.fresh.is_empty()
     assert open_edges(b, a, 0) == 0 && open_edges(b, a, 2) == 0
 }
+/// So far the torn edge may leave the plane.
+priv const TORN: f32 = 0.009
 test "a cut leaves two closed ends, with flesh in the skin and an open sleeve, and what is beside it whole" {
     let b = sleeved()?
     let rest = b.lies()
     for far in [false, true] {
         let a = b.apart(rest, [at_mast(1.53, far)], [true, false])
         assert open_edges(b, a, 0) == 0
-        // open at the end of the sleeve that is left, and at the cut, where each quad has two edges
-        assert open_edges(b, a, 1) == 8 + 16
+        // open at the end of the sleeve that is left, and at the cut, where each quad has two triangles with three edges
+        assert open_edges(b, a, 1) == 8 + 48
         assert a.parts[1].flesh[1] == 0 && a.parts[0].flesh[1] > 0
         // the trunk stands with the body, however far the plane goes
         assert a.parts[2].whole[1] == if far { 0 } else { b.model.meshes[0].primitives[2].index_count.to_u32() }
         assert a.parts[2].skin[1] == 0 && a.parts[2].stain[1] == 0
-        for c in a.fresh { if c.tissue == .Skin { assert if far { c.rest.y > 1.5299 } else { c.rest.y < 1.5301 } } }
-        for i in a.whole { assert if far { rest[i].y >= 1.53 } else { rest[i].x > 0.5 || rest[i].y <= 1.53 } }
+        for c in a.fresh { if c.tissue == .Skin { assert if far { c.rest.y > 1.53 - TORN } else { c.rest.y < 1.53 + TORN } } }
+        for i in a.whole { assert if far { rest[i].y >= 1.53 - TORN } else { rest[i].x > 0.5 || rest[i].y <= 1.53 + TORN } }
     }
 }
 test "the new corners are where the joints bring them, at rest and bent" {
@@ -100,7 +102,60 @@ test "two cuts on one limb leave the piece between them, and a plane may lie ask
     let a = b.apart(b.lies(), [at_mast(1.33, true), Split { out: v3(0.0, 0.8, 0.6), ..at_mast(1.73, false) }], [true, false])
     assert open_edges(b, a, 0) == 0
     assert a.parts[0].whole[1] + a.parts[0].skin[1] > 0
-    for c in a.fresh { if c.tissue == .Skin { assert c.rest.y > 1.3299 && (c.rest.y - 1.73) * 0.8 + c.rest.z * 0.6 < 0.0001 } }
+    for c in a.fresh { if c.tissue == .Skin { assert c.rest.y > 1.33 - TORN && (c.rest.y - 1.73) * 0.8 + c.rest.z * 0.6 < TORN } }
+}
+test "a joint that only turns the flesh of a limb pulls nothing off before the cut" {
+    let m = sleeved()?.model.clone()
+    // the lamp becomes such a joint, between the mast's foot and the boom, and most of the mast's skin hangs on it
+    let there = heron(STRAIGHT)
+    m.nodes = there.nodes
+    m.skins = there.skins
+    m.nodes[4].rest.move_by = v3(0.0, 0.7, 0.0)
+    m.skins[0].inverse_bind[4] = model.Trs { move_by: v3(0.0, -1.7, 0.0) }.to_affine()
+    let mesh = m.meshes[0].clone()
+    for v in 0..mesh.verts.len() / 8 {
+        if mesh.verts[v * 8 + 1] < 1.15 || mesh.verts[v * 8] > 0.5 { continue }
+        let hangs = [4u8, 1, 0, 0, 0, 208, 255, 47, 0, 0, 0, 0]
+        for i in 0..12u64 { mesh.skin[v * 12 + i] = hangs[i] }
+    }
+    m.meshes = [mesh]
+    let b = of(m)?
+    let a = b.apart(b.lies(), [at_mast(1.53, false)], [true, false])
+    let high: f32 = 0.0
+    for c in a.fresh { if c.tissue == .Skin { high = std.f32.max(high, c.rest.y) } }
+    assert high > 1.53 - TORN && high < 1.53 + TORN && open_edges(b, a, 0) == 0
+}
+test "drops hang from an end that looks at the ground, whichever way that was, and from no other" {
+    let b = sleeved()?
+    for (far, down) in [(false, v3(0.0, -1.0, 0.0)), (true, v3(0.0, -1.0, 0.0)), (false, v3(0.0, 1.0, 0.0)), (true, v3(0.0, 1.0, 0.0))] {
+        let a = b.apart(b.lies(), [Split { down, ..at_mast(1.53, far) }], [true, false])
+        let (many, lowest): (u64, f32) = (0, -9.0)
+        for c in a.fresh { if c.tissue == .Drop { many += 1 ; lowest = std.f32.max(lowest, (c.rest.y - 1.53) * down.y) } }
+        if far == (down.y < 0.0) { assert many > 0 && lowest > 0.0 && lowest < 0.03 } else { assert many == 0 }
+    }
+}
+test "blood has skin to run on as far as its longest thread, a third of a metre down on a man" {
+    let b = sleeved()?
+    let a = b.apart(b.lies(), [at_mast(1.53, false)], [true, false])
+    let lowest: f32 = 0.0
+    for c in a.fresh { if c.tissue == .Stain { lowest = std.f32.max(lowest, 1.53 - c.rest.y) } }
+    // it is 1.95 high, and a man 1.75
+    assert lowest > 0.32 * 1.95 / 1.75
+}
+test "every place of a body has its bone, and nothing of it lies outside the skin" {
+    let all: [Place; 8] = [.Arm, .Forearm, .Hand, .Finger, .Thigh, .Shin, .Neck, .Trunk]
+    for i in 0..8u64 {
+        assert all[i].code().to_u64() == i
+        let s = all[i].section()
+        let bones = 0u64
+        for k in s.first..s.first + s.many {
+            let p = PARTS[k]
+            assert (p[0] * p[0] + p[1] * p[1]).sqrt() < 1.0
+            if p[5] == BONE || p[5] == SPONGY { bones += 1 }
+        }
+        assert bones > 0 && s.skin > 0.0
+        for f in s.fat { assert f > 0.0 }
+    }
 }
 test "a plane that meets nothing takes nothing, and leaves nothing of the other end" {
     let b = sleeved()?

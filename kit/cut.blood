@@ -9,6 +9,8 @@ pub struct Cut {
     /// On the bone, metres from the joint, by the axes of `p.held`; and the way along the bone, towards the end that comes off.
     pub at: Vec3 = Vec3 {}
     pub out: Vec3
+    /// Which way was down then, by the same axes: there the blood runs. Left out, it is as if the body had stood as it was made.
+    pub down: Vec3 = Vec3 {}
     /// That end is what is left, and the body is gone.
     pub far: bool = false
     /// What one sees in it.

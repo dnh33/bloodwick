@@ -62,8 +62,8 @@ test "in the light, before it and in the shadow the hand is gone from the body a
         if piece { picture.piece(q) } else { picture.actor(handless(2.0, kit.Vec3 {})) }
         let at = places_drawn(s.shows(move picture), FIGURE_PIPELINES + what)
         assert !at.is_empty() && s.p.wrong.is_empty()
-        // the file has the hand at -x, 50 units from its middle, and the cut at 25
-        for p in at { if piece { assert p.x <= -24.99 } else { assert p.x >= -25.01 } }
+        // the file has the hand at -x, 50 units from its middle, and the cut at 25, torn by a few millimetres of a man
+        for p in at { if piece { assert p.x <= -24.7 } else { assert p.x >= -25.3 } }
         if piece { assert at.view_of().find_index({ p => p.x < -49.0 }).is_some() }
     }
 }
@@ -130,6 +130,19 @@ test "a blow takes the nearest cut, the next one takes the next, and the same bl
     // half a metre of arm has nine cuts, one every 5.6 cm: the same blow again meets the end of what is left and takes the next
     for (k, x) in [(0u64, 0.4167f32), (1, 0.3611), (2, 0.1944), (3, 0.1389)] { assert (one[k].0 - x).abs() < 0.001 }
 }
+test "blood runs to where down was for the limb when the blow fell, not when the body was made" {
+    let b = cut_bones()
+    for raised in [false, true] {
+        let a = post(2.0, kit.Vec3 {})
+        if raised { a.play("Raise") ; for _ in 0..40 { a.step(kit.Vec3 {}, kit.AHEAD) } } else { a.step(kit.Vec3 {}, kit.AHEAD) }
+        let limb = b.limbs(a)[1]
+        let along = limb.to.minus(limb.from).unit().dot(kit.vec3(0.0, -1.0, 0.0))
+        let _ = b.cut(mut a, kit.Met { limb: 1, along: 0.5, way: 0.0, at: kit.Vec3 {}, out: kit.UP }, kit.Vec3 {})
+        // as steep to the bone as it was in the world
+        assert (a.cuts[0].down.length() - 1.0).abs() < 0.001 && (a.cuts[0].down.dot(a.cuts[0].out) - along).abs() < 0.01
+        assert if raised { along.abs() > 0.2 } else { along.abs() < 0.01 }
+    }
+}
 test "a piece begins exactly where the limb was, and keeps what was cut off it before" {
     let (s, b) = (a_stage(0), cut_bones())
     let a = post(2.0, kit.vec3(3.0, 0.5, -1.0))
@@ -189,5 +202,5 @@ test "a limb that nobody said comes off stays on" {
 }
 test "the flesh's shader has all its pieces" {
     let on = flesh_text()
-    for piece in ["@location(14) spot: vec4f", "out.spot = vec4f(-shine.r", "let raw = raw_at(p.spot", "fn raw_at("] { assert on.contains(piece) }
+    for piece in ["@location(14) spot: vec4f", "out.spot = vec4f(-shine.r", "raw = section(p.spot.xy", "raw.cover, p.spot.w", "fn section(", "const PARTS = array<vec4f", "floor(mm + 0.05) * 0.37"] { assert on.contains(piece) }
 }
