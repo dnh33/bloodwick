@@ -94,6 +94,20 @@ test "a game that was put by has its seats with it, and nobody saves or sets any
     r.sits(0, hits()) ; r.step(Moves {})
     assert r.game.hits == [1, 0] && r.seat == 1 && r.steps == 2 && !r.set(0, 0.9) && r.save().is_empty()
 }
+test "what the house says is there in one step, in its order, and only in a game for many" {
+    let a = Seats.of(2)
+    a.tells("lift 3") ; a.tells("")
+    assert a.told() == ["lift 3", ""]
+    a.passes()
+    assert a.told().is_empty()
+    let (r, one) = (run_for_many<Yard>(1, 2, 0), run<Yard>(1, 0))
+    r.tells("x") ; one.tells("x")
+    assert r.all.told().len() == 1 && one.all.told().is_empty()
+    r.step(Moves {})
+    assert r.all.told().is_empty()
+}
 test "about tells how many, and a game for one says nothing of it" {
     assert Yard.about().json().contains("\"seats\":4") && !about("Plain").json().contains("seats")
+    // the page refuses less than two, and says so
+    assert about("None").seats(0).json().contains("\"seats\":1")
 }

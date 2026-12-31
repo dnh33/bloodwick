@@ -136,10 +136,12 @@ fn step_all(mut g: Self, all: kit.Seats, mut s: kit.Sound) {
 fn seen_by(g: Self, seat: u32) -> Option<Self> { .Some(Play { all: g.all.clone(), mine: seat }) }
 ```
 
+- **Who goes by itself needs `before` too**: `kit.Input { now, before: what that seat held in the last step, step }`. Without it a held key counts as pressed anew in every step. A player's own `there` and `at` have it already; Grey Four keeps it as `held`.
 - **In `step_all` nothing may ask who looks.** `mine` is only for `draw`, `numbers` and `auto`. Otherwise the machines go apart.
 - **Somebody is first in every loop.** So that no seat is better than another, find out what all want, move all, and only then let all blows of that step land.
 - `numbers` should tell all that counts, for every seat: that is what the machines compare.
-- The page has no connection for more than two yet. How a host begins such a game and gives it each step's list stands in `cli/CONTRACT.md` of the engine, "Many players".
+- **To try it:** `orc open --together`, and open the address in several windows. Each has a seat, and one that closes leaves its seat to the game. It works on one computer only so far. How a page of your own joins stands in `cli/CONTRACT.md` of the engine, "Many players".
+- `all.told()` is what the house around the game says in a step, such as `lift 3`: from the program that runs the game for all, never from a player.
 - A whole one, with a pipe for each: [Grey Four](https://github.com/dnh33/bloodwick/blob/main/docs/examples/grey-four.blood).
 
 ## Values that a page sets

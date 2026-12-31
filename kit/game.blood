@@ -501,7 +501,7 @@ pub struct Run<G> {
     /// Two or more play it, each on a machine of their own.
     priv together: bool
     /// What is pressed on each seat, in a game for many. None in any other.
-    priv all: Seats = Seats {}
+    all: Seats = Seats {}
     /// The version of its save. 0: `about` names none, or one that can't be.
     priv keeps: u32
     /// What sticks do in the next step.
