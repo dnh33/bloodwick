@@ -44,6 +44,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
 | `save.blood` | What will be there again at the next visit, as text. No game is asked for it yet | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | A bag with a grid, and things that turn in it | `kit.pack_grid(8, 5)`, `bag.auto_place(kind, 3, 2, 1)`, `bag.at(col, row)`, `bag.move_item(id, col, row, turned)` |
+| `status.blood` | Effects that last a while: cold, poison, haste | `g.fx.apply(kit.Effect { tag: COLD, left: 90 })`, `g.fx.strength(COLD)`, `g.fx.step()` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -166,6 +167,18 @@ if bag.at(col, row) is .Some(item) {
 ```
 
 What doesn't fit leaves the bag as it was. `bag.save` and `bag.load` wait for saves in `kit.Game`.
+
+## Effects that last a while
+
+Keep `fx: kit.Statuses` in the game, begun with `kit.statuses()`. In every step:
+
+```blood
+if chilled { g.fx.apply(kit.Effect { tag: COLD, left: 90, strength: 0.4 }) }          // left: steps
+g.hero.steer.speed = speed * (1.0 - g.fx.strength(COLD))
+if g.fx.step().contains(COLD) { g.warm = true }                                        // what ended in this step
+```
+
+The same tag again: `.Refresh` keeps the longer time and the greater strength, `.Stack` adds both up to `max_steps` and `max_strength`, `.Ignore` leaves the first one alone. Up to 64 tags at once. `fx.save` and `fx.load` wait for saves in `kit.Game`.
 
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad.
