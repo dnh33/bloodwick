@@ -1,8 +1,11 @@
 /// The Grey Hunt: a gun (`kit.Gun`) against small creatures that jump (`kit.Jumper`). Shoot them out of the air before they are on your eye. A small
 /// game out of grey boxes: twelve of them come, four at a time, and five bites are the end.
 ///
-/// To see it: `orc new hunt --from space`, put this file in place of all files in `hunt/game/` but `package.blood` and `web.blood`, delete the plays in
-/// `hunt/plays/`, then `orc open hunt`. W A S D walks, the mouse looks and fires, R loads. On a phone: two thumbs.
+/// Every sound in it is a real recording (grey-hunt/CREDITS.md says whose): a shot in three layers that never come together the same
+/// way twice, creatures that one hears where they are, and one's own heart and breath once something sits on one's head. Best with headphones.
+///
+/// To see it: `orc new hunt --from space`, put this file in place of all files in `hunt/game/` but `package.blood` and `web.blood`, and what lies in
+/// `grey-hunt/assets/` and `grey-hunt/CREDITS.md` in place of `hunt/assets/` and `hunt/CREDITS.md`, delete the plays in `hunt/plays/`, then `orc open hunt`. W A S D walks, the mouse looks and fires, R loads. On a phone: two thumbs.
 namespace game
 
 const LEFT: u32 = 0
@@ -13,9 +16,35 @@ const FIRE: u32 = 4
 const LOAD: u32 = 5
 const AGAIN: u32 = 6
 
-const SHOT: u32 = 0
-const PUMP: u32 = 1
-const SHELL_IN: u32 = 2
+// the sounds, in the order of `about`: the first of each kind
+const CRACK: u32 = 0
+const BODY: u32 = 6
+const THUMP: u32 = 12
+const PULL: u32 = 16
+const ON: u32 = 19
+const SHELL: u32 = 22
+const DRY: u32 = 26
+const FALLS: u32 = 27
+const SCUTTLE: u32 = 30
+const LOOKS: u32 = 36
+const WARNS: u32 = 41
+const LEAPS: u32 = 44
+const HURT: u32 = 48
+const WET: u32 = 51
+const LANDS: u32 = 54
+const DROPS: u32 = 57
+const ONME: u32 = 59
+const EAR: u32 = 60
+const FLIES: u32 = 63
+const STEP: u32 = 64
+const HEART: u32 = 74
+const OUT: u32 = 75
+const RING: u32 = 77
+const DRIP: u32 = 78
+const FAR: u32 = 81
+const TONE: u32 = 83
+const PANIC: u32 = 84
+const HALL: u32 = 85
 
 const MANY: u32 = 12
 const AT_ONCE: u64 = 4
@@ -28,9 +57,33 @@ const KIND: f32 = 0.05
 const HAND: kit.Vec3 = kit.Vec3 { x: 0.15, y: -0.175, z: -0.46 }
 const WHITE: kit.Color = kit.Color { r: 255, g: 255, b: 255 }
 
-struct Imp { body: kit.Jumper, rest: u32, jumps: u32, struck: u32, dead: u32 }
+struct Imp { body: kit.Jumper, rest: u32, jumps: u32, struck: u32, dead: u32, says: u32 }
 @derive(Copy)
 struct Puff { at: kit.Vec3, out: kit.Vec3, step: u32, wet: bool }
+
+/// What one hears of oneself, and which of each kind comes next.
+struct Ears {
+    crack: kit.Several, body: kit.Several, thump: kit.Several, back: kit.Several, on: kit.Several, shell: kit.Several, falls: kit.Several
+    scuttle: kit.Several, looks: kit.Several, warns: kit.Several, leaps: kit.Several, hurt: kit.Several, wet: kit.Several, lands: kit.Several, drops: kit.Several, ear: kit.Several
+    step: kit.Several, out: kit.Several, drip: kit.Several, far: kit.Several
+    /// 0 calm to 1: it goes up at once and comes down slowly.
+    fear: f32
+    /// Steps until the heart beats again, until something small is heard in the empty room, and since the last shot.
+    beat: u32
+    lone: u32
+    shot: u32
+    /// Metres walked since the last step, and how far the ears are open, 0 to 1.
+    walked: f32
+    open: f32
+}
+fn ears() -> Ears {
+    Ears {
+        crack: kit.several(CRACK, 6), body: kit.several(BODY, 6), thump: kit.several(THUMP, 4), back: kit.several(PULL, 3), on: kit.several(ON, 3), shell: kit.several(SHELL, 4), falls: kit.several(FALLS, 3)
+        scuttle: kit.several(SCUTTLE, 6), looks: kit.several(LOOKS, 5), warns: kit.several(WARNS, 3), leaps: kit.several(LEAPS, 4), hurt: kit.several(HURT, 3), wet: kit.several(WET, 3), lands: kit.several(LANDS, 3), drops: kit.several(DROPS, 2), ear: kit.several(EAR, 3)
+        step: kit.several(STEP, 10), out: kit.several(OUT, 2), drip: kit.several(DRIP, 3), far: kit.several(FAR, 2)
+        fear: 0.0, beat: 0, lone: 80, shot: 9999, walked: 0.0, open: 1.0
+    }
+}
 
 pub struct Play {
     seed: u64
@@ -54,6 +107,9 @@ pub struct Play {
     state: kit.State
     /// Steps since it was won or lost.
     over: u32
+    /// Steps until the next one may come: before the first, and when all are dead, there is nothing but the room.
+    quiet: u32
+    ears: Ears
 }
 
 /// Floor, walls and ceiling, and what stands about. Nothing in it moves.
@@ -72,7 +128,12 @@ fn Play.seats(g: Play, room: [kit.Solid]) -> Vec<kit.Seat> { let all = kit.seats
 
 fn Play.fires(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
     let from = g.eye()
-    s.play(.Own(SHOT), kit.How {})
+    s.play(g.ears.crack.next(g.seed), kit.How { loud: 1.0 })
+    s.play(g.ears.body.next(g.seed), kit.How { loud: 0.62 })
+    s.play(g.ears.thump.next(g.seed), kit.How { loud: 0.52 })
+    // one that sat right at the ear when it went off leaves it ringing
+    if g.ears.open < 0.5 { s.play(.Own(RING), kit.How { loud: 0.3 }) }
+    g.ears.shot = 0
     let limbs: Vec<kit.Limb> = []
     // before the first pellet knocks it off
     let flew: Vec<bool> = []
@@ -87,6 +148,8 @@ fn Play.fires(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
             if flew[n] && g.imps[n].struck + 1 == TAKES { g.in_air += 1 }
             g.imps[n].struck += 1
             if g.imps[n].struck >= TAKES { g.imps[n].body.limp = true }
+            s.play(g.ears.wet.next(g.seed), kit.How { loud: 0.5, at: .Some(met.at) })
+            if !g.imps[n].body.limp { s.play(g.ears.hurt.next(g.seed), kit.How { loud: 0.5, at: .Some(met.at) }) }
             g.imps[n].body.hit(way.times(2.2).plus(kit.UP.times(0.4)))
             g.puffs.push(Puff { at: met.at, out: way.times(-1.0), step: g.steps, wet: true })
         } else if wall is .Some(h) {
@@ -96,7 +159,7 @@ fn Play.fires(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
     }
     // the blast blows off what sits on the eye, too
     for n in 0..g.imps.len() { if g.imps[n].body.on() == .Some(room.len()) { g.imps[n].body.hit(from.ahead.times(6.0).plus(kit.UP)) } }
-    if struck > 0 { g.hit.lands(0.2 + 0.05 * struck.to_f32()) ; s.play(.Hit, kit.How { loud: 0.7 }) }
+    if struck > 0 { g.hit.lands(0.2 + 0.05 * struck.to_f32()) }
     if g.marks.len() > 100 { g.marks = g.marks[g.marks.len() - 100..].to_vec() }
 }
 /// How far right and up one has to turn, radians, to whoever is in the air, and else to the nearest.
@@ -110,6 +173,46 @@ fn Play.aim(g: Play) -> (f32, f32) {
         if much < best { best = much ; to = way }
     }
     (-kit.turn_between(g.yaw, kit.yaw_of(to)), std.f32.atan2(to.y, to.level().length()) - g.tilt)
+}
+/// Where the next one comes from: up under the ceiling.
+fn Play.comes(g: Play) -> kit.Vec3 { let r = kit.dice(g.seed, "comes ${g.came}") ; kit.vec3(r.range_f32(-5.0, 5.0), 3.0, r.range_f32(-5.0, -1.0)) }
+/// What sits there and rests is heard all the same: its claws, its throat. So one knows where it is without seeing it.
+fn Play.stirs(mut g: Play, on_eye: u64, mut s: kit.Sound) {
+    for n in 0..g.imps.len() {
+        if g.imps[n].body.does != .Sits || g.imps[n].body.limp { continue }
+        if g.imps[n].says > 0 { g.imps[n].says -= 1 ; continue }
+        let r = kit.dice(g.seed + g.steps.to_u64(), "says $n")
+        if g.imps[n].body.on() == .Some(on_eye) { g.imps[n].says = r.range_i32(13, 22).to_u32() ; s.play(g.ears.ear.next(g.seed), kit.How { loud: 0.38 }) ; continue }
+        g.imps[n].says = r.range_i32(38, 85).to_u32()
+        let how = kit.How { loud: r.range_f32(0.4, 0.6), at: .Some(g.imps[n].body.at) }
+        if r.unit_f32() < 0.6 { s.play(g.ears.scuttle.next(g.seed), how) } else { s.play(g.ears.looks.next(g.seed), how) }
+    }
+}
+/// The room, and one's own body in it.
+fn Play.listens(mut g: Play, on_eye: u64, mut s: kit.Sound) {
+    let sits = g.imps.any { i => i.body.on() == .Some(on_eye) && !i.body.limp }
+    let near = 1000.0f32
+    for i in g.imps { if !i.body.limp { near = near.min(i.body.at.far_from(g.me.at)) } }
+    g.ears.shot = std.num.min(g.ears.shot + 1, 9999)
+    let fear = if g.state != .Playing { 0.0 } else if sits { 1.0f32 } else { ((5.0 - near) / 5.0).clamp(0.0, 0.45) + 0.1 * g.bites.to_f32() }
+    g.ears.fear = if fear > g.ears.fear { g.ears.fear + (fear - g.ears.fear) * 0.05 } else { g.ears.fear + (fear - g.ears.fear) * 0.006 }
+    // with something on one's head the world is dull; the shot clears it, and then the ears are deaf for a moment
+    let open: f32 = if sits && g.ears.shot > 8 { 0.0 } else { 1.0 }
+    g.ears.open += (open - g.ears.open) * (if open < g.ears.open { 0.25 } else if g.ears.shot < 3 { 1.0 } else { 0.03 })
+    s.room(.Own(HALL), kit.Around { wet: 0.08, open: 900.0 * (1.0 + 21.0 * g.ears.open * g.ears.open) })
+    // the closer they are, the stiller is the room
+    s.hold(.Own(TONE), kit.How { loud: 0.14 - 0.17 * g.ears.fear.min(0.6) })
+    if g.state == .Menu { return }
+    if g.ears.fear > 0.22 {
+        if g.ears.beat == 0 { g.ears.beat = (3600.0 / (68.0 + 92.0 * g.ears.fear)).to_u32() ; s.play(.Own(HEART), kit.How { loud: g.ears.fear * 0.3 }) } else { g.ears.beat -= 1 }
+    }
+    if g.ears.fear > 0.5 && g.state == .Playing { s.hold(.Own(PANIC), kit.How { loud: ((g.ears.fear - 0.45) * 0.5).min(0.26), pitch: 0.94 + 0.12 * g.ears.fear }) }
+    if g.imps.len() > 0 { g.ears.lone = 70 ; return }
+    if g.ears.lone > 0 { g.ears.lone -= 1 ; return }
+    let r = kit.dice(g.seed + g.steps.to_u64(), "lone")
+    g.ears.lone = r.range_i32(100, 190).to_u32()
+    let at = kit.vec3(r.range_f32(-5.0, 5.0), 0.1, r.range_f32(-7.0, 7.0))
+    if r.unit_f32() < 0.7 { s.play(g.ears.drip.next(g.seed), kit.How { loud: 0.2, at: .Some(at) }) } else { s.play(g.ears.far.next(g.seed), kit.How { loud: 0.4, at: .Some(at.plus(kit.UP.times(6.0))), behind: 0.4 }) }
 }
 /// One step of all creatures: they rest, choose a place and jump.
 fn Play.creep(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
@@ -132,17 +235,18 @@ fn Play.creep(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
                     let ahead = h.at.minus(g.me.at).dot(kit.way_of(g.yaw, 0.0))
                     if h.far > 2.0 && ahead > 1.5 && ahead < 9.0 && g.imps[n].body.can_reach(there, seats, room) { goal = .Some(there) }
                 }
-                if goal is .Some(to) { let _ = g.imps[n].body.jump(to, seats) } else { g.imps[n].rest = 10 }
+                if goal is .Some(to) { if g.imps[n].body.jump(to, seats) { s.play(g.ears.warns.next(g.seed), kit.How { loud: if to.seat == on_eye { 0.45 } else { 0.32 }, at: .Some(g.imps[n].body.at) }) } } else { g.imps[n].rest = 10 }
             }
         }
         let was_dead = g.imps[n].body.limp
         match g.imps[n].body.step(seats, room) {
-            .Leapt => { g.imps[n].jumps += 1 ; s.play(.Jump, kit.How { pitch: 1.6, loud: 0.5, at: .Some(g.imps[n].body.at) }) }
+            .Leapt => { g.imps[n].jumps += 1 ; s.play(g.ears.leaps.next(g.seed), kit.How { loud: if g.imps[n].body.perch.seat == on_eye { 0.6 } else { 0.3 }, at: .Some(g.imps[n].body.at) }) ; if g.imps[n].body.perch.seat == on_eye { s.play(.Own(FLIES), kit.How { loud: 0.5 }) } }
             .Landed => {
                 let r = kit.dice(g.seed + g.steps.to_u64(), "rest $n")
                 g.imps[n].rest = r.range_i32(20, 70).to_u32()
-                if g.imps[n].body.on() == .Some(on_eye) { g.bites += 1 ; g.imps[n].rest = 60 ; s.play(.Hit, kit.How { pitch: 0.7 }) }
-                if was_dead { s.play(.Land, kit.How { loud: 0.5, at: .Some(g.imps[n].body.at) }) }
+                if g.imps[n].body.on() == .Some(on_eye) { g.bites += 1 ; g.imps[n].rest = 60 ; g.ears.fear = 1.0 ; g.ears.beat = 6 ; s.play(.Own(ONME), kit.How { loud: 0.33 }) }
+                else if !was_dead { s.play(g.ears.lands.next(g.seed), kit.How { loud: 0.55, at: .Some(g.imps[n].body.at) }) }
+                if was_dead { s.play(g.ears.drops.next(g.seed), kit.How { loud: 0.6, at: .Some(g.imps[n].body.at) }) }
             }
             _ => {}
         }
@@ -150,14 +254,18 @@ fn Play.creep(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
     let gone = g.imps.len()
     g.imps.retain { i => i.dead < 90 }
     g.killed += (gone - g.imps.len()).to_u32()
-    while g.imps.len() < AT_ONCE && g.came < MANY {
-        let r = kit.dice(g.seed, "comes ${g.came}")
-        let body = kit.jumper(kit.vec3(r.range_f32(-5.0, 5.0), 3.0, r.range_f32(-5.0, -1.0)))
+    // one alone, then two, then all: and after the last of them it is still for a while
+    if g.imps.len() == 0 && gone > 0 { g.quiet = 110 }
+    if g.quiet > 0 { g.quiet -= 1 }
+    let at_once = if g.came < 1 { 1 } else if g.came < 4 { 2 } else { AT_ONCE }
+    if g.quiet == 60 && g.came < MANY { s.play(g.ears.scuttle.next(g.seed), kit.How { loud: 1.0, at: .Some(g.comes()), behind: 0.3 }) }
+    while g.quiet == 0 && g.imps.len() < at_once && g.came < MANY {
+        let body = kit.jumper(g.comes())
         body.radius = 0.23
         body.speed = 7.5
         body.warns = 32
         body.follows = 0.7
-        g.imps.push(Imp { body, rest: 60, jumps: g.came, struck: 0, dead: 0 })
+        g.imps.push(Imp { body, rest: 60, jumps: g.came, struck: 0, dead: 0, says: 8 })
         g.came += 1
     }
 }
@@ -167,10 +275,42 @@ impl kit.Game for Play {
         kit.about("The Grey Hunt").mouse(.Look)
             .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
             .action("fire", ["Mouse0"]).action("load", ["KeyR"]).action("restart", ["Enter"])
-            .sound("shot", kit.Tone { like: .Break, pitch: 0.55, long: 0.6, bright: 0.7, body: 1.0, rough: 0.9, room: 0.6 })
-            .sound("pump", kit.Tone { like: .Click, pitch: 0.5, long: 1.6, body: 0.8, rough: 0.8 })
-            .sound("shell-in", kit.Tone { like: .Click, pitch: 0.75, body: 0.7 })
-            .preload("shot")
+            .cuts("crack", "gun.wav", 0.00, 0.16, 6)
+            .cuts("body", "gun.wav", 0.96, 1.08, 6)
+            .cuts("thump", "gun.wav", 7.44, 0.34, 4)
+            .cuts("back", "gun.wav", 8.80, 0.34, 3)
+            .cuts("on", "gun.wav", 9.82, 0.36, 3)
+            .cuts("shell", "gun.wav", 10.90, 0.66, 4)
+            .cuts("dry", "gun.wav", 13.54, 0.20, 1)
+            .cuts("falls", "gun.wav", 13.74, 0.30, 3)
+            .cuts("scuttle", "creature.wav", 0.00, 0.70, 6)
+            .cuts("looks", "creature.wav", 4.20, 0.60, 5)
+            .cuts("warns", "creature.wav", 7.20, 0.58, 3)
+            .cuts("leaps", "creature.wav", 8.94, 0.56, 4)
+            .cuts("hurt", "creature.wav", 11.18, 0.64, 3)
+            .cuts("wet", "creature.wav", 13.10, 0.46, 3)
+            .cuts("lands", "creature.wav", 14.48, 0.38, 3)
+            .cuts("drops", "creature.wav", 15.62, 0.64, 2)
+            .cuts("onme", "creature.wav", 16.90, 0.78, 1)
+            .cuts("ear", "creature.wav", 17.68, 0.46, 3)
+            .cuts("flies", "creature.wav", 19.06, 0.78, 1)
+            .cuts("step", "self.wav", 0.00, 0.32, 10)
+            .cuts("heart", "self.wav", 3.20, 0.50, 1)
+            .cuts("out", "self.wav", 3.70, 0.56, 2)
+            .cuts("ring", "self.wav", 4.82, 2.44, 1)
+            .cuts("drip", "self.wav", 7.26, 0.44, 3)
+            .cuts("far", "self.wav", 8.58, 2.64, 2)
+            .loop_part("tone", "tone.mp3", 0.1, 13.0)
+            .loop_part("panic", "panic.mp3", 0.1, 2.85)
+            .echo("hall", kit.Hall { wide: 12.0, high: 3.4, deep: 16.0, low: 0.09, middle: 0.09, bright: 0.2 })
+            // the shot is the loudest thing there is, because all else steps back for it
+            .hushes("crack", 0.22, 0.55).hushes("body", 0.22, 0.55).hushes("thump", 0.22, 0.55)
+            // one hears where they are, above and behind, too, and none of it is lost when much sounds at once
+            .ears("scuttle").ears("looks").ears("warns").ears("leaps")
+            .keeps("scuttle").keeps("warns").keeps("leaps").keeps("onme")
+            .close("onme").close("ear").close("heart").close("out").close("ring").close("flies").close("panic")
+            .channel("tone", .Ambient)
+            .preload("crack").preload("body").preload("scuttle").preload("step")
     }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(seed: u64, _detail: u32) -> Self {
@@ -184,11 +324,11 @@ impl kit.Game for Play {
         gun.one_by_one = true
         Play {
             seed, steps: 0, me: kit.walker(at), was_me: at, yaw: 0.0, tilt: -0.05, was_yaw: 0.0, was_tilt: -0.05, gun, hit: kit.Impact.new(),
-            imps: [], marks: [], puffs: [], came: 0, killed: 0, in_air: 0, bites: 0, state: .Menu, over: 0,
+            imps: [], marks: [], puffs: [], came: 0, killed: 0, in_air: 0, bites: 0, state: .Menu, over: 0, quiet: 230, ears: ears(),
         }
     }
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
-        if g.state == .Menu { if i.pressed(FIRE) { g.state = .Playing } ; return }
+        if g.state == .Menu { g.listens(0, mut s) ; if i.pressed(FIRE) { g.state = .Playing } ; return }
         if i.pressed(AGAIN) || (g.over > 40 && i.pressed(FIRE)) { g = Play.start(g.seed + 1, 0) ; g.state = .Playing ; return }
         g.steps += 1
         g.puffs.retain { (f: Puff) -> bool => g.steps - f.step < 60 }
@@ -198,6 +338,9 @@ impl kit.Game for Play {
         if g.state != .Playing {
             // the gun comes to rest. Whoever is still firing sees the end first
             let _ = g.gun.step(false, false)
+            for c in g.gun.clinks() { s.play(g.ears.falls.next(g.seed), kit.How { loud: 0.45 * c.hard, at: .Some(c.at) }) }
+            if g.over == 50 { s.play(g.ears.out.next(g.seed), kit.How { loud: 0.4 }) }
+            g.listens(room().len(), mut s)
             g.over += 1
             return
         }
@@ -208,18 +351,25 @@ impl kit.Game for Play {
         g.me.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.yaw), false, false, room)
         // the creatures wait for a moment when one was hit; the hands and the eye never do
         if g.hit.step(i).is_some() { g.creep(room, mut s) }
+        g.stirs(room.len(), mut s)
+        g.listens(room.len(), mut s)
+        g.ears.walked += g.me.at.minus(g.was_me).level().length()
+        if g.ears.walked > 0.92 { g.ears.walked = 0.0 ; s.play(g.ears.step.next(g.seed), kit.How { loud: 0.3, at: .Some(g.me.at) }) }
         g.gun.makes_room(g.eye(), HAND, 0.57, room)
         let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))
         if did.shot { g.fires(room, mut s) }
+        if did.pulled { s.play(g.ears.back.next(g.seed), kit.How { loud: 0.5 }) }
         if did.ejected {
-            s.play(.Own(PUMP), kit.How {})
+            s.play(g.ears.on.next(g.seed), kit.How { loud: 0.55 })
             let port = g.gun.grip(g.eye(), HAND, 1.0).put(kit.vec3(0.03, 0.02, -0.05))
             g.gun.throws(g.seed, port, g.eye().right(), room)
         }
-        if did.went_in { s.play(.Own(SHELL_IN), kit.How {}) }
-        if did.clicked { s.play(.Click, kit.How {}) }
+        for c in g.gun.clinks() { s.play(g.ears.falls.next(g.seed), kit.How { loud: 0.45 * c.hard, at: .Some(c.at) }) }
+        if did.clicked { s.play(.Own(DRY), kit.How { loud: 0.5 }) }
         // the last shot out: a thumb has enough to do, so it loads by itself
-        if i.pressed(LOAD) || did.clicked || (did.ejected && g.gun.left == 0) { let _ = g.gun.load() }
+        if i.pressed(LOAD) || did.clicked || (did.ejected && g.gun.left == 0) { if g.gun.load() { s.play(g.ears.shell.next(g.seed), kit.How { loud: 0.5 }) } }
+        // the next shell follows, and with the last one it is pumped once more
+        else if did.went_in { if did.loaded { s.play(g.ears.on.next(g.seed), kit.How { loud: 0.55 }) } else { s.play(g.ears.shell.next(g.seed), kit.How { loud: 0.5 }) } }
         if g.killed == MANY { g.state = .Won } else if g.bites >= BITES { g.state = .Lost }
     }
     fn draw(g: Self, mut p: kit.Picture) {
