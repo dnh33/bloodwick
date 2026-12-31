@@ -7,7 +7,7 @@ priv fn goes_on(mut a: Actor, steps: u32, metres: f32) { for _ in 0..steps { a.s
 priv fn feet(a: Actor) -> SeenFeet {
     if a.seen(1.0).feet is .Some(f) { return f.clone() }
     assert false
-    SeenFeet { all: [], floors: [], walks: false, firm: 0.0, begins: 0.0, round: Vec3 {}, climbs: 0.0, wide: 1.0, high: 0.0, aim: [] }
+    SeenFeet { all: [], floors: [], walks: false, goes: 0.0, firm: 0.0, begins: 0.0, round: Vec3 {}, climbs: 0.0, wide: 1.0, high: 0.0, aim: [] }
 }
 
 test "a walk goes by the ground: half the way is less of the clip, and none is none" {
@@ -92,4 +92,18 @@ test "numbers that fit no clip are told, not guessed" {
     a.stride("Walk", 0.6, 1.0, [0.1, 1.4])
     a.step(SECOND, AHEAD)
     assert a.odd() != ""
+}
+
+test "of many solids the nearest are kept, wherever they stand in the list" {
+    let a = actor("fox.glb", 2.0, Vec3 {})
+    let level: Vec<Solid> = []
+    for x in 0..9 { for z in 0..9 { level.push(block(vec3(x.to_f32() * 0.5 - 2.0, -0.5, z.to_f32() * 0.5 - 2.0), vec3(0.5, 1.0, 0.5))) } }
+    let stair = block(vec3(0.0, 0.1, -0.5), vec3(1.0, 0.2, 0.4))
+    level.push(stair)
+    a.ground(level) ; a.play("Idle") ; a.stands() ; a.step(Vec3 {}, AHEAD)
+    let floors = feet(a).floors
+    assert floors.len() == 24
+    let (found, below) = (false, false)
+    for f in floors { if f == stair { found = true } ; if f == level[40] { below = true } }
+    assert found && below
 }

@@ -33,22 +33,24 @@ function walk(held, module, each = () => {}) {
   const g = new Game(module, { seed: 1, level: 0 }), rows = [];
   for (let k = 0; k < STEPS; k++) { each(g, k); g.step({ held: held || k ? 0 : 1, look: [0, 0], point: [0, 0], wheel: 0 }); rows.push(Object.fromEntries(g.numbersText().trim().split('\n').map((l) => l.split(' ')).map(([a, b]) => [a, Number(b)]))); }
   assert.equal(g.problem(), '');
-  let slides = 0, deep = 0, hips = 0, feet = 0;
+  let slides = 0, deep = 0, hips = 0, falls = 0, feet = 0;
   for (let k = 2; k < rows.length; k++) {
     const [p, a, b] = [rows[k - 2], rows[k - 1], rows[k]], far = (f, ...c) => Math.hypot(...c.map((x) => b[f + x] - a[f + x]));
     slides += Math.min(far('left', '.x', '.z'), far('right', '.x', '.z'));
+    falls = Math.max(falls, Math.abs(b.hips - a.hips));
     hips = Math.max(hips, Math.abs(b.hips - 2 * a.hips + p.hips));
     for (const f of ['left', 'right']) { if (ground(b[f + '.x']) - b[f + '.y'] > 0.02) deep++; feet = Math.max(feet, Math.hypot(...['.x', '.y', '.z'].map((c) => b[f + c] - 2 * a[f + c] + p[f + c]))); }
   }
-  return { rows, slides, deep, hips, feet, way: rows.slice(1).reduce((s, r, k) => s + Math.abs(r.x - rows[k].x), 0) };
+  return { rows, slides, deep, hips, falls, feet, way: rows.slice(1).reduce((s, r, k) => s + Math.abs(r.x - rows[k].x), 0) };
 }
 
 test('up steps, down a ramp, round and back: no foot slides, none goes through a step, and nothing jumps', () => {
   const free = walk(false, module), held = walk(true, module);
   assert.ok(held.way > 15 && held.way === free.way, `it walked ${held.way} metres`);
   assert.ok(free.deep > 100 && held.deep < 8, `steps with a sole two centimetres in the ground: ${free.deep} without, ${held.deep} with`);
-  assert.ok(held.slides < 0.9, `the foot that stands moves ${held.slides} metres on a way of ${held.way}; without ${free.slides}`);
-  assert.ok(held.hips < 0.055 && held.feet < 0.13, `the most in one step: hips ${held.hips}, feet ${held.feet}`);
+  assert.ok(held.slides < 0.45, `the foot that stands moves ${held.slides} metres on a way of ${held.way}; without ${free.slides}`);
+  assert.ok(held.hips < 0.03 && held.feet < 0.1, `the most that a speed changes in one step: hips ${held.hips}, feet ${held.feet}`);
+  assert.ok(held.falls < 0.026, `the hips go up or down ${held.falls} metres in one step; without ${free.falls}`);
 });
 
 test('the rules have the same feet whatever is drawn', () => {
