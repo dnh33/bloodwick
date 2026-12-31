@@ -40,7 +40,7 @@ test('orc play finds a game whose rules follow the wish for less motion', async 
 
 test('on the page: larger words keep out of each other\'s way, the ground is dark, the game is told, and a phone has it too', async () => {
   // in the corner two that stand close, one that reaches for the edge, and one with room
-  const words = ['text tl 5 5 5 ffffffff calm ${g.calm}', 'text l 5 0 5 ffffff80 close', 'text l 5 5.8 5 ffffffff by', 'text b 0 4 6 ffcc00ff ' + 'wide '.repeat(12)].join('\\n');
+  const words = ['text tl 5 5 5 ffffffff calm ${g.calm}', 'text l 5 0 5 ffffff80 close', 'text l 5 5.8 5 ffffffff by', 'text b 0 4 6 ffcc00ff ' + 'wide '.repeat(12), 'box r 0 0 30 20 0 000000ff', 'text r 5 0 5 ffffffff behind', 'box r 0 0 40 30 0 000000ff'].join('\\n');
   const g = game(({ swap }) => { swap('game/web.blood', '@export("orc_words")', CALM('g.calm = on')); swap('game/web.blood', 'text tl 5 5 5 ffffffff place ${g.x}\\ntext b 0 4 6 ffcc00ff <b>not bold</b>', words); swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub calm: u32 = 0\n'); });
   const { bytes, problems } = await build(g.at);
   assert.deepEqual(problems ?? [], []);
@@ -52,26 +52,30 @@ test('on the page: larger words keep out of each other\'s way, the ground is dar
     await told(1);
     assert.equal(await page.locator('#words [aria-hidden]').count(), 0);
     const row = (name, on = page) => on.getByRole('button', { name });
-    assert.deepEqual(await sizes(page), [20, 20, 20, 24]);
+    assert.deepEqual(await sizes(page), [20, 20, 20, 24, 20]);
     await page.keyboard.press('F1');
     await row(/^Less motion: On/).click();
     await told(0);
     await row(/^Larger words: Off/).click();
     await page.waitForFunction(() => document.querySelector('#words .text').style.fontSize !== '20px');
-    assert.deepEqual(await sizes(page), [25, 25, 25, 24], 'the wide one has no room');
+    assert.deepEqual(await sizes(page), [25, 25, 25, 24, 25], 'the wide one has no room');
     await row(/^Larger words: 1.25/).click();
     await page.waitForFunction(() => document.querySelector('#words .text').style.fontSize === '30px');
-    assert.deepEqual(await sizes(page), [30, 25, 25, 24], 'lines that stand close grow until they would touch');
+    assert.deepEqual(await sizes(page), [30, 25, 25, 24, 30], 'lines that stand close grow until they would touch');
     const within = await page.evaluate(() => [...document.querySelectorAll('#words .text')].every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }));
     assert.ok(within, 'none leaves the picture');
     await row(/^Dark ground behind words: Off/).click();
-    await page.waitForFunction(() => document.querySelectorAll('#words [aria-hidden]').length === 4);
+    await page.waitForFunction(() => document.querySelectorAll('#words [aria-hidden]').length === 5);
     const dark = await page.evaluate(() => [...document.querySelectorAll('#words [aria-hidden]')].map((e) => Number(/([\d.]+)\)$/.exec(e.style.backgroundColor)?.[1])));
     assert.ok(Math.abs(dark[0] - 0.8) < 0.01 && Math.abs(dark[1] - 0.4) < 0.01, `a ground fades with its words: ${dark}`);
+    // a ground lies below the texts beside it, and what the game puts over its words still covers them
+    const order = await page.evaluate(() => [...document.querySelector('#words').children].map((e) => (e.ariaHidden ? 'g' : e.classList.contains('text') ? 't' : 'b')).join(''));
+    assert.equal(order, 'bggggttttbgtb');
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('#words > *')].every((e) => getComputedStyle(e).zIndex === 'auto')));
     if (process.env.ORC_KEEP) { await page.keyboard.press('F1'); await page.screenshot({ path: `${process.env.ORC_KEEP}-larger.png` }); await page.keyboard.press('F1'); }
     await row('As they were').click();
     await told(1);
-    assert.deepEqual(await sizes(page), [20, 20, 20, 24]);
+    assert.deepEqual(await sizes(page), [20, 20, 20, 24, 20]);
     // on a phone behind the pause sign, without the keys
     const phone = await open({ viewport: { width: 667, height: 331 }, hasTouch: true, isMobile: true });
     await phone.locator('#touch .hold').tap();

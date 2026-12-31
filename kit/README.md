@@ -167,6 +167,8 @@ A game with a page of its own opens them from there, or draws its own: `settings
 if !p.calm { p.camera = g.gun.seen(p.camera, p.between) }      // what shakes, sways or jerks; keep what one needs to play
 ```
 
+A `kit.Scene` has a `calm` of its own, in which no shot moves. Join the two in `draw`, before `seen` and `focused`: `let film = kit.Scene { calm: g.film.calm || p.calm, ..g.film }`.
+
 ## On a phone
 Every game can be played by touch, on a phone held sideways, without a line for it. Actions on W A S D or the arrows are a stick under the left thumb, the one on `Mouse0`, `Space` or `Enter` is the large button under the right one, the others are smaller buttons beside it, `restart` lies behind the pause sign, and a tap on the title begins. Three things are left to the game:
 

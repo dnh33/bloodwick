@@ -89,7 +89,7 @@ pub struct Scene {
     pub of: u32
     /// Steps since it was skipped, 0 if it wasn't.
     pub left: u32
-    /// The camera stands still in every shot, for whoever gets sick from a moving view.
+    /// The camera stands still in every shot, for whoever gets sick from a moving view. `draw` sets it from `p.calm` (README.md, "Keys, gamepads and settings").
     pub calm: bool
 }
 pub fn scene(seconds: f32) -> Scene { Scene { age: 0, of: steps_in(seconds), left: 0, calm: false } }
