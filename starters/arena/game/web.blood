@@ -16,6 +16,10 @@ pub fn orc_step(h: u64, held: u32, look_x: f32, look_y: f32, point_x: f32, point
 }
 @export("orc_set")
 pub fn orc_set(h: u64, which: u32, value: f32) -> u32 { plain.set<Play>(h, which, value) }
+@export("orc_save")
+pub fn orc_save(h: u64, mut out: [u8]) -> u32 { plain.save<Play>(h, mut out) }
+@export("orc_load")
+pub fn orc_load(h: u64, bytes: [u8]) -> u32 { plain.load<Play>(h, bytes) }
 @export("orc_draw")
 pub fn orc_draw(h: u64, width: u32, height: u32, between: f32) { plain.draw<Play>(h, width, height, between) }
 @export("orc_commands")

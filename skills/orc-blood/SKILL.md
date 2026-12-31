@@ -85,4 +85,4 @@ Only when somebody wants it, and with the game's state in Git. `git -C bloodwick
 A game plays on a phone held sideways by itself, with a stick and buttons for two thumbs. Look at it with `orc see --phone`, and let the words fit: "On a phone" in `engine/kit/README.md`.
 
 ## What it can't do
-No saved games, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.
+No open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.

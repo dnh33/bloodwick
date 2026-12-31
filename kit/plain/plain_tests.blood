@@ -2220,3 +2220,11 @@ test "only a game that asks for every lamp gets the list, and the shaders of all
     q.lamps.truncate(3)
     assert of_id(painted(mut p, q, 64, 64), MANY).is_empty() && p.wrong.is_empty()
 }
+test "a pupil goes where a shape has its metal, and the glow of what shines beside the eye stays as it was" {
+    let b = std.bytes.Bytes.new()
+    assert thing_bytes(mut b, kit.Thing { shape: .Model(0), at: kit.Vec3 {}, metal: 1.0, glow: 0.5, pupil: kit.pupil_thread(0.5, 1.0) }, kit.Vec3 {}).is_some()
+    assert float(b.view_of(), 15) == 0.5 && (float(b.view_of(), 17) - 67.5).abs() < 0.001
+    let c = std.bytes.Bytes.new()
+    assert thing_bytes(mut c, kit.Thing { shape: .Model(0), at: kit.Vec3 {}, metal: 1.0 }, kit.Vec3 {}).is_some()
+    assert float(c.view_of(), 17) == 1.0
+}

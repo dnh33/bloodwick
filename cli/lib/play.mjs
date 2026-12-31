@@ -85,10 +85,11 @@ export async function play(argv) {
     const all = [], lines = [], wrong = [], list = kept(game);
     for (const p of plays) {
       const bad = badLines(p);
-      const r = bad.length ? { verdict: 'fail', problems: bad, judged: [], steps: 0, watched: [] } : await runPlay(game, module, p, { name: p.name, watch, every });
+      const r = bad.length ? { verdict: 'fail', problems: bad, judged: [], steps: 0, watched: [] } : await runPlay(game, module, p, { name: p.name, watch, every, saves: true });
       wrong.push(...r.problems);
+      if (r.look) lines.push(`LOOK   ${p.name}: ${r.look}`);
       const { verdict } = r;
-      all.push({ play: p.name, verdict, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, expected: r.judged, ...(watch.length && { watched: r.watched }), memory: r.memory });
+      all.push({ play: p.name, verdict, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, expected: r.judged, ...(r.look && { look: r.look }), ...(watch.length && { watched: r.watched }), memory: r.memory });
       lines.push(`${{ pass: 'ok     ', fail: 'WRONG  ', void: 'nothing' }[verdict]}  ${p.name}: ${r.steps} steps (${clock(r.steps)}), ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`, ...table(r.watched));
       if (r.numbers) lines.push(`  at the end: ${Object.entries(r.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
       if (verdict === 'pass') {
@@ -128,10 +129,11 @@ function before(game, write) {
 }
 
 async function byItself(game, module, { watch, every, most, seed, level, write, own }) {
-  const r = await runPlay(game, module, { seed, level, orders: [], wrong: [] }, { name: 'the game\'s own player', watch, every, auto: most });
+  const r = await runPlay(game, module, { seed, level, orders: [], wrong: [] }, { name: 'the game\'s own player', watch, every, auto: most, saves: true });
   const state = r.numbers?.state, problems = [...r.problems];
   const lines = [`${r.steps} steps (${clock(r.steps)}): ${state ?? 'stopped'}`, ...table(r.watched)];
   if (r.numbers) lines.push(`  at the end: ${Object.entries(r.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  if (r.look) lines.push(`LOOK   ${r.look}`);
   if (!problems.length && state !== 'won') problems.push({ what: `the game's own player ${state === 'lost' ? 'lost' : `had not won after ${clock(r.steps)}`}`, fix: 'Either the game can\'t be won, or its player isn\'t good enough. Look at the way with --watch, or give it longer with --for.' });
   let written;
   if (write && r.numbers) {
@@ -146,5 +148,5 @@ async function byItself(game, module, { watch, every, most, seed, level, write, 
     if (again.verdict !== 'pass' && again.judged[0]?.ok) problems.push(...again.problems);
     else if (again.verdict !== 'pass') problems.push({ where: written, what: 'played from the file, it ends another way', fix: 'The mouse\'s way is written with six decimals, and this game needs more. Write the play by hand.' });
   }
-  return { verdict: problems.length ? 'fail' : 'pass', problems, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, seed: String(seed), ...(watch.length && { watched: r.watched }), memory: r.memory, ...(written && { written }), lines };
+  return { verdict: problems.length ? 'fail' : 'pass', problems, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, seed: String(seed), ...(watch.length && { watched: r.watched }), memory: r.memory, ...(r.look && { look: r.look }), ...(written && { written }), lines };
 }

@@ -75,6 +75,18 @@ test('blood lies on wall and cloth, on every level, and changes nothing beside i
       for (let i = 0; i < air.length; i++) most = Math.max(most, Math.abs(air[i] - bare.pixels[i]));
       assert.ok(most <= 6, `${level}: a mark that lies on nothing changed a dot by ${most} of 255`);
     }
+    // small ones run from round beginnings: they begin a little below the middle, and with straight edges a whole row of dots would turn red there at once
+    const near = marked(...[3, 9, 11, 20].map((seed, i) => `at: kit.vec3(${(i * 0.12 - 0.18).toFixed(2)}, 1.0, 0.0), wide: 0.10, high: 0.16, wet: 0.8, seed: ${seed}`))
+      .replace('kit.vec3(0.0, 1.0, 3.0), kit.vec3(0.0, 1.0, 0.0), 45.0', 'kit.vec3(0.0, 1.0, 0.42), kit.vec3(0.0, 1.0, 0.0), 45.0');
+    const { width, height, each, pixels } = see(near, 'low'), red = (x, y) => pixels[(y * width + x) * each] > pixels[(y * width + x) * each + 1] * 1.4;
+    let straight = 0, some = 0;
+    for (let y = Math.round(height * 0.47); y < height; y++) {
+      let row = 0;
+      for (let x = 0; x < width; x++) { some += red(x, y); row += red(x, y) && !red(x, y - 1); }
+      straight = Math.max(straight, row);
+    }
+    assert.ok(some > 800, `only ${some} dots of blood`);
+    assert.ok(straight < 14, `${straight} dots of blood begin in one row: a straight edge`);
     const own = marked(...blood).replace('.of(.Stone)', '.of(.Stone) ; p.things[0].own = .Some(0)').replace('    fn meshes', '    fn surface() -> str { "fn surface(o: Own) -> Own { var c = o; c.color = vec3f(0.6, 0.6, 0.5); return c; }" }\n    fn meshes');
     assert.ok(green(see(own, 'high'), ...wall) < 60, 'the mark is not on a surface of the game\'s own');
     // the first mark comes in the middle of a game. A place with nothing but one that isn't seen has what it needs ready before
@@ -221,7 +233,7 @@ impl kit.Game for Play {
         for i in 0..g.pieces.len() { g.pieces[i].step([kit.block(kit.vec3(0.0, -0.1, 0.0), kit.vec3(8.0, 0.2, 8.0))]) }
     }
     fn draw(g: Self, mut p: kit.Picture) {
-        p.camera = kit.camera(kit.vec3(-0.4, 1.0, 4.0), kit.vec3(-0.4, 0.8, 0.0), 45.0)
+        p.camera = if NEAR { kit.camera(kit.vec3(-0.26, 0.4, 0.9), kit.vec3(-0.26, 0.95, 0.0), 30.0) } else { kit.camera(kit.vec3(-0.4, 1.0, 4.0), kit.vec3(-0.4, 0.8, 0.0), 45.0) }
         p.sun = kit.vec3(0.2, 0.6, 0.9)
         p.less_gore = LESS
         p.box(kit.vec3(0.0, -0.1, 0.0), kit.vec3(8.0, 0.2, 8.0), kit.rgb(0xB0A898))
@@ -244,8 +256,8 @@ test('a hand comes off where a blow meets the arm, lies beside the figure, and w
     for (const d of ['assets', 'plays']) fs.mkdirSync(path.join(to, d));
     fs.copyFileSync(path.join(REPO, 'figure/files/strider.glb'), path.join(to, 'assets/strider.glb'));
     assert.equal(orc(to, 'bones', 'assets/strider.glb').status, 0);
-    const shot = (cuts, less, level) => {
-      fs.writeFileSync(path.join(to, 'game/game.blood'), CUT.replace('CUTS', cuts).replace('LESS', less));
+    const shot = (cuts, less, level, near = false) => {
+      fs.writeFileSync(path.join(to, 'game/game.blood'), CUT.replace('CUTS', cuts).replace('LESS', less).replace('NEAR', near));
       const run = orc(to, 'see', '--at', '2s', '--level', level, '--late', '--size', '480x360', '--no-words', '--json', '--out', 'seen.png'), seen = JSON.parse(run.stdout);
       assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
       assert.deepEqual(seen.late, []);
@@ -257,12 +269,14 @@ test('a hand comes off where a blow meets the arm, lies beside the figure, and w
       for (let y = c; y < d; y++) for (let x = a; x < b; x++) { const [r, g, b] = pixels.subarray((y * width + x) * each); if (g > 40 && g > 1.6 * r && g > 1.6 * b) body++; if (r > 40 && r > 2 * g && r > 2 * b) flesh++; }
       return { body, flesh };
     };
-    const [hand, end, floor] = [[246, 264, 172, 192], [246, 264, 145, 172], [0, 60, 262, 310]], seen = {};
+    const [hand, floor, all] = [[246, 264, 172, 192], [0, 60, 262, 310], [0, 480, 0, 360]], seen = {};
     for (const level of ['low', 'high']) {
       const whole = seen[level] = shot(false, false, level), cut = shot(true, false, level);
-      assert.ok(count(whole, ...hand).body > 100 && count(whole, ...end).flesh === 0 && count(whole, ...floor).body === 0, `${level}: the whole figure isn't where this test looks`);
+      assert.ok(count(whole, ...hand).body > 100 && count(whole, ...floor).body === 0, `${level}: the whole figure isn't where this test looks`);
       assert.ok(count(cut, ...hand).body < 10, `${level}: the hand is still on it`);
-      assert.ok(count(cut, ...end).flesh > 5, `${level}: no flesh where it came off`);
+      // the end looks at the ground, so from below
+      const [none, flesh] = [false, true].map((cuts) => count(shot(cuts, false, level, true), ...all).flesh);
+      assert.ok(none === 0 && flesh > 100, `${level}: no flesh where it came off: ${flesh} dots, ${none} before`);
       assert.ok(count(cut, ...floor).body > 60, `${level}: the hand doesn't lie on the floor`);
     }
     assert.ok(shot(true, true, 'low').pixels.equals(seen.low.pixels), 'with less gore something is gone, or lies about');
