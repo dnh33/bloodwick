@@ -90,6 +90,7 @@ export class Touch {
   open = false;           // the sheet behind the pause sign
   plays = false;          // the game says `state playing`
   sound = null;
+  settings = null;        // opens the settings over the sheet
   held_ = new Map();      // finger: the action it holds
   taps = new Set();
   way = [0, 0];
@@ -235,6 +236,7 @@ export class Touch {
     const button = (says, does, first) => { const b = make('button', first ? 'first' : '', says); b.addEventListener('click', does); return b; }, loud = () => `Sound: ${this.sound.off ? 'off' : 'on'}`;
     this.sheet.replaceChildren(make('h1', '', this.name), button('Go on', () => this.shows(false), true), ...this.lay.menu.map((act) => button(this.lay.says(act), () => { this.shows(false); this.taps.add(act); })));
     if (this.sound) { const b = button(loud(), () => { this.sound.mute(); b.textContent = loud(); }); this.sheet.append(b); }
+    if (this.settings) this.sheet.append(button('Settings', this.settings));
     this.sheet.querySelector('.first').focus({ preventScroll: true });
   }
   get paused() { return this.stands || this.waits || this.open; }

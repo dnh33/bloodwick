@@ -161,6 +161,12 @@ fn opens_settings(g: Self) -> bool { g.options }
 
 A game with a page of its own opens them from there, or draws its own: `settings.open()` and `keys` in `live` (`cli/CONTRACT.md`, "A page of the game's own").
 
+**Larger words, a dark ground behind them, less motion** stand in the same settings, on a phone behind the pause sign. The first two need nothing from the game: leave some room beside and above the words, for a text only grows where there is room. Less motion begins as the player's system has it. `kit.Impact` then stops without shaking. For the rest ask in `draw`, never in `step`, which can't know it:
+
+```blood
+if !p.calm { p.camera = g.gun.seen(p.camera, p.between) }      // what shakes, sways or jerks; keep what one needs to play
+```
+
 ## On a phone
 Every game can be played by touch, on a phone held sideways, without a line for it. Actions on W A S D or the arrows are a stick under the left thumb, the one on `Mouse0`, `Space` or `Enter` is the large button under the right one, the others are smaller buttons beside it, `restart` lies behind the pause sign, and a tap on the title begins. Three things are left to the game:
 

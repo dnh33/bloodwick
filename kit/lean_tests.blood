@@ -54,3 +54,13 @@ test "a game asks for the settings in the step in which it wants them" {
     r.step(Moves { held: 1 })
     assert !r.game.opens_settings()
 }
+
+test "a picture knows that less motion is wanted, and a game that is put back still does" {
+    let r = run<Goes>(1, 1)
+    assert !r.picture(1.0).calm
+    let was = r.clone()
+    r.calm = true
+    assert r.picture(1.0).calm && r.place("x").calm
+    r.back_to(was)
+    assert r.picture(1.0).calm
+}
