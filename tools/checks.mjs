@@ -13,9 +13,9 @@ import path from 'node:path';
 
 const root = path.join(import.meta.dirname, '..'), node = process.execPath, orc = path.join(root, 'cli/orc.mjs');
 const MACHINES = 4;                            // how many share orc's other tests
-// How many seconds the longer ones take, measured on GitHub on 31 December 2026 (a figure for `seats` is guessed). Each goes to whoever has least to do
+// How many seconds the longer ones take, measured on GitHub on 31 December 2026, the mean of two runs. Each goes to whoever has least to do
 // so far, the longest first. A new test that takes over a minute belongs in here. Only the time hangs on this list, never whether a test runs.
-const SLOW = { views: 1536, 'clear-water': 1207, marks: 1194, 'own-pictures': 490, faces: 481, places: 453, 'own-surface': 348, 'every-lamp': 337, 'short-film': 283, saves: 215, 'sun-closeup': 202, 'hidden-walls': 198, 'first-person': 194, frost: 193, 'grazed-skin': 190, eyes: 189, values: 187, tracks: 184, seats: 150, 'still-room': 149, open: 140, gun: 134, corners: 124, touch: 112, railing: 110, modelbench: 106, 'close-light': 104, hunt: 95, see: 91, figures: 90, card: 84, jumpers: 84, uploads: 80, stand: 68, 'smooth-metal': 59, 'find-the-way': 58, surfaces: 56, publish: 54, wax: 52, rooms: 50, bones: 37, check: 36, upgrade: 33 }, SHORT = 10;
+const SLOW = { marks: 1289, 'own-surface': 802, views: 766, 'clear-water': 578, 'every-lamp': 489, 'own-pictures': 379, faces: 329, frost: 285, 'grazed-skin': 284, places: 278, 'first-person': 260, 'short-film': 253, values: 223, 'sun-closeup': 216, touch: 215, seats: 213, saves: 199, railing: 185, 'still-room': 174, 'hidden-walls': 173, eyes: 147, open: 147, tracks: 147, corners: 137, stand: 134, gun: 126, hunt: 114, see: 114, figures: 112, modelbench: 109, feet: 105, 'close-light': 99, jumpers: 85, finish: 83, smoke: 76, bones: 63, publish: 62, 'smooth-metal': 57, card: 56, wax: 54, surfaces: 51, uploads: 49, rooms: 48, 'find-the-way': 41, play: 41, upgrade: 39, crouch: 36, 'sound-files': 35 }, SHORT = 10;
 // These take a computer each, or two: then the first runs the tests whose names match, and the second all the others.
 const LONG = { make: null, model: 'bones|clip|from anywhere' };
 const OLD = 'deb49f5';                         // version 0.1.0: a hash is in every clone, a tag isn't
