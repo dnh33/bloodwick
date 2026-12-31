@@ -8,5 +8,6 @@ others is listed in the engine's own notices. The game is under the MIT License 
 as you like.
 
 - assets/kestrel.glb, assets/lock.glb, assets/giant.glb, assets/shale.glb, assets/breccia.glb, assets/slate.glb, assets/flint.glb, assets/basalt.glb, assets/schist.glb: made for Slipstream, the shapes with Bloodshot, the pictures in them by scripts
-- assets/signal.glb, assets/cinder.glb: made for Slipstream with Bloodshot, without pictures
+- assets/cinder.glb: made for Slipstream with Bloodshot, with a surface that repeats by a script (starters/art/surfaces.mjs)
+- assets/signal.glb: made for Slipstream with Bloodshot, without pictures
 - assets/music.mp3: made for Slipstream by a script (starters/art/music.mjs), no recording, no sample, MIT or Apache-2.0

@@ -1,6 +1,6 @@
 # Remaking the models and the music
 
-For models of your own game read [docs/looks.md](../../docs/looks.md): `sculpt.mjs`, `jpeg.mjs` and the example `milestone.mjs` lie in every game as `engine/art/`.
+For models of your own game read [docs/looks.md](../../docs/looks.md): `sculpt.mjs`, `surfaces.mjs`, `jpeg.mjs` and the example `milestone.mjs` lie in every game as `engine/art/`.
 
 The games use the finished files in their own `assets/` folders. Only whoever changes them needs what is described here.
 
@@ -13,8 +13,8 @@ the new length, which the script prints.
 Needs nothing but Node: `node starters/art/courier.mjs` and `node starters/art/court.mjs`, or with names behind it
 for only some of the models (`court.mjs terrace pad`). Together they take about 15 seconds. The shapes are formulas in
 metres; `sculpt.mjs` makes triangles of them, works out how much of the sky each place sees, and bakes the courier's fur,
-wool and leather into pictures (`jpeg.mjs` writes them). Stone, sand and brass have no pictures: their materials have
-names that the kit knows (kit/README.md, "What it is made of").
+wool and leather into pictures (`jpeg.mjs` writes them). Stone, tiles, sand, wood and brass are large, so they have colours in
+their corners and a surface that repeats over them (`surfaces.mjs`).
 
 ## Slipstream
 
@@ -25,6 +25,16 @@ Copy `forge.blood` into `src/examples/studies/foundry/` there. In that checkout 
 
 From this repository run `node starters/art/space.mjs "$BLOODSHOT/target/forge"` with
 `BLOODSHOT` set to the other checkout. This overwrites the matching models.
+
+Then lay the surfaces on those that have no pictures of their own for them:
+
+```sh
+node starters/art/surfaces.mjs starters/space/assets/kestrel.glb kestrel_0=hull kestrel_3=steel kestrel_7=brass
+node starters/art/surfaces.mjs starters/space/assets/lock.glb lock_0=hull lock_1=steel lock_2=brass lock_4=hull
+node starters/art/surfaces.mjs starters/space/assets/cinder.glb cinder_0=grit
+```
+
+The gas giant stays smooth, for it is far away, and says so in its file (`orc model giant.glb --plain "why"`).
 
 For a byte-for-byte rebuild put `cjpeg` from libjpeg-turbo 3.2.1 on the path.
 Only the model baker uses it. The reference Linux x86-64 build uses these SHA-256 hashes.
