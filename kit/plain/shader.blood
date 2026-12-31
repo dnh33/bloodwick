@@ -4513,8 +4513,8 @@ fn behind_it(view: vec3f, l: vec3f) -> f32 {
   return c * c * c;
 }
 // One light on it. `light`: what comes there if nothing is between, `open`: how much of it comes, `deep`: through how many metres of it,
-// `glows`: how much of what comes through it shows.
-fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32, deep: f32, glows: f32, wide: f32, relief: f32) -> vec3f {
+// `glows`: how much of what comes through it shows, `sun`: 1 for the sun, 0 for a lamp.
+fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32, deep: f32, glows: f32, wide: f32, relief: f32, sun: f32) -> vec3f {
   let raw = dot(s.normal, l);
   let flat_ = dot(m.even, l);
   let nl = saturate(mix(flat_, raw, relief));
@@ -4578,8 +4578,9 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       let shade = mix(vec3f(seeps), pow(vec3f(seeps), mix(vec3f(0.6, 0.72, 0.8), vec3f(0.70, 0.74, 0.78), near)), 0.8);
       // all of the flame's light comes back, however wide the spot: `wide` would take some off
       let film = mirrored(s.normal, view, l, sqrt(min(s.roughness * s.roughness + wide * 0.5, 1.0)), vec3f(0.025), 0.0) * 1.8
-        // and a candle across the room would stand in the pupil as a speck, where one looks for something else
-        * mix(1.0, smoothstep(0.010, 0.030, wide), near);
+        // and a candle across the room would stand in the pupil as a speck, where one looks for something else. The sun is as small,
+        // but without its spot an eye looks dead
+        * mix(1.0, max(sun, smoothstep(0.010, 0.030, wide)), near);
       return (paint * soft * shade + film * open * smoothstep(0.0, 0.4, m.lids)) * light;
     }
     default: {
@@ -4749,7 +4750,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     // no light left. Wax lets it so far in that a nearer limit would cut its glow off with a hard edge
     if (open <= 0.0 && deep > select(0.06, 0.16, m.kind == WAX)) { continue; }
     if (by_itself) {
-      sum += one_light(s, m, view, to_lamp, come, open, deep, more.z, (light.w + more.y) / max(far, 0.02), smoothstep(0.0, even.w, along));
+      sum += one_light(s, m, view, to_lamp, come, open, deep, more.z, (light.w + more.y) / max(far, 0.02), smoothstep(0.0, even.w, along), 0.0);
     } else {
       // near a lamp a face is fully lit at the least tilt. Where the light only grazes it the relief would be nothing but
       // bright and black blotches, so there the even face decides
@@ -4773,7 +4774,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     if (FINER && frame.finer.y > 0.5) { sum += direct_light(bare, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) * (m.whole - 1.0); }
   } else if (sun_there) {
     // the glow goes with the shade itself: switched on and off at half of it, the edge of the shade would be all grains
-    sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, 0.004, shade, 0.009, 1.0);
+    sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, 0.004, shade, 0.009, 1.0, 1.0);
   }
   var stays = 1.0;
   if (!m.unshaded) { stays = unseen_shadow(place, even.xyz, turn, looks); }
@@ -4975,7 +4976,8 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   }
   if (p.kind.y == EYE || p.kind.y == SKIN) {
     strand = vec3f(1.0 - smoothstep(0.38, 0.52, length(p.place - frame.eye.xyz)));
-    if (p.kind.y == EYE) { whole = vec3f(1.0 - 0.8 * strand.x); }
+    // a room's bright walls would lie over the whole iris; under the sky the eye keeps what it mirrors
+    if (p.kind.y == EYE && frame.room_low.w > 0.5) { whole = vec3f(1.0 - 0.8 * strand.x); }
   }
   let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole, normalize(p.normal));
   // Glass is lit twice, as paint and as a mirror alone, all else once. `lit` stands in one place only, in a loop: a card's compiler copies a function to
