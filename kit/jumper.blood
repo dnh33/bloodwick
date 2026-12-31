@@ -239,12 +239,27 @@ priv fn Jumper.ride(mut j: Jumper, on: Perch, seats: [Seat], solids: [Solid]) ->
     j.velocity = j.at.minus(j.was.at).times(1.0 / STEP)
     j.tight = false
     let .Some(h) = j.run_into(solids, .Some(on.seat)) else { return .Nothing }
+    if j.does == .Lies && h.normal.y < GROUND_NORMAL { return j.shove(h, seats, solids) }
     let there = j
     there.settle(perch(seats, h.which, h.at, h.normal), seats)
     // no more room there than here: it stays, or it would change sides in every step
     if there.run_into(solids, .Some(h.which)).is_some() { j.tight = true ; return .Nothing }
     j = there
     .Landed
+}
+/// What lies is pushed along the ground, and says nothing of it. Only over an edge it falls.
+priv fn Jumper.shove(mut j: Jumper, h: Hit, seats: [Seat], solids: [Solid]) -> Jumped {
+    let there = j
+    // as far as `run_into` lets it be: then it goes just as fast as what pushes it, not in hops
+    there.at = h.at.plus(h.normal.times(j.radius * 0.5))
+    if there.run_into(solids, .Some(h.which)).is_some() { j.tight = true ; return .Nothing }
+    j.at = there.at
+    j.velocity = j.at.minus(j.was.at).times(1.0 / STEP)
+    if ray(j.at, UP.times(-1.0)).first(solids, j.radius * 1.5) is .Some(g) && g.which < seats.len() && g.normal.y > GROUND_NORMAL {
+        j.perch = perch(seats, g.which, g.at, g.normal)
+        j.own = j.turn.then(seats[g.which].turn.back())
+    } else { j.does = .Falls }
+    .Nothing
 }
 /// So much of its radius counts between two things that are closer together than it is wide.
 priv const SLIM: f32 = 0.2

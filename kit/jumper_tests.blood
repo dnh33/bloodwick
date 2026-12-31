@@ -215,6 +215,31 @@ test "jumper: a car that runs into one takes it along, in the air and on the gro
     assert !odd.jump(Perch { seat: 5, at: UP }, seats(level)) && !odd.can_reach(Perch { seat: 5, at: UP }, seats(level), level)
 }
 
+test "jumper: a car pushes one that lies along the ground, against a wall and over an edge, and it says nothing of it" {
+    for ends in [0u32, 1, 2] {
+        let floor = yard()
+        // 1: a wall in its way. 2: the ground ends there, and there is more of it below
+        if ends == 1 { floor.push(block(vec3(6.0, 1.0, 0.0), vec3(1.0, 2.0, 8.0))) }
+        if ends == 2 { floor[0] = block(vec3(-17.0, -0.5, 0.0), vec3(40.0, 1.0, 40.0)) ; floor.push(block(vec3(0.0, -3.5, 0.0), vec3(80.0, 1.0, 40.0))) }
+        let j = jumper(vec3(0.0, 0.5, 0.2))
+        j.limp = true
+        assert till(mut j, seats(floor), floor) == .Landed && j.does == .Lies
+        let car = floor.len()
+        let landed: u32 = 0
+        for i in 0..220u32 {
+            let level = floor.clone()
+            level.push(block(vec3(-3.0 + i.to_f32() * 0.05, 0.6, 0.0), vec3(3.0, 1.2, 2.0)))
+            let before = j.at
+            if j.step(seats(level), level) == .Landed { landed += 1 }
+            assert j.does != .Sits && j.on() != .Some(car)
+            // it goes along evenly, not in hops
+            if j.does == .Lies && ends == 0 { assert j.at.far_from(before) < 0.06 && (j.at.y - j.radius).abs() < 0.001 }
+        }
+        assert j.does == .Lies && landed == if ends == 2 { 1u32 } else { 0u32 }
+        assert if ends == 0 { j.at.x > 9.4 } else if ends == 1 { j.at.x < 5.6 && j.at.x > 5.2 } else { j.at.x > 3.0 && j.at.y < -2.8 }
+    }
+}
+
 test "jumper: the same steps give the same creature, to the bit" {
     let (a, b) = (sitting(vec3(0.3, 1.0, 0.1), road(0)), sitting(vec3(0.3, 1.0, 0.1), road(0)))
     for i in 1..300u32 {
