@@ -184,8 +184,8 @@ test('the page tells the game how long its pictures take, unless the address nam
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
-test('on a phone it says that the game needs a keyboard, and a tap goes on', async () => {
-  const g = game(), browser = await launch(), o = await start(g);
+test('on a phone a game whose page refuses the controls says that it needs a keyboard, and a tap goes on', async () => {
+  const g = game(({ write }) => write('assets/page/page.js', 'export default async () => ({ look: { x: 1, y: 1 }, live() {}, held: () => [], show() {}, touch: false });')), browser = await launch(), o = await start(g);
   try {
     const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage(), begun = () => page.evaluate(() => (window.orcTook?.between ?? 0) > 0);
     await page.goto(o.url);

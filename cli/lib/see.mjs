@@ -14,7 +14,7 @@ import { webm } from './webm.mjs';
 /** Lamps and glowing things that found no room light nothing, and nobody sees why. */
 const lights = (l) => (l?.all ? `, ${l.used} of ${l.all} lights${l.all > l.used ? ` (there is room for ${l.room} on this level, the others light nothing)` : ''}${l.casting ? `, ${l.cast} of ${l.casting} with \`casts\`` : ''}${l.reach < 100 ? `, and where too many reach the same place their light ends earlier, down to ${l.reach} % of its reach` : ''}` : '');
 
-export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--json]
+export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--phone] [--no-words] [--out FILE] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
 orc see [PLAY] --film [--sound] [--at TIME] [--for TIME]
                                                      a film, 30 pictures a second (.webm). It says how long it takes, and when
@@ -28,6 +28,8 @@ orc see [PLAY] --film [--sound] [--at TIME] [--for TIME]
   A strip or a film begins at --at and is --for long: --strip 12 --at 7.6s --for 1s shows how feet go.
   --from, --to   a free camera there that looks there; without them the player's own eyes. It moves only the camera: what draw()
                  leaves out because the player can't see it is missing here, and the player's own hand hangs in the air
+  --phone        as on a phone held sideways, 667x331 unless --size says otherwise: with the stick and the buttons for two thumbs, and
+                 the words that the game has for them. Look there too: every game is played on phones
   --no-words     leaves out what the game writes over its picture
   --level low|medium|high   also with a play; low is the quickest
   --seed N       only without a play, which says its own
@@ -65,7 +67,7 @@ export function cameras({ from = [], to = [], lens = [] }) {
 }
 
 export async function see(argv) {
-  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, for: true, seed: true, level: true, 'no-words': false, late: false });
+  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, for: true, seed: true, level: true, 'no-words': false, phone: false, late: false });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
@@ -75,7 +77,7 @@ export async function see(argv) {
   if (named.strip !== undefined && !(Number.isInteger(count) && count >= 2 && count <= 60)) throw stopped('--strip needs a number from 2 to 60', 'For example: --strip 12');
   if (!many && named.for !== undefined) throw stopped('--for is for a strip or a film', 'Use --at TIME to say when the picture is taken.');
   if (time('for', named.for) === 0) throw stopped('--for has to be longer than nothing', 'For example: --for 1s');
-  const size = /^(\d+)x(\d+)$/.exec(named.size ?? (named.film ? '640x360' : many ? '480x270' : '1280x720'))?.slice(1).map(Number);
+  const size = /^(\d+)x(\d+)$/.exec(named.size ?? (named.phone ? '667x331' : named.film ? '640x360' : many ? '480x270' : '1280x720'))?.slice(1).map(Number);
   if (!size || size.some((n) => n < 64 || n > 4096)) throw stopped('--size is written as 1280x720, from 64 to 4096', 'For example: --size 640x360');
   const eyes = cameras(named), moments = [...new Set((named.at ?? []).map((w) => time('at', w)))].sort((a, b) => a - b);
   if (many && (eyes.length > 1 || moments.length > 1)) throw stopped(`a ${named.film ? 'film' : 'strip'} has one beginning and one camera`, 'Several --at or --from are for single pictures: leave --strip or --film away.');
@@ -92,7 +94,7 @@ export async function see(argv) {
     const { bytes, module, problems } = await build(game);
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
-    const stage = await Stage.open(game, bytes, { width, height, seed, level, ownEnd: named.film });
+    const stage = await Stage.open(game, bytes, { width, height, seed, level, ownEnd: named.film, phone: named.phone });
     try { return await look(stage, { game, play, eyes, width, height, count, late: named.late, film: named.film, sound: named.sound, plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
   });
 }

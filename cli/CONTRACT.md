@@ -79,6 +79,7 @@ The tools look whether they are there.
 | `orc_took(h, between: f32, work: f32)` | How long pictures really take, told by the page once a picture: milliseconds since the picture before, and milliseconds from handing a picture to the graphics card until it was done (the latest one known, 0 before the first). The game may make its picture cheaper or richer by it, never its numbers. Not told after a pause (a hidden page, or 1500 milliseconds and more between two pictures), and not when the address names a `?level=`. Of the tools only `orc play` calls it, in its second run, to see that the numbers stay the same |
 | `orc_drawn(h, out: [u8]) -> u32` | What the last `orc_draw` did with its lights, as JSON, for `orc see` alone: `{"lights": {"all": 23, "used": 16, "room": 16, "casting": 6, "cast": 6, "reach": 100}}`. `casting` and `cast` are those that throw shadows. `reach`, which older games leave out, is the least share of its reach in percent that a lamp keeps where `.every_lamp()` finds too many in one place. Reading it changes nothing |
 | `orc_words(h, out: [u8]) -> u32` | Text and boxes on top of the picture, see below |
+| `orc_hands(h, which: u32)` | What somebody plays with now: 0 keys and mouse, 1 fingers, 2 a gamepad (kept for later). Told before the first picture and whenever it changes, so that the words can say "Tap" instead of "Space". It may change words and pictures, never a number. A game without it keeps its words |
 | `orc_want(h, i: u32, out: [u8]) -> u32` | The path of the `i`-th file it needs, below `assets/`; nothing when there are no more. A path that begins with `engine/` is one of the engine's own files: `engine/surfaces/NAME.glb` is a picture of a surface that comes with the package `plain`. It may ask at any time. The page holds the first step and the first picture back until all it asks for at once has been answered and its jobs are done. When nothing at all arrives for 20 seconds, it begins with what is there. A file that fails is asked for again three times. If one that is in the folder still doesn't come before the start, the game doesn't begin: the page loads itself anew once and then says so, with a button |
 | `orc_file(h, i: u32, ok: u32, bytes: [u8])` | That file. `ok` is 0 when it didn't come: one that isn't in the folder, one that fails after the start, and any in the tools. In the tools it comes before the next step |
 | `orc_job(h, out: [u8]) -> u32` | Work for another thread, one job at a time; nothing when there is none |
@@ -145,6 +146,27 @@ text CORNER X Y SIZE RRGGBBAA the words, to the end of the line
 - `SIZE` is the height of the line. Colours are sRGB with alpha.
 - The page sets them as plain text, never as HTML.
 
+## Touch
+
+On a phone or a tablet, and on a computer once a finger touches its screen, the page lays controls for two thumbs over the picture (`touch.js` beside the page). They end in the names of the game's actions, so a game's rules never know of them. A computer without a touch screen makes none of it. A key or the mouse takes the controls away, a finger brings them back.
+
+Where each action lies follows from its keys:
+
+| Keys | On a phone |
+|---|---|
+| W A S D or the arrows, at least left and right or ahead and back | The stick under the left thumb. It stands wherever that thumb comes down on the left side |
+| `Mouse0`, else `Space`, else `Enter`, else the first that is left | The large button under the right thumb |
+| An action called `restart`, `again`, `new`, `pause`, `menu`, `options`, `settings`, `help` or `quit` | Behind the pause sign, at the upper right |
+| All others | Up to seven smaller buttons round the large one; what finds no room goes behind the pause sign |
+
+- With `mouse: look` a finger on the right side turns the view, also one that holds a button there. With `mouse: point` the finger on the picture is the mouse, and its button is held for as long as it lies there. With neither, the whole right side is the large button.
+- While `state` isn't `playing`, stick and buttons are gone, and a tap anywhere is the action `begin`, or `Mouse0`'s, or the large button's.
+- Where that guess isn't the best one, `about` says it: `"thumbs": [{"action": "go", "place": "main", "says": "Boost"}]`. `place` is `main`, `side`, `menu`, `left`, `right`, `ahead`, `back` or `nowhere`; `says` is the word on the button, the action's name without it. In the kit that is `.thumb("go", .Main, "Boost")`.
+- Behind the pause sign the game stands still. There is "Go on", what lies in the menu, and the sound.
+- A phone held upright shows a card that asks to turn it, and meanwhile neither the game nor its sound goes on and nothing is drawn. An Android phone can be turned by a button there and fills its screen with the first touch; an iPhone lets no page do either. After that, and after the page was hidden, the game waits for a touch.
+- Words at `bl`, `br` and `tr` are moved inwards, past the thumbs and the pause sign, and all words keep clear of the camera's hole. `t`, `b` and the middles stay where they are, so a wide box at `b` can come under a thumb: look with `orc see --phone`.
+- The controls lie over the words. A page of the game's own that lets them be should keep its own buttons out of the lower corners.
+
 ## A page of the game's own
 
 The loading page fills the game's logo with colour from below, as far as the loading has really got: `assets/page/logo.svg`, or `logo.webp` or `logo.png` there (the first of the three that lies there), on nearly black ground. It is shown in grey first, so give it the colours that it has in the end. Keep it below 100 KB, for it is seen before everything else, and write its letters as outlines: an SVG picture can't load a font. One that is about three times as wide as high fills the screen best. Without a logo the game's name stands there in the same way. A page of the game's own can change the ground and more from its style sheet, by `#loading`.
@@ -160,7 +182,7 @@ If the game has `assets/page/page.js`, the usual page leaves the words and signs
 | `paused`, `still`, `dark` | While true: the game stands still; the sounds do; nothing is drawn, because the page covers it all |
 | `wants()` | While `paused`: true asks for one step, when the page has set something |
 | `alone` | While true: keys and mouse do nothing in the game, only what the page holds counts. For a title whose menu the page draws |
-| `touch`, `turned()` | `touch: true` when the page has controls of its own for fingers; `turned()` gives `[across, up]`, how far they turned since the last step, in radians |
+| `touch`, `turned()` | Without `touch` the page gets the controls above, and they go away while it is `paused` or `alone`. `touch: true` when it has controls of its own for fingers: none of ours are made then. `touch: false` when there shall be none, and a phone is told that the game needs a keyboard. `turned()` gives `[across, up]`, how far they turned since the last step, in radians |
 | `comes(part)` | How much of the wait for files, for what the graphics card makes of them and for the first picture is over, 0 to 1: a guess from what this visit has measured, never going back. 1 only when the game begins |
 
 Styles, letters and pictures for it lie beside it in `assets/page/`. `texts` come from the player's game, so set them with `textContent`. `orc see` and `orc play` use the page too. `orc publish --one-file` takes it along: what the page finds by `import` of a script beside it, by `new URL('style.css', import.meta.url)`, by `fetch` and by `url(..)` in a style is then in the file, also when it lies elsewhere in `assets/`. An address that is put together in another way isn't found there, and a script for a worker or for sound has to do without imports.
