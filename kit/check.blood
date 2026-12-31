@@ -114,7 +114,12 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         bad += 1
         complain(mut why, "Thing $i in the picture, a ${p.things[i].shape}, $odd. $WHY")
     }
-    if bad > 0 { p.things.retain { t => odd_thing(t).is_empty() } }
+    if bad > 0 {
+        // what stays has another number then
+        p.worn.retain { w => w.thing < p.things.len() && odd_thing(p.things[w.thing]).is_empty() }
+        for i in 0..p.worn.len() { p.worn[i].thing -= [t for t in p.things[..p.worn[i].thing] if !odd_thing(t).is_empty()].len() }
+        p.things.retain { t => odd_thing(t).is_empty() }
+    }
     for i in 0..p.lamps.len() {
         let l = p.lamps[i]
         if odd_lamp(l) { complain(mut why, "Lamp $i in the picture stands at ${say(l.at)}, reaches ${l.reach} metres, is ${l.bright} bright and has a `clear` of ${l.clear}${odd_beam(l)}. $WHY") }
@@ -138,8 +143,13 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         if odd_mark(m) { complain(mut why, "Mark $i in the picture lies at ${say(m.at)}, is turned by ${m.turn.x}, ${m.turn.y}, ${m.turn.z}, ${m.turn.w}, is ${m.wide} by ${m.high} m and ${m.deep} deep, wet ${m.wet}, runs ${m.runs}, much ${m.much} and grown ${m.grown}. $WHY") }
     }
     p.marks.retain { m => !odd_mark(m) }
+    for i in 0..p.worn.len() {
+        for m in p.worn[i].marks { if odd_mark(m) { complain(mut why, "Thing ${p.worn[i].thing} in the picture wears a mark at ${say(m.at)}, ${m.wide} by ${m.high} m and ${m.deep} deep, of which a number is none. $WHY") } }
+        p.worn[i].marks.retain { m => !odd_mark(m) }
+    }
     if p.less_gore {
         p.marks.retain { m => !m.stain.is_gore() }
+        for i in 0..p.worn.len() { p.worn[i].marks.retain { m => !m.stain.is_gore() } }
         for i in 0..p.actors.len() { p.actors[i].marks.retain { m => !m.mark.stain.is_gore() } }
     }
     for l in p.lines {

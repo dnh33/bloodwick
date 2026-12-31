@@ -135,7 +135,46 @@ function greenIn({ width, height, each, pixels }) {
   }
   return { n, x: x / n, y: y / n, wide: right - left };
 }
-test('a wound lies on an arm where a blow met it, grows there, goes along when the arm is raised, and is on nothing else', () => {
+// A body whose joints the game sets itself: the forearm swings out from the elbow, and a blow meets it on the way.
+const BENT = `namespace game
+pub struct Play { hurt: kit.Worn, steps: u32 }
+const ELBOW: kit.Vec3 = kit.Vec3 { x: -29.0, y: 118.0, z: 0.0 }
+fn Play.arm(g: Play) -> kit.Bone { kit.Bone { rest: ELBOW, at: ELBOW, turn: kit.turn_about(kit.vec3(0.0, 0.0, 1.0), if g.steps < 40 { -0.5f32 } else { -2.9 }) } }
+fn man() -> kit.Thing { kit.Thing { shape: .Model(0), at: kit.Vec3 {}, size: kit.vec3(0.009, 0.009, 0.009), bones: .Some(0) } }
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("Bent").model("strider.glb").place("wounds") }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { Play { hurt: kit.Worn {}, steps: 0 } }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {
+        g.steps += 1
+        g.hurt.step()
+        if g.steps == 5 {
+            // halfway down the forearm, on its front
+            let arm = g.arm()
+            let at = arm.at.plus(arm.turn.apply(kit.vec3(0.0, -14.0, 5.0))).times(0.009)
+            g.hurt.hit(man(), .Some(arm), kit.Mark { at, turn: kit.facing(kit.vec3(0.0, 0.0, 1.0)), wide: 0.3, high: 0.3, deep: 0.12, color: .Some(kit.rgb(0x00D010)), grown: 0.05, seed: 3 }, 0.4, 0.0)
+        }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(0.0, 1.2, 4.0), kit.vec3(0.0, 1.2, 0.0), 45.0)
+        p.sun = kit.vec3(0.2, 0.6, 0.9)
+        p.box(kit.vec3(0.0, 1.0, -0.3), kit.vec3(8.0, 5.0, 0.2), kit.rgb(0xB0A898))
+        for r in [(0.0f32, 95.0f32, 0.0f32), (0.0, 118.0, 0.0), (0.0, 154.0, 4.0), (0.0, 168.0, 6.0), (26.0, 148.0, 0.0), (29.0, 118.0, 0.0), (29.0, 90.0, 3.0), (-26.0, 148.0, 0.0), (-29.0, 118.0, 0.0), (-29.0, 90.0, 3.0), (11.0, 92.0, 0.0), (11.0, 48.0, 2.0), (-11.0, 92.0, 0.0), (-11.0, 48.0, 2.0), (0.0, 98.0, -12.0), (0.0, 90.0, -52.0)] {
+            let rest = kit.vec3(r.0, r.1, r.2)
+            p.bones.push(kit.Bone { rest, at: rest, turn: kit.Turn {} })
+        }
+        let arm = g.arm()
+        p.bones[8] = arm
+        p.bones[9] = kit.Bone { at: arm.at.plus(arm.turn.apply(p.bones[9].rest.minus(arm.rest))), turn: arm.turn, ..p.bones[9] }
+        p.add_worn(man(), g.hurt)
+    }
+    fn draw_place(g: Self, _name: str, mut p: kit.Picture) { let q = g.clone() ; q.hurt.mark(kit.Mark { at: kit.Vec3 {}, stain: .Soot, much: 0.0 }, 0.0, 0.0) ; q.draw(mut p) }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.count("marks", g.hurt.marks.len().to_i64()) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+`;
+for (const [what, game, rises] of [['a figure', ARM, 60], ['a body whose joints the game sets', BENT, 15]]) test(`a wound lies on an arm of ${what} where a blow met it, grows there, goes along when the arm is raised, and is on nothing else`, () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-wounds-')), from = path.join(at, 'from'), to = path.join(at, 'wounds');
   const orc = (cwd, ...args) => spawnSync(process.execPath, [ORC, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ORC_WARM: '2' } });
   try {
@@ -143,8 +182,8 @@ test('a wound lies on an arm where a blow met it, grows there, goes along when t
     for (const f of ['engine', 'workspace.blood', 'package.lock', 'AGENTS.md', 'CREDITS.md', 'game/package.blood', 'game/web.blood']) if (fs.existsSync(path.join(from, f))) fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true });
     for (const d of ['assets', 'plays']) fs.mkdirSync(path.join(to, d));
     fs.copyFileSync(path.join(REPO, 'figure/files/strider.glb'), path.join(to, 'assets/strider.glb'));
-    fs.writeFileSync(path.join(to, 'game/game.blood'), ARM);
-    assert.equal(orc(to, 'bones', 'assets/strider.glb').status, 0);
+    fs.writeFileSync(path.join(to, 'game/game.blood'), game);
+    if (game === ARM) assert.equal(orc(to, 'bones', 'assets/strider.glb').status, 0);
     const shot = (time, level) => {
       const seen = JSON.parse(orc(to, 'see', '--at', time, '--level', level, '--late', '--size', '480x360', '--no-words', '--json', '--out', 'seen.png').stdout);
       assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
@@ -154,7 +193,7 @@ test('a wound lies on an arm where a blow met it, grows there, goes along when t
     const [small, down, up] = [shot('0.1s', 'low'), shot('0.6s', 'low'), shot('1.6s', 'medium')];
     assert.ok(small.n < down.n * 0.7, `it doesn't grow: ${small.n} dots, then ${down.n}`);
     assert.ok(down.n > 100 && up.n > 60, `too little of it: ${down.n} dots with the arm down, ${up.n} raised`);
-    assert.ok(down.y - up.y > 60, `it stayed behind: ${down.y} down the picture, then ${up.y}`);
+    assert.ok(down.y - up.y > rises, `it stayed behind: ${down.y} down the picture, then ${up.y}`);
     assert.ok(down.wide < 45, `it is on more than the arm: ${down.wide} dots wide`);
   } finally { throwAway(at); }
 });

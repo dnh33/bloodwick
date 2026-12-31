@@ -22,7 +22,7 @@ priv const MOST_MARKS: u32 = 4000
 struct MarkRoom { ready: bool = false, lights: [bool; 5] = [false, false, false, false, false], room: u32 = 0, has_groups: bool = false, letters: bool = false }
 
 /// Everything that marks need whatever there is in the picture.
-priv fn Painter.make_mark_room(mut p: Painter, letters: bool) {
+fn Painter.make_mark_room(mut p: Painter, letters: bool) {
     if letters && !p.mark_room.letters {
         p.make_letters()
         p.mark_room.letters = true
@@ -59,15 +59,21 @@ fn Painter.lit_by(mut p: Painter, plain: u32, marks: u32) -> u32 {
     let k: u32 = if plain == OWN_LIGHT { 1 } else if plain == PIPELINES + COAT_LIGHT { 2 } else if plain == FROST_LIGHT { 3 } else if plain == FACE_LIGHT { 4 } else { 0 }
     if !p.mark_room.lights[k.to_u64()] {
         p.mark_room.lights[k.to_u64()] = true
-        let bare = if k == 2 || (k >= 3 && p.level > 0) { coated_text() } else { thing_text() }
-        if k == 3 { bare = with_frost(bare) }
-        if k == 4 { bare = with_face(bare) }
-        if k > 0 { bare = p.own_text(bare) }
-        p.out.shader(MARKED_SHADERS + k, p.lamps_in(for_level(with_marks(bare), p.level)))
-        let before = p.seen.is_some()
-        p.out.pipeline(MARKED_LIGHTS + k, render.Pipeline { shader: MARKED_SHADERS + k, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
+        p.out.shader(MARKED_SHADERS + k, p.lamps_in(for_level(with_marks(p.bare_text(k)), p.level)))
+        p.out.pipeline(MARKED_LIGHTS + k, p.lights_things(MARKED_SHADERS + k, FRAME_LAYOUT))
     }
     MARKED_LIGHTS + k
+}
+/// The shader of things for each of these five ways, before marks come into it.
+fn Painter.bare_text(p: Painter, k: u32) -> str {
+    let bare = if k == 2 || (k >= 3 && p.level > 0) { coated_text() } else { thing_text() }
+    if k == 3 { bare = with_frost(bare) }
+    if k == 4 { bare = with_face(bare) }
+    if k > 0 { p.own_text(bare) } else { bare }
+}
+fn Painter.lights_things(p: Painter, shader: u32, frame: u32) -> render.Pipeline {
+    let before = p.seen.is_some()
+    render.Pipeline { shader, layouts: [frame, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before }
 }
 /// Behind the loading page: what the game's first picture, or one of its places, will need. One with `much: 0.0` counts too.
 fn Painter.expects_marks(mut p: Painter, first: kit.Picture, coated: bool) {
@@ -162,9 +168,10 @@ fn is_there(m: kit.Mark) -> bool {
     m.much > 0.0 && m.grown > 0.0 && m.wide > 0.0 && m.high > 0.0 && m.deep >= 0.0
 }
 /// Brings the marks that are in view to the card. Returns how many boxes to draw, 0 for none.
-fn Painter.build_marks(mut p: Painter, picture: kit.Picture, eye: Look) -> u32 {
+/// `worn`: a thing wears some, and its shader reads this picture whether the room has any or not.
+fn Painter.build_marks(mut p: Painter, picture: kit.Picture, eye: Look, worn: bool) -> u32 {
     // its two halves lie along the shorter side, and a card takes no texture over 8192
-    if picture.marks.is_empty() || std.num.min(p.inner.0, p.inner.1) > 4096 { return 0 }
+    if (picture.marks.is_empty() && !worn) || std.num.min(p.inner.0, p.inner.1) > 4096 { return 0 }
     let b = std.bytes.Bytes.new()
     // the sky, before all marks
     let _ = put(mut b, [0.0, 0.0, 0.0, 9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
@@ -182,7 +189,7 @@ fn Painter.build_marks(mut p: Painter, picture: kit.Picture, eye: Look) -> u32 {
         if !m.text.is_empty() { letters = true }
     }
     if count > MOST_MARKS { p.says("The picture has $count marks and letters of marks in view: $MOST_MARKS is the most. Keep those that count, and let the oldest go.") ; return 0 }
-    if count == 0 { return 0 }
+    if count == 0 && !worn { return 0 }
     p.make_mark_room(letters)
     if count + 1 > p.mark_room.room {
         if p.mark_room.room > 0 { p.out.free(MARKS) }

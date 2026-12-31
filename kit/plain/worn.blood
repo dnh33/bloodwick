@@ -1,0 +1,113 @@
+/// Marks on things (`kit.Worn`): blood, soot and cuts that go along with a body whose joints the game sets, a door, a mask. As on figures (wounds.blood)
+/// they are looked up in the light. Only things that wear some have these shaders. Everything here is made when the first one does: until then a picture
+/// gives the card the same commands as if there were none.
+namespace plain
+
+/// The frame, the poses, and what is worn.
+priv const WORN_LAYOUT: u32 = 880
+priv const WORN_GROUP: u32 = 881
+priv const WORN: u32 = 882
+/// One for each way in which things are lit, as in `lit_by`. Their shaders stand behind them.
+priv const WORN_LIGHTS: u32 = 883
+priv const WORN_SHADERS: u32 = 888
+
+/// `begins`: for each thing in the painter's buffer its first mark, 16 times, and how many it has, up to the last one with any. `known`: the same for
+/// each entry of the picture's `worn`, once it was asked for.
+struct WornRoom { ready: bool = false, lights: [bool; 5] = [false, false, false, false, false], room: u32 = 0, has_group: bool = false, begins: Vec<u32> = [], known: Vec<Option<u32>> = [], marks: Vec<f32> = [] }
+
+fn WornRoom.clear(mut w: WornRoom, picture: kit.Picture) {
+    w.begins.clear()
+    w.marks.clear()
+    w.known = Vec.filled(picture.worn.len(), Option<u32>.None)
+}
+/// Whether this thing of the picture wears anything, and if so, it is kept for the one with this number in the buffer. A thing of several meshes is there several times.
+fn Painter.wears(mut p: Painter, picture: kit.Picture, thing: u64, number: u64) -> bool {
+    for i in 0..picture.worn.len() {
+        if picture.worn[i].thing != thing { continue }
+        if p.worn.known[i] is .None {
+            let there = [m.clone() for m in picture.worn[i].marks if is_there(m)]
+            let from = if there.len() > kit.MOST_ON_BODY { there.len() - kit.MOST_ON_BODY } else { 0 }
+            let first = (p.worn.marks.len() / 20).to_u32()
+            for m in there[from..] {
+                if !m.text.is_empty() { p.says("Thing number $thing of the picture wears a mark with the words \"${m.text}\". Words lie only on what stands still: `p.mark`.") ; continue }
+                for x in mark_rows(m, m.at, m.turn.tidy()) { p.worn.marks.push(x) }
+            }
+            p.worn.known[i] = .Some(first * 16 + (p.worn.marks.len() / 20).to_u32() - first)
+        }
+        let own = p.worn.known[i] ?? 0
+        if own & 15 == 0 { return false }
+        while p.worn.begins.len() <= number { p.worn.begins.push(0) }
+        p.worn.begins[number] = own
+        return true
+    }
+    false
+}
+/// One mark as the shader reads it, in five rows of four: `at` and `turn` on the body as it was made.
+fn mark_rows(m: kit.Mark, at: kit.Vec3, turn: kit.Turn) -> [f32; 20] {
+    let (right, up, paint) = (turn.apply(kit.RIGHT), turn.apply(kit.UP), color_of(m).light())
+    [at.x, at.y, at.z, stain_of(m), right.x, right.y, right.z, m.wide * 0.5, up.x, up.y, up.z, m.high * 0.5, m.deep.max(0.001), m.wet.clamp(0.0, 1.0), m.runs.clamp(0.0, 1.0), m.much.clamp(0.0, 1.0), paint.x, paint.y, paint.z, (m.seed % 65536).to_f32()]
+}
+/// The shader of things for those that wear something. It reads the marks of the room, too.
+fn with_worn(wgsl: str) -> str {
+    let read = "let mark = textureLoad(sky_seen, vec2i(p.at.xy), 0);"
+    let both = "let worn = worn_at(p.half_, p.within, p.place, p.normal);\n  let mark = textureLoad(sky_seen, vec2i(p.at.xy), 0) * (1.0 - worn.color.a) + worn.color;\n  on_marks = vec4f(on_marks.rg * (1.0 - worn.color.a) + worn.more, on_marks.ba);"
+    let text = with_marks(wgsl).replace(read, both).replace("let on_marks = ", "var on_marks = ")
+        .replace("@vertex fn vs(", "@vertex fn vs(\n  @builtin(instance_index) which_thing: u32,")
+        // only a ribbon as thin as hair asks for its width, and that is lit by another shader
+        .replace("out.half_ = 1000.0;", "out.half_ = worn_by(which_thing);")
+    "$text\n$STAIN_WGSL\n$ON_BODY_WGSL\n$WORN_WGSL"
+}
+/// Which of the five ways it is.
+priv fn way_of(d: Draw) -> u64 { if d.frosted { 3 } else if d.living { 4 } else if d.coated { 2 } else if d.owned { 1 } else { 0 } }
+priv fn Painter.worn_light(mut p: Painter, k: u64) {
+    if !p.worn.ready {
+        p.worn.ready = true
+        p.out.layout(WORN_LAYOUT, [.Uniform, .Storage, .Storage])
+    }
+    if p.worn.lights[k] { return }
+    p.worn.lights[k] = true
+    p.out.shader(WORN_SHADERS + k.to_u32(), p.lamps_in(for_level(with_worn(p.bare_text(k.to_u32())), p.level)))
+    p.out.pipeline(WORN_LIGHTS + k.to_u32(), p.lights_things(WORN_SHADERS + k.to_u32(), WORN_LAYOUT))
+}
+/// Behind the loading page: what the first picture, or one of its places, will need. A mark with `much: 0.0` counts too.
+fn Painter.expects_worn(mut p: Painter, first: kit.Picture) {
+    p.make_mark_room(false)
+    for w in first.worn {
+        if w.thing >= first.things.len() || w.marks.is_empty() { continue }
+        let t = first.things[w.thing]
+        p.worn_light(if t.frost > 0.0 { 3 } else if lives(t) { 4 } else if t.coat > 0.0 && p.level > 0 { 2 } else if t.own.is_some() && !p.skin.is_empty() || t.covering.is_some() { 1 } else { 0 })
+    }
+}
+/// Before the first pass: the marks, and what lights those that wear them. `many`: how many things the buffer has.
+fn Painter.send_worn(mut p: Painter, hurt: [Draw], many: u32) {
+    for d in hurt { p.worn_light(way_of(d)) }
+    let first = (many + 3) / 4
+    let b = std.bytes.Bytes.with_capacity((first.to_u64() * 4 + p.worn.marks.len()) * 4)
+    for i in 0..first.to_u64() * 4 {
+        let own = if i < p.worn.begins.len() { p.worn.begins[i] } else { 0 }
+        let _ = put(mut b, [if own == 0 { 0.0f32 } else { ((first + own / 16 * 5) * 16 + own % 16).to_f32() }])
+    }
+    let _ = put(mut b, p.worn.marks)
+    if b.len().to_u32() > p.worn.room {
+        p.let_worn_go()
+        if p.worn.room > 0 { p.out.free(WORN) }
+        p.worn.room = b.len().to_u32() * 2
+        p.out.buffer(WORN, p.worn.room.to_u64(), render.STORAGE)
+    }
+    if !p.worn.has_group { p.out.group(WORN_GROUP, WORN_LAYOUT, [(.Uniform, FRAME), (.Storage, POSES), (.Storage, WORN)]) ; p.worn.has_group = true }
+    p.out.write_buffer(WORN, 0, b.view_of())
+}
+/// The poses have another buffer, or the marks.
+fn Painter.let_worn_go(mut p: Painter) { if p.worn.has_group { p.out.free(WORN_GROUP) ; p.worn.has_group = false } }
+/// In the pass of the light, after all other things.
+fn Painter.light_worn(mut p: Painter, hurt: [Draw], balls: [Ball], eye: Look, turn: u32) {
+    p.out.use_group(0, WORN_GROUP)
+    p.out.use_group(3, MARKED_GROUPS + turn)
+    p.out.vertices(1, THINGS, 0)
+    for k in 0..5u64 {
+        if hurt.find_index({ d => way_of(d) == k }) is .None { continue }
+        p.out.use_pipeline(WORN_LIGHTS + k.to_u32())
+        for d in hurt { if way_of(d) == k { p.draw_seen(d, d.count, balls, eye, true) } }
+    }
+    p.out.use_group(0, FRAME_GROUP)
+}
