@@ -65,14 +65,19 @@ pub const MOST_ON_BODY: u64 = 8
 pub fn Actor.mark(mut a: Actor, m: BodyMark) {
     note(mut a.joints, m.joint)
     if a.marks.len() >= MOST_ON_BODY { a.marks = a.marks[a.marks.len() + 1 - MOST_ON_BODY..].to_vec() }
-    let own = m.clone()
-    if own.grows > 0.0 && own.mark.grown == 1.0 { own.mark.grown = 0.0 }
-    if own.dries > 0.0 && own.mark.wet == 0.0 { own.mark.wet = 1.0 }
-    a.marks.push(move own)
+    a.marks.push(BodyMark { mark: begun(m.mark, m.grows, m.dries), ..m.clone() })
 }
-fn BodyMark.step(mut m: BodyMark) {
-    if m.grows > 0.0 { m.mark.grown = (m.mark.grown + STEP / m.grows).clamp(0.0, 1.0) }
-    if m.dries > 0.0 { m.mark.wet = (m.mark.wet - STEP / m.dries).clamp(0.0, 1.0) }
+fn BodyMark.step(mut m: BodyMark) { grow(mut m.mark, m.grows, m.dries) }
+/// How a mark with a time begins: at nothing yet and wet, where it doesn't say so itself.
+fn begun(m: Mark, grows: f32, dries: f32) -> Mark {
+    let out = m.clone()
+    if grows > 0.0 && out.grown == 1.0 { out.grown = 0.0 }
+    if dries > 0.0 && out.wet == 0.0 { out.wet = 1.0 }
+    out
+}
+fn grow(mut m: Mark, grows: f32, dries: f32) {
+    if grows > 0.0 { m.grown = (m.grown + STEP / grows).clamp(0.0, 1.0) }
+    if dries > 0.0 { m.wet = (m.wet - STEP / dries).clamp(0.0, 1.0) }
 }
 
 /// The turn of a mark or a sign on a surface that looks this way: a wall, a floor, a slope. Up stays up; on a floor its top points ahead (-z).

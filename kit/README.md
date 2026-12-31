@@ -24,6 +24,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `limb.blood` | The parts of a body that can be hit, and which of them a blow meets first, and where along it | `kit.first_limb(arm, was, now, 0.01)` |
 | `gun.blood` | A gun: many pellets, a kick that never moves the aim, shells, loading that can be broken off | `g.gun.step(i.pressed(FIRE), i.holds(FIRE)).shot`, `g.gun.pellets(g.seed, look)`, `g.gun.seen(eye, p.between)` |
 | `impact.blood` | A hit that is felt: what was hit stands still for a moment, and the picture can shake | `g.hit.lands(0.5)`, `g.hit.step(i)`, `g.hit.between(p)` |
+| `worn.blood` | Marks that a thing wears, such as blood on a body whose joints the game sets | `p.add_worn(arm, g.hurt)` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
 | `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)` |
 | `face.blood` | A face with one side late and a smile that stays, whose skin creases and flushes | `g.face.follow(shapes, flush)`, `g.face.on(thing)` |
@@ -400,7 +401,18 @@ The mark is a `kit.Mark` as in "Marks that stay" below, given as it lies in the 
 - **Less gore:** `p.less_gore = true` leaves out all blood and cuts, on figures and in the room; soot, scratches and writing in them stay. Give players a switch for it.
 - **Ready behind the loading page:** the first wound needs a shader of its own. Give a figure in the first picture, or in a `place`, one mark with `much: 0.0`, and take `stain: .Soot` for it: `less_gore` takes blood out before the painter sees it.
 - **What it costs:** each pixel of a figure looks through that figure's own marks, so only bodies near the camera cost something. A picture in which nobody has any is drawn as before. Not timed on a graphics card yet.
-- **Not in it:** writing, small pictures, all mirrors, and bodies whose joints the game sets itself (`p.bones`).
+- **Not in it:** writing, small pictures and all mirrors.
+
+**On things:** a body whose joints the game sets itself (`p.bones`), a creased face, a door, a mask. The game keeps one `kit.Worn` for each thing that can be hurt:
+```blood
+g.hurt.hit(arm, .Some(joint), kit.Mark { at: met.at, turn: kit.facing(met.out), wide: 0.14, high: 0.24, deep: 0.08, seed: g.steps }, 4.0, 60.0)
+g.hurt.step()                       // once in every step: it spreads and dries
+p.add_worn(arm, g.hurt)             // in `draw`, in place of `p.add(arm)`
+```
+- `hit` takes the mark as it lies in the world, the thing as it stands in this step, and the joint whose skin was met: the very `kit.Bone` of this step, which `kit.first_limb` helps to find. `.None` for a thing without joints. Work the joints out in one function that `step` and `draw` both call.
+- `g.hurt.mark(m, grows, dries)` lays one by the thing's own axes, in metres from its middle, as the thing was made: before its turn, its joints and its poses.
+- The rest is as on figures: eight on one thing, `grows`, `dries`, `less_gore`, and one with `much: 0.0` and `stain: .Soot` in the first picture makes the shader ready. A thing that is coated, frosted, creased or has a surface of its own (`own`) needs another shader each, so give the mark to one of those too.
+- Not on glass, on hair as thin as a ribbon, or on a thing that shows a small picture (`screen`).
 
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:

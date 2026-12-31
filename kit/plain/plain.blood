@@ -6,14 +6,14 @@ namespace plain
 
 // Our objects by number. 0 is the screen.
 const FRAME_LAYOUT: u32 = 1
-priv const FRAME: u32 = 2
+const FRAME: u32 = 2
 const FRAME_GROUP: u32 = 3
 const SMOOTH: u32 = 4
 /// A picture and how it is read.
 priv const ONE_LAYOUT: u32 = 5
 /// Light, glow and how they are read.
 const FINISH_LAYOUT: u32 = 6
-priv const THINGS: u32 = 7
+const THINGS: u32 = 7
 /// The pictures of a surface: colour, normal, surface, glow, and how they are read.
 const SURFACE_LAYOUT: u32 = 8
 priv const REPEAT: u32 = 9
@@ -84,7 +84,7 @@ priv const GROW_LESS: u32 = 18
 const COAT_LIGHT: u32 = 19
 
 // --- What the indoor painter adds. Numbers 120 to 420 are its own.
-priv const POSES: u32 = 121
+const POSES: u32 = 121
 /// Room for poses, from the first model on that bends: 2.4 million corners of them.
 priv const POSE_BYTES: u64 = 75497472
 /// Its end holds the joints of this picture, three rows each, and before them those of the picture before.
@@ -244,6 +244,7 @@ struct Painter {
     shines: Vec<Vec<Shine>>
     sign_room: SignRoom = SignRoom {}
     mark_room: MarkRoom = MarkRoom {}
+    worn: WornRoom = WornRoom {}
     /// For each mesh the materials' pictures, by their place in `sets`.
     sets_of: Vec<Option<u64>>
     /// And whether one looks through it.
@@ -552,6 +553,7 @@ priv fn Painter.room_for_poses(mut p: Painter, bytes: u64) {
 }
 priv fn Painter.free_poses(mut p: Painter) {
     for i in 0..p.frames() { p.out.free(SIDE_FRAME_GROUPS + i) }
+    p.let_worn_go()
     p.out.free(FRAME_GROUP)
     p.out.free(POSES)
 }
@@ -736,6 +738,7 @@ fn Painter.expects(mut p: Painter, first: kit.Picture) {
     if !first.bodies.is_empty() { p.prepare_bodies() }
     if !first.signs.is_empty() && !p.sign_room.has_room { p.make_sign_room() }
     if !first.marks.is_empty() { p.expects_marks(first, p.level > 0 && coated) }
+    if !first.worn.is_empty() { p.expects_worn(first) }
 }
 /// What lights things with a clear layer: the shader of all things, with it. A shader of its own, for its second mirror makes the one for
 /// all things slower even where nothing has such a layer.
@@ -1409,6 +1412,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let balls: Vec<Ball> = []
     p.boxes.clear()
     p.begins.clear()
+    p.worn.clear(picture)
     let first: u32 = 0
     let (olds, bends_at_all): (Vec<[f32; 8]>, bool) = ([], false)
     for m in 0..sorted.len() {
@@ -1425,7 +1429,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             let screen = cover.to_u64() > many
             if many + screens > 0 && rows_of[from].is_empty() && rows_of[from + 1].is_empty() && rows_of[from + 2].is_empty() && rows_of[from + 3].is_empty() { continue }
             let (count, casting, unseen, hidden) = (0u32, 0u32, 0u32, 0u32)
-            let (coated, owned, frosted, living) = (false, cover > 0 && !screen, false, false)
+            let (coated, owned, frosted, living, worn) = (false, cover > 0 && !screen, false, false, false)
             for kind in 0..4u32 {
                 for i in rows_of[from + kind.to_u64()] {
                     let t = picture.things[i]
@@ -1462,6 +1466,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                         // as many bits as bend.wgsl says; together they fit into a number of 32 bits to the last one
                         let _ = put(mut bytes, [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], at.to_f32(), if left.is_some() { -corners.to_f32() } else { corners.to_f32() }, (poses + 16 * joint + 32768 * slot).to_f32(), tidy(t.sways)])
                         let _ = put(mut bytes, was)
+                        if !picture.worn.is_empty() && !screen && !p.thin[m] && !p.glassy[m] { if p.wears(picture, i, balls.len()) && !t.unseen { worn = true } }
                         let (mid, r) = p.balls[m]
                         let big = t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs())
                         balls.push(Ball { at: t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size))), r: r * big + tidy(t.sways).abs() * 2.0 + 0.002, casts: kind == 0
@@ -1478,7 +1483,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                 if kind == 0 { casting = count }
             }
             if count + unseen + hidden > 0 {
-                let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, hidden, coated: coated && !screen, owned: !screen && owned && (cover > 0 || !p.skin.is_empty()), frosted: frosted && !screen, living: living && !frosted && !screen && !p.thin[m] && !p.glassy[m], screen, set: if screen { .Some(p.view_sets[cover.to_u64() - many - 1]) } else if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
+                let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, hidden, coated: coated && !screen, owned: !screen && owned && (cover > 0 || !p.skin.is_empty()), frosted: frosted && !screen, living: living && !frosted && !screen && !p.thin[m] && !p.glassy[m], worn, screen, set: if screen { .Some(p.view_sets[cover.to_u64() - many - 1]) } else if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
                 if d.frosted && !p.thin[m] { p.prepare_frost() }
                 if d.living { p.prepare_face() }
                 if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if d.coated && !d.frosted && !d.living && !p.thin[m] { p.prepare_coat() } }
@@ -1549,7 +1554,13 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let edge = (c.lens * 0.5).tan()
     let eye = Look { at: kit.Vec3 {}, ahead: c.ahead, up: c.up, right: c.right(), wide: edge * aspect * 1.02, high: edge * 1.02, reach: 1.0e6 }
     let sign_quads = p.build_signs(picture, eye)
-    let marks = p.build_marks(picture, eye)
+    // those that wear marks are lit by themselves
+    let hurt = [d for d in draws if d.worn]
+    let boxes = p.build_marks(picture, eye, !hurt.is_empty())
+    if boxes == 0 { hurt.clear() ; for i in 0..draws.len() { draws[i].worn = false } }
+    if !hurt.is_empty() { p.send_worn(hurt, first) }
+    // one box alone only brings the sky
+    let marks = if boxes > 1 { boxes } else { 0 }
     // the sides of the room's mirror that this picture draws: all of them at first, then side by side
     let mirrors: Vec<(u32, Look)> = []
     if picture.room is .Some(room) {
@@ -1694,7 +1705,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let living = draws.find_index({ d => d.living }) is .Some(_)
     // a pipeline can't be made inside a pass
     let lights = [p.lit_by(PIPELINES + THING, marks), if owned { p.lit_by(OWN_LIGHT, marks) } else { 0 }, if coated { p.lit_by(PIPELINES + COAT_LIGHT, marks) } else { 0 }, if frosted { p.lit_by(FROST_LIGHT, marks) } else { 0 }, if living { p.lit_by(FACE_LIGHT, marks) } else { 0 }]
-    if marks > 0 { p.paint_marks(marks) }
+    if boxes > 0 { p.paint_marks(boxes) }
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_group(1, p.light.group())
@@ -1704,7 +1715,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.use_group(3, if marks > 0 { MARKED_GROUPS + turn } else { bare })
         p.out.vertices(1, THINGS, 0)
     }
-    for d in draws { if !p.thin[d.mesh.to_u64()] && !d.coated && !d.owned && !d.frosted && !d.living && !d.screen { p.draw_seen(d, d.count, balls, eye, true) } }
+    for d in draws { if !p.thin[d.mesh.to_u64()] && !d.coated && !d.owned && !d.frosted && !d.living && !d.screen && !d.worn { p.draw_seen(d, d.count, balls, eye, true) } }
     if draws.find_index({ d => d.screen }) is .Some(_) {
         p.out.use_pipeline(SCREEN_LIGHT)
         if marks > 0 { p.out.use_group(3, bare) }
@@ -1713,20 +1724,21 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     if owned {
         p.out.use_pipeline(lights[1])
-        for d in draws { if !p.thin[d.mesh.to_u64()] && d.owned && !d.coated && !d.frosted && !d.living { p.draw_seen(d, d.count, balls, eye, true) } }
+        for d in draws { if !p.thin[d.mesh.to_u64()] && d.owned && !d.coated && !d.frosted && !d.living && !d.worn { p.draw_seen(d, d.count, balls, eye, true) } }
     }
     if coated {
         p.out.use_pipeline(lights[2])
-        for d in draws { if !p.thin[d.mesh.to_u64()] && d.coated && !d.frosted && !d.living { p.draw_seen(d, d.count, balls, eye, true) } }
+        for d in draws { if !p.thin[d.mesh.to_u64()] && d.coated && !d.frosted && !d.living && !d.worn { p.draw_seen(d, d.count, balls, eye, true) } }
     }
     if frosted {
         p.out.use_pipeline(lights[3])
-        for d in draws { if !p.thin[d.mesh.to_u64()] && d.frosted { p.draw_seen(d, d.count, balls, eye, true) } }
+        for d in draws { if !p.thin[d.mesh.to_u64()] && d.frosted && !d.worn { p.draw_seen(d, d.count, balls, eye, true) } }
     }
     if living {
         p.out.use_pipeline(lights[4])
-        for d in draws { if d.living { p.draw_seen(d, d.count, balls, eye, true) } }
+        for d in draws { if d.living && !d.worn { p.draw_seen(d, d.count, balls, eye, true) } }
     }
+    if !hurt.is_empty() { p.light_worn(hurt, balls, eye, turn) }
     others.light(mut p)
     // only where nothing else is
     p.out.use_pipeline(PIPELINES + SKY)
@@ -2183,10 +2195,10 @@ priv fn both_marks(a: u64, b: u64) -> u64 { let m = (a ^ b) * 0x100000001b3 ; if
 priv fn marked(h: u64, floats: [f32]) -> u64 { let out = h ; for v in floats { out = both_marks(out, v.to_bits().to_u64()) } ; out }
 @derive(Copy)
 /// `coated`: one of them at least has a clear layer; `owned`: a surface of the game's own.
-/// `set`: its pictures, from its model or the game's own surface picture. `frosted`: frost. `living`: creases or a flush.
-struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32, hidden: u32, coated: bool, owned: bool, frosted: bool, living: bool = false, set: Option<u64>, screen: bool = false }
+/// `set`: its pictures, from its model or the game's own surface picture. `frosted`: frost. `living`: creases or a flush. `worn`: marks of its own (worn.blood).
+struct Draw { mesh: u32, count: u32, casting: u32, first: u32, unseen: u32, hidden: u32, coated: bool, owned: bool, frosted: bool, living: bool = false, worn: bool = false, set: Option<u64>, screen: bool = false }
 /// The first so many of a shape, but only those that somebody sees. With their pictures if `surface`.
-priv fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], look: Look, surface: bool) {
+fn Painter.draw_seen(mut p: Painter, d: Draw, count: u32, balls: [Ball], look: Look, surface: bool) {
     if p.patches[d.mesh.to_u64()].len() > 1 { p.draw_patches(d, count, balls, look, surface) ; return }
     let (from, begun) = (0u32, false)
     let ready = false
