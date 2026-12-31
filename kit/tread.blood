@@ -40,6 +40,8 @@ priv const NEXT: f32 = 0.75
 /// From so much of a turn on, radians, and so much of a way, parts of its height, a foot that stands comes after.
 priv const TWISTED: f32 = 0.4
 priv const BEHIND_BY: f32 = 0.05
+/// On the spot it turns no faster than its feet can step round, radians a second.
+priv const STEPS_ROUND: f32 = 4.0
 /// Seconds in which feet let go for a jump, and are held again.
 priv const LETS_GO: f32 = 0.1
 /// The part of the way up or down that the body goes after its place in one step.
@@ -67,6 +69,8 @@ pub fn Actor.stride(mut a: Actor, clip: str, goes: f32, seconds: f32, lands: [f3
 /// Says that it stands on its feet in this step, whatever clip it plays: `play("Idle")`, `stay(..)`. The feet stay where they are, and when the body turns or
 /// is pushed they come after, one step at a time. Without `stride` and `stands` the feet do what the clip does.
 pub fn Actor.stands(mut a: Actor) { a.treads.asked = .Stands }
+
+fn Actor.turns_by(a: Actor) -> f32 { if a.treads.asked == .Stands { a.nimble.min(STEPS_ROUND) } else { a.nimble } }
 
 /// The solids that its feet may stand on, in every step before `step`: the whole level, it keeps those that are near. On steps and slopes each sole then
 /// lies on what is under it, and the hips go down as far as the lower foot needs. An empty list: the ground is flat, as high as `step` says.
@@ -120,14 +124,20 @@ fn Voices.go(mut v: Voices, metres: f64) -> f64 {
     round
 }
 
-/// How the ground goes on half a step ahead, so that it doesn't come to stairs with a long one. What is higher or lower than a step can be is a wall or an edge.
+/// How steep the ground goes on ahead, at its steepest, so that it doesn't come to stairs with a long step. What is higher or lower than a step can be
+/// is a wall or an edge.
 fn Actor.climbs_soon(a: Actor) -> f32 {
-    let (way, tall) = (a.at.minus(a.was_at).level().unit(), if a.tall > 0.0 { a.tall } else { 1.8 })
-    let (far, high) = (tall * 0.25, tall * 0.3)
-    let r = Ray { from: a.at.plus(way.times(far)).plus(UP.times(high)), way: vec3(0.0, -1.0, 0.0) }
-    let down = high * 2.0
-    for s in a.treads.floors { if r.hits(s) is .Some(h) { if h.far <= 0.0 { return 0.0 } ; down = down.min(h.far) } }
-    if down < high * 2.0 { (high - down) / far } else { 0.0 }
+    let (way, tall, most) = (a.at.minus(a.was_at).level().unit(), if a.tall > 0.0 { a.tall } else { 1.8 }, 0.0f32)
+    let high = tall * 0.3
+    for part in [0.2f32, 0.35, 0.5, 0.65] {
+        let r = Ray { from: a.at.plus(way.times(tall * part)).plus(UP.times(high)), way: vec3(0.0, -1.0, 0.0) }
+        let down = high * 2.0
+        for s in a.treads.floors { if r.hits(s) is .Some(h) { if h.far <= 0.0 { return most } ; down = down.min(h.far) } }
+        if down >= high * 2.0 { return most }
+        let rise = (high - down) / (tall * part)
+        if rise.abs() > most.abs() { most = rise }
+    }
+    most
 }
 
 /// How long its steps are now. Slower than the clip it takes shorter ones and fewer; on stairs and slopes shorter ones and more.
@@ -139,9 +149,9 @@ fn Actor.widens(mut a: Actor, metres: f32) {
         if a.body.wish is .Some(w) { if w.stride is .Some(s) { speed = s.speed.to_f32() } }
         let (rise, soon) = (((a.at.y - a.was_at.y) / metres).clamp(-1.2, 1.2), a.climbs_soon())
         if soon.abs() > rise.abs() { rise = soon }
-        climbs += (rise - climbs) * 0.07
-        let to = (metres / STEP / speed).min(1.0).sqrt() / (1.0 + 1.6 * climbs.abs())
-        wide = if t.now == .Walks { wide + (to - wide) * 0.1 } else { to }
+        climbs += (rise - climbs) * 0.12
+        let to = (metres / STEP / speed).min(1.0).sqrt() / (1.0 + (if climbs < 0.0 { 2.2 } else { 1.6 }) * climbs.abs())
+        wide = if t.now == .Walks { wide + (to - wide) * 0.15 } else { to }
     } else if t.asked != .Walks { wide += (1.0 - wide) * 0.1 ; climbs *= 0.9 }
     a.treads.was_wide = t.wide
     a.treads.wide = wide.clamp(0.4, 1.0)
@@ -165,7 +175,7 @@ fn Actor.treads_on(mut a: Actor, put: bool, round: f64) {
     let far = (if a.tall > 0.0 { a.tall } else { 1.8 }) * 0.1
     a.treads.was_high = if anew { a.was_at.y } else { a.treads.high }
     // downhill it is carried lower, for the foot in front comes down that much lower than the body
-    let place = a.at.y + a.treads.climbs.min(0.0) * a.treads.round.length() * 0.25
+    let place = a.at.y + a.treads.climbs.min(0.0) * a.treads.round.length() * 0.1
     a.treads.high = (a.treads.was_high + (place - a.treads.was_high) * SOFTENS).clamp(a.at.y - far, a.at.y + far)
     if n == 0 { return }
     let aim = a.body.all[n - 1].aims()

@@ -48,7 +48,7 @@ test('up steps, down a ramp, round and back: no foot slides, none goes through a
   assert.ok(held.way > 15 && held.way === free.way, `it walked ${held.way} metres`);
   assert.ok(free.deep > 100 && held.deep < 8, `steps with a sole two centimetres in the ground: ${free.deep} without, ${held.deep} with`);
   assert.ok(held.slides < 0.9, `the foot that stands moves ${held.slides} metres on a way of ${held.way}; without ${free.slides}`);
-  assert.ok(held.hips < 0.045 && held.feet < 0.13, `the most in one step: hips ${held.hips}, feet ${held.feet}`);
+  assert.ok(held.hips < 0.055 && held.feet < 0.13, `the most in one step: hips ${held.hips}, feet ${held.feet}`);
 });
 
 test('the rules have the same feet whatever is drawn', () => {

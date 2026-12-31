@@ -49,6 +49,8 @@ test "standing: nothing moves by itself, and when it turns one foot after the ot
     let was = feet(a)
     for k in 0..2u64 { assert was.all[k].gone < 0.0 && was.all[k].at == Vec3 {} }
     let (most, both) = (0u32, 0u32)
+    let c = a.clone() ; for _ in 0..12 { c.play("Idle") ; c.stands() ; c.step(Vec3 {}, RIGHT) }
+    assert turn_between(c.yaw, yaw_of(RIGHT)).abs() > 0.5
     for _ in 0..120 {
         a.play("Idle") ; a.stands() ; a.step(Vec3 {}, RIGHT)
         let up: u32 = 0
@@ -57,6 +59,8 @@ test "standing: nothing moves by itself, and when it turns one foot after the ot
         if up > 0 { both += 1 }
     }
     assert most == 1 && both > 10
+    // a quarter round takes as long as the feet need
+    assert turn_between(a.yaw, yaw_of(RIGHT)).abs() < 0.001
     for t in feet(a).all { assert t.gone < 0.0 && turn_between(t.yaw, a.yaw).abs() < TWISTED }
 }
 
