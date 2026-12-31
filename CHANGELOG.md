@@ -246,6 +246,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit/README.md` says how many own shapes a game may have (hundreds), and that an empty one does no harm.
 - Bars, ribs and slats thinner than a dot of the picture broke into pieces or vanished while the camera moved: a far railing, a grille, a radiator. Now they stay as one walks past, and what moves behind them leaves no trail. Nothing to change in `game/`; bars that you made thicker for the distance can be thin again.
 - The shadow of a lamp with `casts` was smeared at its edge, by about 2 cm at 3 m, and a ball on the floor hardly seemed to throw one. Now its outline is clear, at the same cost. A lamp with a `flame` is as it was. Nothing to change in `game/`.
+- In a `p.room` the lit edge of a step was still a little wavy from close up. Now it is straight. Nothing to change in `game/`.
 
 ## 0.1.1 (2026-12-28)
 
