@@ -4,7 +4,7 @@
 namespace plain
 
 priv const SIGN_LAYOUT: u32 = 650
-priv const SIGN_ATLAS: u32 = 651
+const SIGN_ATLAS: u32 = 651
 priv const SIGN_GROUP: u32 = 652
 priv const SIGN_SHADER: u32 = 653
 priv const SIGN_PIPELINE: u32 = 654
@@ -16,21 +16,27 @@ priv const SIGN_BYTES: u32 = 80
 /// More than this many quads in one picture are too many: the painter says so, and the game stops.
 priv const MOST_SIGN_QUADS: u32 = 16000
 /// Monospaced cell aspect (width / height) and line spacing.
-priv const SIGN_ADVANCE: f32 = 0.62
-priv const SIGN_LEAD: f32 = 1.15
+const SIGN_ADVANCE: f32 = 0.62
+const SIGN_LEAD: f32 = 1.15
 
 struct SignRoom {
     has_room: bool = false
+    has_letters: bool = false
     room: u32 = 0
 }
 
+/// The atlas of all letters, for signs and for marks with a text.
+fn Painter.make_letters(mut p: Painter) {
+    if p.sign_room.has_letters { return }
+    p.sign_room.has_letters = true
+    p.out.texture(SIGN_ATLAS, ATLAS_W, ATLAS_H, 1, 1, .R8, render.SAMPLED)
+    p.out.write_texture(SIGN_ATLAS, 0, 0, ATLAS_W, ATLAS_H, ATLAS_W, build_sign_atlas())
+}
 /// Creates the SDF atlas texture, bind group, shader and pipeline once when the first sign appears.
 fn Painter.make_sign_room(mut p: Painter) {
     p.sign_room.has_room = true
     p.out.layout(SIGN_LAYOUT, [.Texture, .Sampler])
-    p.out.texture(SIGN_ATLAS, ATLAS_W, ATLAS_H, 1, 1, .R8, render.SAMPLED)
-    let atlas = build_sign_atlas()
-    p.out.write_texture(SIGN_ATLAS, 0, 0, ATLAS_W, ATLAS_H, ATLAS_W, atlas)
+    p.make_letters()
     p.out.group(SIGN_GROUP, SIGN_LAYOUT, [(.Texture, SIGN_ATLAS), (.Sampler, SMOOTH)])
     p.out.shader(SIGN_SHADER, p.lamps_in("$FRAME_WGSL${sun.WGSL}$AIR_WGSL$CUBE_WGSL$ROOM_WGSL$SIGN_WGSL"))
     p.out.shader(SIGNED_SHADER, "$FRAME_WGSL$SIGNED_WGSL")
@@ -40,7 +46,7 @@ fn Painter.make_sign_room(mut p: Painter) {
 }
 
 /// Splits a sign's text into lines of atlas cell indices (0 space, 1..94 ASCII 33..126, 95 `°`; unknown scalars become `?`, cell 31).
-priv fn sign_lines(text: str) -> Vec<Vec<u32>> {
+fn sign_lines(text: str) -> Vec<Vec<u32>> {
     let lines: Vec<Vec<u32>> = [[]]
     for c in text.chars() {
         if c == 13 { continue }

@@ -45,6 +45,8 @@ impl kit.Game for Play {
             .action("down", ["KeyS", "ArrowDown"])
             .action("go", ["Space", "Enter", "ShiftLeft"])
             .action("restart", ["KeyR"])
+            // on a phone: the stick steers by itself, and this stands on the button
+            .thumb("go", .Main, "Boost")
     }
 
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [hoop_mesh(k) for k in 0..HOOPS] }

@@ -25,16 +25,19 @@ export const kindOf = ({ h, colour }) => {
 /** Shows them in `place`. Nothing changes on the page while the words stay the same. */
 export class Words {
   constructor(place) { this.place = place; this.shown = ''; }
+  /** `room`: how many dots at some corners belong to something else, as thumbs on a phone: { br: 116 }. */
+  room = null;
   clear() { this.place.replaceChildren(); this.shown = ''; }
   show(text, width, height) {
-    const key = `${width} ${height} ${text}`;
+    const room = this.room, key = `${width} ${height} ${room ? Object.values(room) : ''} ${text}`;
     if (key === this.shown) return;
     const unit = Math.min(width, height) / 100;
     this.place.style.setProperty('--unit', `${unit}px`);
     this.place.replaceChildren(...readWords(text).map((w) => {
       const [right, down] = CORNERS[w.corner], e = document.createElement('div'), s = e.style;
       // Inwards from an edge; from a middle to the right and down.
-      if (right === 1) s.right = `${w.x * unit}px`; else s.left = right ? `calc(50% + ${w.x * unit}px)` : `${w.x * unit}px`;
+      const aside = room?.[w.corner] ?? 0;
+      if (right === 1) s.right = `${w.x * unit + aside}px`; else s.left = right ? `calc(50% + ${w.x * unit}px)` : `${w.x * unit + aside}px`;
       if (down === 1) s.bottom = `${w.y * unit}px`; else s.top = down ? `calc(50% + ${w.y * unit}px)` : `${w.y * unit}px`;
       s.transform = `translate(${right === 0.5 ? -50 : 0}%, ${down === 0.5 ? -50 : 0}%)`;
       if (w.says === undefined) Object.assign(s, { width: `${w.w * unit}px`, height: `${w.h * unit}px`, borderRadius: `${(kindOf(w) === 'strip' ? Math.max(w.round, w.h / 2) : w.round) * unit}px`, backgroundColor: w.colour }), e.className = kindOf(w);

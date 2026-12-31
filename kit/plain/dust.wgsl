@@ -43,16 +43,6 @@ fn onward(c: f32) -> f32 {
   let d = max(1.0 + g * g - 2.0 * g * c, 0.01);
   return ((1.0 - g * g) / (d * sqrt(d)) * 0.7 + 0.3) / (4.0 * PI);
 }
-// Whether a map of the sun's shadows holds this place. Beyond the last one `sun_shadow_by` says all is lit, which would fill a closed nave with sun.
-fn sun_known(rel: vec3f) -> bool {
-  let count = u32(sun.maps.x);
-  for (var c = 0u; c < count; c++) {
-    let k = sun.cascades[c];
-    let q = abs(vec2f(dot(rel, k.right.xyz) + k.right.w, dot(rel, k.up.xyz) + k.up.w));
-    if (dot(rel, k.depth.xyz) + k.depth.w < 0.999 && max(q.x, q.y) < 0.87) { return true; }
-  }
-  return count == 0u;
-}
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   let z = far_at(s.uv);
   let p = s.uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;

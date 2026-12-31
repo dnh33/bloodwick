@@ -100,14 +100,14 @@ pub struct Covering {
     pub grain: bool = false
 }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv coverings: Vec<Covering>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv places: Vec<str> = [], priv values: Vec<Value>, priv pages: Vec<str>, priv every: bool = false, priv small: Small = Small {} }
+pub struct About { priv name: str, priv mouse: Mouse, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv coverings: Vec<Covering>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv close: Vec<str>, priv preloads: Vec<str>, priv places: Vec<str> = [], priv values: Vec<Value>, priv pages: Vec<str>, priv every: bool = false, priv small: Small = Small {}, priv thumbs: Vec<(str, Thumb, str)> }
 /// The small pictures of `About.views`: how many, and how large.
 @derive(Copy, Eq, Show)
 pub struct Small { pub many: u32 = 0, pub wide: u32 = 0, pub high: u32 = 0 }
 /// A value that a page may set. `words` are those of a choice.
 priv struct Value { name: str, takes: Takes, first: f32, words: Vec<str> }
 
-pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], coverings: [], sounds: [], tones: [], close: [], preloads: [], values: [], pages: [] } }
+pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], coverings: [], sounds: [], tones: [], close: [], preloads: [], values: [], pages: [], thumbs: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
 /// Letters of the game's own for `p.words`: a .ttf file below `assets/`. The kit's stay behind them, for signs that the file
 /// hasn't. CREDITS.md has to say whose it is.
@@ -246,6 +246,7 @@ pub fn About.json(a: About) -> str {
         w.end_object()
     }
     w.end_array()
+    a.thumbs_json(mut w)
     if !a.font.is_empty() { w.key("font") ; w.str(a.font) }
     if !a.places.is_empty() {
         w.key("places")
@@ -382,6 +383,8 @@ pub struct Run<G> {
     priv other: Moves
     priv other_before: u32
     pub seat: u32
+    /// What is played with here, for the words. It isn't the same on both machines either.
+    pub hands: Hands = .Keys
     priv free: Option<Camera>
     /// The last one that was whole.
     priv camera: Camera
@@ -438,9 +441,10 @@ pub fn run_for_two<G: Game + std.Storable>(seed: u64, seat: u32) -> Run<G> {
 }
 /// Back to a game that was put by. Who looks, and from where, stays.
 pub fn Run.back_to<G: Game + std.Clone>(mut r: Run<G>, was: Run<G>) {
-    let (seat, free) = (r.seat, r.free)
+    let (seat, free, hands) = (r.seat, r.free, r.hands)
     r = was.clone()
     r.seat = seat
+    r.hands = hands
     r.free = free
     r.seen = 0
 }
@@ -494,17 +498,19 @@ pub fn Run.eye<G: Game>(mut r: Run<G>) -> Camera {
 pub fn Run.place<G: Game>(mut r: Run<G>, name: str) -> Picture {
     let p = Picture.new()
     p.words.own_letters = r.own_letters
+    p.words.hands = r.hands
     p.time = (r.steps.to_f64() * STEP.to_f64()).to_f32()
     if r.game.seen_by(r.seat) is .Some(g) { g.draw_place(name, mut p) } else { r.game.draw_place(name, mut p) }
     r.note(p.mend(r.camera))
     if !G.figures().is_empty() { r.note(p.mend_figures()) }
-    if p.things.is_empty() && p.actors.is_empty() && p.held.is_empty() && p.sprites.is_empty() && p.signs.is_empty() && p.liquids.is_empty() && p.grounds.is_empty() && p.sea.is_none() { r.note("`about` names the place \"$name\", and `draw_place` draws nothing for it.") }
+    if p.things.is_empty() && p.actors.is_empty() && p.held.is_empty() && p.sprites.is_empty() && p.bodies.is_empty() && p.signs.is_empty() && p.marks.is_empty() && p.liquids.is_empty() && p.grounds.is_empty() && p.sea.is_none() { r.note("`about` names the place \"$name\", and `draw_place` draws nothing for it.") }
     p
 }
 /// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
 pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     let p = Picture.new()
     p.words.own_letters = r.own_letters
+    p.words.hands = r.hands
     p.between = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }
     p.time = ((r.steps.to_f64() - 1.0 + p.between.to_f64()).max(0.0) * STEP.to_f64()).to_f32()
     if r.game.seen_by(r.seat) is .Some(g) { g.draw(mut p) } else { r.game.draw(mut p) }

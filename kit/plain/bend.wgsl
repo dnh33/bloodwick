@@ -4,6 +4,18 @@
 // two for each corner of each pose: how far it goes, how its normal turns
 @group(0) @binding(1) var<storage, read> poses: array<vec4f>;
 
+// How many corners each pose has. Below 0: the thing's left side has numbers of its own.
+fn corners_of(how: vec4f) -> u32 { return u32(abs(how.y)); }
+// How much of a pose comes to a corner. With two sides both numbers lie in one, and in the middle, a centimetre to each side, one goes over into the
+// other (`both_sides` in face.blood).
+fn weight_of(k: u32, corner: vec3f, much: vec4f, more: vec4f, how: vec4f) -> f32 {
+  let w = select(more[k & 3u], much[k & 3u], k < 4u);
+  if (how.y >= 0.0) { return w; }
+  let both = vec2f(f32(u32(w) & 4095u), f32(u32(w) >> 12u)) - 1024.0;
+  let left = smoothstep(-0.01, 0.01, corner.x);
+  return (both.x * (1.0 - left) + both.y * left) / 1024.0;
+}
+
 struct Bent { place: vec3f, normal: vec3f }
 
 // Ground that keeps its heights (lay in plain.blood): how.z ends in 15, how.y has the corners along each side, 1024 times those along z and those
@@ -52,9 +64,9 @@ fn bent_by(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: 
   if ((u32(how.z) & 15u) == GROUND) { return on_ground(v, corner, how); }
   var out = Bent(corner, normal);
   let first = u32(how.x);
-  let corners = u32(how.y);
+  let corners = corners_of(how);
   for (var k = 0u; k < (u32(how.z) & 15u); k++) {
-    let w = select(more[k & 3u], much[k & 3u], k < 4u);
+    let w = weight_of(k, corner, much, more, how);
     if (w == 0.0) { continue; }
     let i = first + (k * corners + v) * 2u;
     out.place += poses[i].xyz * w;
@@ -82,13 +94,13 @@ fn bent_by(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: 
 }
 // Where the side of a thin ribbon points (thin.wgsl) once its poses have turned it, before its joints do. `side`: from the ribbon's
 // middle to this corner without a pose; it stays as long.
-fn posed_side(v: u32, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f {
+fn posed_side(v: u32, corner: vec3f, side: vec3f, much: vec4f, more: vec4f, how: vec4f) -> vec3f {
   let size = length(side);
   var out = side / max(size, 1e-9);
   let own = out;
   for (var k = 0u; k < (u32(how.z) & 15u); k++) {
-    let w = select(more[k & 3u], much[k & 3u], k < 4u);
-    let code = u32(poses[u32(how.x) + (k * u32(how.y) + v) * 2u + 1u].w);
+    let w = weight_of(k, corner, much, more, how);
+    let code = u32(poses[u32(how.x) + (k * corners_of(how) + v) * 2u + 1u].w);
     if (w == 0.0 || code == 0u) { continue; }
     out += (vec3f(f32(code & 255u), f32((code >> 8u) & 255u), f32(code >> 16u)) / 127.0 - 1.0 - own) * w;
   }

@@ -96,7 +96,7 @@ const EYE = 19u;
   // everywhere else, in mirrors, a ribbon is as it was made
   if (THIN && ribbon) {
     // the middle of the ribbon goes the way of this corner, joints and all
-    let m = vec4f(bent(vertex, corner - posed_side(vertex, shine.gba, much, more, how), normal / long_normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
+    let m = vec4f(bent(vertex, corner - posed_side(vertex, corner, shine.gba, much, more, how), normal / long_normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
     let mid = vec3f(dot(x, m), dot(y, m), dot(z, m));
     let t = thinned(mid, place - mid, out.normal, long_normal - 2.0);
     out.normal = thin_normal(out.normal, place - mid, frame.eye.xyz - mid, t.half_);
@@ -590,7 +590,9 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // what it is made of. Whatever brings normals of its own has said that already
   let painted_on = covering > 0u || textureDimensions(normal_picture).x > 1u;
   // places in a picture may be below 0 too, and then they say nothing about what it is made of
-  let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), textureDimensions(glow_picture).x) > 1u);
+  // (skin that doesn't glow has the picture of its creases there, and stays skin)
+  let creases = p.kind.y == SKIN && dot(p.glow, vec3f(1.0)) == 0.0;
+  let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), select(textureDimensions(glow_picture).x, 1u, creases)) > 1u);
   let side = vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z));
   let pixel = length(size_of_pixel);
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
@@ -679,6 +681,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   var ice = 0.0;
   // FROST
   // OWN
+  // MARKS
   var whole = vec3f(1.0);
   if (FINER && frame.finer.y > 0.5 && p.kind.y != EYE) {
     // relief finer than a pixel is roughness and no sparkle (Tokuyoshi and Kaplanyan)
