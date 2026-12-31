@@ -121,6 +121,8 @@ const EYE = 19u;
   // surfaces it has, one more than its number, 0 to 15, and above that its frost, 0 to 255; these two go on top of what stands above the stuff.
   // Above the clear layer in surface.w: which of the game's surface pictures lies on it, one more than its number; that goes on top of all
   out.kind = vec4u(u32(surface.z) & 3u, max(max(u32(surface.w) & 31u, u32(into)), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5 && into == 0.0)), (u32(surface.z) >> 2u) & 1023u, ((u32(surface.w) >> 5u) & 1023u) | ((u32(surface.z) >> 12u) << 10u) | ((u32(surface.w) >> 15u) << 22u));
+  // an eye has no sides: what the thing says of its pupil goes there (`pupil`)
+  if (out.kind.y == EYE) { out.half_size = vec3f(color.a); }
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -211,6 +213,22 @@ struct Into { kind: u32, even: vec3f, along: vec3f, at: vec2f, unshaded: bool, l
 
 // Eyes. The picture is laid over the ball from the front: its middle is the pupil, `CORNEA` the edge of the iris.
 const CORNEA = 0.155;
+// The pupil as wide as the game wants it. In the picture it reaches `MADE` of the way to the edge of the iris, 0 to 1; a thing's `glow`
+// says how far it shall: the iris is drawn together or apart around it. 0 leaves the picture as it was painted. Its whole number says
+// what is in it: 1 it shines back like a beast's, 2 to 65 a thread swims across, so many 64ths of its way (kit.pupil).
+const MADE = 0.47;
+fn pupil(says: f32) -> vec3f {
+  if (says <= 0.0) { return vec3f(MADE, 0.0, -1.0); }
+  let what = floor(says);
+  return vec3f(clamp(fract(says), 0.12, 0.92), select(0.0, 1.0, what == 1.0), select(-1.0, (what - 2.0) / 64.0, what >= 2.0));
+}
+fn through_iris(at: vec2f, wide: f32) -> vec2f {
+  let off = (at - 0.5) / CORNEA;
+  let far = length(off);
+  if (far >= 1.0 || far < 1e-4 || wide == MADE) { return at; }
+  let was = select(1.0 - (1.0 - far) * (1.0 - MADE) / (1.0 - wide), far * MADE / wide, far < wide);
+  return 0.5 + off / far * was * CORNEA;
+}
 // How much of the light the lids and lashes let through: whatever stands a few millimetres in front of the ball, seen in the depth of the
 // picture. So it follows every blink. `right`, `top`: along the ball, as its picture lies on it.
 fn under_lids(place: vec3f, n: vec3f, right: vec3f, top: vec3f, at: vec2f) -> f32 {
@@ -577,7 +595,23 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     // bent by the cornea a look goes in steeper; the bowl is deepest in the middle
     let deep = 0.055 * saturate(1.0 - q * q) / max(sqrt(1.0 - dot(slant, slant) * 0.53), 0.5) * 0.73;
     let there = p.uv - vec2f(dot(slant, t), -dot(slant, b)) * deep;
-    paint = mix(paint, textureSampleGrad(color_picture, pictures, there, uv_across * exp2(finer), uv_down * exp2(finer)), within);
+    let says = pupil(p.half_size.x);
+    paint = mix(paint, textureSampleGrad(color_picture, pictures, through_iris(there, says.x), uv_across * exp2(finer), uv_down * exp2(finer)), within);
+    if (says.y > 0.0) {
+      // light comes back out of the depth, gold in the middle and green at its edge
+      let deep_in = length(there - 0.5) / CORNEA / says.x;
+      paint = vec4f(mix(paint.rgb, mix(vec3f(0.80, 0.40, 0.07), vec3f(0.12, 0.26, 0.10), smoothstep(0.15, 0.85, deep_in)), says.y * (1.0 - smoothstep(0.72, 1.0, deep_in)) * within), paint.a);
+    }
+    if (says.z >= 0.0) {
+      // a pale thread under the wet film. It bends as it goes
+      let w = off / CORNEA;
+      let head = mix(-1.5, 2.6, says.z);
+      let mid = -0.16 + 0.17 * sin(w.x * 4.6 - says.z * 19.0) + 0.05 * sin(w.x * 11.0 + says.z * 31.0);
+      let along = head - w.x;
+      let thick = 0.055 * smoothstep(0.0, 0.25, along) * (1.0 - smoothstep(0.75, 1.15, along));
+      let d = abs(w.y - mid) / max(thick, 1e-4);
+      paint = vec4f(mix(paint.rgb, vec3f(0.80, 0.70, 0.55) * (0.30 + 0.70 * saturate(1.0 - d * d)), step(1e-3, thick) * (1.0 - smoothstep(0.75, 1.1, d)) * (1.0 - smoothstep(1.15, 1.45, length(w)))), paint.a);
+    }
     behind = normalize(mix(n, normalize(ball - out * 0.75), within));
     // the wet film lies smooth over the fine veins
     n = normalize(mix(n, ball, 0.7) + out * 0.42 * within);

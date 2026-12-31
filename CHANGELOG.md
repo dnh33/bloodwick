@@ -37,6 +37,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- An eye answers a light: a thing's `glow` says how wide its pupil is, `kit.pupil(0.3)`, and the iris is drawn together or apart around it. `kit.pupil_shines` lets light come back out of it as from a beast's in the dark, `kit.pupil_thread` lets a pale thread swim across. Only for a material named `eyeball`; without a `glow` it stays as it was painted.
 - Marks that stay: `p.mark(kit.Mark { .. })` lays blood, soot, scratches or writing on what is there, round corners and folds too, wet or dry, and `kit.facing(out)` turns it to any surface (`kit/README.md`, "Marks that stay"; `docs/examples/marks.blood`). `kit.Picture` has the field `marks` for it, with a default. A game without marks is drawn as before.
 - **Every game plays on a phone held sideways, from the first run.** The actions become a stick under the left thumb and buttons under the right one, by the keys they already have; `restart` and the sound lie behind a pause sign, a tap on the title begins, and a card asks whoever holds the phone upright to turn it. `.thumb("go", .Main, "Boost")` in `about` says it by hand, and `p.words.hands` lets the words fit (`kit/README.md`, "On a phone"; `cli/CONTRACT.md`, "Touch"). A computer sees no change. Both starters have words for it.
 - On an iPhone the sound of a game is also heard while the phone's switch is on silence. Music from another app ends when the game's sound begins, but not while the game is muted.

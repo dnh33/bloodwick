@@ -23,7 +23,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `limb.blood` | The parts of a body that can be hit, and which of them a blow meets first, and where along it | `kit.first_limb(arm, was, now, 0.01)` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
-| `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)` |
+| `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)`; a pupil that answers a light: `glow: kit.pupil(0.3)` on the eyes, `kit.pupil_shines`, `kit.pupil_thread` |
 | `spring.blood` | Numbers and places that follow a goal with weight, never with a jump | `g.lean.follow(goal, 0.06)` |
 | `ground.blood` | Ground that keeps footprints and digging | `g.snow.press(x, z, 0.14, -0.08)`, `g.snow.height(x, z)`, `p.ground(g.snow, thing)` |
 | `liquid.blood` | A surface that ripples and gives way: a basin, a dark wall | `g.pool.push(x, z, 0.1, 1.2)`, `g.pool.step()`, `p.liquid(g.pool, thing)` |
