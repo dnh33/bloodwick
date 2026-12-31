@@ -37,6 +37,7 @@ export class Keeper {
     // `key` alone is where one copy without a check sum lay before there were two. A page of that time may still write there.
     this.slots = [`${this.key} a`, `${this.key} b`];
     this.aside = `${this.key} refused`;
+    this.before = `${this.key} before`;
     this.trying = `${this.key} trying`;
     this.strikes = `${this.key} strikes`;
   }
@@ -181,6 +182,24 @@ export class Keeper {
     if (!this.stored) this.once('the game\'s progress can\'t be kept for another visit: this browser has no room for it, or allows none');
     return this.stored;
   }
+
+  /** Somebody's progress takes the place of the player's own, which stays beside it: `back` brings it again. False when there is no room, and
+   *  then the player's own is as it was. */
+  takeOver(text) {
+    const own = this.found()[0]?.text, held = this.held.get(this.key), beside = this.get(this.before);
+    if (own !== undefined && own !== text && !this.set(this.before, own)) return false;
+    if (!this.write(text)) {
+      if (held === undefined) this.held.delete(this.key); else this.held.set(this.key, held);
+      this.drop(this.before);
+      if (beside !== null) this.set(this.before, beside);
+      return false;
+    }
+    for (const key of [this.strikes, this.trying]) this.drop(key);
+    return true;
+  }
+  hasBefore() { return this.get(this.before) !== null; }
+  /** Changes the two, so that nothing is lost by it either. */
+  back() { const text = this.get(this.before); return text !== null && this.takeOver(text); }
 
   /** Back from a game for two, which is never kept: the player's own goes on, in a game that has just begun anew. */
   again(game) {

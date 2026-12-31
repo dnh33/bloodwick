@@ -11,12 +11,13 @@ import { launch } from '../lib/browser.mjs';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
 import { proveSave, written } from '../lib/prove-save.mjs';
-import { Game, GameError, MOST_SAVE, lacks } from '../web/game.js';
+import { Game, GameError, MOST_SAVE, lacks, readAbout } from '../web/game.js';
+import { MOST_LINK, isLink, makeLink, readLink } from '../web/link.js';
 import { Keeper, checkSum, unwrapped, wrapped } from '../web/saves.js';
 import { game } from './kit.mjs';
 import { APART, interrupt } from './windows.mjs';
 
-const KEY = 'orc save square', ASIDE = `${KEY} refused`, TRYING = `${KEY} trying`, STRIKES = `${KEY} strikes`, SLOTS = [`${KEY} a`, `${KEY} b`];
+const KEY = 'orc save square', ASIDE = `${KEY} refused`, TRYING = `${KEY} trying`, STRIKES = `${KEY} strikes`, SLOTS = [`${KEY} a`, `${KEY} b`], BEFORE = `${KEY} before`;
 /** A store's things with the save itself under KEY, whichever of the two copies it is in. */
 const flat = (all) => { const rest = Object.fromEntries(Object.entries(all).filter(([k]) => !SLOTS.includes(k))), best = SLOTS.map((k) => unwrapped(all[k])).filter(Boolean).sort((a, b) => b.n - a.n)[0]; return best && !(KEY in rest) ? { ...rest, [KEY]: best.text } : rest; };
 
@@ -249,6 +250,28 @@ test('a newest save that the game refuses: the one before is tried, and the othe
   assert.deepEqual(flat(store.all), { [ASIDE]: 'bad 8', [KEY]: 'good 7' });
   assert.equal(k.look(), false);
 });
+test('taking progress over: the player\'s own stays beside it, and the two can be changed back', () => {
+  const store = shelf({ [KEY]: 'good mine', [STRIKES]: '1' }), k = new Keeper('square', { store });
+  assert.equal(k.hasBefore(), false);
+  assert.ok(k.takeOver('good theirs') && k.hasBefore());
+  assert.deepEqual(flat(store.all), { [BEFORE]: 'good mine', [KEY]: 'good theirs' });
+  assert.ok(k.back());
+  assert.deepEqual(flat(store.all), { [BEFORE]: 'good theirs', [KEY]: 'good mine' });
+  // without room for both nothing is touched
+  const small = shelf({ [KEY]: 'good mine' }, 40);
+  assert.equal(new Keeper('square', { store: small }).takeOver('good theirs'), false);
+  assert.deepEqual(small.all, { [KEY]: 'good mine' });
+  // one from earlier that lies beside stays there when there is no room for another change
+  const tight = shelf({ [SLOTS[0]]: wrapped(1, 'good mine'), [BEFORE]: 'good older' }, 134), k1 = new Keeper('square', { store: tight });
+  assert.equal(k1.takeOver(`good ${'t'.repeat(60)}`), false);
+  assert.deepEqual(flat(tight.all), { [KEY]: 'good mine', [BEFORE]: 'good older' });
+  assert.equal(k1.back(), true, 'and that one still fits');
+  // and what only this page holds, because the store takes nothing, is still held
+  const held = new Map([[KEY, 'good mine']]), k2 = new Keeper('square', { store: null, held });
+  assert.equal(k2.takeOver('good theirs'), false);
+  assert.deepEqual([...held], [[KEY, 'good mine']]);
+});
+
 test('a good save never makes room for one that was refused', () => {
   const good = `good ${'g'.repeat(100)}`, bad = `bad ${'b'.repeat(100)}`, slot = wrapped(7, good);
   // room for the good copy and the refused one in its old place, and not for a word more
@@ -287,6 +310,55 @@ test('a game that stops without its save too doesn\'t bring that back over what 
   one.steps = 5;
   k.stopped(5);
   assert.deepEqual(flat(store.all), { [ASIDE]: 'good', [KEY]: 'good theirs' });
+});
+
+test('bad text and too many bytes are refused in both directions', () => {
+  const g = Object.create(Game.prototype);
+  g.about = { saves: 'square' };
+  let n = 1, freed = 0;
+  g.i = { alloc: () => 1, call: (name) => name === 'blood_free' ? ++freed : n, bytes: () => Uint8Array.of(255) };
+  assert.match(g.save().wrong, /UTF-8/);
+  n = MOST_SAVE + 1;
+  assert.ok(g.save().wrong);
+  assert.equal(freed, 2);
+  assert.equal(g.load('字'.repeat(70000)), false);
+  assert.equal(g.load('\ud800'), false);
+});
+
+// --- progress as a link ---
+const HREF = 'https://example.com/play/?level=low#x', sealed = (bytes) => `#save=${zlib.gzipSync(bytes).toString('base64url')}`;
+test('a link gives back exactly what went in, holds only the place of the game, and is for this game alone', async () => {
+  for (const text of ['a', 'orc-save 1 2\nname Grom Hellscream 字 é\nend 1\n', 'x'.repeat(MOST_SAVE)]) {
+    const link = await makeLink('square', text, HREF), at = new URL(link);
+    assert.equal(`${at.origin}${at.pathname}${at.search}`, 'https://example.com/play/');
+    assert.match(at.hash, /^#save=[A-Za-z0-9_-]+$/);
+    assert.ok(isLink(at.hash));
+    assert.equal(await readLink('square', at.hash), text);
+    assert.equal(await readLink('squares', at.hash), null, 'another game');
+  }
+  let odd = '';
+  for (let i = 0, x = 7; i < 40000; i++) { x = (x * 48271) % 2147483647; odd += String.fromCharCode(33 + x % 90); }
+  assert.equal(await makeLink('square', odd, HREF), null, 'too long for a link');
+});
+test('a link from a stranger: broken, huge, or packed so that it would fill the memory', async () => {
+  const good = new URL(await makeLink('square', 'orc-save 1 1\nlevel 3\nend 1\n', HREF)).hash, data = good.slice(6);
+  const bad = ['#save=', '#save', '#', '', '#part0', `#save=${'A'.repeat(MOST_LINK + 1)}`, `#save=${'A'.repeat(1000)}`, `${good}A`, `${good}=`, `${good} `, `${good}%00`, good.toUpperCase(), sealed(''), sealed('square'), sealed('square\n'), sealed('\nx'), sealed(Buffer.from([...Buffer.from('square\n'), 0xff, 0xfe])), sealed(`square\n${'x'.repeat(MOST_SAVE + 60)}`), `#save=${Buffer.from('square\nplain').toString('base64url')}`];
+  for (let i = 0; i < data.length; i++) bad.push(`#save=${data.slice(0, i)}`);
+  for (const hash of bad) assert.equal(await readLink('square', hash), null, hash.slice(0, 80));
+  // one sign changed anywhere: refused, or the very same save, for a few bits of gzip's head mean nothing
+  for (let i = 0; i < data.length; i++) for (const c of ['A', '_', '9']) { const got = await readLink('square', `#save=${data.slice(0, i)}${c}${data.slice(i + 1)}`); assert.ok(got === null || got === 'orc-save 1 1\nlevel 3\nend 1\n', `${i} ${c}: ${got}`); }
+  const bomb = zlib.gzipSync(Buffer.alloc(20e6, 97)).toString('base64url');
+  assert.ok(bomb.length < MOST_LINK);
+  const before = process.memoryUsage().arrayBuffers;
+  assert.equal(await readLink('square', `#save=${bomb}`), null);
+  assert.ok(process.memoryUsage().arrayBuffers - before < 8e6, 'and it was not unpacked to its end');
+});
+test('a game that wants a link has to save', () => {
+  const about = (more) => readAbout({ has: () => true, text: () => JSON.stringify({ name: 'A', mouse: 'none', actions: [], ...more }) });
+  assert.equal(about({ saves: 'a', link: true }).link, true);
+  assert.equal(about({ saves: 'a' }).link, undefined);
+  assert.throws(() => about({ link: true }), /keeps none/);
+  assert.throws(() => about({ saves: 'a', link: 'yes' }), /form of the contract/);
 });
 
 test('bad text and too many bytes are refused in both directions', () => {
@@ -550,6 +622,106 @@ test('orc play tries the save after a clean replay and tells a load that traps, 
       if (bad) assert.match(json.problems[0].what, bad === 'hangs' ? /^the save with cut short: .*within 3 seconds/ : /^the save: .*orc_load/);
     } finally { if (set === undefined) delete process.env.ORC_STEP_PATIENCE; else process.env.ORC_STEP_PATIENCE = set; g.end(); }
   }
+});
+
+test('a real page: progress as a link, to look at or to take over, and no link does any harm', async () => {
+  const g = saver(({ swap }) => swap('game/game.blood', '"saves": "square",', '"saves": "square", "link": true,')), browser = await launch(), o = await serve(g);
+  try {
+    const context = await browser.newContext({ viewport: { width: 640, height: 480 } }), page = await context.newPage(), wrong = [], asked = [];
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    page.on('pageerror', (e) => wrong.push(String(e)));
+    page.on('request', (r) => asked.push(r.url()));
+    await page.goto(o.url);
+    assert.ok(await until(async () => await mark(page) === 0));
+    const share = page.getByText('Copy progress link'), controls = async () => { await page.keyboard.press('F1'); await page.locator('#settings').waitFor(); };
+    await controls();
+    assert.ok(await until(() => page.getByText('There is no progress to share').isDisabled().catch(() => false)));
+    // a pad's directions go past a button that can't be pressed
+    const names = await page.evaluate(async () => {
+      let down = false;
+      navigator.getGamepads = () => [{ connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === 13, value: 0 })) }];
+      const frame = () => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); }), out = [];
+      for (let i = 0; i < 40; i++) { down = true; await frame(); down = false; await frame(); out.push(document.activeElement.textContent); }
+      navigator.getGamepads = () => [];
+      return out;
+    });
+    assert.ok(names.includes('As they were') && names.includes('Done') && !names.includes('There is no progress to share'), names.join());
+    await page.getByText('Done', { exact: true }).click();
+    const mine = await press(page, 4);
+    await controls();
+    assert.ok(await until(() => share.isEnabled()));
+    await share.click();
+    const copied = page.getByText(/^Copied\. Whoever opens the link/);
+    assert.ok(await until(() => copied.isVisible()));
+    assert.ok(await copied.evaluate((e) => { const r = e.getBoundingClientRect(), p = document.querySelector('#settings').getBoundingClientRect(); return r.top >= p.top && r.bottom <= p.bottom; }), 'it is said where the player looks');
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    assert.ok(link.startsWith(`${o.url}#save=`), link);
+    // without a clipboard it stands there to be copied by hand
+    await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('no'); }; });
+    await share.click();
+    assert.ok(await until(async () => await page.getByLabel('Progress link').inputValue() === link));
+
+    // somebody with progress of their own opens it
+    const other = await browser.newContext({ viewport: { width: 640, height: 480 } }), p = await other.newPage(), says = () => p.locator('#stop').innerText();
+    p.on('pageerror', (e) => wrong.push(String(e)));
+    p.on('request', (r) => asked.push(r.url()));
+    await p.goto(o.url);
+    assert.ok(await until(async () => await mark(p) === 0));
+    const theirs = await press(p, mine + 6);
+    assert.ok(await until(async () => (await stored(p))[KEY] === `mark=${theirs}`));
+    const opens = async (at) => { await p.evaluate((at) => { location.href = at; }, at); assert.ok(await until(async () => await p.locator('#stop button').count() > 0), 'it asks'); assert.equal(await p.evaluate(() => location.hash), ''); };
+    await opens(link);
+    assert.match(await says(), /somebody's progress/);
+    await p.getByRole('button', { name: 'Look at it' }).click();
+    assert.ok(await until(async () => await mark(p) === mine));
+    await press(p, mine + 2);
+    await new Promise((r) => { setTimeout(r, 1300); });
+    assert.equal((await stored(p))[KEY], `mark=${theirs}`, 'nothing of it is kept');
+    await p.keyboard.press('F1');
+    await p.getByRole('button', { name: 'Play my own game' }).click();
+    assert.ok(await until(async () => await mark(p) === theirs), 'and their own is there again');
+    await opens(link);
+    await p.getByRole('button', { name: 'Take it over' }).click();
+    assert.ok(await until(async () => await mark(p) === mine));
+    const on = await press(p, mine + 2);
+    await p.reload();
+    assert.ok(await until(async () => await mark(p) === on));
+    await p.keyboard.press('F1');
+    await p.getByText('Bring back my earlier progress').click();
+    assert.ok(await until(async () => await mark(p) === theirs), 'the one from before is there again');
+    assert.equal((await stored(p))[BEFORE], `mark=${on}`, 'and the other is not lost either');
+    // no room to change them once more: it is said, and all is as it was
+    await p.keyboard.press('F1');
+    const held = await stored(p);
+    await p.evaluate(() => { window.setItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
+    await p.getByText('Bring back my earlier progress').click();
+    assert.ok(await until(() => p.getByText('This browser has no room to change the two. All is as it was.').isVisible()));
+    await p.evaluate(() => { Storage.prototype.setItem = window.setItem; });
+    assert.equal((await stored(p))[KEY], held[KEY]);
+    await p.getByText('Done', { exact: true }).click();
+
+    // broken, cut off, from another game, or made so that the game stops on it
+    const before = await stored(p), trap = await makeLink('square', 'trap', o.url);
+    for (const bad of [link.slice(0, -3), `${o.url}#save=`, `${o.url}#save=<img src=x onerror=alert(1)>`, await makeLink('circle', 'mark=9', o.url), await makeLink('square', 'half', o.url), trap]) {
+      await opens(bad);
+      assert.match(await says(), /can't be used/, bad.slice(0, 80));
+      await p.getByRole('button', { name: 'Play my own game' }).click();
+      assert.ok(await until(async () => await mark(p) === theirs), bad.slice(0, 80));
+      assert.deepEqual(await stored(p), before);
+    }
+    assert.deepEqual(wrong, []);
+    assert.ok(asked.length && asked.every((u) => !u.includes('save=')), 'no server ever hears of it');
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+test('a real page: a game that doesn\'t offer links passes one over, and has no button for it', async () => {
+  const g = saver(), browser = await launch(), o = await serve(g);
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+    await page.goto(await makeLink('square', 'mark=50', o.url));
+    assert.ok(await until(async () => await mark(page) === 0));
+    assert.equal(await page.getByText('Copy progress link').count(), 0);
+  } finally { await browser.close(); await o.end(); g.end(); }
 });
 
 test('the example with the kit: it goes on at the next visit, and a game for two in between is not kept and takes nothing away', async () => {

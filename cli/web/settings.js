@@ -17,6 +17,8 @@ const STYLE = `
 #settings .foot div { display: flex; gap: 10px; }
 #settings .foot button { flex: 1; border: 1px solid #ffffff59; }
 @media (max-height: 460px) { #settings h1 { padding: 10px 22px 4px; font-size: 20px; } #settings .foot { padding: 6px 22px 8px; } #settings .foot p { min-height: 0; margin: 0; } }
+#settings button:disabled { color: #b9bdc9; cursor: default; }
+#settings input { box-sizing: border-box; width: 100%; margin: 0 0 8px; padding: 10px; border: 1px solid #ffffff59; border-radius: 8px; background: #000; color: inherit; font: inherit; }
 #settings button:hover { background: #ffffff14; }
 #settings button:focus { outline: 2px solid #fff; outline-offset: -2px; background: #ffffff1f; }
 `;
@@ -28,9 +30,9 @@ export class Settings {
   open = false;
   waits = null;       // somebody chooses a key: the next one that is pressed goes there and does nothing else
   /** `pads`: pad.js. `comfort`: comfort.js. `calms`: the game can be told of less motion. `fingers()`: whether it is played by touch, where there are
-   *  no keys to change. `turns(on)`: it was opened or closed. `used(pad)`: what was pressed last, a key or the mouse, or a pad. */
-  constructor(keys, pads, comfort, { calms = false, fingers = () => false, turns = () => {}, used = () => {} } = {}) {
-    Object.assign(this, { keys, pads, comfort, calms, fingers, turns, used });
+   *  no keys to change. `progress`: what goes into a link, { guest, link(), earlier(), back() }. `turns(on)`: it was opened or closed. `used(pad)`: what was pressed last, a key or the mouse, or a pad. */
+  constructor(keys, pads, comfort, { calms = false, progress = null, fingers = () => false, turns = () => {}, used = () => {} } = {}) {
+    Object.assign(this, { keys, pads, comfort, calms, progress, fingers, turns, used });
     addEventListener('keydown', (e) => {
       const takes = () => { e.preventDefault(); e.stopPropagation(); }, way = { ArrowUp: -1, ArrowDown: 1 }[e.code];
       if (!e.repeat) used(false);
@@ -69,7 +71,7 @@ export class Settings {
     return [];
   }
   moves(by) {
-    const all = [...this.box.querySelectorAll('button')], next = all[(all.indexOf(document.activeElement) + by + all.length) % all.length];
+    const all = [...this.box.querySelectorAll('button:not(:disabled)')], next = all[(all.indexOf(document.activeElement) + by + all.length) % all.length];
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'center' });
   }
@@ -102,10 +104,36 @@ export class Settings {
     this.rows = this.fingers() ? [] : this.keys.list().filter((a) => a.first.length || a.keys.length).map(({ name }) => { const b = make('button'); b.onclick = () => this.changes(name, b); return [name, b]; });      // what has none only the page can hold
     const rows = make('div', 'rows');
     rows.append(...this.rows.map(([, b]) => b));
-    box.append(make('h1', '', 'Settings'), eases, ...(this.rows.length ? [make('h2', '', 'Keys'), rows] : []), foot);
+    box.append(make('h1', '', 'Settings'), eases, ...(this.progress ? [this.shares(foot)] : []), ...(this.rows.length ? [make('h2', '', 'Keys'), rows] : []), foot);
     this.writes();
     box.showModal();
     box.querySelector('button').focus();
+  }
+  /** The rows for progress as a link. A browser copies only in the very moment of a click, so the link is made before. */
+  shares(foot) {
+    const { progress, box } = this, rows = make('div', 'rows'), copy = make('button', '', 'Copy progress link'), field = make('input');
+    let href = null;
+    copy.disabled = true;
+    field.setAttribute('aria-label', 'Progress link');
+    field.readOnly = true;
+    progress.link().then((made) => { if (this.box !== box) return; href = made.href ?? null; copy.disabled = !href; if (!href) copy.textContent = made.why; });
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(href);
+        this.says.textContent = `Copied. Whoever opens the link can look at this progress or go on from it.${href.length > 2000 ? ' It is long, and some chats cut it off.' : ''}`;
+      } catch {
+        field.value = href;
+        foot.prepend(field);
+        field.select();
+        this.says.textContent = 'This browser didn\'t copy it. Here is the link to copy by hand.';
+      }
+    };
+    rows.append(copy);
+    if (progress.guest || progress.earlier()) {
+      const back = rows.appendChild(make('button', '', progress.guest ? 'Play my own game' : 'Bring back my earlier progress'));
+      back.onclick = () => { if (!progress.back()) this.says.textContent = 'This browser has no room to change the two. All is as it was.'; };
+    }
+    return rows;
   }
   row(b, name, value) { b.replaceChildren(make('span', '', name), make('span', '', value)); b.setAttribute('aria-label', `${name}: ${value}`); }
   writes() {
