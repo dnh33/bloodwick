@@ -63,7 +63,7 @@ const box = () => ({ lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infini
 const grow = (b, p) => { for (let k = 0; k < 3; k++) { b.lo[k] = Math.min(b.lo[k], p[k]); b.hi[k] = Math.max(b.hi[k], p[k]); } };
 
 /** The nodes its scene begins with. Without scenes, whatever is nobody's child is a beginning. */
-function beginnings(json) {
+export function beginnings(json) {
   const below = new Set((json.nodes ?? []).flatMap((n) => n.children ?? []));
   return json.scenes?.[json.scene ?? 0]?.nodes ?? (json.scenes ? [] : (json.nodes ?? []).map((_, i) => i).filter((i) => !below.has(i)));
 }

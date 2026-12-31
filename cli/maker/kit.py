@@ -503,7 +503,7 @@ def _halve(o):
 
 
 def _slick(name):      # light finds no relief in the real one either: the same words as in cli/lib/finish.mjs
-    w = [x for x in re.split('[^a-z]+', name.lower()) if x]
+    w = [x for x in re.split('[^a-z]+', re.sub('([a-z])([A-Z])', r'\1 \2', name).lower()) if x]
     return bool(w) and (w[-1] in ('ice', 'water', 'oil') or any(x in ('hair', 'hairs', 'eyeball', 'eyeballs', 'paper', 'page', 'pages', 'parchment', 'feather', 'feathers') for x in w))
 
 

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLI } from './browser.mjs';
-import { flatten, readGlb } from './glb.mjs';
+import { beginnings, flatten, readGlb } from './glb.mjs';
 import { atRest } from './figure.mjs';
 import { remove } from './move.mjs';
 import { bringPackages, build, filesIn } from './project.mjs';
@@ -37,7 +37,7 @@ async function prepare(game) {
   }
   for (const f of ['workspace.blood', 'package.lock']) if (fs.existsSync(path.join(game, f))) fs.copyFileSync(path.join(game, f), path.join(at, f));
   // packages of the game's own, beside game/ and engine/
-  const space = fs.readFileSync(path.join(game, 'workspace.blood'), 'utf8'), beside = new Set([...space.replace(/\/\/.*/g, '').matchAll(/"([^"]+)"/g)].map(([, m]) => m.split('/')[0]).filter((d) => !['game', 'engine', 'assets'].includes(d) && /^[\w-]+$/.test(d) && fs.lstatSync(path.join(game, d), { throwIfNoEntry: false })?.isDirectory()));
+  const space = fs.readFileSync(path.join(game, 'workspace.blood'), 'utf8'), beside = new Set([...space.replace(/\/\/.*/g, '').matchAll(/"([^"]+)"/g)].map(([, m]) => m.replace(/^(\.\/)+/, '').split('/')[0]).filter((d) => !['game', 'engine', 'assets'].includes(d) && /^[\p{L}\p{N}_-]+$/u.test(d) && fs.lstatSync(path.join(game, d), { throwIfNoEntry: false })?.isDirectory()));
   for (const d of beside) { remove(path.join(at, d)); for (const f of filesIn(path.join(game, d))) { const to = path.join(at, d, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(game, d, f), to); } }
   const own = (s) => s.replace(/\bPlay\b/g, play);
   fs.writeFileSync(path.join(at, 'game/orc_stand.blood'), own(fs.readFileSync(path.join(CLI, 'viewer/stand/stand.blood'), 'utf8')));
@@ -48,7 +48,7 @@ async function prepare(game) {
 /** `points`: corners and the middles of triangles, to know how near one may come. */
 const shaped = (file) => {
   // its lowest point on the floor, wherever its own zero is: rocks and pillars have it in their middle
-  const under = flatten(readGlb(file)).box.lo[1], bytes = under ? reheaded(file, (json) => { const scene = json.scenes[json.scene ?? 0]; json.nodes.push({ name: 'orc stand', translation: [0, -under, 0], children: scene.nodes }); scene.nodes = [json.nodes.length - 1]; }) : file, { box, points, triangles } = flatten(readGlb(bytes));
+  const under = flatten(readGlb(file)).box.lo[1], bytes = under ? reheaded(file, (json) => { const first = beginnings(json); json.nodes.push({ name: 'orc stand', translation: [0, -under, 0], children: first }); json.scenes = [{ nodes: [json.nodes.length - 1] }]; json.scene = 0; }) : file, { box, points, triangles } = flatten(readGlb(bytes));
   return { bytes, under, ...box, points: [...points, ...triangles.map((t) => [0, 1, 2].map((k) => (points[t[0]][k] + points[t[1]][k] + points[t[2]][k]) / 3))] };
 };
 /** A model as it stands there: { bytes, lo, hi, points, under }. `under`: how far it was let down. A figure stands at rest, `tall` metres high, its front ahead like any other. */
