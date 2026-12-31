@@ -234,6 +234,7 @@ Games have models, figures that move by the clips in their file, light and shado
 - [docs/first-page.md](docs/first-page.md): what can't be guessed, such as which way is up and ahead
 - [docs/blood.md](docs/blood.md): the language, for those who know Rust or TypeScript
 - [kit/README.md](kit/README.md): what games are made of, with a whole small game as an example
+- [docs/many-players.md](docs/many-players.md): up to 16 people in one game, on one computer so far
 - [docs/AGENTS.template.md](docs/AGENTS.template.md): the rules that every new game brings along for its agent
 - [cli/README.md](cli/README.md): the command itself
 - [AGENTS.md](AGENTS.md): for those who want to change the engine
