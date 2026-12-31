@@ -156,6 +156,46 @@ test "jumper: a limp one drops off a wall, comes to rest on the ground and jumps
     assert !j.jump(perch(all, 0, Vec3 {}, UP), all)
 }
 
+test "jumper: a limp one drops at once, whatever it was doing, and one that lies stays" {
+    let level = yard()
+    level.push(block(vec3(0.0, 3.0, -3.0), vec3(10.0, 6.0, 1.0)))
+    let all = seats(level)
+    let wall = perch(all, 1, vec3(0.0, 2.0, -2.5), vec3(0.0, 0.0, 1.0))
+    // while it sits on a wall, crouches there, and flies towards one
+    for steps in [0u32, 10, 30] {
+        let j = jumper(vec3(0.0, 2.0, 0.0))
+        j.settle(wall, all)
+        if steps > 0 { assert j.jump(perch(all, 1, vec3(4.0, 4.0, -2.5), vec3(0.0, 0.0, 1.0)), all) }
+        for _ in 0..steps { let _ = j.step(all, level) }
+        assert j.does == if steps == 0 { .Sits } else if steps == 10 { .Crouches } else { .Flies }
+        j.limp = true
+        assert j.step(all, level) == .Nothing && j.does == .Falls
+        assert till(mut j, all, level) == .Landed && j.does == .Lies && j.on() == .Some(0)
+        let rests = j.at
+        for _ in 0..30u32 { assert j.step(all, level) == .Nothing }
+        assert at_one(j.at, rests) && j.does == .Lies
+    }
+    // put on a wall by the game, it doesn't stay there either
+    let dead = jumper(vec3(0.0, 2.0, 0.0))
+    dead.limp = true
+    dead.settle(wall, all)
+    assert till(mut dead, all, level) == .Landed && dead.on() == .Some(0)
+}
+
+test "jumper: in a gap narrower than itself it sits still, and it can jump out along it" {
+    let level = yard()
+    for x in [-0.6f32, 0.6] { level.push(block(vec3(x, 1.0, 0.0), vec3(1.0, 2.0, 4.0))) }
+    let all = seats(level)
+    let j = jumper(vec3(0.0, 1.0, 1.0))
+    j.settle(perch(all, 1, vec3(-0.1, 1.0, 1.0), RIGHT), all)
+    let from = j.at
+    for _ in 0..60u32 { assert j.step(all, level) == .Nothing && at_one(j.at, from) && j.on() == .Some(1) }
+    let out = perch(all, 0, vec3(0.0, 0.0, 5.0), UP)
+    assert !j.can_reach(perch(all, 0, vec3(4.0, 0.0, 1.0), UP), all, level) && j.can_reach(out, all, level)
+    assert j.jump(out, all) && till(mut j, all, level) == .Leapt && till(mut j, all, level) == .Landed
+    assert j.on() == .Some(0) && at_one(j.at, vec3(0.0, j.radius, 5.0))
+}
+
 test "jumper: a car that runs into one takes it along, in the air and on the ground, and a seat that isn't there is no goal" {
     for sits in [false, true] {
         let j = if sits { sitting(UP, yard()) } else { jumper(UP) }
