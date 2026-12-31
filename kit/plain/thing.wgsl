@@ -232,7 +232,8 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   // with the light around by the roughness; ours stays sharper for longer.
   let rough = s.roughness;
   let given = ambient_from(s.normal);
-  let mirror = mix(there, given, rough * rough) + there * (m.whole - 1.0);
+  // ink says by a `whole` of 0 that it mirrors nothing, and that means the light around as well
+  let mirror = select(mix(there, given, rough * rough) + there * (m.whole - 1.0), vec3f(0.0), m.whole.x == 0.0);
   // light goes on between bright surfaces, so their hollows are less dark: as in the package's ambient_light
   let ao = vec3f(s.occlusion);
   let many = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
@@ -573,7 +574,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   if (COATED && m.coat.x > 0.0 && sun_there) { clear += mirrored(m.even, view, sun.to_sun.xyz, m.coat.y, vec3f(0.04), 0.009) * sun.sun_light.rgb * shade; }
   if (!by_itself && s.soft == 0.0) {
     sum += direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade);
-    if (FINER && frame.finer.y > 0.5) { sum += direct_light(bare, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) * (m.whole - 1.0); }
+    if (m.whole.x == 0.0 || (FINER && frame.finer.y > 0.5)) { sum += direct_light(bare, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) * (m.whole - 1.0); }
   } else if (sun_there) {
     // the glow goes with the shade itself: switched on and off at half of it, the edge of the shade would be all grains
     sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, 0.004, shade, 0.009, 1.0, 1.0);
@@ -787,12 +788,15 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   let pane = p.surface.y < 0.0;
   // A pane as rough as can be is no glass but ink, frost or shadow in the air: it mirrors nothing, however near the lamp. So it is lit once, without what
   // it would mirror, and not at all where its picture is empty.
-  let ink = pane && rough * more.g >= 0.98;
+  // Skin, cloth and the like mirror in ways of their own that `whole` doesn't take away: they stay lit twice.
+  let plain_ = p.kind.y != SKIN && p.kind.y != WAX && p.kind.y != HAIR && p.kind.y != EYE && p.kind.y != CLOTH && p.kind.y != LEAVES;
+  let ink = pane && plain_ && rough * more.g >= 0.98;
   if (pane) {
     s.metallic = 0.0;
     s.occlusion = 1.0;
     if (ink) {
-      if (max(-p.surface.y * paint.a, ice) < 0.004) { return vec4f(0.0); }
+      // far less than a step of a picture's 255, or its soft rim would end in a line. What glows shows even there
+      if (max(-p.surface.y * paint.a, ice) < 0.0005 && dot(shine_of_its_own, vec3f(1.0)) <= 0.0) { return vec4f(0.0); }
       into.whole = vec3f(0.0);
     }
   }
