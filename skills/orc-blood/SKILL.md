@@ -51,6 +51,7 @@ A starter is a whole game with its models and its plays. For another game, let g
 | `make` | Makes a `.glb` model or a figure out of a short script in `models/`, without Blender: `docs/models.md`, also when somebody only asks for a model |
 | `bench` | For a person: they say or type what they want, and a model grows in their browser, written by their own Claude Code |
 | `model` | Measures a `.glb` and shows it from eight sides |
+| `bones` | Lets a game's rules know where a figure's joints are |
 | `open` | For a person: the game in their own browser |
 | `upgrade` | Brings a newer engine into the game. Shows first what would change |
 | `publish` | The finished game as a plain folder for a web host. It puts nothing online |
@@ -79,5 +80,8 @@ Only when somebody wants it, and with the game's state in Git. `git -C bloodwick
 - Tests draw in software. They say nothing about speed, and you can't hear whether a sound is beautiful. Say so instead of promising it.
 - Your answer ends with how to play, as its last line: `orc open` and the game folder's full path, with `orc` called the way you call it yourself. Say above it to open a terminal, paste the line and press Enter. For somebody who doesn't want one, `orc publish --one-file` makes `publish.html`, a page that opens by a double click in Chrome.
 
+## On a phone
+A game plays on a phone held sideways by itself, with a stick and buttons for two thumbs. Look at it with `orc see --phone`, and let the words fit: "On a phone" in `engine/kit/README.md`.
+
 ## What it can't do
-No gamepad, no touch, no saved games, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.
+No gamepad, no saved games, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.

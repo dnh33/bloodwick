@@ -1,0 +1,72 @@
+/// Smoke and fog with depth: they curl, lie or rise, and every flame lights them from its own side. Looks only: all of it is worked out from
+/// the picture's time and a named seed, so the rules of the game can't depend on it.
+///
+///     p.smoke(g.seed, "wick", wick, kit.Smoke { age: g.out_for })
+///     p.fog(g.seed, "door", door, kit.vec3(3.0, 0.4, 2.0), kit.Fog { thick: 0.9 })
+namespace kit
+
+/// Smoke that rises: a still thread first, then sheets that fold and roll.
+@derive(Copy, Eq, Show)
+pub struct Smoke {
+    /// Metres across at its foot and at its top, and how high it gets.
+    pub wide: f32 = 0.010
+    pub spreads: f32 = 0.20
+    pub high: f32 = 0.9
+    /// The share of light that a metre of it takes at its foot: 60 a candle's wick, 8 a damp fire. It thins out as it widens.
+    pub thick: f32 = 60.0
+    /// 0 a straight thread in still air, 1 as indoors, 2 where people walk by.
+    pub curls: f32 = 1.0
+    /// Metres a second. At 0 it hangs still, and all of it is there from the start.
+    pub rises: f32 = 0.22
+    /// Seconds since it began: its head climbs from the foot. From `high / rises` on all of it is there.
+    pub age: f32 = 1000.0
+    /// 1 all of it, 0 none.
+    pub strength: f32 = 1.0
+    pub color: Color = Color { r: 214, g: 216, b: 222 }
+    /// Where wind carries its top, metres.
+    pub leans: Vec3 = Vec3 {}
+}
+/// Fog that lies on the ground or hangs in a corner. Its top swells and tears.
+@derive(Copy, Eq, Show)
+pub struct Fog {
+    /// The share of light that a metre of it takes: 0.6 a breath of it, 2 hides the ground, 4 a wall.
+    pub thick: f32 = 1.5
+    pub curls: f32 = 1.0
+    /// How fast it goes by, metres a second.
+    pub drifts: f32 = 0.05
+    pub strength: f32 = 1.0
+    pub color: Color = Color { r: 214, g: 220, b: 228 }
+}
+
+/// One of either, as the picture keeps it.
+@derive(Copy, Eq, Show)
+pub struct Body {
+    /// The middle of its foot.
+    pub at: Vec3
+    /// It lies on the ground, and doesn't rise.
+    pub lies: bool = false
+    /// Half as wide as its foot and its top; for what lies, half as wide and half as deep.
+    pub first: f32
+    pub second: f32
+    pub high: f32
+    pub speed: f32
+    pub curls: f32
+    pub thick: f32
+    pub color: Color
+    pub leans: Vec3 = Vec3 {}
+    /// Metres its head has climbed.
+    pub come: f32 = 1000.0
+    /// Which one of its kind, 0 to 1.
+    pub kind: f32 = 0.0
+}
+
+/// Smoke with its foot at `at`. Each `name` curls in its own way. It needs light to be seen: a flame beside it, the moon, a hearth behind it.
+pub fn Picture.smoke(mut p: Picture, seed: u64, name: str, at: Vec3, s: Smoke) {
+    let which = dice(seed, name)
+    p.bodies.push(Body { at, first: s.wide * 0.5, second: s.wide.max(s.spreads) * 0.5, high: s.high, speed: s.rises, curls: s.curls, thick: s.thick * s.strength, color: s.color, leans: s.leans, come: if s.rises == 0.0 { s.high * 2.0 } else { s.age * s.rises }, kind: which.unit_f32() })
+}
+/// Fog in a box of the size `size` (wide, high, deep) that stands on `at`, the middle of its foot. It fades out towards the sides.
+pub fn Picture.fog(mut p: Picture, seed: u64, name: str, at: Vec3, size: Vec3, f: Fog) {
+    let which = dice(seed, name)
+    p.bodies.push(Body { at, lies: true, first: size.x * 0.5, second: size.z * 0.5, high: size.y, speed: f.drifts, curls: f.curls, thick: f.thick * f.strength, color: f.color, kind: which.unit_f32() })
+}

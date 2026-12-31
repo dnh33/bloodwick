@@ -49,7 +49,7 @@ const OUTLINES = [0, 1, 4, 6];
 const FRONTS = ['+z', '-z', '+x', '-x'];
 
 /** The viewer for a model or for a figure, built once for each state of the engine. */
-async function viewer(kind) {
+export async function viewer(kind) {
   const home = path.join(HOME, 'viewer', kind), stage = path.join(home, 'new'), game = path.join(home, 'game');
   const web = path.join(process.env.ORC_REPO ? path.resolve(process.env.ORC_REPO) : path.join(CLI, '..'), 'kit/example/game/web.blood');
   remove(stage);

@@ -1,0 +1,7 @@
+/// Where the joints of a figure are, for a game's rules: the bones and clips of its file as a part of the game's own code, posed by the
+/// same function that the painter calls. See "Where a joint is" in the kit's README.
+Package {
+    name: "bones"
+    caps: []
+    deps: [Dep { name: "kit" }, Dep { name: "figure" }, Dep { name: "model" }]
+}

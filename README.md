@@ -82,6 +82,7 @@ Compared with the original as of its commit [3916e9b](https://github.com/TheOrcD
 | `bends` | It also changes faces, by a model's first eight shape keys: a mouth that opens, a brow, an eyelid |
 | `sways` | Loose hair and cloth move by themselves |
 | `shape`, `blinks` | Whole figures (`p.actor`) have faces: an expression, a mouth that follows a voice, eyes that blink by themselves |
+| `orc bones`, `kit.first_limb` | The rules know where each joint is, and which limb a blow meets first and how far along it |
 | `kit.spring` | A head, a hand or a camera follows its goal with weight, and never jumps |
 | Clear in motion | Figures, changing faces and swaying cloth keep their edges while they move, where they smeared before |
 | `skin`, `wax`, `hair` | In a material's name: light goes into skin and wax, and runs along strands of hair. Ribbons as thin as hair don't shimmer |
@@ -173,6 +174,7 @@ The cross and the lantern are two scripts of about 40 and 25 lines, drawn by thi
 | Models | A picture that several models share is loaded once, and many large pictures no longer end a game while it loads |
 | Drawing | Large meshes are drawn in patches, and what the camera can't see is left out |
 | `orc check` | Also reads the shaders for maths that an iPhone may work out differently |
+| On a phone | Every game plays with two thumbs on a phone held sideways, without a line for it: a stick, buttons, pause, words that say "Tap", and a card that asks to turn the phone |
 | A page of its own | A game can bring its own page for words, menus, pause and touch, and lighter files for phones |
 | P and F9 | How fast a game runs, and what each part of a picture costs on your computer |
 
@@ -204,6 +206,7 @@ A fault that also happens there is best reported there. What concerns anything l
 | `bench` | For a person: say or type what you want, and a model grows in your browser |
 | `speed` | Pictures a second on this computer's own graphics card, at chosen moments of a play, and how much of the processor the game takes. It uses the card fully, so an agent asks you first |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
+| `bones` | Writes a figure's joints and clips into the game's code, so that its rules know where a hand is and which limb a blow meets |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences. Asks whose each model, picture, sound and font is. You put it online yourself |
 | `doctor` | What is missing on this computer, and brings it. How much disk the builds take, and clears it |
@@ -214,11 +217,12 @@ Games have models, figures that move by the clips in their file, light and shado
 ## What doesn't, yet
 - **Speed is hardly measured.** Our tests draw in software and say nothing about it, and `orc speed`, which measures on a real card, is new here. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
 - **The polished floor, the liquid, small shadows, the clear layer and the check for iPhones are new.** They haven't run on a real graphics card or an iPhone yet.
+- **The controls for two thumbs are new.** Both starters were played through by them in a simulated phone, not yet on a real one.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer, and we take over its changes for both.
 - **At most four flames throw soft shadows at once.** Up to twelve lamps more can throw simpler ones, with an edge that is the same everywhere.
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **Neither starter is a horror game.** One is a space flight, the other a sunny court. For now your agent has to build the haunted house itself.
-- There is no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
+- There is no gamepad, no saved games, no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on

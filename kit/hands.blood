@@ -1,0 +1,57 @@
+/// What somebody plays with, and where the actions lie for two thumbs on a phone held sideways.
+///
+/// Every game can be played by touch without a line in it: actions on W A S D or the arrows become a stick under the left thumb, the
+/// others buttons under the right one, `restart` lies behind the pause sign, and a tap on a title begins. Say it by hand only
+/// where that guess is not the best one:
+///
+///     kit.about("Slipstream").action("go", ["Space"]).thumb("go", .Main, "Boost")
+///
+/// And let the words say what is really in the hand, in `draw`:
+///
+///     p.words.text(.Bottom, 0.0, 9.0, 5.0, white, match p.words.hands { .Touch => "Tap to begin", _ => "Press Space to begin" })
+namespace kit
+
+/// What was used last: keys and mouse, fingers on the glass, or a gamepad. Only words and pictures may ask for it, never the rules: it
+/// comes with the picture and not with the game, so the same presses still give the same game.
+@derive(Copy, Eq, Show)
+pub enum Hands { Keys, Touch, Pad }
+/// As the page tells it: 0 keys, 1 touch, 2 a gamepad.
+pub fn hands_of(which: u32) -> Hands { if which == 1 { .Touch } else if which == 2 { .Pad } else { .Keys } }
+
+/// Where an action lies on a phone.
+@derive(Copy, Eq, Show)
+pub enum Thumb {
+    /// The large button under the right thumb. There is one.
+    Main
+    /// A smaller one round it.
+    Side
+    /// Behind the pause sign, where nobody comes by accident.
+    Menu
+    /// A way of the stick.
+    Left
+    Right
+    Ahead
+    Back
+    /// Not there, as for what only somebody with a keyboard needs.
+    Nowhere
+}
+priv fn thumb_name(t: Thumb) -> str {
+    match t { .Main => "main", .Side => "side", .Menu => "menu", .Left => "left", .Right => "right", .Ahead => "ahead", .Back => "back", .Nowhere => "nowhere" }
+}
+
+/// Puts an action of that name somewhere else than the page would, with this on its button. An empty text: its name.
+pub fn About.thumb(move a: About, action: str, place: Thumb, says: str) -> About { a.thumbs.push((action.clone(), place, says.clone())) ; a }
+/// For the host (cli/CONTRACT.md, "Touch").
+fn About.thumbs_json(a: About, mut w: std.json.Writer) {
+    if a.thumbs.is_empty() { return }
+    w.key("thumbs")
+    w.begin_array()
+    for (action, place, says) in a.thumbs {
+        w.begin_object()
+        w.key("action") ; w.str(action)
+        w.key("place") ; w.str(thumb_name(place))
+        if !says.is_empty() { w.key("says") ; w.str(says) }
+        w.end_object()
+    }
+    w.end_array()
+}

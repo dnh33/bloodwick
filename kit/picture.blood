@@ -395,6 +395,8 @@ pub struct Picture {
     pub lines: Vec<Line> = []
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
+    /// Smoke and fog with depth, by `p.smoke` and `p.fog`.
+    pub bodies: Vec<Body> = []
     /// Depth-tested 3D text panels in the world.
     pub signs: Vec<Sign> = []
     /// Marks on what is solid (mark.blood), the later ones on top.

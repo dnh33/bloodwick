@@ -21,6 +21,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
+| `limb.blood` | The parts of a body that can be hit, and which of them a blow meets first, and where along it | `kit.first_limb(arm, was, now, 0.01)` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
 | `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)` |
 | `face.blood` | A face with one side late and a smile that stays, whose skin creases and flushes | `g.face.follow(shapes, flush)`, `g.face.on(thing)` |
@@ -29,10 +30,12 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `liquid.blood` | A surface that ripples and gives way: a basin, a dark wall | `g.pool.push(x, z, 0.1, 1.2)`, `g.pool.step()`, `p.liquid(g.pool, thing)` |
 | `scene.blood` | A short scene told in shots, like a film: cuts, lenses, a pulled focus, a camera held by hand, cues on time, and a skip | `g.scene.step(i.pressed(SKIP))`, `p.camera = g.scene.seen(shots, p.camera, p.between)`, `p.cut = g.scene.cut(shots, p.between)` |
 | `lessons.blood` | A quick tutorial: each thing done once, in the game itself, with progress, skipping and help for whoever is stuck | `g.lessons.step(done, i.pressed(SKIP))`, `g.lessons.show(mut p.words, "Jump the gap", "Space", "Enter skips")` |
+| `hands.blood` | Where the actions lie under two thumbs on a phone, and what somebody plays with, for the words | `.thumb("go", .Main, "Boost")`, `p.words.hands == .Touch` |
 | `values.blood` | What a page around the game may set while it runs: sliders, choices, colours | `.number("door_width", 0.6, 1.8, 0.78)` in `about`, `g.door = v.number(DOOR)` in `set_from` |
 | `sound.blood`, `tone.blood` | What is heard: once, or for as long as a step says it | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
+| `smoke.blood` | Smoke that curls and fog that lies, lit by flames | `p.smoke(g.seed, "wick", wick, kit.Smoke { age })`, `p.fog(g.seed, "floor", at, size, kit.Fog {})` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -93,8 +96,17 @@ One is drawn a picture, the others keep what they showed; before the first time 
 - **A lamp at the lens, night:** `p.through = .Some(kit.Through { view: 0, camera, lamp: 1.0, night: true })`. `night` is grey with the dark lifted.
 - **Snow, lines, a dead channel:** give the screen thing a surface of the game's own (`own`). There `o.screen` is the light of its picture, black on a thing without one, and `o.glow` begins as that: `out.glow = o.screen * (0.8 + 0.2 * sin(o.within.y * 900.0 + o.time * 20.0));`. Mix in noise of your own where a channel opens.
 
+## On a phone
+Every game can be played by touch, on a phone held sideways, without a line for it. Actions on W A S D or the arrows are a stick under the left thumb, the one on `Mouse0`, `Space` or `Enter` is the large button under the right one, the others are smaller buttons beside it, `restart` lies behind the pause sign, and a tap on the title begins. Three things are left to the game:
+
+- **The words.** `p.words.hands` is `.Touch` on a phone, `.Keys` elsewhere and later `.Pad`: `if p.words.hands == .Touch { "Tap to begin" } else { "Space to begin" }`. Ask for it in `draw` alone. No rule can see it, so the same presses still give the same game.
+- **A better place or word** than the page's guess, in `about`: `.thumb("go", .Main, "Boost")`, `.thumb("map", .Menu, "")`, `.thumb("cheat", .Nowhere, "")`. An empty text means the action's name. Six letters fit well.
+- **Room.** Corners move inwards past the thumbs by themselves. A wide box at the lower edge doesn't: keep it below 110 wide, or higher up.
+
+Look at it with `orc see --phone`. How the page guesses in full stands in `cli/CONTRACT.md` of the engine, "Touch"; there is also how a game with a page of its own keeps, replaces or refuses the controls.
+
 ## Not in it
-Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch.
+Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
@@ -116,7 +128,7 @@ p.held(g.man, "hand.R", kit.Thing { shape: .Model(0), at: kit.vec3(0.0, -0.1, 0.
 p.hangs(g.man, "hand.L", kit.Thing { shape: .Model(1), at: kit.vec3(0.0, -0.2, 0.0) })   // a lantern: it stays upright
 p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.rgb(0xFFB040), reach: 7.0, bright: 2.0 })   // and its light
 ```
-- **At a barrel's end:** a muzzle flash, a tracer and a laser have to stay at the gun while the arm swings, and the rules never know where a joint is. `p.sprite_on(g.man, "hand.R", kit.Sprite { look: .Spark, at: kit.vec3(0.0, 0.05, -0.6), tail: kit.vec3(0.0, 0.05, -0.45), size: 0.15, color: kit.rgb(0xFFD080), bright: 6.0 })` is a flash 60 cm ahead of the hand, by the axes of `p.held`. `p.line_on(g.man, "hand.R", barrel, g.hit, 0.02, kit.rgb(0xFF3020), 4.0)` is a line of light from there to a place in the world; where a shot hits is worked out in `step` as always, from the game's own numbers, so the barrel and that place may be a few centimetres apart. `p.tether(from, to, width, color, bright)` joins two ends, each `kit.End { at }` in the world or `kit.at_joint(g.man, "belt", at)`. `p.lamp_held` is `p.lamp_on` for a light that turns with the hand, on a gun. All of them show once the figure's file is there.
+- **At a barrel's end:** a muzzle flash, a tracer and a laser have to stay at the gun while the arm swings, and the rules mostly don't know where a joint is. `p.sprite_on(g.man, "hand.R", kit.Sprite { look: .Spark, at: kit.vec3(0.0, 0.05, -0.6), tail: kit.vec3(0.0, 0.05, -0.45), size: 0.15, color: kit.rgb(0xFFD080), bright: 6.0 })` is a flash 60 cm ahead of the hand, by the axes of `p.held`. `p.line_on(g.man, "hand.R", barrel, g.hit, 0.02, kit.rgb(0xFF3020), 4.0)` is a line of light from there to a place in the world; where a shot hits is worked out in `step` as always, from the game's own numbers, so the barrel and that place may be a few centimetres apart. `p.tether(from, to, width, color, bright)` joins two ends, each `kit.End { at }` in the world or `kit.at_joint(g.man, "belt", at)`. `p.lamp_held` is `p.lamp_on` for a light that turns with the hand, on a gun. All of them show once the figure's file is there.
 - **`orc model assets/fox.glb` first:** it draws the figure, and on a second sheet each clip at 12 moments with the second under each (`--clip Walk` one clip larger), and tells the names of its clips and joints. Look at both sheets. A name that isn't in the file stops the game at the next picture, with those that are: so draw every actor with `p.actor`, also one that lives for a moment, and run `orc play`. `orc check` finds it before that, where the name stands as plain text in the call. **Every figure needs its line in CREDITS.md**, as every model, picture, font and sound: `- assets/fox.glb: WHO MADE IT, WHERE FROM, LICENCE`.
 - **Tell it once in `start` as well,** `play` and `step` with a way: until its first step an actor stands as the file has it at rest, often with its arms out, and looks ahead. A game that begins again with `g = Play.start(..)` shows that for a picture, too.
 - `play` goes on where a clip was while that is still fading out, and else begins at its start.
@@ -127,11 +139,30 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - **Only an arm, over what the rest does:** `play_on("shoulder.R", "Carry")` until `stop_on("shoulder.R")`. `play_on_once("shoulder.R", "Wave")` goes by itself, and one call is enough. It is that joint and all that hangs on it: take one that the clip moves, for the left arm stands still in a wave of the right. `orc model` tells the uppermost joints that a clip moves; what hangs on them goes along, and may move by itself, too.
 - **What is held** is any thing; `.Model(0)` is the first `.model(..)` of `about`, for figures have a list of their own. It has its place in metres from the joint, by the figure's axes: ahead is -z, its right +x, up +y. With `p.held` these turn with the joint from how it is at rest, so in a figure that rests with its arms out they lean when the arms hang down. With `p.hangs` they turn only as the figure does.
 - Somewhere else at once, after a fall or at the start of a round: `g.fox.jump_to(place)`. If the very next `step` has a way, it looks there at once, too; else it turns round as ever when it goes.
-- **How long a jump or a blow lasts is the game's own rule,** a number of steps, never the file's: the game doesn't know the file, and goes the same way before it has come. Nor does it know where a hand is. Let shots start from places of its own, and touch things with a `Walker` or a solid of its own, which the figure only follows.
+- **How long a jump or a blow lasts is the game's own rule,** a number of steps, never the file's: the game doesn't know the file, and goes the same way before it has come. Nor does it know where a hand is, unless you give it the bones: see "Where a joint is" below. Without them let shots start from places of its own, and touch things with a `Walker` or a solid of its own, which the figure only follows.
 - No shadows from lamps, and a room's mirror doesn't see them.
 - **Faces.** `g.man.shape("smile", 0.8)` brings a shape key (morph target) of the file, 0 none of it and 1 all. It goes there softly and stays until another call, `0.0` lets it go, and it comes on top of what the clip does. `orc model` lists the names. A mouth that follows a voice needs to be faster: `g.man.shape_in("jaw", loud, 0.02)`, the last number being about the seconds to halfway. `g.man.blinks(["blink"])` once in `start`, or `["blink.L", "blink.R"]`, and it blinks by itself, each actor at its own times. All meshes with a shape of that name change together, so teeth and brows go along with the face. At most eight shapes of a mesh show at once, the strongest. As with clips, a name that isn't in the file stops the game with those that are.
 - Eyes that are joints of their own follow somebody with `look`, as a neck does: `g.man.look("eye.L", place)`, the same for the right one, and `look("neck", place)`.
 - Not in it: an arm that points.
+
+### Where a joint is, for the rules
+Which limb does a blow meet, where is the blade in that hand? `orc bones assets/fox.glb` writes the figure's joints and clips, without its shape and pictures, into `fox_bones.blood` in the game's own `game/`, a part of its code. So the rules have them from the first step on, and answer the same in every replay, on both computers of a game for two, and whether anything is drawn or not. It is the joint of the picture at the end of the step, to the bit, with all that clips, fades, `play_on` and `look` do to it.
+```blood
+// in the struct `bones: bones.Bones`, and in `start`: what can be hit, from joint to joint, and how thick it is all round
+bones: fox_bones().limb("shoulder.R", "elbow.R", 0.06).limb("elbow.R", "hand.R", 0.045),
+
+// in `step`, after `g.fox.step(..)`
+let hand = g.bones.joint(g.fox, "hand.R")                             // hand.at in the world; hand.turn.apply(kit.AHEAD) is ahead for what it holds
+if g.bones.first(g.fox, tip_was, tip, 0.01) is .Some(met) {           // a blade's tip, a centimetre thick, on its way in this step
+    // met.limb 1 is the second `limb` above; met.along 0.8 is near the wrist; met.at on its skin, met.out away from it; met.way: when, 0 to 1
+}
+```
+- **A blade** is more than its tip: ask for three or four points along the edge, each from where it was in the step before to where it is now, and take the one with the least `way`. With both places the same it is asked what is there.
+- **One actor after the other:** the first question about an actor after its step poses it, and all others about it cost next to nothing. A pose is 0.004 ms for 16 joints and 0.02 ms for 65 in our measurement, so 32 bodies of 65 joints are half a millisecond. Ask only those that a blow can reach.
+- One `Bones` serves all actors that show the same file, and stops the game when it is asked about another one, or for a joint that isn't there. `orc check` finds such a name before that, where it stands as plain text.
+- **After every change of the file run `orc bones` again;** `orc check` says so when it was forgotten.
+- It adds about 65 KB to the game for a clip of 1.5 seconds with 65 joints, and nothing to one that has none. A game for two puts all of it by with every step, so leave clips that nobody plays out of the file.
+- A body whose joints the game sets itself (`p.bones`) has its places already: give them to `kit.first_limb`.
 
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:
@@ -288,6 +319,8 @@ Both together, as a whole small game: [The Still Room](https://github.com/dnh33/
 **Writing in the world:** `p.sign(kit.Sign { at, turn, wide: 0.6, high: 0.2, color: kit.rgb(0xE6F5FF), back: .Some(kit.rgb(0x0B1520)), glow: 1.2, text: "101.3 kPa" })` shines by itself, for gauges and screens. With `lit: true` it is ink, paint or carving: it takes the light of the place, shadows of lamps included, so `color: kit.rgb(0x140A06), lit: true` is writing on a wall that only the candle shows. At rest (`Turn {}`) it stands upright facing `+z`, with right along `+x`; set `at` a few millimetres in front of its wall. What stands before it hides it. Every letter is equally wide, so numbers that change don't jitter. `size: 0.0` fits the text inside `wide` and `high`. Printable ASCII (32..126), newlines and `°` are drawn; any other letter shows as `?`. It isn't in the font of `about`. More than 16,000 letters and panels in one picture are too many and stop the game. A sign below the sea's surface is drawn over the water without its colour, and polished floors don't mirror signs.
 
 **Smoke and dust:** `p.air = kit.Air { thick: 0.02 }` is air that light shows in, around lamps and as shafts of the sun. `thick` is the share of light that a metre takes: 0.02 a clean room, 0.1 smoke. Light shows in it up to 9 m from the eye. In a nave or a long hall set `reach` to its length, such as 32.0, and the shafts of the far windows are there, too; near light gets a little coarser, and where the sun shines further maps of its shadows may have to be drawn, which costs time. `ahead`, `uneven` and `shafts` are in `picture.blood`.
+
+**Smoke that curls, fog that lies:** `p.smoke(g.seed, "wick", wick, kit.Smoke { age: seconds })` rises from `wick` as a still thread, then folds and rolls. As it stands it is the smoke of a candle that has just gone out: let `strength` sink to 0 when the wick is cold. A damp fire is `kit.Smoke { wide: 0.25, spreads: 0.9, high: 2.2, thick: 5.0, rises: 0.5 }`. `p.fog(g.seed, "floor", at, kit.vec3(4.0, 0.5, 4.0), kit.Fog { thick: 1.5 })` fills a box that stands on `at`, thickest at the ground and torn at the top and the sides. The lamps and flames that count most in the picture (four to sixteen, also with `.every_lamp()`) light them from where they stand, brightest when one looks through them towards it, and shadows cut into them; in the dark nobody sees them. The nearest 24 of a picture count. Fire, sparks and puffs behind them or within them are dimmed as they should be, reckoned for each one as a whole. In a closed place set `p.room`, or the sun shines into fog that is farther away than its shadows reach. What a large one costs goes by how much of the screen it covers, so one fog for the whole floor and not ten. They don't show in mirrors, polished floors and the small pictures of `.views`, and they throw no shadow. Small puffs that fly by the hundred are `p.burst` and `p.stream`. As a small scene: [Candle Smoke](https://github.com/dnh33/bloodwick/blob/main/docs/examples/candle-smoke.blood).
 
 **Film:** a picture begins without one. `p.film = kit.Film { focus: 1.5, open: 0.3, grain: 0.3 }` develops it as film: the tone curve AgX in place of the kit's own, a little of every light strays in the glass, and lamps fall off as real ones do, so `exposure` and the lamps want setting anew. `focus` is where it is sharp, in metres (0: what is in the middle of the picture), `open` how much else is soft, `shutter` how much what moves is drawn out, both from `effort` 1 on. What is nearer than `focus` stays readable, as a player needs his hands; for a scene `glass: 1.0` makes it a true lens, before which near things melt away, too. As a small scene with a focus that is pulled: [The Short Film](https://github.com/dnh33/bloodwick/blob/main/docs/examples/short-film.blood). `corners`, `fringe`, `grain`, `colour`, `hard` and the two tints are in `picture.blood`.
 

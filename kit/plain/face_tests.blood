@@ -125,3 +125,28 @@ test "blood that lies on a living face lies over its flush, in a shader of its o
     let all = with_marks(with_face(coated_text()))
     assert (all.find("s.albedo = with_blood(") ?? 999999) < (all.find("s.albedo = s.albedo * bare + mark.rgb") ?? 0)
 }
+test "faces, marks, smoke, frost and clear layers in one picture: no two things have one number" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.skin = "fn surface(o: Own) -> Own { return o; }"
+        p.prepare([])
+        p.model(0, a_skin(true))
+        let q = smoky("wick")
+        q.add(kit.Thing { shape: .Model(0), at: kit.vec3(0.0, 1.0, 0.0), creases: 1.0, flush: 0.5 })
+        q.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.5, 1.0, 0.0), coat: 1.0 })
+        q.add(kit.Thing { shape: .Cylinder, at: kit.vec3(-0.5, 1.0, 0.0), frost: 0.5 })
+        q.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.0, 0.5, 0.0), own: .Some(0) })
+        let marked = q.clone()
+        marked.mark(kit.Mark { at: kit.vec3(0.0, 1.0, 0.0), text: "NO", wide: 0.5, high: 0.3 })
+        let made = Set.new<u32>()
+        for next in [q, marked] {
+            p.paint(next, 640, 360)
+            for c in read(p.out.bytes()) {
+                if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+                if c.code == OP_FREE { assert made.remove(c.words[0]) }
+            }
+            p.out.clear()
+        }
+        assert p.face_ready && p.bodies_ready && p.frost_ready && p.mark_room.lights[4] && p.wrong.is_empty()
+    }
+}
