@@ -59,7 +59,7 @@ cd bloodwick
 npm install -g ./cli             # makes the command `orc`; keep this folder
 orc doctor --install             # fetches 480 MB into one folder of yours, 1 GB unpacked (Windows: 950 MB, 1.2 GB)
 cd ..
-orc new my-game --from space     # or: --from arena
+orc new my-game --from space     # or: --from arena, --from walk
 orc open my-game                 # play it in your browser, Ctrl+C ends it
 ```
 
@@ -122,6 +122,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `.echo` | A room answers: its echo is worked out from its size and walls, and changes as you walk into the next one |
 | `behind`, `open` | A sound behind a wall gets dull, and under water everything does |
 | `.cut` | Many short sounds in one file, such as the steps of one real walk |
+| `.channel`, `s.mix` | Music and what is around sink while somebody speaks, and a voice is never cut off |
 | `orc see --film --sound` | A film with everything the game asks to be heard, rooms and walls included |
 | `.preload` | A sound that has to be there in the first second comes with the loading page |
 | A logo that fills | While a game loads, colour rises through its name or its own logo, as far as it has really got |
@@ -177,7 +178,8 @@ The cross and the lantern are two scripts of about 40 and 25 lines, drawn by thi
 | `orc check` | Also reads the shaders for maths that an iPhone may work out differently |
 | On a phone | Every game plays with two thumbs on a phone held sideways, without a line for it: a stick, buttons, pause, words that say "Tap", and a card that asks to turn the phone |
 | Gamepad and keys | A gamepad works in every game by itself, slow walking on the stick too. F1 lets the player change each key, and the words on the screen follow |
-| Comfort | Larger words, a dark ground behind them and less motion, in the settings of every game |
+| Comfort | Larger words, a dark ground behind them and less motion, and how fast and which way round the view turns, in the settings of every game |
+| First person | One part for mouse, walking, running, jumping, crouching and camera, without a step's delay, a starter that begins with it, and `orc check` measures that up is up |
 | A page of its own | A game can bring its own page for words, menus, pause and touch, and lighter files for phones |
 | P and F9 | How fast a game runs, and what each part of a picture costs on your computer |
 
@@ -199,7 +201,7 @@ A fault that also happens there is best reported there. What concerns anything l
 ## What works
 | `orc` | What it does |
 |---|---|
-| `new` | Begins a game from a starter: `space` is Slipstream, `arena` is Sun Court |
+| `new` | Begins a game from a starter: `space` is Slipstream, `arena` is Sun Court, `walk` is Cellar Lights, seen out of one's own eyes |
 | `check` | Types, files, shaders, sounds, unit tests, and every play that passed once. Says what to do about each mistake, and what it did not check |
 | `see` | A picture, a strip of pictures or a film, without a window or a graphics card |
 | `play` | Plays written input, the same every time, and says whether what you expect came true |

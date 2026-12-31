@@ -78,12 +78,14 @@ export function unwrap(light, size) {
   for (let k = 0; k < 14; k++) { const s = (lo + hi) / 2; if (pack(all, s, size, gap)) lo = s; else hi = s; } if (!pack(all, lo, size, gap)) throw Error('its surface does not fit into one picture');
   const pos = [], nor = [], tan = [], uv = [], from = [], corner = [], idx = [], part = [];
   // smooth normals over edges flatter than 60 degrees, per part
-  const smooth = light.map(({ P, F }) => { const n = F.length / 3, fn = []; const at = Array.from({ length: P.length / 3 }, () => []); for (let i = 0; i < n; i++) { const c = cross(sub(P, F[i * 3 + 1], F[i * 3], []), sub(P, F[i * 3 + 2], F[i * 3], [])); fn.push({ c, u: unit(c) }); for (let k = 0; k < 3; k++) at[F[i * 3 + k]].push(i); } return (f, v) => { const o = [0, 0, 0], u = fn[f].u; for (const g of at[v]) if (dot(fn[g].u, u) > .5) for (let k = 0; k < 3; k++) o[k] += fn[g].c[k]; return unit(o); }; });
+  // A triangle that lost its area to the thinning looks no way: its corners look as the largest face beside them does. It has to stay, or the solid is open there.
+  const flat = (n) => !n[0] && !n[1] && !n[2];
+  const smooth = light.map(({ P, F }) => { const n = F.length / 3, fn = []; const at = Array.from({ length: P.length / 3 }, () => []); for (let i = 0; i < n; i++) { const c = cross(sub(P, F[i * 3 + 1], F[i * 3], []), sub(P, F[i * 3 + 2], F[i * 3], [])); fn.push({ c, u: unit(c) }); for (let k = 0; k < 3; k++) at[F[i * 3 + k]].push(i); } return (f, v) => { const o = [0, 0, 0], u = flat(fn[f].u) ? fn[at[v].reduce((a, g) => (dot(fn[g].c, fn[g].c) > dot(fn[a].c, fn[a].c) ? g : a), f)].u : fn[f].u; if (flat(u)) return [0, 1, 0]; for (const g of at[v]) if (dot(fn[g].u, u) > .5) for (let k = 0; k < 3; k++) o[k] += fn[g].c[k]; return unit(o); }; });
   for (const c of all) {
     const { P, F, at } = light[c.part], known = new Map(); c.scale = lo; c.first = idx.length;
     for (const f of c.faces) for (let k = 0; k < 3; k++) {
       const v = F[f * 3 + k], n = smooth[c.part](f, v), key = `${v},${n.map((q) => Math.round(q * 60))}`; let i = known.get(key);
-      if (i === undefined) { i = pos.length / 3; known.set(key, i); const p = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]; pos.push(...p); nor.push(...n); const d = dot(c.x, n), t = unit(c.x.map((q, j) => q - n[j] * d)); tan.push(...t, 1); uv.push((c.px + (dot(p, c.x) - c.low[0]) * lo) / size, 1 - (c.py + (dot(p, c.y) - c.low[1]) * lo) / size); from.push(at[v]); corner.push(v); part.push(c.part); }
+      if (i === undefined) { i = pos.length / 3; known.set(key, i); const p = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]; pos.push(...p); nor.push(...n); const along = Math.abs(dot(c.x, n)) < .999 ? c.x : c.y, d = dot(along, n), t = unit(along.map((q, j) => q - n[j] * d)); tan.push(...t, 1); uv.push((c.px + (dot(p, c.x) - c.low[0]) * lo) / size, 1 - (c.py + (dot(p, c.y) - c.low[1]) * lo) / size); from.push(at[v]); corner.push(v); part.push(c.part); }
       idx.push(i);
     }
     c.count = idx.length - c.first;

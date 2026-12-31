@@ -1,0 +1,146 @@
+/// Find the Way: three walkers come after you round a table, through a doorway, and when you shut the door, over a ramp, a landing and steps
+/// (`kit.ways`, `kit.herd`, `kit.ramp`). Two grey rooms seen from above. An example, not a game.
+///
+/// To see it: `orc new way --from space`, put this file in place of all files in `way/game/` but `package.blood` and `web.blood`, delete the plays in
+/// `way/plays/`, then `orc open way`. Walk with W A S D or the arrows, Space shuts and opens the door. The dots are the way that each of them sees.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const AHEAD: u32 = 2
+const BACK: u32 = 3
+const DOOR: u32 = 4
+const AGAIN: u32 = 5
+/// The door's place in the list of solids: the map and the walkers know it by that.
+const LEAF: u64 = 0
+
+struct Play { hero: kit.Walker, all: Vec<kit.Walker>, level: Vec<kit.Solid>, ways: kit.Ways, herd: kit.Herd, shut: bool, part: f32, part_before: f32, over: u32, through: u32, steps: u32 }
+
+/// Shut (1) it stands in the doorway, open (0) it is pushed into the wall beside it.
+fn leaf(part: f32) -> kit.Solid { kit.block(kit.vec3(0.0, 0.7, -1.6 - 1.3 * part), kit.vec3(0.1, 1.4, 1.3)) }
+/// From one corner to the other.
+fn from_to(low: kit.Vec3, high: kit.Vec3) -> kit.Solid { kit.block(low.mix(high, 0.5), high.minus(low)) }
+
+/// The door first. Then the floor, the ramp, the landing and the steps, two tables and a crate, and the walls.
+fn rooms() -> Vec<kit.Solid> {
+    let all: Vec<kit.Solid> = [leaf(0.0), from_to(kit.vec3(-7.0, -0.4, -5.0), kit.vec3(7.0, 0.0, 5.0))]
+    all.push(kit.ramp(kit.vec3(-4.4, 0.0, 3.9), kit.vec3(-1.0, 0.9, 3.9), 1.8, 0.1))
+    all.push(from_to(kit.vec3(-1.0, 0.0, 3.0), kit.vec3(1.0, 0.9, 4.8)))
+    for k in 0..4u32 { all.push(from_to(kit.vec3(1.0 + k.to_f32() * 0.4, 0.0, 3.0), kit.vec3(1.4 + k.to_f32() * 0.4, 0.72 - k.to_f32() * 0.18, 4.8))) }
+    for (x, z) in [(-3.2f32, -0.4f32), (3.6, -0.6)] {
+        all.push(from_to(kit.vec3(x - 0.6, 0.7, z - 1.3), kit.vec3(x + 0.6, 0.76, z + 1.3)))
+        for a in [-0.52f32, 0.52] { for b in [-1.22f32, 1.22] { all.push(kit.block(kit.vec3(x + a, 0.35, z + b), kit.vec3(0.08, 0.7, 0.08))) } }
+    }
+    all.push(from_to(kit.vec3(-6.4, 0.0, -4.4), kit.vec3(-5.4, 0.9, -3.4)))
+    // all round, and between the rooms, with the doorway and the gap over the landing
+    for (low, high) in [
+        (kit.vec3(-7.2, 0.0, -5.2), kit.vec3(7.2, 1.4, -5.0)), (kit.vec3(-7.2, 0.0, 4.8), kit.vec3(7.2, 1.4, 5.0))
+        (kit.vec3(-7.2, 0.0, -5.0), kit.vec3(-7.0, 1.4, 4.8)), (kit.vec3(7.0, 0.0, -5.0), kit.vec3(7.2, 1.4, 4.8))
+        (kit.vec3(-0.1, 0.0, -5.0), kit.vec3(0.1, 1.4, -3.5)), (kit.vec3(-0.1, 0.0, -2.3), kit.vec3(0.1, 1.4, 3.0))
+    ] { all.push(from_to(low, high)) }
+    all
+}
+
+/// Somebody who looks along `way`, with two pale eyes.
+fn body(mut p: kit.Picture, at: kit.Vec3, way: kit.Vec3, color: kit.Color) {
+    p.cylinder(at.plus(kit.UP.times(0.65)), 0.26, 1.3, color)
+    p.ball(at.plus(kit.UP.times(1.5)), 0.21, color)
+    let side = way.cross(kit.UP)
+    for k in [-0.08f32, 0.08] {
+        let eye = at.plus(kit.UP.times(1.58)).plus(way.times(0.17)).plus(side.times(k))
+        p.add(kit.Thing { shape: .Ball, at: eye, size: kit.vec3(0.08, 0.08, 0.08), color: kit.rgb(0xFFF2D0), glow: 2.0, casts: false })
+    }
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Find the Way")
+            .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
+            .action("door", ["Space"]).action("restart", ["KeyR"])
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self {
+        let level = rooms()
+        let hero = kit.walker(kit.vec3(-1.6, 0.0, -2.9))
+        hero.steer.speed = 3.6
+        let all: Vec<kit.Walker> = [kit.walker(at) for at in [kit.vec3(-6.0, 0.0, 0.2), kit.vec3(-5.2, 0.0, 1.8), kit.vec3(-5.9, 0.0, -1.8)]]
+        for k in 0..all.len() { all[k].steer.speed = 2.4 ; all[k].tall = 1.75 }
+        let herd = kit.herd(0.4)
+        herd.stops = 1.3
+        Play { hero, all, ways: kit.ways(level, 0.4), level, herd, shut: false, part: 0.0, part_before: 0.0, over: 0, through: 0, steps: 0 }
+    }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        if i.pressed(AGAIN) { g = Play.start(0, 0) ; return }
+        g.steps += 1
+        if i.pressed(DOOR) {
+            // nobody is caught in it
+            let free = !g.hero.body().touches(leaf(1.0))
+            for w in g.all { if w.body().touches(leaf(1.0)) { free = false } }
+            if g.shut || free {
+                g.shut = !g.shut
+                g.level[LEAF] = leaf(if g.shut { 1.0 } else { 0.0 })
+                let _ = g.ways.replace_solid(LEAF, g.level[LEAF])
+                s.play(.Land, kit.How { loud: 0.4, pitch: 0.8 })
+            }
+        }
+        g.part_before = g.part
+        g.part = if g.shut { (g.part + 0.08).min(1.0) } else { (g.part - 0.08).max(0.0) }
+        g.hero.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), 0.0), false, false, g.level)
+        // everybody's way to the hero, then each of them goes it
+        g.ways.lead_to(g.hero.at)
+        let go = g.herd.step(g.ways, [w.at for w in g.all])
+        for k in 0..g.all.len() {
+            let was = g.all[k].at
+            g.all[k].step(go[k], false, false, g.level)
+            let now = g.all[k].at
+            if (was.x < 0.0) != (now.x < 0.0) { if now.z > 2.5 { g.over += 1 } else { g.through += 1 } }
+        }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        p.camera = kit.camera(kit.vec3(0.0, 13.0, 7.4), kit.vec3(0.0, 0.0, 0.7), 44.0)
+        p.sun = kit.vec3(-0.5, 1.0, 0.45)
+        p.sun_color = kit.rgb(0xFFF0DC)
+        p.sky = kit.rgb(0x20242A)
+        p.horizon = kit.rgb(0x20242A)
+        p.shade = 0.35
+        p.touch = 0.8
+        for n in 1..g.level.len() { p.solid(g.level[n], kit.rgb(if n < 8 { 0x5C6065 } else if n < 19 { 0x7A5A3C } else { 0x8B8F94 })) }
+        p.solid(leaf(g.part_before + (g.part - g.part_before) * p.between), kit.rgb(0xB0532E))
+        body(mut p, g.hero.at, kit.AHEAD, kit.rgb(0x4E8FB0))
+        let colors = [kit.rgb(0xD9A441), kit.rgb(0xC96A5A), kit.rgb(0x7FAE6B)]
+        for k in 0..g.all.len() {
+            let at = g.all[k].at
+            body(mut p, at, g.herd.looks(k), colors[k])
+            // a dot every 35 cm along the way that it sees
+            for _ in 0..60u32 {
+                let way = g.ways.from(at)
+                if way == (kit.Vec3 {}) || at.far_from(g.hero.at) < 1.0 { break }
+                at = at.plus(way.times(0.35))
+                if kit.ray(at.plus(kit.UP.times(0.5)), kit.UP.times(-1.0)).first(g.level, 2.0) is .Some(hit) { at = hit.at }
+                p.add(kit.Thing { shape: .Ball, at: at.plus(kit.UP.times(0.03)), size: kit.vec3(0.09, 0.05, 0.09), color: colors[k], glow: 0.8, casts: false })
+            }
+        }
+        p.words.text(.Bottom, 0.0, 3.0, 4.0, kit.rgb(0xFFFFFF), if g.shut { "{key door} opens the door" } else { "{key door} shuts the door" })
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.place("at", g.hero.at)
+        let there: i64 = 0
+        for k in 0..g.all.len() {
+            n.number("far.$k", g.ways.far(g.all[k].at) ?? -1.0)
+            if g.herd.arrived(k) { there += 1 }
+        }
+        n.count("arrived", there)
+        n.count("over", g.over.to_i64())
+        n.count("through", g.through.to_i64())
+        n.flag("shut", g.shut)
+    }
+    /// Through the doorway, shuts the door behind itself and waits at the far wall.
+    fn auto(g: Self) -> Option<kit.Moves> {
+        let held: Vec<u32> = []
+        if g.hero.at.x < 5.8 { held.push(RIGHT) }
+        if g.hero.at.x > 1.0 && !g.shut { held.push(DOOR) }
+        .Some(kit.Moves { held: kit.holding(held) })
+    }
+}

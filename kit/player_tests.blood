@@ -1,0 +1,133 @@
+/// Somebody one plays through his own eyes: the mouse the right way round and at once, clean starts and stops, and eyes as high as eyes are.
+namespace kit
+
+fn plane() -> Vec<Solid> { [block(vec3(0.0, -0.5, 0.0), vec3(100.0, 1.0, 100.0))] }
+fn with(held: [u32], look_x: f32, look_y: f32, step: u64) -> Input { Input { now: Moves { held: holding(held), look_x, look_y }, step } }
+
+test "player: mouse up looks up, right looks right, and ahead goes where he looks" {
+    let level = plane()
+    let m = player(Vec3 {}, 0.0, level)
+    m.step(with([], 0.0, 0.2, 1), level)
+    assert m.eyes.ray().way.y > 0.19
+    m.step(with([], 0.5, -0.4, 2), level)
+    let way = m.eyes.ray().way
+    assert way.y < -0.19
+    assert way.x > 0.4
+    for k in 0..60u64 { m.step(with([0], 0.0, 0.0, 3 + k), level) }
+    assert m.hero.at.unit().dot(way.level().unit()) > 0.999
+    // to the right of that, and not of the world
+    let from = m.hero.at
+    for k in 0..90u64 { m.step(with([3], 0.0, 0.0, 70 + k), level) }
+    assert m.hero.at.minus(from).unit().dot(way.level().unit().cross(UP)) > 0.95
+}
+test "player: he looks nearly straight up and down, and turning back begins at once" {
+    let level = plane()
+    let m = player(Vec3 {}, 0.0, level)
+    for k in 0..40u64 { m.step(with([], 0.0, 0.1, 1 + k), level) }
+    assert near(m.eyes.tilt, 1.45)
+    m.step(with([], 0.0, -0.1, 41), level)
+    assert near(m.eyes.tilt, 1.35)
+}
+test "player: a full stop, without sliding" {
+    let level = plane()
+    for (run, most) in [(false, 0.12f32), (true, 0.32)] {
+        let m = player(Vec3 {}, 0.0, level)
+        for k in 0..90u64 { m.step(with(if run { [0u32, 6] } else { [0u32, 0] }, 0.0, 0.0, 1 + k), level) }
+        let from = m.hero.at
+        for k in 0..13u64 { m.step(with([], 0.0, 0.0, 91 + k), level) }
+        assert m.speed() == 0.0
+        assert m.hero.at.far_from(from) < most
+        let there = m.hero.at
+        for k in 0..60u64 { m.step(with([], 0.0, 0.0, 104 + k), level) }
+        assert m.hero.at == there
+    }
+}
+test "player: walking, running, sideways, backwards and crouching have their speeds" {
+    let level = plane()
+    for (keys, fast) in [([0u32, 0, 0], 1.7f32), ([0u32, 6, 6], 2.9), ([3u32, 3, 3], 1.445), ([1u32, 1, 1], 1.19), ([1u32, 6, 6], 1.19), ([0u32, 5, 5], 0.884), ([0u32, 5, 6], 0.884)] {
+        let m = player(Vec3 {}, 0.0, level)
+        for k in 0..60u64 { m.step(with(keys, 0.0, 0.0, 1 + k), level) }
+        assert (m.speed() - fast).abs() < 0.002
+    }
+    // slanting isn't faster
+    let m = player(Vec3 {}, 0.0, level)
+    for k in 0..60u64 { m.step(with([0, 3], 0.0, 0.0, 1 + k), level) }
+    assert m.speed() < 1.7
+}
+test "player: he takes a moment to start" {
+    let level = plane()
+    let m = player(Vec3 {}, 0.0, level)
+    m.step(with([0], 0.0, 0.0, 1), level)
+    assert m.speed() > 0.0 && m.speed() < 0.4
+    for k in 0..14u64 { m.step(with([0], 0.0, 0.0, 2 + k), level) }
+    assert (m.speed() - 1.7).abs() < 0.001
+}
+fn eyes(m: Player) -> f32 { m.eyes.ray().from.y }
+test "player: eyes at 1.63 m, at 0.93 crouching, and up a jump of half a metre" {
+    let level = plane()
+    let m = player(Vec3 {}, 0.0, level)
+    assert (eyes(m) - 1.63).abs() < 0.001
+    for k in 0..90u64 { m.step(with([5], 0.0, 0.0, 1 + k), level) }
+    assert (eyes(m) - 0.93).abs() < 0.001
+    for k in 0..90u64 { m.step(with([], 0.0, 0.0, 91 + k), level) }
+    assert (eyes(m) - 1.63).abs() < 0.001
+    let top: f32 = 0.0
+    for k in 0..60u64 { m.step(Input { before: if k > 0 { holding([4u32]) } else { 0 }, ..with([4], 0.0, 0.0, 181 + k) }, level) ; top = top.max(m.hero.at.y) }
+    assert top >= 0.49 && top <= 0.51
+    assert m.hero.on_ground()
+}
+test "player: the picture has the mouse at once, also what it did after the last step" {
+    let level = plane()
+    let m = player(Vec3 {}, 0.0, level)
+    m.step(with([], 0.3, 0.1, 7), level)
+    let p = Picture.new()
+    p.steps = 7
+    p.between = 0.0
+    // for two, or in a tool, it is still on its way
+    assert m.seen(p).ahead.dot(AHEAD) > 0.999999
+    p.turned = .Some((0.0, 0.0))
+    assert m.seen(p).ahead.dot(way_of(-0.3, 0.1)) > 0.999999
+    p.turned = .Some((0.2, 0.3))
+    assert m.seen(p).ahead.dot(way_of(-0.5, 0.4)) > 0.999999
+    assert m.seen(p).up.dot(m.seen(p).ahead).abs() < 0.0001
+    p.turned = .Some((0.0, 9.0))
+    assert m.seen(p).ahead.dot(way_of(-0.3, 1.45)) > 0.999999
+    // in a menu, where the game went on without him, nothing trembles
+    p.steps = 8
+    assert m.seen(p).ahead.dot(way_of(-0.3, 0.1)) > 0.999999
+    // and the rules know nothing of it
+    assert near(m.eyes.tilt, 0.1)
+}
+test "player: while he waits he stands and doesn't look, and stays down if he crouched" {
+    let level = plane()
+    let m = player(Vec3 {}, 0.0, level)
+    for k in 0..60u64 { m.step(with([0, 5], 0.0, 0.0, 1 + k), level) }
+    m.waits = true
+    for k in 0..60u64 { m.step(with([0, 5], 0.1, 0.1, 61 + k), level) }
+    assert m.speed() == 0.0
+    assert m.crouch.down
+    assert m.eyes.yaw == 0.0 && m.eyes.tilt == 0.0
+    let p = Picture.new()
+    p.steps = 120
+    p.turned = .Some((0.3, 0.0))
+    assert m.seen(p).ahead.dot(AHEAD) > 0.999999
+}
+test "player: put elsewhere he is there at once" {
+    let level = plane()
+    let m = player(Vec3 {}, 0.0, level)
+    for k in 0..60u64 { m.step(with([0], 0.0, 0.01, 1 + k), level) }
+    m.put(vec3(5.0, 0.0, 5.0), 1.0, level)
+    let p = Picture.new()
+    p.between = 0.0
+    let c = m.seen(p)
+    assert c.at.far_from(vec3(5.0, 1.63, 5.0)) < 0.01
+    assert c.ahead.dot(way_of(1.0, 0.0)) > 0.99999
+    assert m.speed() == 0.0
+}
+test "player: his keys come first, and the game's own after them" {
+    let a = about("X").first_person().action("use", ["KeyE"])
+    let names = [n.clone() for (n, _) in a.actions]
+    assert names == ["ahead", "back", "left", "right", "jump", "crouch", "run", "use"]
+    assert names[OWN.to_u64()] == "use"
+    assert a.mouse == .Look
+}

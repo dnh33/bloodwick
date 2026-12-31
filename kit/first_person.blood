@@ -18,6 +18,9 @@
 ///
 /// With `kit.Crouch` the eyes stay just below the top of the hero's head and go down and up with it. A walker without a height is a
 /// ball 0.8 m high that feels nothing above it: then they duck by themselves under what hangs lower than they are.
+///
+/// **`kit.Player` (player.blood) is all of this put together, with the walking, the keys and the mouse.** Take that one, unless your hero walks in a
+/// way of his own.
 namespace kit
 
 @derive(Copy, Eq, Show)
@@ -70,6 +73,7 @@ pub struct FirstPerson {
     priv walks: f32 = 0.0
     priv dip: f32 = 0.0
     priv lean: f32 = 0.0
+    priv lean_was: f32 = 0.0
     priv wider: f32 = 0.0
     /// Where it really looks from.
     priv from: Vec3 = Vec3 {}
@@ -109,6 +113,7 @@ pub fn FirstPerson.jump_to(mut e: FirstPerson, hero: Walker, solids: [Solid]) {
     e.walks = 0.0
     e.dip = 0.0
     e.lean = 0.0
+    e.lean_was = 0.0
     e.wider = 0.0
     e.stepped = false
     e.landed = 0.0
@@ -157,12 +162,13 @@ pub fn FirstPerson.step(mut e: FirstPerson, hero: Walker, look_x: f32, look_y: f
 
     // A ramp rises with the walk. Only a steeper change, or the edge of a level step, needs smoothing.
     let rise = hero.at.y - carried_to.y
-    let flat = hero.ground.form is .Block { .. } || hero.ground.form is .Cylinder { .. }
+    let flat = upright(hero.ground) && (hero.ground.form is .Block { .. } || hero.ground.form is .Cylinder { .. })
     if on && e.stood && (flat || rise.abs() > travel * 1.03 + ROUNDING) { e.lag = (e.lag - rise).clamp(-RISE, RISE) }
     e.lag -= e.lag * closes_in(14.0)
 
     e.dip = (e.dip - e.dip * closes_in(13.0)).min(-(e.landed * 0.009).min(0.085))
     let sideways = velocity.dot(RIGHT.turned(e.yaw)) / fast
+    e.lean_was = e.lean
     e.lean += (-sideways.clamp(-1.0, 1.0) * 0.032 - e.lean) * closes_in(8.2)
     let widen = if hero.steer.speed >= fast { 3.2f32 } else { 0.8f32 }
     e.wider += (e.walks * widen - e.wider) * closes_in(7.5)
@@ -227,6 +233,17 @@ priv fn FirstPerson.view(e: FirstPerson, feet: Vec3, low: Vec3, much: f32, last:
 pub fn FirstPerson.seen(e: FirstPerson, between: f32, calm: bool) -> Camera {
     let k = between.clamp(0.0, 1.0)
     if calm { e.calm_before.mix(e.calm_now, k) } else { e.before.mix(e.now, k) }
+}
+/// The same with the way it looks as new as it can be: not on its way between two steps, but where the mouse has it now, with what it `turned` right
+/// and up since the last step (`p.turned`). A view that comes a step later than the hand feels heavy. `kit.Player` does this by itself.
+pub fn FirstPerson.seen_now(e: FirstPerson, between: f32, calm: bool, turned: (f32, f32)) -> Camera {
+    let c = e.seen(between, calm)
+    if e.soft > 1.0 { return c }
+    let tilt = (e.tilt + turned.1).clamp(e.lowest, e.highest)
+    let new = looking(c.at, way_of(e.yaw - turned.0, tilt), 1.0)
+    let much = if calm { 0.0 } else { e.much.clamp(0.0, 1.0) }
+    let lean = (e.lean_was + (e.lean - e.lean_was) * between.clamp(0.0, 1.0)) * much
+    Camera { ahead: new.ahead, up: turn_about(new.ahead, -lean).apply(new.up), ..c }
 }
 /// Where it looks from and where to, for the rules of the game: shots, and what one can touch. Nothing that only moves the
 /// picture is in it.

@@ -8,7 +8,7 @@ export const STEPS = 60;      // steps in a second of game time
 /** Where an action may lie on a phone (touch.js). */
 const PLACES = ['main', 'side', 'menu', 'left', 'right', 'ahead', 'back', 'nowhere'];
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set', 'orc_hands', 'orc_lean', 'orc_asks', 'orc_calm', 'orc_save', 'orc_load'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set', 'orc_hands', 'orc_lean', 'orc_asks', 'orc_calm', 'orc_turned', 'orc_save', 'orc_load'];
 const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
 /** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
 export const MOST_SAVE = 204800;
@@ -117,7 +117,9 @@ export function readNumbers(text) {
 }
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
-/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, echo, near, preload }], `file` only for one that comes from a file, `from` and `long`,
+/** What sounds can belong to. */
+export const CHANNELS = ['effects', 'music', 'speech', 'ambient'];
+/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, echo, near, channel, under, keep, hush, ears, preload }], `file` only for one that comes from a file, `from` and `long`,
  *  in seconds, only for a loop that is a part of one, `preload` for one that is read behind the loading page. Empty for a game without any. `odd` beside them: what its
  *  `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
 export function readSounds(instance) {
@@ -127,7 +129,7 @@ export function readSounds(instance) {
   if (!Array.isArray(list) || !list.every((s) => typeof s?.name === 'string')) throw new GameError('orc_sounds does not have the form of the contract', 'It is a list, and each sound in it has a name and says whether it loops. See "Sound" in CONTRACT.md.');
   const odd = list.filter((s) => s.wrong), seen = new Set();
   list = list.filter((s) => !s.wrong);
-  for (const { name, loops, file, from, long, echo, preload } of list) {
+  for (const { name, loops, file, from, long, echo, channel, under, hush, preload } of list) {
     if (/\.(wav|mp3)$/i.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'The name comes first and then the file: .sound_file("gate", "gate.wav").');
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'A name begins with a small letter and has only small letters, digits, _ and -.');
     if (seen.has(name)) throw new GameError(`two sounds are called ${name}`, 'Give the game\'s own, in `.sound(..)`, `.sound_file(..)`, `.loop_file(..)` or `.loop_part(..)`, another name. If you want one of the kit\'s own to be different (pass, hit, win, ...), use `.retune(.Hit, kit.Tone { like: .Hit, .. })`.');
@@ -136,6 +138,9 @@ export function readSounds(instance) {
     if ((from !== undefined || long !== undefined) && !(file && Number.isFinite(from) && from >= 0 && Number.isFinite(long) && long >= (loops ? 0.2 : 0.01))) throw new GameError(`the part of ${name} that ${loops ? 'goes round' : 'is played'} begins at ${from} s and is ${long} s long`, loops ? 'Both are seconds in a file: .loop_part("music", "music.mp3", 0.12, 55.38) goes round from 0.12 to 55.5. It is for long loops, 0.2 s at least: a shorter one is a .wav with .loop_file.'
       : 'Both are seconds in a file: .cut("step1", "steps.wav", 0.5, 0.35) plays 0.35 s from 0.5 s on. It has to be 0.01 s long at least.');
     if (echo && (loops || file !== undefined)) throw new GameError(`the echo ${name} ${loops ? 'loops' : 'comes from a file'}`, 'An echo is worked out by the game itself, and is no loop: .echo("hall", kit.Hall { .. }).');
+    if (channel !== undefined && !CHANNELS.includes(channel)) throw new GameError(`the sound ${name} belongs to the channel ${JSON.stringify(channel)}`, `There are: ${CHANNELS.join(', ')}.`);
+    if (under !== undefined && !(under >= 0 && under <= 1)) throw new GameError(`${JSON.stringify(under)} is left of ${name} while somebody speaks`, 'Give it a number from 0 to 1: .under_speech(0.35).');
+    if (hush !== undefined && !(Array.isArray(hush) && hush.length === 2 && hush[0] >= 0 && hush[0] <= 1 && hush[1] > 0 && hush[1] <= 10)) throw new GameError(`all others step back to ${JSON.stringify(hush)} for ${name}`, 'Give it how much of them is left, 0 to 1, and in how many seconds they are back, up to 10: .hushes("shot", 0.25, 0.5).');
     if (preload !== undefined && typeof preload !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} is preloaded`, 'Give it `preload`: true or false, or leave it out.');
     seen.add(name);
   }
@@ -285,6 +290,7 @@ export class Game {
       if (!line) continue;
       const w = line.split(' '), [what, name] = w, sound = this.sounds.find((s) => s.name === name);
       if (what === 'room' && w.length === 4 && sound?.echo && w.slice(2).every((x) => /^\d+(\.\d+)?$/.test(x))) continue;
+      if (what === 'mix' && w.length === 3 && CHANNELS.includes(name) && /^\d+(\.\d+)?$/.test(w[2])) continue;
       const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold'].includes(what) || ![4, 8, 9].includes(w.length) ? 'form' : !sound ? 'unknown' : sound.echo ? 'echo'
         : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
       if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else holding.set(name, (holding.get(name) ?? 0) + 1);
@@ -324,6 +330,9 @@ export class Game {
   hands(which) { this.inHand = which; if (this.i.has('orc_hands')) this.i.call('orc_hands', this.h, which); }
   /** Whether the player wants less motion. */
   calm(on) { this.calms = on; this.i.call('orc_calm', this.h, on ? 1 : 0); }
+  /** Whether its picture can have what the mouse did after the last step, and that: right and up, radians, for the next picture alone. */
+  get turnable() { return this.i.has('orc_turned'); }
+  turned(right, up) { this.i.call('orc_turned', this.h, right, up); }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
   camera() {
     const v = this.i.floats('orc_camera', 11, this.h);

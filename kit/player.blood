@@ -1,0 +1,134 @@
+/// Somebody one plays through his own eyes: mouse, walking, jumping, crouching and the camera in one piece, put together the right way.
+///
+///     // in the struct `me: kit.Player`; in `start`: me: kit.player(kit.vec3(0.0, 0.0, 3.0), 0.0, level)
+///     // in `about`, before any `.action` of your own, which are counted from `kit.OWN` on:
+///     kit.about("The Cellar").first_person().action("use", ["KeyE"])
+///     g.me.step(i, g.level)                                               // every step, after the solids have moved
+///     if g.me.eyes.stepped { s.play(.Step, kit.How { loud: 0.3 }) }       // a foot came down: his sound and his head are one
+///     p.camera = g.me.seen(p)                                             // in `draw`
+///     p.add(g.me.hand(p, kit.Thing { shape: .Model(0), at: kit.vec3(0.25, -0.2, -0.45), casts: false }))
+///     if i.pressed(USE) { g.me.eyes.ray().first(g.level, 2.0) .. }        // what he looks at
+///
+/// Mouse up looks up, at once: the picture has also what the mouse did after the last step. Only the player turns that round, in the page's
+/// settings, each for mouse, gamepad and finger. So never write `yaw` and `tilt` of your own, and no minus before `look_y`.
+///
+/// He walks at 1.7 m/s and runs at 2.9 with Shift, slower backwards and sideways, takes a moment to start and stands still within a hand's
+/// breadth or two. All of it can be set: `walks`, `runs`, `starts`, `stops`, and what `hero`, `crouch` and `eyes` have.
+namespace kit
+
+/// Which actions he goes by. `first_person` puts them first in `about`, in this order. `.None`: he can't do that in this game.
+@derive(Copy, Eq, Show)
+pub struct Acts {
+    ahead: u32 = 0
+    back: u32 = 1
+    left: u32 = 2
+    right: u32 = 3
+    jump: Option<u32> = .Some(4)
+    crouch: Option<u32> = .Some(5)
+    run: Option<u32> = .Some(6)
+}
+/// The first action of the game's own after `first_person`.
+pub const OWN: u32 = 7
+
+/// The mouse looks, and these are the first actions: ahead, back, left, right, jump, crouch and run. A gamepad and a phone get theirs by it, too.
+/// Your own come after it: `const USE: u32 = kit.OWN`.
+pub fn About.first_person(move a: About) -> About {
+    a.mouse(.Look).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"]).action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"])
+        .action("jump", ["Space"]).action("crouch", ["KeyC"]).action("run", ["ShiftLeft"])
+}
+
+@derive(Copy, Eq, Show)
+pub struct Player {
+    pub hero: Walker
+    pub crouch: Crouch
+    pub eyes: FirstPerson
+    pub acts: Acts = Acts {}
+    /// Metres a second, ahead.
+    pub walks: f32 = 1.7
+    pub runs: f32 = 2.9
+    /// Backwards and sideways he goes at this part of it, and never runs backwards.
+    pub backwards: f32 = 0.7
+    pub sideways: f32 = 0.85
+    /// Seconds from standing to a full run, and back to standing.
+    pub starts: f32 = 0.3
+    pub stops: f32 = 0.2
+    /// He neither walks nor looks, as while a film is shown or a door is being opened. He still falls, and comes to a stand.
+    pub waits: bool = false
+    /// The last step that he heard of.
+    priv heard: u64 = 0
+}
+
+/// He stands there and looks that way: `yaw` 0 is ahead (-z), more turns left.
+pub fn player(at: Vec3, yaw: f32, solids: [Solid]) -> Player {
+    let hero = walker(at)
+    // as high as somebody jumps, and as long in the air
+    hero.steer.jump_high = 0.5
+    hero.steer.gravity = 14.0
+    hero.steer.air_grip = 4.0
+    let m = Player { hero, crouch: crouch(), eyes: FirstPerson { yaw, lowest: -1.45, highest: 1.45 } }
+    m.crouch.pace = 0.52
+    m.put(at, yaw, solids)
+    m
+}
+/// Somewhere else at once, standing still: after a fall, through a door, at a new beginning.
+pub fn Player.put(mut m: Player, at: Vec3, yaw: f32, solids: [Solid]) {
+    m.hero.at = at
+    m.hero.tall = 0.0
+    m.hero.steer.velocity = Vec3 {}
+    m.hero.stands_on = .None
+    m.crouch.step(mut m.hero, false, false, solids)
+    m.eyes.yaw = yaw
+    m.eyes.tilt = 0.0
+    m.eyes.fast = m.runs
+    m.eyes.jump_to(m.hero, solids)
+    m.heard = 0
+}
+
+priv fn Input.does(i: Input, action: Option<u32>) -> bool { if action is .Some(a) { i.holds(a) } else { false } }
+priv fn Input.begins(i: Input, action: Option<u32>) -> bool { if action is .Some(a) { i.pressed(a) } else { false } }
+
+/// One step: he looks, crouches, walks and jumps by what is pressed. Move the solids before.
+pub fn Player.step(mut m: Player, input: Input, solids: [Solid]) {
+    // a key that is still held stays held, or he would get up from crouching when a film begins
+    let i = if m.waits { Input { now: Moves { held: if m.crouch.toggles { 0 } else { input.now.held & only(m.acts.crouch) } }, step: input.step } } else { input }
+    let w = m.acts
+    m.crouch.step(mut m.hero, i.begins(w.crouch), i.does(w.crouch), solids)
+
+    let go = vec3(i.axis(w.left, w.right), 0.0, -i.axis(w.back, w.ahead)).at_most(1.0)
+    let runs = i.does(w.run) && go.z < -0.5 && !m.crouch.down
+    let paced = vec3(go.x * m.sideways, 0.0, if go.z > 0.0 { go.z * m.backwards } else { go.z })
+    m.hero.steer.speed = if runs { m.runs } else { m.walks }
+    // even, so that it ends in a real stand and not in a long glide
+    let takes = if go.length() > 0.0 { m.starts } else { m.stops }
+    m.hero.steer.grip = m.runs.max(m.walks) / takes.max(STEP)
+    // ahead is where he looks now, and not where he looked a step ago
+    let yaw = m.eyes.yaw - if m.eyes.soft > 1.0 { 0.0 } else { i.now.look_x }
+    m.hero.step(paced.turned(yaw).times(m.crouch.pace(m.hero)), i.begins(w.jump), i.does(w.jump), solids)
+
+    m.eyes.fast = m.runs
+    // longer steps the faster he goes, as one does
+    m.eyes.stride = (0.62 * m.hero.steer.velocity.level().length().sqrt()).max(0.42)
+    m.eyes.step(m.hero, i.now.look_x, i.now.look_y, solids)
+    m.heard = if m.waits { 0 } else { i.step }
+}
+priv fn only(action: Option<u32>) -> u32 { if action is .Some(a) { holding([a]) } else { 0 } }
+
+/// The camera for the picture: between two steps where he is, and where the mouse is now.
+pub fn Player.seen(m: Player, p: Picture) -> Camera {
+    // what the mouse did since then belongs to him only if he also heard of the last step, or the view would tremble in a menu
+    let .Some(turned) = p.turned else { return m.eyes.seen(p.between, p.calm) }
+    m.eyes.seen_now(p.between, p.calm, if m.heard > 0 && m.heard == p.steps { turned } else { (0.0, 0.0) })
+}
+/// Something in his hands: see `FirstPerson.hand`. Set `p.camera` before.
+pub fn Player.hand(m: Player, p: Picture, thing: Thing) -> Thing { m.eyes.hand(p.camera, p.between, p.calm, thing) }
+/// How fast he goes over the ground, metres a second.
+pub fn Player.speed(m: Player) -> f32 { m.hero.steer.velocity.level().length() }
+/// Where he is, how high his eyes are above his feet, how fast he goes and which way he looks: for `numbers`, so that a play can ask for it.
+pub fn Player.numbers(m: Player, mut n: Numbers) {
+    n.place("me", m.hero.at)
+    n.number("me.eyes", m.eyes.ray().from.y - m.hero.at.y)
+    n.number("me.speed", m.speed())
+    n.number("me.yaw", m.eyes.yaw)
+    n.number("me.tilt", m.eyes.tilt)
+    n.flag("me.down", m.crouch.down)
+}

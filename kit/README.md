@@ -13,12 +13,14 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | File | What | In short |
 |---|---|---|
 | `vec.blood` | Places, directions, turns, a soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)` |
-| `solid.blood` | Ball, block and cylinder; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
+| `solid.blood`, `tilted.blood` | Ball, block and cylinder, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
+| `ways.blood` | One way round tables, up stairs and ramps, through doors, for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `g.ways.far(at)` |
+| `apart.blood`, `herd.blood` | Walkers that keep out of each other and come to rest round a goal | `kit.apart_all(0.4, places)`, `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `limb.blood` | The parts of a body that can be hit, and which of them a blow meets first, and where along it | `kit.first_limb(arm, was, now, 0.01)` |
@@ -42,7 +44,9 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `smoke.blood` | Smoke that curls and fog that lies, lit by flames | `p.smoke(g.seed, "wick", wick, kit.Smoke { age })`, `p.fog(g.seed, "floor", at, size, kit.Fog {})` |
 | `ease.blood` | Curves for a movement, and the short way from one turn to another | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `crouch.blood` | Crouching, low ceilings, and eyes that go down with the head | `g.crouch.step(mut g.hero, i.pressed(CROUCH), i.holds(CROUCH), g.level)`, `g.crouch.pace(g.hero)`, `g.crouch.eyes(p.between)` |
+| `player.blood` | **Somebody one plays through their own eyes: mouse, walking, running, jumping, crouching and the camera in one piece** | `.first_person()` in `about`, `g.me.step(i, g.level)`, `p.camera = g.me.seen(p)` |
 | `first_person.blood` | Looking out of the hero's eyes: steps, landing, crouching, low ceilings | `g.eyes.step(g.hero, i.now.look_x, i.now.look_y, g.level)`, `p.camera = g.eyes.seen(p.between, p.calm)`, `g.eyes.ray()` |
+| `voices.blood` | A gun that is heard in all its parts, fear with a heartbeat, creatures that are never quite silent | `kit.gun_voice().fires(of.several("crack"), 1.0)`, `g.voice.says(did, g.gun, g.seed, mut s)`, `g.fear.step(0.4, false)`, `kit.restless(38, 85)` |
 | `breath.blood` | Running until one is out of breath, and getting it back | `kit.breath(10.0)`, `g.breath.step(wants_to_run)`, `g.breath.share()` |
 | `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
@@ -65,6 +69,7 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **Move the solids first, then the walker, then the camera.** Keep the order of the list from step to step: the walker remembers by number what it stands on, and goes along with it.
 - **`draw` begins with an empty picture every time** and can't change the game.
 - **The walker is a ball** of radius 0.4 m that stands on its feet. It goes up and down steps of up to 0.2 m (half its radius) by itself, stands still on slopes of up to 45 degrees, and doesn't feel a ceiling higher than 0.8 m, unless it has a height: see "Jumping and crouching".
+- **Ramps and tilted solids:** `kit.ramp(from, to, wide, thick)` is a block whose top goes from one place to the other: lay `from` on the floor and `to` on the edge above. Any solid can be tilted: `kit.block(at, size).turned(kit.turn_about(kit.RIGHT, 0.3))` rises ahead, and `.facing(yaw)` turns that round to where it is to rise. For a part of a ship leave the yaw at 0: `.moved_to(ship.at.plus(ship.turn.apply(there))).turned(ship.turn)`. Rays, `touches`, `bounds`, the walker, the cameras, jumpers and `p.solid` all go by it. A walker keeps its speed seen from above on ramps of up to about 45 degrees, and slides down what is steeper.
 - **Nothing is too thin or too fast**: the walker, `kit.slide` and `first_ball` look at the whole way, so they pass through nothing that stands still, and no lift carries anybody through a wall. Only something that moves by itself more than a radius in a step (24 m/s) can jump over a walker that isn't standing on it.
 - **The camera needs the solids at once**: `kit.follow(feet, level)`, and `eye.jump_to(feet, level)` after somebody was put elsewhere. So not even the first picture is behind a wall.
 - **A number that is infinite or none** (0 / 0) never gets to the graphics card. What had it is left out of the picture, and `orc_problem` says what it was and in which step. A solid or a ray with such a number touches nothing.
@@ -207,7 +212,39 @@ if !p.calm { p.camera = g.gun.seen(p.camera, p.between) }      // what shakes, s
 
 A `kit.Scene` has a `calm` of its own, in which no shot moves. Join the two in `draw`, before `seen` and `focused`: `let film = kit.Scene { calm: g.film.calm || p.calm, ..g.film }`.
 
+## Through somebody's own eyes
+
+**Take `kit.Player` for every game that is seen out of the hero's eyes.** It is all the parts below put together the right way: the mouse, walking with a start and a stop, running, jumping, crouching, low ceilings, steps and the camera. Written anew in each game this goes wrong in the same places, above all with a view that is upside down.
+
+```blood
+const USE: u32 = kit.OWN                                                // your own actions come after its seven
+
+me: kit.Player                                                          // in the struct
+me: kit.player(kit.vec3(0.0, 0.0, 3.0), 0.0, level)                     // in `start`: where, which way (0 is -z), what is solid
+kit.about("The Cellar").first_person().action("use", ["KeyE"])          // in `about`, before any action of your own
+```
+```blood
+g.me.step(i, g.level)                                                   // every step, after the solids have moved
+if g.me.eyes.stepped { s.play(.Step, kit.How { loud: 0.2 }) }           // a foot came down: his sound and his head are one
+if i.pressed(USE) { if g.me.eyes.ray().first(g.level, 2.0) is .Some(hit) { g.touch(hit.which) } }
+
+p.camera = g.me.seen(p)                                                 // in `draw`
+p.add(g.me.hand(p, kit.Thing { shape: .Model(0), at: kit.vec3(0.25, -0.2, -0.45), casts: false }))      // held before the eyes
+g.me.numbers(mut n)                                                     // in `numbers`: me.x, me.y, me.z, me.eyes, me.speed, me.yaw, me.tilt, me.down
+```
+
+- **Mouse up looks up, and at once.** `p.turned` is what the mouse did after the last step, and `seen` shows it in the very next picture, without smoothing. Never put a minus before `look_y`: whoever wants it upside down, slower or faster sets that in the page's settings (F1), each for mouse, gamepad and finger.
+- **Keys:** W A S D, Shift runs, Space jumps, C crouches. A gamepad and a phone get theirs from that. What your game doesn't have: `g.me.acts.jump = .None`; so for `run` and `crouch`. The key stays in `about`, then without use.
+- **Speed:** `walks` 1.7 m/s, `runs` 2.9, `backwards` and `sideways` as parts of it, `starts` and `stops` in seconds. An arcade game takes 4 to 6 m/s. The jump is 0.5 m high (`hero.steer.jump_high`), the eyes are 1.63 m above the floor, crouching 0.93 m.
+- `g.me.waits = true` while a menu, a film or a lock has the player: he neither walks nor looks, comes to a stand, and still falls. After it, the view goes on from where it was.
+- **Somewhere else at once:** `g.me.put(at, yaw, g.level)`. The parts themselves are `g.me.hero`, `g.me.crouch` and `g.me.eyes`, with all that stands below.
+- **`orc check` measures the controls** in the running game, whoever wrote them: whether mouse up looks up and right looks right, whether each key goes where one looks, and whether whoever lets go stands. It needs a kept play in which the state is `Playing`. Keys that don't go by the view, as a tank's, are left alone, and what couldn't be told stands under "Not checked".
+
+A small whole game to begin from: `orc new my-game --from walk`.
+
 ## Jumping and crouching
+The parts by themselves, for a hero seen from outside, or one that walks in a way of its own. `kit.Player` above does all of this.
+
 Players expect Space to jump and C to crouch, in every game where somebody walks:
 
 ```blood
@@ -392,8 +429,46 @@ if g.tracks.seen_by(g.eyes, g.guard, g.guard_yaw, g.level) is .Some(print) { g.m
 
 Draw `g.tracks.marks()`, the oldest first. `strength` fades with age and with the coat. `clear()` wipes all.
 
+## Finding a way
+Whatever walks finds its way with one `kit.Ways`, a map of where one can stand. In `start`, make it from the fixed solids and the radius of who walks, in metres. Then in each step:
+
+```blood
+// in `start`: ways: kit.ways(level, 0.4)
+g.ways.lead_to(g.hero.at)
+g.wolf.step(g.ways.from(g.wolf.at), false, false, g.level)
+```
+
+- The way is counted once, outwards from the goal, and any number of walkers read it. It is counted again only when the goal comes to another place, so call `lead_to` in every step. Walkers with goals of their own need a map each.
+- The first `lead_to` looks at all the ground within reach, which takes a moment in a large level. Call it once in `start`, too, so that it belongs to the loading.
+- `from(at)` is which way to go, 1 long and level, or `kit.Vec3 {}` at the goal and where there is no way. `far(at)` is how many metres it is on foot, about, or `.None`: ask it before a creature sets out, and let it do something else when there is no way.
+- `g.ways.reach = 80.0` counts further than the 40 metres it does by itself, up to 1000.
+- **Another size:** `kit.ways_for(level, 0.3, 0.6)` for one that crawls under tables, `kit.ways_for(level, 0.6, 2.4)` for a giant. `kit.ways` takes somebody of 1.75 m.
+- It takes steps of a little under half the radius (0.19 m for a radius of 0.4) and slopes of up to about 45 degrees, as the walker does, and nothing jumps or climbs. It looks at the ground every half metre, every quarter for narrow walkers, so a ledge finer than that can escape it. Leave a gap that they are to get through a hand wider than they are.
+- **Its limits:** a map is at most 2 km across (1 km for walkers of 0.2 m and less), round the middle of all solids in its list. So leave out what stands far off, a moon or mountains, or the middle isn't your level. A cell keeps the lowest 32 floors, and a radius over 4 m counts as 4.
+- **A door that shuts:** the map knows each solid by its place in the list. `g.ways.remove_solid(index)` opens a way, `g.ways.replace_solid(index, door)` shuts it again or moves what stands there, and `g.ways.add_solid(crate)` gives the number of something new. Call them only when something changed, and keep the list for the walker in step. The next `lead_to` counts the way round it. A shut door that the creature can open stays out of the map: the way leads through it, and the game opens it when the creature stands there.
+- It only says which way: the walker still collides with everything, also with what the map doesn't know.
+
+**Several of them** also have to keep out of each other. `kit.Herd` does it, and remembers who has arrived, so that they stand still round the goal instead of pushing for ever:
+
+```blood
+// in `start`: herd: kit.herd(0.4), and herd.stops = 1.4 when somebody stands at the goal
+g.ways.lead_to(g.hero.at)
+let go = g.herd.step(g.ways, [w.at for w in g.wolves])
+for k in 0..g.wolves.len() {
+    g.wolves[k].step(go[k], false, false, g.level)
+    g.figures[k].step(g.wolves[k].at, g.herd.looks(k))
+}
+```
+
+- `looks(k)` is where number `k` faces: where it goes, turning softly, and at rest as it came. `arrived(k)` is true for who stands there: play its clip for standing.
+- When one is gone, call `g.herd.leave(k)` together with taking it out of your list. New ones go to the end.
+- In a save: `g.herd.save(mut s, "herd")`, and `g.herd.load(s, "herd", 12)` in the game's `load`, for at most 12 of them. `start` makes the map, so tell it again in `load` which doors are shut.
+- Who has somebody close ahead slows down, so a crowd goes through a door one after another and comes after a running hero more slowly than one alone.
+- Walkers with goals or maps of their own keep apart by `let room = kit.apart_all(0.4, places)`, once in a step, and `way.plus(room[k]).at_most(1.0)`. Take all places before anybody moves.
+- A whole one, with a table, a ramp, steps and a door that shuts before three walkers: [Find the Way](https://github.com/dnh33/bloodwick/blob/main/docs/examples/find-the-way.blood).
+
 ## Not in it
-Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright).
+Things that stack, and ground made of triangles to walk on (`kit.ground` is only drawn).
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
@@ -523,8 +598,15 @@ s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + speed / 60.0 })   // a loop: i
 - `about` changes one, `.retune(.Hit, kit.Tone { like: .Hit, pitch: 0.8, body: 0.9 })`, or adds one, `.sound("gate", kit.Tone { like: .Pass, bright: 0.8 })`, which is then `.Own(0)`. `like` has to be said each time, and a loop stays a loop. A `Tone` has `pitch`, `long`, `bright`, `body`, `rough`, `room` and `seed`.
 - **Files of your own**, .wav or .mp3 below `assets/`: `.sound_file("gate", "gate.wav")`, and for a loop `.loop_file("rain", "rain.wav")`. They are `.Own(k)` too, counted together with `.sound(..)` in the order in which they stand. Take a .wav for loops: many an .mp3 begins with a short silence. A long loop such as music is too big for that, so give an .mp3 a tenth of a second more before (its end) and behind (its beginning), and say which part goes round: `.loop_part("music", "music.mp3", 0.12, 55.38)`, from 0.12 s on, 55.38 s long. ffmpeg makes such a file from a loop of 55.38 s: `ffmpeg -stream_loop 2 -i loop.wav -ss 55.26 -t 55.62 -c:a libmp3lame -q:a 2 music.mp3`. Hold music in every step, on the title and after the end too, with a small `loud`. One piece is enough: a minute in stereo takes 23 MB of memory, and two parts of one file take it twice. A file sounds the same each time, so give steps from one a `pitch` of their own. **Each needs its line in CREDITS.md** before `orc publish` takes the game: `- assets/rain.wav: WHO MADE IT, WHERE FROM, LICENCE`. If you don't know, don't guess: ask whoever brought the file, or take it out.
 - **One of many in a file:** `.cut("step1", "steps.wav", 0.50, 0.35)` plays 0.35 s from 0.5 s on, once. A dozen steps out of one walk, never the same twice running, are what makes feet sound like feet; one file that is pitched up and down doesn't. Take a .wav: unpacking may move an .mp3 by a twentieth of a second.
+- **Many of one kind:** `.cuts("step", "steps.wav", 0.0, 0.3, 12)` cuts twelve steps of 0.3 s that lie one after the other in one file, step0 to step11. They count as twelve among the `.Own(k)`. In `start`, `Play.about().several("step")` finds them by their name, so nobody has to count, and in the game it draws from them, never the same twice running: `s.play(g.feet.next(g.seed), kit.How { .. })`. `Play.about().own("gate")` finds a single one. What `about` says of "step" is meant for all twelve.
+- **A gun out of layers:** no single file makes a shot. Take a click and crack of a few hundredths of a second, a body from a real recording, a thump below 120 Hz, a `.cuts` of four to six for each, and play one of each in the step in which it goes off. `.hushes("crack", 0.22, 0.55)`, and the same for the other layers, lets all else step back to 0.22 at once and come back within 0.55 s: that makes it loud, not its number. Those named there also keep their first sharp thousandths of a second, which the page presses flat in all other loud sounds. **Name every layer there**, or the shot pushes down its own thump. A body that is gone after 50 ms is a click, however hard it hits: take a recording with a tail of its own, 6 dB under the first 50 ms at 50 to 150 ms, about 11 at 400, 17 at 600, and away within a second or so on one smooth fall. A little of the room (`.echo`) comes on top, so it changes with the room. `Gun` says when each part of the action is heard: `did.pulled` the bolt back, `did.ejected` forward, and `gun.clinks()` where an empty shell touches the floor, and how hard. [The Grey Hunt](https://github.com/dnh33/bloodwick/blob/main/docs/examples/grey-hunt.blood) has all of it.
+- **The whole gun at once:** `kit.gun_voice()` plays each part in its step. Give it the layers (`fires`), and what else the gun has: `pulls`, `pushes`, `puts_in`, `clicks`, `drops`, each with how loud. After `Gun.step`: `g.voice.says(did, g.gun, g.seed, mut s)`, or `says_at` for a gun in somebody else's hands.
+- **Fear:** `kit.fear()` goes up at once and comes down slowly. `g.fear.step(how_much, covered)` says when the heart beats, faster the more there is to fear; `scares(1.0)` is for the moment itself. While something lies on one's head (`covered`), `g.fear.opens()` for `kit.Around` makes the world dull, and `g.fear.bangs()`, for one's own shot, clears it for a moment.
+- **What rests is heard, too:** `kit.restless(38, 85)` for each creature says now and then, never evenly, that it stirs. So one knows where it is without seeing it. Also for drops and for creaking far away.
+- **One that has to be found by ear:** `.ears("claws")` in `about` for a creature that is heard before it is seen: with headphones one knows whether it is above, or behind. `.keeps("claws")` too, so that it is never the one cut off when more than 24 sound at once.
 - **A room that is heard:** `.echo("hall", kit.Hall { wide: 9.0, high: 4.0, deep: 14.0 })` in `about` works out how such a room answers, from its size and from what its walls keep (`low`, `middle`, `bright`: bare concrete and tiles 0.02, a furnished room 0.2 to 0.3, curtains 0.5). It counts among the `.Own(k)`. In every step in which one is there: `s.room(.Own(0), kit.Around { wet: 0.4 })`. All sounds then answer from its walls, the far ones more than the near ones, and going from one room into another fades over. `open: 500.0` lets only low tones to the ears, as under water. Bring recordings that are dry: a room in the file and one around it is one too many.
 - `behind: 0.7` in `kit.How` puts a wall between a sound and the ears: duller first, then quieter. `.close("breath")` in `about` lets one of the game's own be heard past the room.
+- **Voices, music and what is around:** `.channel("theme", .Music)` in `about`, `.Speech` for all that is spoken, `.Ambient` for wind, rain and hum; everything else is `.Effects`. While somebody speaks, music and `.Ambient` sink to about a third by themselves and come back after the last word (`.under_speech(0.5)` leaves more of them, `1.0` all), and a spoken word is never cut off because too much else sounds. `s.mix(.Music, 0.2)` in every step in which it is so makes a whole channel quieter, such as just before a scare. The player makes each kind louder or quieter in the settings (F1); there is a row for every kind the game has, and it needs nothing from the game.
 - The page sees to the rest: sound begins with the first key or click, a hidden page is silent, M mutes once the game has asked for a sound, unless it uses M itself.
 - **A sound that must not come late**, such as the first spoken word or a scare in the first seconds: `.preload("radio")` in `about`. The page fetches and reads it behind the loading page. Name only few, everybody waits for them. In a browser `orcSound.stats()` counts what was asked for, begun, too late and missing.
 - **You can't hear it, so measure it:** `orc sound` lists every sound with its length, loudness and tones and finds faults, `orc sound hit` also draws it, and `orc check` makes them all once. In a play: `expect sound.hit >= 1`.
@@ -580,6 +662,7 @@ p.add(kit.Thing { shape: .Box, at, size: kit.vec3(2.2, 0.04, 0.64), covering: .S
   - It throws a shadow like any thing: `casts: false` for water, or its bed lies in the dark.
   - Behind it one sees solid things, figures, hair, the sky and the sea. Glass, signs, smoke, flames and other clear things are missing there: of several, one behind another, only the nearest is drawn. Don't put a flame behind ice yet.
   - It may stand in the sea of `p.sea`, as a floe does: it has a waterline, and what is under water is seen through the water.
+  - `b.deep` goes on to whatever stands behind, not only to the far side of the thing itself. For a block of ice in the open, work out how thick it is there and take the smaller one; the example does it.
   - What the picture doesn't show can't be seen through it either, such as the back of a stone that stands in the water: there the ground beside it goes on.
   - In a room's mirror, a polished floor and the small pictures of `.views` it is a solid thing of `color`: there `o.clear` is 0 from the start, so write `out.clear = o.clear * ..`. `coat`, `frost`, `covering`, marks and `screen` don't show on it. A model's glass and hair stay glass and hair.
   - A picture with any copies the light and the depth of the whole picture once, however many there are, and has room for the copies. How long that takes hasn't been measured on a card.

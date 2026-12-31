@@ -8,6 +8,9 @@ fn some_solids() -> Vec<Solid> {
         block(vec3(5.0, 0.0, 0.0), vec3(3.0, 0.5, 1.0)).facing(0.7),
         cylinder(vec3(0.0, -1.0, 2.0), 2.0, 0.6),
         cylinder(vec3(0.0, 3.0, 0.0), 0.3, 5.0).facing(2.0),
+        block(vec3(-1.0, 1.0, -4.0), vec3(3.0, 0.4, 2.0)).turned(turn_about(RIGHT, 0.6)),
+        block(vec3(3.0, 1.0, 3.0), vec3(1.0, 3.0, 2.0)).turned(turn_about(vec3(0.6, 0.0, 0.8), 2.1)).facing(0.9),
+        cylinder(vec3(2.0, 0.0, -2.0), 1.2, 2.5).turned(turn_about(vec3(0.0, 0.6, 0.8), 1.2)).facing(-0.4),
     ]
 }
 /// The same spots every time.
@@ -220,4 +223,143 @@ test "a ray from nowhere hits nothing" {
             assert r.hits_triangle(vec3(-1.0, -1.0, 0.0), vec3(1.0, -1.0, 0.0), UP).is_none()
         }
     }
+}
+/// Any turn, from chance.
+fn any_turn(mut r: std.rand.Rng) -> Turn { turn_about(vec3(r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0)).unit_or(UP), r.range_f32(-3.1, 3.1)) }
+/// A block or a cylinder of any size, turned any way.
+fn any_tilted(mut r: std.rand.Rng, wide: f32) -> Solid {
+    let at = vec3(r.range_f32(-wide, wide), r.range_f32(-wide, wide), r.range_f32(-wide, wide))
+    let (x, y, z) = (r.range_f32(0.05, 3.0), r.range_f32(0.05, 3.0), r.range_f32(0.05, 3.0))
+    let s = if r.range_f32(0.0, 1.0) < 0.5 { block(at, vec3(x, y, z)) } else { cylinder(at, x * 0.5, y) }
+    s.turned(any_turn(mut r)).facing(r.range_f32(-3.1, 3.1))
+}
+test "a block tilted by hand" {
+    // thirty degrees up ahead: 4 m ahead along its top are 2 m up
+    let s = block(Vec3 {}, vec3(2.0, 0.2, 8.0)).turned(turn_about(RIGHT, degrees(30.0)))
+    let up = vec3(0.0, 0.8660254, 0.5)
+    let n = s.nearest(vec3(0.0, 5.0, 0.0))
+    assert near3(n.normal, up) && near(n.far, 5.0 * 0.8660254 - 0.1)
+    assert near(s.nearest(vec3(0.0, 1.5, -2.5980762)).far, -0.1)
+    let .Some(h) = ray(vec3(0.0, 9.0, -1.0), UP.times(-1.0)).hits(s) else { assert false ; return }
+    assert near3(h.normal, up) && near(h.at.y, 0.57735026 + 0.1 / 0.8660254)
+    // turned to the left it rises to the left, whichever of the two is said first
+    let left = s.facing(std.f32.HALF_PI)
+    assert near3(left.nearest(vec3(0.0, 5.0, 0.0)).normal, vec3(0.5, 0.8660254, 0.0))
+    assert left == block(Vec3 {}, vec3(2.0, 0.2, 8.0)).facing(std.f32.HALF_PI).turned(turn_about(RIGHT, degrees(30.0)))
+}
+test "a turn that is only a yaw is a yaw, and its length doesn't matter" {
+    for yaw in [0.3f32, 1.2, -2.5] {
+        let turn = turn_about(UP, yaw)
+        for flat in [block(vec3(1.0, 2.0, 3.0), vec3(3.0, 0.5, 1.0)), cylinder(vec3(1.0, 2.0, 3.0), 0.7, 2.0)] {
+            let twice = flat.turned(Turn { x: turn.x * 2.0, y: turn.y * 2.0, z: turn.z * 2.0, w: turn.w * 2.0 })
+            for p in spots(8, 200) {
+                let (a, b, c) = (flat.facing(yaw).nearest(p), flat.turned(turn).nearest(p), twice.nearest(p))
+                assert a.at.far_from(b.at) < 0.001 && near(a.far, b.far) && a.at.far_from(c.at) < 0.001 && near(a.far, c.far)
+            }
+        }
+    }
+}
+test "a ramp's top goes from here to there" {
+    let r = std.rand.seeded(21)
+    for i in 0..300u64 {
+        let (from, to) = (vec3(r.range_f32(-9.0, 9.0), r.range_f32(-3.0, 3.0), r.range_f32(-9.0, 9.0)), vec3(r.range_f32(-9.0, 9.0), r.range_f32(-3.0, 3.0), r.range_f32(-9.0, 9.0)))
+        // some of them flat
+        if i % 10 == 0 { to.y = from.y }
+        let s = ramp(from, to, 2.0, 0.3)
+        for k in [0.0f32, 0.3, 0.5, 1.0] {
+            let at = from.mix(to, k)
+            assert s.nearest(at).far.abs() < 0.0001
+            // At either end a step straight up may also pass the end of the ramp.
+            assert (s.nearest(at.plus(shows(s, UP).times(0.01))).far - 0.01).abs() < 0.0001
+            // a metre to each side, and level across
+            let side = to.minus(from).cross(UP).unit()
+            assert s.nearest(at.plus(side.times(0.999))).far.abs() < 0.0001 && s.nearest(at.plus(side.times(1.1))).far > 0.05
+        }
+        assert shows(s, UP).y > 0.0
+    }
+    // straight up it is a wall, and with no way at all a plate without a length; neither is no number
+    for to in [vec3(0.0, 3.0, 0.0), vec3(0.0, -3.0, 0.0), Vec3 {}] {
+        let s = ramp(Vec3 {}, to, 2.0, 0.3)
+        let (lo, hi) = s.bounds()
+        assert lo.is_finite() && hi.is_finite() && s.nearest(to).far.abs() < 0.0001 && s.nearest(Vec3 {}).far.abs() < 0.0001
+    }
+}
+test "bounds of what is turned are as small as they can be" {
+    let r = std.rand.seeded(22)
+    for _ in 0..200u64 {
+        let s = any_tilted(mut r, 5.0)
+        let (lo, hi) = s.bounds()
+        // a plate laid on each side of the box touches, and one a millimetre further doesn't
+        for (way, far) in [(RIGHT, hi.x), (RIGHT.times(-1.0), -lo.x), (UP, hi.y), (UP.times(-1.0), -lo.y), (AHEAD, -lo.z), (AHEAD.times(-1.0), hi.z)] {
+            let size = vec3(if way.x == 0.0 { 40.0 } else { 0.0 }, if way.y == 0.0 { 40.0 } else { 0.0 }, if way.z == 0.0 { 40.0 } else { 0.0 })
+            assert s.touches(block(way.times(far - 0.0001), size)) && !s.touches(block(way.times(far + 0.001), size))
+        }
+    }
+}
+/// Spots inside of a block or a cylinder and on its rim.
+fn inside(s: Solid, mut r: std.rand.Rng) -> Vec3 {
+    let edge = r.range_f32(0.0, 1.0) < 0.5
+    let (a, b, c) = (r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0))
+    let own = match s.form {
+        .Block { half } => if edge { vec3(sign(a) * half.x, sign(b) * half.y, c * half.z) } else { vec3(a * half.x, b * half.y, c * half.z) }
+        .Cylinder { radius, half } => way_of(a * 3.1415, 0.0).times(if edge { radius } else { radius * b.abs() }).plus(UP.times(if edge { sign(c) * half } else { c * half }))
+        .Ball { .. } => Vec3 {}
+    }
+    shows(s, own).plus(s.middle)
+}
+test "tilted solids touch where a spot of one lies in the other, and only there" {
+    let r = std.rand.seeded(23)
+    let (touching, apart) = (0u64, 0u64)
+    for _ in 0..1500u64 {
+        let (a, b) = (any_tilted(mut r, 1.6), any_tilted(mut r, 1.6))
+        let says = a.touches(b)
+        assert says == b.touches(a)
+        if says { touching += 1 } else { apart += 1 }
+        // the least that a spot of one is away from the other: never below 0 for two that don't touch
+        let least: f32 = 100.0
+        for _ in 0..60u64 { least = least.min(b.nearest(inside(a, mut r)).far).min(a.nearest(inside(b, mut r)).far) }
+        if !says { assert least > 0.0 }
+        // walking down from the best spot to the nearest of the other, back and forth, two that touch meet
+        let p = a.middle
+        for _ in 0..4000u64 { p = at_or_in(b, p) ; p = at_or_in(a, p) ; if b.nearest(p).far < 0.002 { break } }
+        let gap = b.nearest(p).far
+        if says { assert gap < 0.02 } else { assert gap > 0.0 }
+    }
+    assert touching > 200 && apart > 200
+}
+/// The spot of a solid that is nearest to a point, which is the point itself if it lies inside.
+fn at_or_in(s: Solid, p: Vec3) -> Vec3 { let n = s.nearest(p) ; if n.far <= 0.0 { p } else { n.at } }
+test "tilted solids that just touch, just don't, lie alike or lie in each other" {
+    let turn = turn_about(vec3(0.6, 0.0, 0.8), 0.7)
+    let a = block(vec3(1.0, 2.0, 3.0), vec3(2.0, 1.0, 4.0)).turned(turn)
+    for other in [block(Vec3 {}, vec3(2.0, 1.0, 4.0)).turned(turn), cylinder(Vec3 {}, 0.8, 1.0).turned(turn)] {
+        // lid on lid
+        let up = shows(a, UP)
+        assert a.touches(other.moved_to(a.middle.plus(up.times(0.9999)))) && !a.touches(other.moved_to(a.middle.plus(up.times(1.0005))))
+        assert a.touches(other.moved_to(a.middle)) && other.touches(other)
+    }
+    // one deep in the other, and a thin one through a thick one
+    assert a.touches(block(a.middle, vec3(0.01, 0.01, 0.01)).turned(turn_about(UP, 0.3))) && a.touches(cylinder(a.middle, 0.01, 40.0))
+    // corner first on a floor
+    let floor = block(vec3(0.0, -0.5, 0.0), vec3(100.0, 1.0, 100.0))
+    let dice = block(Vec3 {}, vec3(1.0, 1.0, 1.0)).turned(turn_about(vec3(1.0, 0.0, 1.0).unit(), std.f32.atan2(2.0f32.sqrt(), 1.0)))
+    let (lo, _) = dice.bounds()
+    assert floor.touches(dice.moved_to(vec3(3.0, -lo.y - 0.0001, 2.0))) && !floor.touches(dice.moved_to(vec3(3.0, 0.0005 - lo.y, 2.0)))
+    // a rolling log on its side, and nothing of a size
+    let log = cylinder(vec3(0.0, 0.5, 0.0), 0.5, 3.0).turned(turn_about(RIGHT, std.f32.HALF_PI))
+    assert floor.touches(log.moved_to(vec3(0.0, 0.4999, 0.0))) && !floor.touches(log.moved_to(vec3(0.0, 0.5005, 0.0)))
+    assert floor.touches(cylinder(vec3(0.0, -0.1, 0.0), 0.0, 0.0).turned(turn)) && !floor.touches(cylinder(vec3(0.0, 0.1, 0.0), 0.0, 0.0).turned(turn))
+}
+test "what is turned by no number touches nothing, but a ball is a ball" {
+    let real = [block(Vec3 {}, vec3(2.0, 2.0, 2.0)), cylinder(Vec3 {}, 1.0, 2.0), block(Vec3 {}, vec3(2.0, 2.0, 2.0)).turned(turn_about(RIGHT, 0.4))]
+    for bad in [Turn { w: 0.0 }, Turn { x: std.f32.NAN }, Turn { w: std.f32.NAN }, Turn { y: std.f32.INFINITY }] {
+        for a in real {
+            let b = a.turned(bad)
+            assert !b.holds(Vec3 {}) && b.push_out(Vec3 {}, 0.5).is_none() && !b.touches(ball(Vec3 {}, 1.0))
+            assert ray(vec3(0.0, 0.0, 9.0), AHEAD).hits(b).is_none() && ray(vec3(0.0, 0.0, 9.0), AHEAD).first_ball(0.2, [b], 99.0).is_none()
+            for c in real { assert !b.touches(c) && !c.touches(b) }
+        }
+        assert ball(Vec3 {}, 1.0).turned(bad).holds(Vec3 {})
+    }
+    for a in real { assert !a.touches(real[2].moved_to(vec3(std.f32.NAN, 0.0, 0.0))) }
 }

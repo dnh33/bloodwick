@@ -43,6 +43,8 @@ Shapes from code (`kit.Mesh`) can't carry pictures. `engine/art/sculpt.mjs` make
 4. `m.save(process.cwd())`, run from the game's folder, writes `assets/NAME.glb`. Name it in `about` with `.model("NAME.glb")`, and give it a line in `CREDITS.md`. A thing that is plain on purpose says why, or `orc model` fails it: `m.save(process.cwd(), { plain: 'why' })`.
 5. What moves by itself, such as a wheel, a door or a lever, is a file of its own with its turning point in the origin. Before you make a thing of several parts, write a table: each part's origin, how far it reaches in x, y and z, and what it joins. Otherwise parts float or face the wrong way. `orc model` tells the measures.
 
+**A large plain shape, or a model that is there already,** gets a surface that repeats, for some forty kilobytes: `engine/art/surfaces.mjs` has brass, iron, glaze, rock, grit, sand, bark, planks, canvas, hull and steel. In a script `m.stuff('brass', { surface: brass })`; for a file `node engine/art/surfaces.mjs assets/ship.glb hull_paint=hull trim=brass`, with the names of its materials. The colours in its corners stay, so make those carry the large patches, the dirt at the foot and the rubbed edges: the surface brings only the fine part. It is no way round the shape: a box with rock on it is a box.
+
 **A good surface has all of these,** each as one line in `look`:
 - Large patches of a lighter and a darker tone, half a metre wide, so that no two sides are alike.
 - Dark in hollows, joints and cracks; paler or bare where edges are rubbed.

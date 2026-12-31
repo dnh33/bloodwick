@@ -97,8 +97,10 @@ test('a model may have a helper called surface', async () => {
 });
 
 test('a lazy script fails and it is said why, a draft of it only says so, and the file knows what it is', async () => {
-  const whole = await g.orc('make', 'lazy', '--size', '256', '--triangles', '500', '--json'), notes = () => readGlb(g.read('assets/lazy.glb')).json.asset.extras;
+  const whole = await g.orc('make', 'lazy', '--size', '256', '--json'), notes = () => readGlb(g.read('assets/lazy.glb')).json.asset.extras;
   assert.equal(whole.code, 1);
+  // a plain box in 12,000 triangles: some of them lose their area to the thinning, and still have to look somewhere
+  assert.ok(!whole.json.problems.some((p) => p.where === 'normals'), JSON.stringify(whole.json.problems));
   assert.ok(says(whole.json, /^sculpting$/, /never touched 100%/, /sculpt\(o, style, res\)/), JSON.stringify(whole.json.problems));
   assert.deepEqual(notes(), { sculpted: 0 });
   const draft = await g.orc('make', 'lazy', '--draft', '--size', '256', '--triangles', '500', '--json');

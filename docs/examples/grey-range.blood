@@ -2,16 +2,13 @@
 /// box is hit, shells on the floor, and loading that a shot breaks off. An example, not a game.
 ///
 /// To see it: `orc new range --from space`, put this file in place of all files in `range/game/` but `package.blood` and `web.blood`, delete the plays in
-/// `range/plays/`, then `orc open range`. W A S D walks, the mouse looks and fires, R loads. On a phone: two thumbs.
+/// `range/plays/`, then `orc open range`. W A S D walks, Shift runs, Space jumps, C crouches, the mouse looks and fires, R loads. On a phone: two thumbs.
 namespace game
 
-const LEFT: u32 = 0
-const RIGHT: u32 = 1
-const AHEAD: u32 = 2
-const BACK: u32 = 3
-const FIRE: u32 = 4
-const LOAD: u32 = 5
-const AGAIN: u32 = 6
+/// `kit.Player` has the first ones: ahead, back, left, right, jump, crouch and run.
+const FIRE: u32 = kit.OWN
+const LOAD: u32 = kit.OWN + 1
+const AGAIN: u32 = kit.OWN + 2
 
 const SHOT: u32 = 0
 const PUMP: u32 = 1
@@ -31,12 +28,7 @@ struct Puff { at: kit.Vec3, out: kit.Vec3, step: u32, broke: bool }
 
 pub struct Play {
     seed: u64
-    hero: kit.Walker
-    was_at: kit.Vec3
-    yaw: f32
-    tilt: f32
-    was_yaw: f32
-    was_tilt: f32
+    me: kit.Player
     gun: kit.Gun
     hit: kit.Impact
     crates: Vec<Crate>
@@ -57,8 +49,8 @@ fn room() -> Vec<kit.Solid> {
 }
 fn hole(at: kit.Vec3, out: kit.Vec3) -> kit.Mark { kit.Mark { stain: .Soot, at, turn: kit.facing(out), wide: 0.09, high: 0.09, deep: 0.05, color: .Some(kit.rgb(0x050505)) } }
 fn Crate.body(c: Crate) -> kit.Solid { kit.block(c.at, kit.vec3(c.side, c.side, c.side)) }
-fn eye(at: kit.Vec3, yaw: f32, tilt: f32) -> kit.Camera { let from = at.plus(kit.UP.times(1.62)) ; kit.camera(from, from.plus(kit.way_of(yaw, tilt)), 62.0) }
-fn Play.eye(g: Play) -> kit.Camera { eye(g.hero.at, g.yaw, g.tilt) }
+/// His eyes as the rules have them: without what only moves the picture.
+fn Play.eye(g: Play) -> kit.Camera { let look = g.me.eyes.ray() ; kit.camera(look.from, look.from.plus(look.way), g.me.eyes.lens) }
 
 /// One slides and hops until it lies still again. Only its picture leans.
 fn Crate.goes(mut c: Crate, room: [kit.Solid]) {
@@ -110,8 +102,7 @@ fn Play.fires(mut g: Play, mut s: kit.Sound) {
 
 impl kit.Game for Play {
     fn about() -> kit.About {
-        kit.about("The Grey Range").mouse(.Look)
-            .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
+        kit.about("The Grey Range").first_person()
             .action("fire", ["Mouse0"]).action("load", ["KeyR"]).action("restart", ["Enter"])
             .sound("shot", kit.Tone { like: .Break, pitch: 0.55, long: 0.6, bright: 0.7, body: 1.0, rough: 0.9, room: 0.6 })
             .sound("pump", kit.Tone { like: .Click, pitch: 0.5, long: 1.6, body: 0.8, rough: 0.8 })
@@ -126,6 +117,11 @@ impl kit.Game for Play {
             crates.push(Crate { at, was: at, side, go: kit.Vec3 {}, lean: kit.spring(0.0), about: kit.RIGHT, holes: [] })
         }
         let at = kit.vec3(0.4, 0.0, 4.0)
+        let me = kit.player(at, 0.12, room())
+        me.eyes.tilt = -0.12
+        me.eyes.lens = 62.0
+        me.walks = 3.0
+        me.runs = 4.5
         let gun = kit.gun(6)
         gun.pellets = 9
         gun.spread = 3.2
@@ -134,7 +130,7 @@ impl kit.Game for Play {
         gun.load = 30
         gun.one_by_one = true
         gun.spare = 40
-        Play { seed, hero: kit.walker(at), was_at: at, yaw: 0.12, tilt: -0.1, was_yaw: 0.12, was_tilt: -0.1, gun, hit: kit.Impact.new(), crates, holes: [], puffs: [], steps: 0, met: 0, broken: 0 }
+        Play { seed, me, gun, hit: kit.Impact.new(), crates, holes: [], puffs: [], steps: 0, met: 0, broken: 0 }
     }
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
         if i.pressed(AGAIN) || (g.crates.is_empty() && i.pressed(FIRE)) { g = Play.start(g.seed + 1, 0) ; return }
@@ -143,14 +139,9 @@ impl kit.Game for Play {
         // the world waits for a moment when something was hit, the hands and the eye never do
         for k in 0..g.crates.len() { g.crates[k].was = g.crates[k].at }
         if g.hit.step(i).is_some() { for k in 0..g.crates.len() { g.crates[k].goes(still) } }
-        g.was_at = g.hero.at
-        g.was_yaw = g.yaw
-        g.was_tilt = g.tilt
-        g.yaw -= i.now.look_x
-        g.tilt = (g.tilt + i.now.look_y).clamp(-1.4, 1.4)
         let solids = still.clone()
         for c in g.crates { solids.push(c.body()) }
-        g.hero.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.yaw), false, false, solids)
+        g.me.step(i, solids)
         g.gun.makes_room(g.eye(), HAND, 0.57, solids)
         let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))
         if did.shot { g.fires(mut s) }
@@ -168,7 +159,7 @@ impl kit.Game for Play {
     fn draw(g: Self, mut p: kit.Picture) {
         p.time = g.steps.to_f32() * kit.STEP
         let k = p.between
-        let eye = eye(g.was_at.mix(g.hero.at, k), g.was_yaw + (g.yaw - g.was_yaw) * k, g.was_tilt + (g.tilt - g.was_tilt) * k)
+        let eye = g.me.seen(p)
         p.camera = g.gun.seen(eye, k)
         p.sun = kit.vec3(0.0, -1.0, 0.0)
         p.sky = kit.rgb(0x0A0C10)
@@ -222,8 +213,8 @@ impl kit.Game for Play {
         n.count("holes", g.holes.len().to_i64())
         n.flag("loading", g.gun.is_loading())
         n.flag("stands", g.hit.stood)
-        n.number("yaw", g.yaw)
-        n.number("tilt", g.tilt)
+        n.number("yaw", g.me.eyes.yaw)
+        n.number("tilt", g.me.eyes.tilt)
     }
     fn auto(g: Self) -> Option<kit.Moves> {
         if g.crates.is_empty() || (g.gun.left == 0 && g.gun.is_loading()) { return .Some(kit.Moves {}) }
@@ -231,9 +222,9 @@ impl kit.Game for Play {
         // the one that takes the least turning
         let to = g.crates[0].at.minus(from.at)
         for c in g.crates { let way = c.at.minus(from.at) ; if way.unit().dot(from.ahead) > to.unit().dot(from.ahead) { to = way } }
-        let (right, up) = (-kit.turn_between(g.yaw, kit.yaw_of(to)), std.f32.atan2(to.y, to.level().length()) - g.tilt)
+        let (right, up) = (-kit.turn_between(g.me.eyes.yaw, kit.yaw_of(to)), std.f32.atan2(to.y, to.level().length()) - g.me.eyes.tilt)
         let there = right.abs() < 0.02 && up.abs() < 0.02
-        let held = if there && g.steps % 2 == 0 { kit.holding([FIRE]) } else if to.length() > 5.0 { kit.holding([AHEAD]) } else { 0 }
+        let held = if there && g.steps % 2 == 0 { kit.holding([FIRE]) } else if to.length() > 5.0 { kit.holding([g.me.acts.ahead]) } else { 0 }
         .Some(kit.Moves { held, look_x: (right * 0.2).clamp(-0.06, 0.06), look_y: (up * 0.2).clamp(-0.04, 0.04) })
     }
 }

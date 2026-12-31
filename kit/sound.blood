@@ -3,6 +3,7 @@
 ///     s.play(.Pass, kit.How {})                                             // once
 ///     s.play(.Hit, kit.How { loud: 0.8, at: .Some(rock) })                 // at a place in the world
 ///     s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + g.speed / 60.0 })  // for as long as every step says it
+///     s.mix(.Music, 0.4)                                                    // a whole channel quieter, for as long as every step says it
 ///
 /// The names stand in tone.blood; `about` changes them or adds others. A step that doesn't hold a loop lets it fade out, so
 /// none is left over when a game begins again. Nothing comes back from the speakers: sound never changes a play. A loop
@@ -24,6 +25,21 @@ pub struct How {
     /// How much stands between it and the ears, 0 nothing to 1 a wall: it gets quieter, and dull first. Only for a sound with a place.
     pub behind: f32 = 0.0
 }
+/// Many sounds of one kind, out of `.cuts` or `.sound`s that stand one after the other in `about`: each time another one, never the same twice running.
+///
+///     steps: kit.Several,                                   // in `Play`; in `start`: kit.several(STEP, 12), where .Own(STEP) is the first of 12
+///     s.play(g.steps.next(g.seed), kit.How { loud: 0.4 })
+@derive(Copy, Eq, Show)
+pub struct Several { pub first: u32, pub many: u32, priv last: u32 = 0, priv count: u32 = 0 }
+pub fn several(first: u32, many: u32) -> Several { Several { first, many } }
+pub fn Several.next(mut v: Several, seed: u64) -> Like {
+    if v.many <= 1 { return .Own(v.first) }
+    let r = dice(seed ^ std.rand.splitmix_mix((v.first.to_u64() << 32) + v.count.to_u64()), "several")
+    v.last = if v.count == 0 { r.range_i32(0, v.many.to_i32()).to_u32() } else { (v.last + 1 + r.range_i32(0, v.many.to_i32() - 1).to_u32()) % v.many }
+    v.count += 1
+    .Own(v.first + v.last)
+}
+
 /// The room around the ears.
 @derive(Copy, Eq, Show)
 pub struct Around {
@@ -70,6 +86,17 @@ pub fn Sound.room(mut s: Sound, what: Like, around: Around) {
     if whose & 1 != 0 && s.housed & 1 == 0 { s.lines.push(line) }
     if whose & 2 != 0 && s.housed & 2 == 0 { s.second.push(line) }
     s.housed = s.housed | whose
+}
+/// How loud a whole channel is, 0 to 1, in every step in which it isn't as loud as it was made: `s.mix(.Music, 0.4)`. It goes there softly, and
+/// back when no step says it any more. The last of a step counts. In a game for two it is for whoever's doing it is (`theirs`), or for both.
+pub fn Sound.mix(mut s: Sound, channel: Channel, loud: f32) {
+    let name = channel.name()
+    if !whole(loud) { s.both("wrong $name mix\n") ; return }
+    let line = "mix $name"
+    add_number(mut line, loud.clamp(0.0, 1.0), 3)
+    line.push("\n")
+    if s.whose != 2 { s.lines.push(line) }
+    if s.whose != 1 { s.second.push(line) }
 }
 priv fn Sound.room_line(s: Sound, what: Like, around: Around) -> str {
     if what is .Own(k) {
@@ -134,6 +161,24 @@ test "what is asked for comes out as the page reads it" {
     s.play(.Own(0), How {})
     s.hold(.Own(1), How {})
     assert s.lines() == "play pass 1 1\nplay hit 0.8 0.9 12 0 -30.5 80\nhold engine 1 1.25\nplay gate 1 1\nhold drone 1 1\n"
+}
+test "a channel is made quieter by a line of its own, for whose doing it is" {
+    let s = Sound.new(about("t"))
+    s.mix(.Music, 0.25)
+    s.mix(.Ambient, 7.0)
+    assert s.lines() == "mix music 0.25\nmix ambient 1\n" && s.lines_for(1) == s.lines()
+    s.mix(.Speech, std.f32.NAN)
+    assert s.lines().ends_with("wrong speech mix\n")
+    s.clear()
+    s.theirs(2, Vec3 {})
+    s.mix(.Music, 0.0)
+    assert s.lines() == "" && s.lines_for(1) == "mix music 0\n"
+}
+test "every sound has a channel, and one that names none is told" {
+    let a = about("t").sound("theme", Tone { like: .Engine }).channel("theme", .Music).channel("hit", .Ambient).channel("hit", .Speech).channel("moo", .Music)
+    assert a.channel_of("theme") == .Music && a.channel_of("hit") == .Speech && a.channel_of("pass") == .Effects
+    assert a.odd_sounds() == [("moo", "channel")]
+    assert a.left_under_speech() == 0.35 && a.under_speech(3.0).left_under_speech() == 1.0
 }
 test "what makes no sense is told and does no harm" {
     let s = Sound.new(about("t"))
@@ -214,4 +259,30 @@ test "preload names a sound regardless of order, and an unknown one is told" {
     assert a.preloaded("radio") && a.preloaded("hit") && !a.preloaded("pass")
     let wrong = a.odd_sounds()
     assert wrong.len() == 1 && wrong[0].0 == "missing" && wrong[0].1 == "preload"
+}
+test "each time another one, never the same twice running, and all have their turn" {
+    let (v, last) = (several(5, 4), 99u32)
+    let had: Vec<bool> = [false, false, false, false]
+    for _ in 0..60u32 {
+        let k = if v.next(7) is .Own(n) { n } else { 99 }
+        assert k >= 5 && k < 9 && k != last
+        last = k
+        had[(k - 5).to_u64()] = true
+    }
+    assert had.all { h => h }
+    let one = several(3, 1)
+    assert one.next(1) == .Own(3) && one.next(1) == .Own(3)
+}
+test "one word means all cuts of a kind" {
+    let a = about("t").cuts("step", "steps.wav", 0.5, 0.25, 11).sound("stepper", Tone { like: .Hit }).keeps("step").ears("step3").hushes("hit", 0.2, 0.4).close("step").channel("step", .Ambient)
+    assert a.is_kept("step0") && a.is_kept("step10") && !a.is_kept("stepper") && !a.is_kept("hit")
+    assert a.has_ears("step3") && !a.has_ears("step4") && a.is_close("step9") && a.channel_of("step1") == .Ambient && a.channel_of("stepper") == .Effects
+    assert a.hush_of("hit") == .Some((0.2, 0.4)) && a.hush_of("step1").is_none() && a.odd_sounds().is_empty()
+    let all = a.all_sounds()
+    assert if all[all.len() - 2].1 is .Cut(_, from, long) { (from - 3.0).abs() < 0.0001 && long == 0.25 } else { false }
+    // a kind whose name goes on with a number is one of its own, also where the other kind has a cut of that name
+    let two = about("t").cuts("growl", "a.wav", 0.0, 0.2, 3).cuts("growl2", "a.wav", 1.0, 0.2, 2).keeps("growl").ears("growl2")
+    assert two.is_kept("growl0") && two.is_kept("growl2") && !two.is_kept("growl20") && !two.is_kept("growl21")
+    assert two.has_ears("growl20") && two.has_ears("growl21") && !two.has_ears("growl2") && two.odd_sounds().is_empty()
+    assert a.keeps("moo").ears("moo").hushes("moo", 0.5, 0.5).odd_sounds().len() == 3
 }

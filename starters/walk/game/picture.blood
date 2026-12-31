@@ -1,0 +1,99 @@
+/// What one sees: the cellar, the lanterns and their light, his own in his hand, and the words.
+namespace game
+
+const LANTERN: u32 = 0
+const BARREL: u32 = 1
+const POLE: u32 = 2
+const WALL: u32 = 0
+const FLOOR: u32 = 1
+const WARM: u32 = 0xFFB060
+/// From a lantern's foot to its ring and to its flame, metres.
+const RING: f32 = 0.338
+const WICK: f32 = 0.104
+/// From the stick's lower end to the eye that his own hangs in.
+const EYE: f32 = 0.71
+
+/// Burns quietly, never twice alike.
+fn flicker(time: f32, own: f32) -> f32 { 1.0 + 0.05 * (time * 9.1 + own).sin() + 0.035 * (time * 15.7 + own * 2.3).sin() }
+fn burn(mut p: kit.Picture, g: Play, name: str, foot: kit.Vec3, much: f32, casts: bool) {
+    if much <= 0.0 { return }
+    let flame = foot.plus(kit.UP.times(WICK))
+    p.fire(g.seed, name, flame, kit.Fire { wide: 0.014, deep: 0.014, high: 0.045, wild: 0.0, strength: much })
+    p.lamps.push(kit.Lamp { at: flame.plus(kit.UP.times(0.03)), color: kit.rgb(WARM), reach: 9.0, bright: 1.5 * much * flicker(p.time, foot.z), casts, clear: 0.16 })
+}
+
+fn paint(g: Play, mut p: kit.Picture) {
+    p.time = (g.clock.to_f32() - 1.0 + p.between) * kit.STEP
+    p.camera = g.me.seen(p)
+    // no sky and no sun gets in here
+    p.sun = kit.vec3(0.0, -1.0, 0.0)
+    p.sky = kit.rgb(0x05060A)
+    p.horizon = kit.rgb(0x05060A)
+    p.shade = 0.06
+    p.touch = 0.9
+    p.true_shine = true
+    p.film = kit.Film { corners: 0.45, grain: 0.015 }
+    p.exposure = 1.1
+    p.room = .Some(kit.Room { low: kit.vec3(-1.7, 0.0, -18.0), high: kit.vec3(1.7, 3.0, 3.2), middle: kit.vec3(0.0, 1.8, -10.0) })
+
+    let white = kit.rgb(0xFFFFFF)
+    for n in 0..FLOORS + WALLS {
+        let s = g.level[n]
+        let .Block { half } = s.form else { continue }
+        p.add(kit.Thing { shape: .Box, at: s.middle, size: half.times(2.0), color: white, covering: .Some(if n < FLOORS { FLOOR } else { WALL }), seed: n.to_u32() })
+    }
+    // beams under both ceilings
+    for (y, from, many) in [(2.46f32, 2.2f32, 5u32), (3.36, -9.5, 5)] {
+        for k in 0..many { p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, y, from - k.to_f32() * 1.85), size: kit.vec3(3.4, 0.19, 0.17), color: kit.rgb(0x5A4430), stuff: .Wood, seed: k + 1 }) }
+    }
+    for (at, turn) in barrels() { p.add(kit.Thing { shape: .Model(BARREL), at, turn: kit.turn_about(kit.UP, turn) }) }
+
+    for n in 0..4u32 {
+        let l = lantern(n)
+        let much = g.was[n.to_u64()] + (g.glow[n.to_u64()] - g.was[n.to_u64()]) * p.between
+        p.add(kit.Thing { shape: .Model(LANTERN), at: l.foot, turn: kit.turn_about(kit.UP, 0.7 * n.to_f32()) })
+        // the iron arm in the wall that it hangs on
+        let ring = l.foot.plus(kit.UP.times(RING))
+        let flat = kit.vec3(0.012 + 0.2 * l.out.x.abs(), 0.014, 0.012 + 0.2 * l.out.z.abs())
+        p.add(kit.Thing { shape: .Box, at: ring.minus(l.out.times(0.075)), size: flat, color: kit.rgb(0x3A3735), stuff: .Metal, rough: 0.55 })
+        burn(mut p, g, "lantern $n", l.foot, much, true)
+    }
+
+    // His own hangs from a stick, straight down, however he looks. The stick goes with the hand.
+    let pole = g.me.hand(p, kit.Thing { shape: .Model(POLE), at: kit.vec3(0.50, -0.45, -0.20), turn: kit.standing(kit.vec3(-0.24, 0.37, -0.52), kit.AHEAD), casts: false })
+    p.add(pole)
+    let foot = pole.at.plus(pole.turn.apply(kit.UP.times(EYE))).minus(kit.UP.times(RING + 0.004))
+    p.add(kit.Thing { shape: .Model(LANTERN), at: foot, turn: kit.turn_about(kit.UP, g.me.eyes.yaw + 0.3), casts: false })
+    let left = if g.state() == .Lost { 0.0 } else { 0.45 + 0.55 * (g.oil() * 3.0).min(1.0) }
+    burn(mut p, g, "own", foot, left, false)
+
+    words(g, mut p.words)
+}
+
+fn words(g: Play, mut w: kit.Words) {
+    let (white, warm) = (kit.rgb(0xF4EFE6), kit.rgb(WARM))
+    let touch = w.hands == .Touch
+    match g.state() {
+        .Menu => {
+            w.text(.Left, 9.0, -14.0, 13.0, warm, "CELLAR LIGHTS")
+            w.text(.Left, 9.0, -2.0, 5.0, white, "Four lanterns hang down here. Light them before yours burns down.")
+            if !touch { w.text(.Left, 9.0, 8.0, 4.4, white.faded(0.8), "{key ahead} {key left} {key back} {key right} walk    {key run} run    {key crouch} crouch    {key jump} jump") }
+            w.text(.Left, 9.0, 19.0, 6.0, warm, if touch { "Tap to begin" } else if w.hands == .Pad { "{key begin} to begin" } else { "Click to begin" })
+        }
+        .Playing => {
+            w.text(.TopLeft, 4.0, 4.0, 5.0, white, "${g.many()} of 4")
+            w.bar(.TopLeft, 4.0, 11.0, 26.0, 1.4, g.oil(), warm)
+            if g.sees().is_some() { w.text(.Bottom, 0.0, 14.0, 5.4, warm, if touch { "Light it" } else { "{key use} to light it" }) }
+            else if g.me.crouch.kept { w.text(.Bottom, 0.0, 14.0, 5.0, white, "Too low to stand up") }
+            else if g.many() == 1 && g.me.hero.at.z > ARCH.0 && !g.me.crouch.down { w.text(.Bottom, 0.0, 14.0, 5.0, white, if touch { "Hold Crouch under the arch" } else { "Hold {key crouch} under the arch" }) }
+            // where he looks
+            w.box(.Middle, 0.0, 0.0, 0.6, 0.6, 0.3, white.faded(0.6))
+        }
+        ends => {
+            let won = ends == .Won
+            w.box(.Middle, 0.0, 0.0, 92.0, 34.0, 1.5, kit.rgb(0x050506).faded(0.66))
+            w.text(.Middle, 0.0, -6.0, 9.0, warm, if won { "ALL FOUR BURN" } else { "THE DARK HAS YOU" })
+            w.text(.Middle, 0.0, 6.0, 5.2, white, if touch { "Tap to go down again" } else if w.hands == .Pad { "{key begin} to go down again" } else { "Click to go down again" })
+        }
+    }
+}
