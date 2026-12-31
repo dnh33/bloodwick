@@ -3809,14 +3809,18 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   var there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb;
   let stands = from_floor(s, m, view, place);
   there = mix(there, stands.rgb, stands.a);
-  let known = select(sun.ambient_down.rgb, sky_color(r), r.y > 0.0);
   let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
   let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
-  // the package mixes its mirror with the light around by the roughness; ours stays sharper for longer
+  // The mirror brings the sky's colour with it, so only the light that goes into the paint is made cooler. The package mixes its mirror
+  // with the light around by the roughness; ours stays sharper for longer.
   let rough = s.roughness;
-  let better = there * (1.0 - rough * rough) - known * (1.0 - rough) + ambient_from(s.normal) * (rough * rough - rough);
-  let more = there * (m.whole - 1.0);
-  return max(ambient_light(s, view) * cool + (better + more) * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
+  let given = ambient_from(s.normal);
+  let mirror = mix(there, given, rough * rough) + there * (m.whole - 1.0);
+  // light goes on between bright surfaces, so their hollows are less dark: as in the package's ambient_light
+  let ao = vec3f(s.occlusion);
+  let many = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
+  let paint = (1.0 - f) * (1.0 - s.metallic) * s.albedo * given * many * cool;
+  return max(paint + mirror * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
 // What kind of light goes into it, its normal without any relief, the way its strands run, and where in the picture it is.

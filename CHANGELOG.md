@@ -34,6 +34,7 @@ For those who change the engine: whoever changes something that a game notices w
   - Words such as "Press Space" stay as they are until the game asks what is in the hand: `if p.words.hands == .Touch { "Tap to begin" } else { "Space to begin" }`. `orc upgrade` brings `game/web.blood`, which tells the game. Only where you changed that file, add `@export("orc_hands") pub fn orc_hands(h: u64, which: u32) { plain.hands<Play>(h, which) }` at its end, with your game's type.
   - A page of the game's own (`assets/page/page.js`) that says nothing of `touch` gets the controls too. With `touch: true`, as before, it has its own and nothing changes. With `touch: false` it gets none, and phones are told of the keyboard as before.
 - A page without `?level=` drew on `medium`. Now it draws on `high`, with more lamps and finer surfaces and more work for the graphics card, and `start` is told level 2, not 1. `?level=medium` gives what it was; the size of the light still follows the speed.
+- Smooth metal, glass and a clear layer under the open sky took the sky's blue twice: a mirror was bluer than the sky it showed, chrome was blue and brass green on its shaded side. Now they show the sky once, in its own colour. In a closed `p.room` nothing changes. Nothing to change in `game/`; look at a picture of a game with metal outdoors, and take back what you did against the blue, such as a warmer `color`.
 
 ### New
 
