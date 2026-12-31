@@ -9,6 +9,7 @@ import { outdated } from './bones.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { feel, homemade } from './feel.mjs';
+import { unknown } from '../web/keys.js';
 import { engineFor } from './new.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
 import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
@@ -316,11 +317,16 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
     for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
   });
+  for (const { name, keys } of about.actions) for (const k of keys) {
+    const meant = unknown(k);
+    if (meant !== null) problems.push({ where: `the action "${name}"`, what: `no browser sends a key called "${k}", so it does nothing for a player`, fix: `${meant ? `Write "${meant}"` : 'Write the browser\'s own name for it (KeyboardEvent.code), such as KeyW, Digit1, ShiftLeft, Mouse0 or PadA'} in \`about\`. A play presses actions by their names, so it passes all the same.` });
+  }
   if (about.mouse === 'look') {
     const f = await feel(game, made.module, p.good.filter((_, i) => ran[i].verdict === 'pass'));
     problems.push(...f.problems);
     hints.push(...f.hints);
-    if (f.what) add('controls', f.problems, f.what); else notes.push(f.note);
+    if (f.what) add('controls', f.problems, f.what);
+    if (f.note) notes.push(f.note);
   }
   const later = !seen.stop && seen.checkpoints > 0
     ? `shaders and errors outside the first second and the ${seen.checkpoints} checked replay ${seen.checkpoints === 1 ? 'checkpoint' : 'checkpoints'}`

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
-import { Keys, called, withPad } from '../web/keys.js';
+import { Keys, called, unknown, withPad } from '../web/keys.js';
 import { Pads, smooth } from '../web/pad.js';
 import { Player, readPlay } from '../web/play.js';
 import { game } from './kit.mjs';
@@ -53,6 +53,17 @@ test('a player\'s keys: kept, checked, given back', () => {
   const none = new Keys({ name: 'Run', actions: RUN }, { getItem: no, setItem: no, removeItem: no });
   none.change('jump', 'KeyJ');
   assert.equal(none.now[2][0], 'KeyJ', 'without a store it holds for this visit');
+});
+
+test('a key that no browser sends is found, with the one that was meant', async () => {
+  for (const k of ['KeyW', 'Digit4', 'ArrowUp', 'ShiftLeft', 'Mouse0', 'PadStickUp', 'Numpad4', 'NumpadEnter', 'F7', 'Space', 'BracketLeft', 'IntlBackslash']) assert.equal(unknown(k), null, k);
+  assert.deepEqual(['MouseLeft', 'MouseRight', 'W', '3', 'Shift', ' ', 'arrowup', 'keyw', 'space', 'enter', 'Wheel', 'Mouse9', 'constructor'].map(unknown), ['Mouse0', 'Mouse2', 'KeyW', 'Digit3', 'ShiftLeft', 'Space', '', 'KeyW', 'Space', 'Enter', '', '', '']);
+  const g = game(({ swap }) => swap('game/game.blood', '"keys": ["KeyR"]', '"keys": ["KeyR", "MouseLeft"]'));
+  try {
+    const { code, json } = await g.orc('check', '--json');
+    assert.equal(code, 1);
+    assert.match(json.problems.find((p) => /"restart"/.test(p.where)).fix, /Write "Mouse0"/);
+  } finally { g.end(); }
 });
 
 test('what a key is called, and the game\'s words say it', () => {
