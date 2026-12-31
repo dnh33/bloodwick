@@ -12,9 +12,8 @@
 /// The rules of a game read what they ask for, never what the face shows. Only + - * /: every computer sees the same face.
 namespace kit
 
-/// Half the way, seconds: a shape comes, the late side, one that has stayed and goes.
+/// Half the way, seconds: a shape comes, and one that has stayed goes.
 priv const COMES: f32 = 0.055
-priv const FOLLOWS: f32 = 0.085
 priv const GOES: f32 = 0.38
 /// Blood comes, blood goes, and it leaves a face in fright.
 priv const FLUSHES: f32 = 0.6
@@ -22,12 +21,15 @@ priv const COOLS: f32 = 2.4
 priv const DRAINS: f32 = 0.3
 /// Less than that apart is the same.
 priv const SAME: f32 = 0.02
+/// So many steps back a side can be late, and one less.
+priv const LONGEST: u32 = 32
 
 @derive(Copy, Eq, Show)
 pub struct Face {
-    /// So many seconds its left side comes after its right; below 0 the right one is late. A person is even within 0.02; from 0.06 on something is wrong.
+    /// So many seconds its left side comes after its right; below 0 the right one is late. A person is even within 0.02; from 0.06 on something is wrong. 0.5 is the most.
     pub late: f32 = 0.0
-    /// How long each shape stays when nobody asks for it any more, seconds.
+    /// How long each shape stays where it was when less of it is asked for, seconds; then it goes slowly to what is asked. Also when it is asked to
+    /// come down by and by, or a smile that a game lets fade would never stay.
     pub stays: [f32; 8] = [0.0; 8]
     /// How deep its skin creases: 0 not at all, 1 as the model's picture says, 2 as in great age.
     pub creases: f32 = 1.0
@@ -35,31 +37,30 @@ pub struct Face {
     priv right: [Spring; 8] = [Spring {}; 8]
     priv left: [Spring; 8] = [Spring {}; 8]
     priv blood: Spring = Spring {}
-    /// What the early side goes for, what the late one still goes for, and for how long that has been another thing.
+    /// What the early side goes for, and what it went for in the steps before: a ring, `now` is the newest.
     priv wants: [f32; 8] = [0.0; 8]
-    priv behind: [f32; 8] = [0.0; 8]
-    priv waits: [f32; 8] = [0.0; 8]
-    /// For how long each shape hasn't been asked for.
+    priv went: [[f32; 8]; 32] = [[0.0; 8]; 32]
+    priv now: u32 = 0
+    /// For how long each shape has been asked for less.
     priv idle: [f32; 8] = [0.0; 8]
 }
 pub fn face(creases: f32) -> Face { Face { creases } }
 
 /// One step. `shapes`: how much of each it goes for, as `Thing.bends`. `flush`: 1 blushing or raging, 0 at rest, -1 drained of blood.
 pub fn Face.follow(mut f: Face, shapes: [f32; 8], flush: f32) {
-    let late = f.late.abs()
     for k in 0..8u64 {
         let less = shapes[k].abs() < f.wants[k].abs() - SAME
         f.idle[k] = if less { f.idle[k] + STEP } else { 0.0 }
         let stays = f.stays[k] > 0.0 && less
         if !(stays && f.idle[k] < f.stays[k]) { f.wants[k] = if stays { f.wants[k] + (shapes[k] - f.wants[k]) * fading(GOES) } else { shapes[k] } }
-        // the late side goes on with what it did until its time has come, and then keeps up until both rest
-        let apart = (f.wants[k] - f.behind[k]).abs() > SAME
-        f.waits[k] = if apart { f.waits[k] + STEP } else { 0.0 }
-        if !apart || f.waits[k] >= late { f.behind[k] = f.wants[k] ; f.waits[k] = if apart { late } else { 0.0 } }
-        let (r, l) = if f.late < 0.0 { (f.behind[k], f.wants[k]) } else { (f.wants[k], f.behind[k]) }
-        f.right[k].follow(r, if f.late < 0.0 { FOLLOWS } else { COMES })
-        f.left[k].follow(l, if f.late > 0.0 { FOLLOWS } else { COMES })
     }
+    // the late side goes for what the early one went for so many steps ago
+    f.now = (f.now + 1) % LONGEST
+    f.went[f.now.to_u64()] = f.wants
+    let ago = (f.late.abs() / STEP + 0.5).min((LONGEST - 1).to_f32()).to_u32()
+    let behind = f.went[((f.now + LONGEST - ago) % LONGEST).to_u64()]
+    let (right, left) = if f.late < 0.0 { (behind, f.wants) } else { (f.wants, behind) }
+    for k in 0..8u64 { f.right[k].follow(right[k], COMES) ; f.left[k].follow(left[k], COMES) }
     let goal = flush.clamp(-1.0, 1.0)
     f.blood.follow(goal, if goal < f.blood.at { if goal < 0.0 { DRAINS } else { COOLS } } else { FLUSHES })
 }

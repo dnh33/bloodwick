@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { throwAway } from '../lib/cache.mjs';
+import { creased } from '../../starters/art/creases.mjs';
 
 const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs'), EXAMPLES = path.join(REPO, 'docs/examples');
 const run = (cwd, ...args) => new Promise((done) => { const c = spawn(process.execPath, args, { cwd, env: { ...process.env, ORC_WARM: '2' } }); let out = '', err = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; }); c.on('close', (code) => done({ code, out, err })); });
@@ -49,7 +50,9 @@ impl kit.Game for Play {
             6 => kit.Thing { flush: 1.0, ..face },
             7 => kit.Thing { flush: -1.0, ..face },
             8 => kit.Thing { bends: rest, left: .Some(kit.side(smile)), ..face },
-            _ => kit.Thing { shape: .Model(1), creases: 1.0, ..face },
+            9 => kit.Thing { shape: .Model(1), creases: 1.0, ..face },
+            10 => kit.Thing { shape: .Model(1), ..face },
+            _ => kit.Thing { shape: .Model(1), flush: 1.0, ..face },
         })
     }
     fn state(_g: Self) -> kit.State { .Playing }
@@ -108,7 +111,54 @@ test('a face creases where it is pressed together, flushes, and moves on one sid
       const [left, right] = [apart(half, rest, [0.56, 0.5, 0.75, 0.75]).all, apart(half, rest, [0.25, 0.5, 0.44, 0.75]).all];
       assert.ok(left > 2 && right < 0.3, `${level}: the left half of the smile ${left}, the right half ${right}`);
     }
+    // skin without any picture has no places in one, and flushes all the same: everywhere alike, and no dot goes dark
+    const [plain, red] = [await looks(10, 'low'), await looks(11, 'low')], face = [0.3, 0.4, 0.7, 0.7];
+    assert.ok(apart(red, plain, face).red > 5, `skin without a picture isn't redder, ${apart(red, plain, face).red}`);
+    let dark = 0;
+    for (let y = Math.round(0.4 * high); y < 0.7 * high; y++) for (let x = Math.round(0.3 * wide); x < 0.7 * wide; x++) { const i = (y * wide + x) * red.each; if (red.pixels[i] < plain.pixels[i] * 0.7 - 8) dark++; }
+    assert.equal(dark, 0, `${dark} dark dots on skin without a picture`);
     const none = await see(bench, '--level', 'low', '--seed', '9', '--out', 'none.png');
     assert.ok(none.verdict !== 'pass' && JSON.stringify(none).includes('creases.mjs'), 'creases without a picture of them are told');
+  } finally { throwAway(at); }
+});
+
+test('the folds are the same however the file is written, and a shape that is left out is named in it', async () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-creases-')), file = (name) => path.join(at, name);
+  try {
+    assert.equal((await run(at, path.join(EXAMPLES, 'changing-face.mjs'), at)).code, 0);
+    const read = (b) => { const n = b.readUInt32LE(12); return { doc: JSON.parse(b.subarray(20, 20 + n)), bin: Buffer.from(b.subarray(28 + n)) }; };
+    const write = (name, doc, bin) => {
+      const text = Buffer.from(JSON.stringify(doc)), json = Buffer.concat([text, Buffer.alloc(-text.length & 3, ' ')]), head = Buffer.alloc(20), mid = Buffer.alloc(8);
+      head.write('glTF', 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + json.length + bin.length, 8); head.writeUInt32LE(json.length, 12); head.write('JSON', 16); mid.writeUInt32LE(bin.length, 0); mid.write('BIN\0', 4);
+      fs.writeFileSync(file(name), Buffer.concat([head, json, mid, bin]));
+    };
+    const folds = (name, options = {}) => { const { doc, bin } = read(creased(file(name), { size: 256, ...options })), v = doc.bufferViews[doc.images.find((i) => i.name === 'creases').bufferView]; return { doc, picture: bin.subarray(v.byteOffset, v.byteOffset + v.byteLength) }; };
+    const { doc, bin } = read(fs.readFileSync(file('face.glb'))), part = doc.meshes[0].primitives[0], ways = part.targets.map((t) => t.POSITION);
+    // in centimetres, below a node that makes it small
+    const large = structuredClone(doc), hundred = Buffer.from(bin);
+    for (const i of [part.attributes.POSITION, ...ways]) { const a = large.accessors[i], v = large.bufferViews[a.bufferView]; for (let k = 0; k < a.count * 3; k++) hundred.writeFloatLE(bin.readFloatLE(v.byteOffset + k * 4) * 100, v.byteOffset + k * 4); delete a.min; delete a.max; }
+    large.nodes[0].scale = [0.01, 0.01, 0.01];
+    write('large.glb', large, hundred);
+    // only the corners that a shape moves, as Blender writes them
+    const sparse = structuredClone(doc), more = [bin]; let long = bin.length;
+    for (const i of ways) {
+      const a = sparse.accessors[i], v = sparse.bufferViews[a.bufferView], at = [], to = [];
+      for (let k = 0; k < a.count; k++) { const p = [0, 4, 8].map((c) => bin.readFloatLE(v.byteOffset + k * 12 + c)); if (p.some((x) => x)) { at.push(k); to.push(...p); } }
+      const [indices, values] = [Buffer.from(Uint32Array.from(at).buffer), Buffer.from(Float32Array.from(to).buffer)], next = sparse.bufferViews.push({ buffer: 0, byteOffset: long, byteLength: indices.length }, { buffer: 0, byteOffset: long + indices.length, byteLength: values.length });
+      delete a.bufferView; a.sparse = { count: at.length, indices: { bufferView: next - 2, componentType: 5125 }, values: { bufferView: next - 1 } };
+      more.push(indices, values); long += indices.length + values.length;
+    }
+    sparse.buffers[0].byteLength = long;
+    write('sparse.glb', sparse, Buffer.concat(more));
+    const usual = folds('face.glb');
+    // (a rounding may move a line by a dot, so: as much folded skin as before)
+    const folded = ({ picture }) => { fs.writeFileSync(file('folds.png'), picture); const { pixels, each } = dots(file('folds.png')); let n = 0; for (let i = 0; i < pixels.length; i += each) if (Math.abs(pixels[i] - 128) > 8 || Math.abs(pixels[i + 1] - 128) > 8) n++; return n; };
+    const [many, there] = [folded(usual), folded(folds('large.glb'))];
+    assert.ok(many > 1000 && Math.abs(there / many - 1) < 0.05, `a head in centimetres has ${there} dots of folds, the same in metres ${many}`);
+    assert.ok(folds('sparse.glb').picture.equals(usual.picture), 'a head with sparse shapes has other folds');
+    assert.equal(usual.doc.materials[0].extras, undefined);
+    const without = folds('face.glb', { without: ['fear'] });
+    assert.ok(!without.picture.equals(usual.picture));
+    assert.equal(without.doc.materials[0].extras.creases, 'no_crease_2_');
   } finally { throwAway(at); }
 });

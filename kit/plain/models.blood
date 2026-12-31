@@ -108,7 +108,8 @@ fn pieces(m: model.Model) -> Vec<Piece> {
         let .Some(i) = out[k].material else { continue }
         if !has_creases(m, i) { continue }
         let poses = std.mem.replace(mut out[k].poses, [])
-        pressed(out[k].corners.view_of(), out[k].indices, mut poses)
+        let without = [folds_nothing(m, i, q) for q in 0..poses.len()]
+        pressed(out[k].corners.view_of(), out[k].indices, mut poses, without)
         out[k].poses = poses
     }
     out

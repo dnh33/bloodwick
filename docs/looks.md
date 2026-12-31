@@ -65,7 +65,7 @@ node engine/art/creases.mjs assets/head.glb --without open --blood 0.3,0.4,0.09,
 ```
 
 It looks where each shape presses the skin together and draws fine lines across that way, close beside eyes and mouth and wide on the brow. Then `creases` and `flush` on the Thing show it ("A face that creases and flushes" in `engine/kit/README.md`).
-- **`--without NAME`** leaves a shape out, such as a jaw that opens with every word. Only the first eight shapes count, as in `bends`.
+- **`--without NAME`** leaves a shape out, such as a jaw that opens with every word: it draws no folds, and in the game it folds nothing that others drew. Only the first eight shapes count, as in `bends`.
 - **`--blood ACROSS,DOWN,WIDE,HIGH,MUCH`** says where blood shows, in parts of the skin's picture, as often as you like: nose and ears most, then the cheeks. It breaks each place into patches by itself. Without it the parts that move most get it.
 - After every change to the model run it again. A shape that folds over itself, a hard black slit in the light of one candle, is a fault of the shape, and creases make it easier to see: weaken it in the model.
 - Look at rest, at the strongest shape and at two shapes together, in the light of the place. Creases at rest belong in the relief of the skin, not here.

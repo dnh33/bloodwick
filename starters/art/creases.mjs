@@ -3,7 +3,7 @@
 //   node engine/art/creases.mjs assets/head.glb            writes the picture into the file; run it again and it is drawn anew
 //     --out FILE      into another file
 //     --size 1024     dots along each side
-//     --without open   a shape that is to fold nothing, by its name, such as a jaw that opens at every word; as often as you like
+//     --without open   a shape that is to fold nothing, here and in the game, by its name, such as a jaw that opens at every word; as often as you like
 //     --blood U,V,WIDE,HIGH,MUCH   a place where blood shows, in parts of the picture; as often as you like. Else it guesses.
 //                    With several skins in the file they are places on the one that the shapes move most
 //
@@ -25,14 +25,34 @@ function read(file) {
   return { doc: JSON.parse(b.subarray(20, 20 + long)), data: b.subarray(28 + long, 28 + long + b.readUInt32LE(20 + long)) };
 }
 function numbers({ doc, data }, i) {
-  const a = doc.accessors[i], n = WIDE[a.type], T = LIKE[a.componentType], out = new Float64Array(a.count * n);
-  if (!T || a.sparse) throw new Error(`Accessor ${i} is packed in a way that isn't read here: write the file without sparse or packed numbers.`);
-  if (a.bufferView === undefined) return out;
-  const v = doc.bufferViews[a.bufferView], step = v.byteStride || n * T.BYTES_PER_ELEMENT, from = (v.byteOffset || 0) + (a.byteOffset || 0), whole = a.normalized ? 2 ** (8 * T.BYTES_PER_ELEMENT) - 1 : 1;
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength), get = { 1: 'getUint8', 2: 'getUint16', 4: a.componentType === 5126 ? 'getFloat32' : 'getUint32' }[T.BYTES_PER_ELEMENT];
-  for (let k = 0; k < a.count; k++) for (let c = 0; c < n; c++) out[k * n + c] = view[get](from + k * step + c * T.BYTES_PER_ELEMENT, true) / whole;
+  const a = doc.accessors[i], n = WIDE[a.type], view = new DataView(data.buffer, data.byteOffset, data.byteLength), out = new Float64Array(a.count * n);
+  const from = (part, type, count, wide, put) => {
+    const T = LIKE[type], v = doc.bufferViews[part.bufferView];
+    if (!T || !wide) throw new Error(`Accessor ${i} is packed in a way that isn't read here: write the file without packed numbers.`);
+    const step = v.byteStride || wide * T.BYTES_PER_ELEMENT, start = (v.byteOffset || 0) + (part.byteOffset || 0), whole = a.normalized && part === a ? 2 ** (8 * T.BYTES_PER_ELEMENT) - 1 : 1, get = { 1: 'getUint8', 2: 'getUint16', 4: type === 5126 ? 'getFloat32' : 'getUint32' }[T.BYTES_PER_ELEMENT];
+    for (let k = 0; k < count; k++) for (let c = 0; c < wide; c++) put(k, c, view[get](start + k * step + c * T.BYTES_PER_ELEMENT, true) / whole);
+  };
+  if (a.bufferView !== undefined) from(a, a.componentType, a.count, n, (k, c, x) => { out[k * n + c] = x; });
+  // only the corners that aren't as there: how Blender writes a shape that moves a small part of a head
+  if (a.sparse) {
+    const at = new Uint32Array(a.sparse.count);
+    from(a.sparse.indices, a.sparse.indices.componentType, at.length, 1, (k, _, x) => { at[k] = x; });
+    from(a.sparse.values, a.componentType, at.length, n, (k, c, x) => { out[at[k] * n + c] = x; });
+  }
   return out;
 }
+/** How the nodes above a mesh turn and stretch it, as three rows of three: a head made in centimetres has its folds in metres all the same. */
+function stretched(doc, mesh) {
+  const above = new Map((doc.nodes ?? []).flatMap((n, i) => (n.children ?? []).map((c) => [c, i])));
+  const own = ({ matrix: m, rotation: [x, y, z, w] = [0, 0, 0, 1], scale: [a, b, c] = [1, 1, 1] }) => m ? [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]]
+    : [(1 - 2 * (y * y + z * z)) * a, 2 * (x * y - z * w) * b, 2 * (x * z + y * w) * c, 2 * (x * y + z * w) * a, (1 - 2 * (x * x + z * z)) * b, 2 * (y * z - x * w) * c, 2 * (x * z - y * w) * a, 2 * (y * z + x * w) * b, (1 - 2 * (x * x + y * y)) * c];
+  let out = [1, 0, 0, 0, 1, 0, 0, 0, 1], at = (doc.nodes ?? []).findIndex((n) => n.mesh === mesh);
+  // the joints of a skin say where it stands, and its own node says nothing
+  if (at < 0 || doc.nodes[at].skin !== undefined) return out;
+  for (; at !== undefined; at = above.get(at)) { const m = own(doc.nodes[at]), was = out; out = was.map((_, i) => { const [r, c] = [floor(i / 3), i % 3]; return m[r * 3] * was[c] + m[r * 3 + 1] * was[3 + c] + m[r * 3 + 2] * was[6 + c]; }); }
+  return out;
+}
+const placed = (m, a) => a.map((_, i) => { const k = i - i % 3, r = i % 3 * 3; return m[r] * a[k] + m[r + 1] * a[k + 1] + m[r + 2] * a[k + 2]; });
 
 /** Three quick means in a row, nearly a bell. */
 function blurred(f, size, r) {
@@ -181,6 +201,10 @@ export function creased(file, { size = 1024, blood = [], without = [] } = {}) {
   const moves = (i) => parts.filter((p) => p.material === i && shaped(p)).reduce((s, p) => s + p.targets.reduce((a, t) => a + (t.POSITION === undefined ? 0 : numbers(glb, t.POSITION).reduce((b, x) => b + abs(x), 0)), 0), 0);
   const face = skins.reduce((a, b) => moves(b) > moves(a) ? b : a);
   for (const i of skins) {
+    // the engine folds the skin by all shapes that aren't named here, so that one left out doesn't open the folds of the others
+    const { creases: _, ...others } = doc.materials[i].extras ?? {}, gone = [...new Set(parts.filter((p) => p.material === i && shaped(p)).flatMap((p) => without.map((w) => names(p).indexOf(w)).filter((k) => k >= 0)))].sort((a, b) => a - b);
+    if (gone.length) others.creases = gone.map((k) => `no_crease_${k}_`).join(' ');
+    if (Object.keys(others).length) doc.materials[i].extras = others; else delete doc.materials[i].extras;
     const mine = parts.filter((p) => p.material === i && shaped(p)), rest = 0.35;
     const glow = doc.materials[i].emissiveFactor;
     if (glow && glow.some((x) => x > 0)) throw new Error(`The skin ${doc.materials[i].name} glows: its picture of creases needs the place of that glow.`);
@@ -188,9 +212,9 @@ export function creased(file, { size = 1024, blood = [], without = [] } = {}) {
     const places = i === face ? blood : [];
     const rgb = new Uint8Array(size * size * 3).map((_, k) => k % 3 < 2 ? 128 : rest * 255);
     for (const p of mine) {
-      const at = numbers(glb, p.attributes.POSITION), skin = new Skin(at, numbers(glb, p.attributes.TEXCOORD_0), Uint32Array.from(numbers(glb, p.indices)), size);
+      const stands = stretched(doc, doc.meshes.findIndex((m) => m.primitives.includes(p))), at = placed(stands, numbers(glb, p.attributes.POSITION)), skin = new Skin(at, numbers(glb, p.attributes.TEXCOORD_0), Uint32Array.from(numbers(glb, p.indices)), size);
       // the kit moves the first eight
-      const got = drawn(skin, p.targets.slice(0, 8).filter((t, k) => t.POSITION !== undefined && !without.includes(names(p)[k])).map((t) => numbers(glb, t.POSITION)));
+      const got = drawn(skin, p.targets.slice(0, 8).filter((t, k) => t.POSITION !== undefined && !without.includes(names(p)[k])).map((t) => placed(stands, numbers(glb, t.POSITION))));
       const some = got.worked.filter((_, k) => got.inside[k]).sort(), most = some[floor(some.length * 0.95)] || 1;
       for (let k = 0; k < size * size; k++) {
         // up to the very rim, or the small sizes of the picture would mix in what lies beside it

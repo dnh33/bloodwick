@@ -91,3 +91,11 @@ test "every place that the shader of faces changes is there" {
         assert !text.contains("pressed_at") && !text.contains("with_blood")
     }
 }
+test "a shape that the model takes out folds nothing, and a broken left side spoils nothing" {
+    let m = a_skin(true)
+    m.materials[0].extras = "{\"creases\":\"no_crease_0_\"}"
+    for piece in pieces(m) { for v in 0..piece.count.to_u64() { assert piece.poses[0][v * 8 + 3] == 0.0 && piece.poses[2][v * 8 + 3] != 0.0 } }
+    let left = left_of(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, left: .Some(kit.side([std.f32.NAN, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])) })
+    let .Some(l) = left else { assert false ; return }
+    assert l[0] == 0.0 && l[1] == 0.5
+}

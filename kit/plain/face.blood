@@ -4,8 +4,8 @@
 namespace plain
 
 /// What lights faces: made when the first one comes that has any of it, so that a game without pays nothing.
-const FACE_LIGHT: u32 = 690
-const FACE_SHADER: u32 = 691
+const FACE_LIGHT: u32 = 694
+const FACE_SHADER: u32 = 695
 /// How often what one corner knows goes on to those beside it, so that no triangle shows.
 priv const SPREADS: u32 = 3
 
@@ -14,6 +14,8 @@ fn has_creases(m: model.Model, material: u64) -> bool {
     let s = m.materials[material]
     s.emissive_texture.is_some() && s.emissive[0] + s.emissive[1] + s.emissive[2] == 0.0 && kit.Stuff.from_name(s.name) == .Skin
 }
+/// Whether the pose folds nothing on this skin: the model says so, as creases.mjs wrote it down for `--without`.
+fn folds_nothing(m: model.Model, material: u64, pose: u64) -> bool { m.materials[material].extras.contains("no_crease_${pose}_") }
 /// Only a model can: a plain shape has its own roughness where these numbers go.
 fn lives(t: kit.Thing) -> bool { t.shape is .Model(_) && (t.creases > 0.0 || t.flush != 0.0) }
 /// Both numbers in one, above the thing's own roughness, which a model has no use for. 0 for all else.
@@ -23,7 +25,12 @@ fn life_of(t: kit.Thing) -> f32 {
 }
 
 /// What its left side does alone, if it does.
-fn left_of(t: kit.Thing) -> Option<[f32; 8]> { match t.left { .Some(s) => .Some(s.bends), .None => .None } }
+fn left_of(t: kit.Thing) -> Option<[f32; 8]> {
+    let .Some(side) = t.left else { return .None }
+    let out = side.bends
+    for k in 0..8u64 { out[k] = tidy(out[k]) }
+    .Some(out)
+}
 /// The numbers of the poses, and of its left side with them where that has its own (`weight_of` in bend.wgsl).
 fn both_sides(bends: [f32; 8], left: Option<[f32; 8]>) -> [f32; 8] {
     let .Some(other) = left else { return bends }
@@ -48,7 +55,8 @@ priv fn way_in(pose: [f32], v: u64) -> kit.Vec3 { kit.vec3(pose[v * 8], pose[v *
 priv fn shorter(rest: kit.Vec3, moved: kit.Vec3) -> f32 { (1.0 - rest.plus(moved).length() / rest.length().max(1.0e-9)).clamp(-1.0, 1.0) }
 /// Writes into the poses how much each presses the skin together at every corner, along its picture's height and along its width: 0 not at all, 1 to
 /// nothing, below 0 stretched. It stands in the fourth number of a corner's way.
-fn pressed(corners: [u8], indices: [u32], mut poses: Vec<Vec<f32>>) {
+/// `without`: poses that fold nothing.
+fn pressed(corners: [u8], indices: [u32], mut poses: Vec<Vec<f32>>, without: [bool]) {
     let many = corners.len() / 64
     let at: Vec<kit.Vec3> = []
     // corners in one place are one corner of the skin, also where its picture has a seam
@@ -64,6 +72,7 @@ fn pressed(corners: [u8], indices: [u32], mut poses: Vec<Vec<f32>>) {
     }
     let tris = indices.len() / 3
     for q in 0..poses.len() {
+        if q < without.len() && without[q] { continue }
         let pose = std.mem.replace(mut poses[q], [])
         // for each triangle how much it is pressed, and how large it is
         let own: Vec<(f32, f32)> = []
@@ -114,15 +123,20 @@ fn with_face(wgsl: str) -> str {
     out.pressed = vec4f(select(vec2f(0.0), pressed_at(vertex, corner, much, more, how), creases > 0.0), creases, (f32((life - 1u) >> 7u) - 64.0) / 63.0);
   }
   // MORE OF A CORNER"#
-    let call = r#"if (p.kind.y == SKIN && (p.pressed.z > 0.0 || p.pressed.w != 0.0) && abs(area) > 1e-5 * reach) {
+    let call = r#"if (p.kind.y == SKIN && (p.pressed.z > 0.0 || p.pressed.w != 0.0)) {
+    // without places in a picture there is no way across it: no relief, but blood all the same
+    let laid_out = abs(area) > 1e-5 * reach;
+    let whole_ = select(1.0, area, laid_out);
     let out_ = normalize(p.normal);
-    let to_right = (across * uv_down.y - down * uv_across.y) / area;
-    let to_top = (across * uv_down.x - down * uv_across.x) / area;
+    let to_right = (across * uv_down.y - down * uv_across.y) / whole_;
+    let to_top = (across * uv_down.x - down * uv_across.x) / whole_;
     let k = creased(p.uv, uv_across * exp2(finer), uv_down * exp2(finer), vec2f(length(to_right), length(to_top)), p.pressed.xy, p.pressed.z, p.pressed.w);
-    let lean = normalize(to_right - out_ * dot(out_, to_right) + vec3f(1e-9)) * k.lean.x + normalize(to_top - out_ * dot(out_, to_top) + vec3f(1e-9)) * k.lean.y;
-    s.normal = normalize(s.normal - lean);
-    // a fold is no pore: the red light sees it too
-    even = vec4f(normalize(even.xyz - lean * 0.7), even.w);
+    if (laid_out) {
+      let lean = normalize(to_right - out_ * dot(out_, to_right) + vec3f(1e-9)) * k.lean.x + normalize(to_top - out_ * dot(out_, to_top) + vec3f(1e-9)) * k.lean.y;
+      s.normal = normalize(s.normal - lean);
+      // a fold is no pore: the red light sees it too
+      even = vec4f(normalize(even.xyz - lean * 0.7), even.w);
+    }
     s.albedo = with_blood(s.albedo, k.blood) * mix(vec3f(1.0), vec3f(0.60, 0.42, 0.38), k.deep);
     s.occlusion *= 1.0 - 0.6 * k.deep;
     s.roughness = min(s.roughness + 0.10 * k.deep, 1.0);
