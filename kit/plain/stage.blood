@@ -157,6 +157,20 @@ pub fn set<G: kit.Game + std.Storable>(h: u64, which: u32, value: f32) -> u32 {
     std.hot.box_put(h, move s)
     if taken { 1 } else { 0 }
 }
+/// What is to be there again at the next visit, as UTF-8 text (cli/CONTRACT.md, "Saves").
+pub fn save<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let text = s.run.save()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}
+/// 1 when the game took it. After 0 the game may be half changed, and the host takes a new one.
+pub fn load<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let taken = s.run.load(bytes)
+    std.hot.box_put(h, move s)
+    if taken { 1 } else { 0 }
+}
 /// How many dots the light was worked out for in the last picture, wide and high.
 pub fn sharp<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
     let s = std.hot.box_take<Stage<G>>(h)

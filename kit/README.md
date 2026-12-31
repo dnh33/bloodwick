@@ -50,7 +50,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `lock.blood` | A keypad, the dial of a safe, a lockpick | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "cellar door", 0.5, 3)`, `g.pad.step(..)`, `g.pad.draw(mut p.words)` |
 | `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
 | `jumper.blood` | Small fast creatures that jump onto walls, cars, people and the camera, hold on, and can be hit in the air | `kit.jumper(at)`, `imp.jump(kit.perch(seats, h.which, h.at, h.normal), seats)`, `imp.step(seats, level)`, `imp.lands()`, `imp.hit(push)` |
-| `save.blood` | What will be there again at the next visit, as text. No game is asked for it yet | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
+| `save.blood` | What will be there again at the next visit | `.saves("three-moons", 1)`, `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | A bag with a grid, and things that turn in it | `kit.pack_grid(8, 5)`, `bag.auto_place(kind, 3, 2, 1)`, `bag.at(col, row)`, `bag.move_item(id, col, row, turned)` |
 | `status.blood` | Effects that last a while: cold, poison, haste | `g.fx.apply(kit.Effect { tag: COLD, left: 90 })`, `g.fx.strength(COLD)`, `g.fx.step()` |
 | `trail.blood` | Footprints and wheel tracks | `kit.trail(64, 720)`, `g.tracks.stamp(at, way, tag, left)`, `g.tracks.marks()`, `g.tracks.seen_by(eyes, at, yaw, level)` |
@@ -144,6 +144,41 @@ One is drawn a picture, the others keep what they showed; before the first time 
 - **One camera only:** `only: .Views` on a thing and only the small pictures have it (what shows on the monitor and nowhere else), `.Main` and they don't. The shadow pictures are the main one's: what is `.Views` throws no shadow and gives no light, and the shadow of what is `.Main` still falls in a view.
 - **A lamp at the lens, night:** `p.through = .Some(kit.Through { view: 0, camera, lamp: 1.0, night: true })`. `night` is grey with the dark lifted.
 - **Snow, lines, a dead channel:** give the screen thing a surface of the game's own (`own`). There `o.screen` is the light of its picture, black on a thing without one, and `o.glow` begins as that: `out.glow = o.screen * (0.8 + 0.2 * sin(o.within.y * 900.0 + o.time * 20.0));`. Mix in noise of your own where a channel opens.
+
+## Saves
+What is to be there again at the next visit: how far somebody got, a best time, what was opened. Three things, and the page does the rest:
+
+```blood
+kit.about("Three Moons").saves("three-moons", 1)      // a name for the save that stays when the game is renamed, and the version of its values
+
+// in `impl kit.Game for Play`
+fn save(g: Self, mut s: kit.Save) {
+    s.count("level", g.level.to_i64())
+    s.number("best", g.best)
+    for i in 0..g.gates.len() { s.flag("gate.$i", g.gates[i]) }
+}
+fn load(mut g: Self, s: kit.Saved) -> bool {          // once, after `start`, before the first step
+    g.level = (s.count("level", 1, 9) ?? 1).to_u32()  // the smallest and the largest that the game can bear
+    g.best = s.number("best", 0.0, 9999.0) ?? 0.0
+    for i in 0..g.gates.len() { g.gates[i] = s.flag("gate.$i") ?? false }
+    true                                              // false: of no use, begin as if there were none
+}
+```
+
+One best score is one line in each of the three. Also `counts("times", g.times)`, whole numbers in a row, read with how many there may be and their limits, `s.counts("times", 12, 0, 99999)`, all of them or `.None`; `text("name", "Grom")`, read with the most letters it may have, and `place("hero", g.at)`, read with how far from 0 it may be. A number comes back to the bit.
+
+- **Never trust a save.** It lies in the player's browser and may be old or written by somebody else. A value that is missing, isn't a number or lies outside your limits is `.None`, so say with `??` what then. Choose limits that the game can really bear: whoever is at a place inside a wall, or has a level that isn't there, can't play.
+- **`save` is asked about once a second.** What it says then is what is kept. For checkpoints keep the values of the last checkpoint in the game, and write those.
+- **What changes together is written together:** a chest that is open, and what was in it.
+- **After a restart write the new beginning,** or a reload brings the old game back: a save without any value never wipes out an older one. And `g = Play.start(..)` forgets the best time too, so carry over what is to last.
+- **Keep what was decided, not what it can be told from:** `won`, and not "the last enemy is dead".
+- A new value needs no new version. Raise it when a value means something else, and look at `s.version()` in `load`. A save from a newer version than the game's is refused.
+- `orc play` tries it: a play fails when the game doesn't take its own save, or stops on a damaged one. `LOOK` means that the game writes something else once it has read its save: look at what `load` leaves out. No player's save is read or changed.
+- Written plays and all of `orc` begin without a save. `?seed=1` behind the game's address begins without one too, and leaves it as it is. For a unit test: `let text = r.save()` of one `kit.run<Play>(1, 1)`, and `r.load(std.bytes.of_str(text))` of another.
+- Each player's browser has its own, and nothing is sent anywhere. The page keeps two copies by turns, so a writing that breaks costs nothing. When the game is played in two tabs, the one that was played last goes on, and the other stops and offers to go on from there.
+- A game for two is never kept. The player's own save waits meanwhile and is there again after it.
+- A save that stops the game in its first ten seconds, twice in a row, is put aside. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
+- A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
 
 ## Keys, gamepads and settings
 `.action("jump", ["Space"])` is all a game needs. A gamepad works by itself: W A S D are the left stick and the D-pad, Space is A, E is X, the left mouse button is the right trigger, and the right stick looks around. A game that wants it another way names the buttons beside the keys, and then for every action that is to have one: `.action("jump", ["Space", "PadB"])`. The names stand in `cli/CONTRACT.md` of the engine, "Actions".
@@ -326,7 +361,7 @@ if bag.at(col, row) is .Some(item) {
 }
 ```
 
-What doesn't fit leaves the bag as it was. `bag.save` and `bag.load` wait for saves in `kit.Game`.
+What doesn't fit leaves the bag as it was. In a save: `g.bag.save(mut s, "bag")`, and `g.bag.load(s, "bag")` in the game's `load`.
 
 ## Effects that last a while
 
@@ -338,7 +373,7 @@ g.hero.steer.speed = speed * (1.0 - g.fx.strength(COLD))
 if g.fx.step().contains(COLD) { g.warm = true }                                        // what ended in this step
 ```
 
-The same tag again: `.Refresh` keeps the longer time and the greater strength, `.Stack` adds both up to `max_steps` and `max_strength`, `.Ignore` leaves the first one alone. Up to 64 tags at once. `fx.save` and `fx.load` wait for saves in `kit.Game`.
+The same tag again: `.Refresh` keeps the longer time and the greater strength, `.Stack` adds both up to `max_steps` and `max_strength`, `.Ignore` leaves the first one alone. Up to 64 tags at once. In a save: `g.fx.save(mut s, "fx")`, and `g.fx.load(s, "fx", 64, 90, 1.0)` in the game's `load`, for at most 64 tags, 90 steps and strength 1.
 
 ## Footprints
 

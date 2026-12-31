@@ -1,16 +1,18 @@
-/// What a game keeps between two visits, as text: its level, its best time, what was opened.
+/// What a game keeps between two visits: its level, its best time, what was opened. In `about`
+/// `.saves("three-moons", 1)`, and in `impl kit.Game for Play`:
 ///
-///     s.count("level", 3) ; s.number("best", 61.5) ; s.flag("gate.0", true)      // s: a kit.Save
-///     let level = saved.count("level", 1, 9) ?? 1                                // saved: a kit.Saved
+///     fn save(g: Self, mut s: kit.Save) { s.count("level", g.level.to_i64()) ; s.number("best", g.best) }
+///     fn load(mut g: Self, s: kit.Saved) -> bool {
+///         g.level = (s.count("level", 1, 9) ?? 1).to_u32()
+///         g.best = s.number("best", 0.0, 9999.0) ?? 0.0
+///         true
+///     }
 ///
-/// NOTHING HANDS A GAME ONE OF THESE YET: `kit.Game` has no `save` and `load`, and the page keeps nothing. This is the part below
-/// them, with what other parts of the kit write into it.
-///
-/// A save will lie in the player's browser. It may be old, cut off or written by somebody else, so it is never trusted: what
+/// A save lies in the player's browser. It may be old, cut off or written by somebody else, so it is never trusted: what
 /// isn't whole is refused here, and each value is read with the smallest and the largest that the game can bear.
 namespace kit
 
-/// So many bytes at most, 200 KiB.
+/// So many bytes at most, 200 KiB. The page keeps to it as well (cli/web/game.js).
 pub const MOST_SAVE: u64 = 204800
 priv const MOST_FIELDS: u64 = 4096
 priv const LONGEST_NAME: u64 = 64

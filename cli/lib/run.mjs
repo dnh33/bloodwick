@@ -4,6 +4,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { STEPS, readNumbers } from '../web/game.js';
 import { Player } from '../web/play.js';
 import { readWords } from '../web/words.js';
+import { written, proveSave } from './prove-save.mjs';
 import { asProblem, isGameError, newGame, reader } from './project.mjs';
 import { stopped } from './say.mjs';
 
@@ -12,7 +13,7 @@ const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;
 const LOOKS = 7;
 
 /** Plays it here and now. { verdict, problems, judged, steps, numbers, watched, inputs, seconds } */
-async function playHere(game, module, play, beat, { name, watch = [], every = STEPS, auto = 0 } = {}) {
+async function playHere(game, module, play, beat, { name, watch = [], every = STEPS, auto = 0, saves = false } = {}) {
   /** Reads a file, and says before that it is being loaded: loading has a limit of its own. */
   const load = (file) => { Atomics.store(beat, 1, 1); parentPort.postMessage({ file }); return files.read(file); };
   const problems = [], watched = [], inputs = [], files = reader(game), at = (line) => (line ? `${name}:${line}` : name);
@@ -44,7 +45,8 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     two.forgets = true;
     one.drops = two.drops = true;      // no card here, and nobody looks at their pictures
     player = new Player(one, play, [two]);
-    const began = one.memory();
+    const began = one.memory(), checking = saves && two.about.saves;
+    let look;
     if (auto && !one.auto()) throw stopped('this game has no player of its own', 'Export orc_auto (cli/CONTRACT.md), or write a play.');
     let text = '', numbers = {};
     for (let n = 0; ; n++) {
@@ -54,6 +56,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       Atomics.store(beat, 1, 0);
       // The very first picture is shown before the first step.
       if (!n) readWords(two.words());
+      if (checking && n && n % STEPS === 0) written(two);
       text = one.numbersText();
       if (!same(text)) break;
       numbers = Object.fromEntries(readNumbers(text));
@@ -101,9 +104,13 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       unknown: { what: `it was asked for in step ${step}, and orc_sounds doesn't name it`, fix: 'Give it the name that stands there, or add it.' },
       form: { what: `it wrote in step ${step}: ${JSON.stringify(name)}`, fix: 'A line is `play NAME LOUD PITCH` or `hold NAME LOUD PITCH`, with X Y Z REACH after it for a place. See "Sound" in CONTRACT.md.' },
     }[why] ?? { what: `the game says that something is wrong with it in step ${step}: ${why}`, fix: 'Look for that word in the code that writes orc_heard.' }) });
+    if (checking && !problems.length) {
+      const text = written(two);
+      if (same(one.numbersText())) look = await proveSave(text, () => newGame(module, play), load);
+    }
     const judged = player.judged;
     for (const j of judged) if (!j.ok) problems.push({ where: at(j.line), what: `${j.said}: it is ${j.got} after ${j.step} steps (${clock(j.step)})`, fix: j.said.startsWith('until') ? 'Watch the numbers on the way with --watch, or look with: orc see. What comes after this line was not played.' : 'Either the game is wrong or the play expects the wrong thing. Look with: orc see' });
-    return done(judged.length || auto ? 'pass' : 'void', { judged, sees: player.sees, looks: [...player.looks], unseen: player.unseen, numbers, memory: { began, ended: one.memory() } });
+    return done(judged.length || auto ? 'pass' : 'void', { judged, look, sees: player.sees, looks: [...player.looks], unseen: player.unseen, numbers, memory: { began, ended: one.memory() } });
   } catch (e) {
     if (!isGameError(e)) throw e;
     const line = e.line ?? player?.play.orders[player.order]?.line, held = input && one ? one.about.actions.filter((_, k) => input.held & (1 << k)).map((a) => a.name).join('+') : '';
