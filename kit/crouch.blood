@@ -1,0 +1,65 @@
+/// Standing and crouching: a body with a height, that goes down for a key and never stands up into a ceiling.
+///
+///     // in the struct `hero: kit.Walker, crouch: kit.Crouch`, and in `start`: crouch: kit.crouch()
+///     // in `about`: .action("jump", ["Space"]).action("crouch", ["KeyC"]); a gamepad and a phone get a button for both
+///     // every step, before the hero's:
+///     g.crouch.step(mut g.hero, i.pressed(CROUCH), i.holds(CROUCH), g.level)
+///     let want = kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.yaw)
+///     g.hero.step(want.times(g.crouch.pace(g.hero)), i.pressed(JUMP), i.holds(JUMP), g.level)
+///     // in `draw`, for eyes of one's own:
+///     let eye = was.mix(g.hero.at, p.between).plus(kit.UP.times(g.crouch.eyes(p.between)))
+///
+/// Without this a walker is a ball that goes through under everything higher than 0.8 m. With it, it bumps its head, also in a jump, and
+/// what is lower than `tall` stops it until it crouches.
+///
+/// Not Ctrl: a browser closes the page for Ctrl and W, and no page can stop that. Players know C, too, and may change it.
+namespace kit
+
+@derive(Copy, Eq, Show)
+pub struct Crouch {
+    /// Metres from the feet to the top of the head, standing and crouching.
+    pub tall: f32 = 1.75
+    pub low: f32 = 1.05
+    /// How fast one is while crouching: this part of the walker's speed.
+    pub pace: f32 = 0.45
+    /// One press goes down and the next up again. Otherwise the key is held.
+    pub toggles: bool = false
+    /// It is on its way down, or down.
+    pub down: bool = false
+    /// It would stand up, but something hangs too low. For a word to the player.
+    pub kept: bool = false
+    priv wants: bool = false
+    /// How tall it was a step ago and is now, for the eyes.
+    priv was: f32 = 0.0
+    priv now: f32 = 0.0
+}
+
+pub fn crouch() -> Crouch { Crouch {} }
+
+/// How fast a body goes down and up, metres a second.
+priv const SINKS: f32 = 5.0
+/// The eyes are so far below the top of the head.
+priv const BROW: f32 = 0.12
+
+/// One step, before the walker's. Whoever begins, or is put somewhere, where one can't stand is down at once.
+pub fn Crouch.step(mut c: Crouch, mut hero: Walker, pressed: bool, held: bool, solids: [Solid]) {
+    c.wants = if c.toggles { c.wants != pressed } else { held }
+    let first = c.now <= 0.0
+    if first { hero.tall = c.low }
+    // Asked in every step, for a ceiling may come down. A jump that ends at one is no reason to crouch.
+    let room = hero.has_room(if hero.on_ground() { c.tall + 0.01 } else { c.tall }, solids)
+    c.kept = !c.wants && !room
+    c.down = c.wants || !room
+    let goal = if c.down { c.low } else { c.tall }
+    let most = SINKS * STEP
+    hero.tall = if first { goal } else { hero.tall + (goal - hero.tall).clamp(-most, most) }
+    c.was = if first { hero.tall } else { c.now }
+    c.now = hero.tall
+}
+/// How much of the way one wants to go: less while crouching, but nobody is held back in the air.
+pub fn Crouch.pace(c: Crouch, hero: Walker) -> f32 { if c.down && hero.on_ground() { c.pace } else { 1.0 } }
+/// How high the eyes are above the feet, metres, for `draw`. They go down with the head, so they are never in a ceiling.
+pub fn Crouch.eyes(c: Crouch, between: f32) -> f32 {
+    let tall = if c.now > 0.0 { c.was + (c.now - c.was) * between.clamp(0.0, 1.0) } else { c.tall }
+    long(tall - BROW)
+}
