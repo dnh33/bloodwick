@@ -29,8 +29,8 @@ after(() => throwAway(at));
 
 /** What lies under a place of the example: its steps, the landing, the ramp. */
 const ground = (x) => (x >= -0.6 && x <= 1.4 ? 0.68 : x > 1.4 && x < 4 ? 0.68 * (4 - x) / 2.6 : x >= -1.68 && x < -0.6 ? 0.17 * (Math.floor((x + 1.68) / 0.36) + 1) : 0);
-function walk(held, module, each = () => {}) {
-  const g = new Game(module, { seed: 1, level: 0 }), rows = [];
+function walk(held, module, each = () => {}, seed = 1) {
+  const g = new Game(module, { seed, level: 0 }), rows = [];
   for (let k = 0; k < STEPS; k++) { each(g, k); g.step({ held: held || k ? 0 : 1, look: [0, 0], point: [0, 0], wheel: 0 }); rows.push(Object.fromEntries(g.numbersText().trim().split('\n').map((l) => l.split(' ')).map(([a, b]) => [a, Number(b)]))); }
   assert.equal(g.problem(), '');
   let slides = 0, deep = 0, hips = 0, falls = 0, feet = 0;
@@ -51,6 +51,21 @@ test('up steps, down a ramp, round and back: no foot slides, none goes through a
   assert.ok(held.slides < 0.45, `the foot that stands moves ${held.slides} metres on a way of ${held.way}; without ${free.slides}`);
   assert.ok(held.hips < 0.03 && held.feet < 0.1, `the most that a speed changes in one step: hips ${held.hips}, feet ${held.feet}`);
   assert.ok(held.falls < 0.026, `the hips go up or down ${held.falls} metres in one step; without ${free.falls}`);
+});
+
+test('it sets off, stops and turns anywhere on the stairs and the ramp, slow and fast, and the hips go up and down as evenly', async () => {
+  const text = fs.readFileSync(code, 'utf8');
+  let anywhere = text;
+  for (const [a, b] of [['STOPS[g.goal]', 'stop(g.seed, g.goal)'], ['% STOPS.len()', '% 1000'], ['view: u64, soles', 'view: u64, seed: u64, soles'], ['view: 0, soles', 'view: 0, seed, soles'], ['start(_seed', 'start(seed'], ['GOES * TALL', 'GOES * TALL * (0.6 + 0.1 * (seed % 5).to_f32())'],
+    ['fn steps_and_ramp', 'fn stop(seed: u64, k: u64) -> kit.Vec3 { let h = ((seed * 7919 + k * 104729 + 13) % 10007 * 48271) % 1009 ; kit.vec3(h.to_f32() / 1009.0 * 5.6 - 2.4, 0.0, 0.0) }\nfn steps_and_ramp']]) { assert.ok(anywhere.includes(a), a); anywhere = anywhere.replaceAll(a, b); }
+  fs.writeFileSync(code, anywhere);
+  const built = await build(game);
+  fs.writeFileSync(code, text);
+  assert.deepEqual(built.problems, []);
+  for (const seed of [1, 3, 5, 7, 8, 14]) {
+    const m = walk(true, built.module, () => {}, seed);
+    assert.ok(m.falls < 0.026 && m.hips < 0.04 && m.feet < 0.11, `course ${seed}, the most in one step: the hips move ${m.falls}, their speed changes ${m.hips}, that of a foot ${m.feet}`);
+  }
 });
 
 test('the rules have the same feet whatever is drawn', () => {

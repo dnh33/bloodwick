@@ -173,10 +173,10 @@ priv fn Feet.spots_at(mut f: Feet, b: Body, c: u64, at: f64) -> Vec<model.Vec3> 
 pub fn Figure.ball(f: Figure, l: Leg) -> model.Vec3 { f.stands().times(f.places[l.ankle]).point(l.ball) }
 /// The joint of a hip in the world.
 pub fn Figure.hip(f: Figure, l: Leg) -> model.Vec3 { f.stands().point(spot_of(f.places[l.hip])) }
-/// How high the body can be carried over a flat place that a ball stands on, in the world: with a leg that is nearly straight, and with `toes` with its heel up.
+/// How high the body can be carried over a flat place that a ball stands on, in the world: with a leg that is nearly straight, and with its heel up by `heel`, 0 to 1.
 /// `far`: from the ball to the hip over it. `ankle`: from the ball to its ankle at rest.
-pub fn Figure.stands_up_to(f: Figure, l: Leg, far: model.Vec3, ankle: model.Vec3, toes: bool) -> f32 {
-    let (a, back) = (if toes { ON_TOES } else { 0.0 }, model.Vec3 { x: ankle.x, z: ankle.z })
+pub fn Figure.stands_up_to(f: Figure, l: Leg, far: model.Vec3, ankle: model.Vec3, heel: f32) -> f32 {
+    let (a, back) = (part(heel) * ON_TOES, model.Vec3 { x: ankle.x, z: ankle.z })
     let r = back.length()
     let (up, off) = (ankle.y * a.cos() + r * a.sin(), if r > 0.0 { back.times(a.cos() - ankle.y * a.sin() / r) } else { back })
     let (d, reach) = (far.minus(off), f.leg_long(l) * STRETCH)

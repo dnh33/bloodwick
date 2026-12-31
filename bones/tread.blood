@@ -95,6 +95,8 @@ priv fn on_way(g: figure.Gait, since: f32) -> (f32, f32) {
     let air = ((since - g.lasts) / (1.0 - g.lasts)).min(1.0)
     (1.0 - smooth(air / LEAVES), air)
 }
+/// How far the foot behind has gone up on its toes before it leaves.
+priv fn heel_of(g: figure.Gait, since: f32) -> f32 { smooth((since / g.lasts - 0.4) / 0.4) }
 /// The height of a foot on its way: up a step it rises early, down one it falls late.
 priv fn between(from: f32, to: f32, air: f32) -> f32 { from + (to - from) * (if to > from { smooth(air * 1.7) } else { smooth((air - 0.35) / 0.65) }) }
 /// Which of the actor's footfalls is this leg's: the one that comes down when this leg does in the clip.
@@ -136,12 +138,14 @@ priv fn tread(mut f: figure.Figure, b: figure.Body, mut feet: figure.Feet, s: ki
         if s.walks { holds = holds.max(smooth(s.begins)) ; air *= 1.0 - smooth(s.begins) }
         let step = smooth(t.gone)
         // the foot behind goes up on its toes before it leaves, and one in the air doesn't pull the hips down
-        let (heel, bears) = if air > 0.0 { (1.0 - smooth(air / 0.5), (1.0 - smooth(air / 0.3)).max(smooth((air - 0.7) / 0.3))) } else { (smooth((t.since / gait.lasts - 0.4) / 0.4), 1.0f32) }
+        let (heel, bears) = if air > 0.0 { (1.0 - smooth(air / 0.5), (1.0 - smooth(air / 0.3)).max(smooth((air - 0.7) / 0.3))) } else { (heel_of(gait, t.since), 1.0f32) }
         if s.walks { heel *= 1.0 - smooth(s.begins) }
         if !s.walks { heel *= 1.0 - step ; bears = (bears + (1.0 - bears) * step) * (1.0 - 0.7 * smooth(5.0 * step * (1.0 - step) - 0.25)) }
-        let twist = kit.turn_between(yaw, t.yaw).clamp(-1.0, 1.0)
+        // it lies as it came down, though a leg can't be twisted further than this
+        let lies = kit.turn_between(yaw, t.yaw)
+        let twist = lies.clamp(-1.0, 1.0)
         let (ahead, behind) = (seen.from(kit.Vec3 {}, yaw, flat.0), seen.from(kit.Vec3 {}, yaw, flat.1))
-        let was = ground.finds(seen.from(t.at, t.yaw, narrowed(feet.spots(b, cues_of(t.clips))[i], flat.2, t.wide)), ahead.turned(twist), behind.turned(twist))
+        let was = ground.finds(seen.from(t.at, t.yaw, narrowed(feet.spots(b, cues_of(t.clips))[i], flat.2, t.wide)), ahead.turned(lies), behind.turned(lies))
         let (to, high, up) = (near, was.at.y, was.up)
         if air > 0.0 {
             let spot = feet.spots(b, [figure.Cue { clip: name.clone(), at: t.foot.to_f64() * b.length(name) }])[i]
@@ -153,7 +157,8 @@ priv fn tread(mut f: figure.Figure, b: figure.Body, mut feet: figure.Feet, s: ki
         }
         let place = to.plus(was.at.level().minus(to).at_most(long * LEFT_BEHIND).times(holds))
         if step > 0.0 {
-            let will = ground.finds(if s.walks { near } else { seen.from(body, yaw, aims[i]) }, ahead, behind)
+            let turns = if s.walks { 0.0f32 } else { kit.turn_between(yaw, t.turns) }
+            let will = ground.finds(if s.walks { near } else { seen.from(t.to, t.turns, aims[i]) }, ahead.turned(turns), behind.turned(turns))
             let far = place.far_from(will.at.level())
             high = between(high, will.at.y, t.gone) + 4.0 * step * (1.0 - step) * (0.03 * long + 0.22 * far).min(0.16 * long)
             place = place.mix(will.at.level(), step)
@@ -171,20 +176,22 @@ priv fn tread(mut f: figure.Figure, b: figure.Body, mut feet: figure.Feet, s: ki
         let left: Option<model.Vec3> = if air > 0.0 && s.walks { .Some(m3(here.mix(was.at.plus(kit.UP.times(here.y - on)), much))) } else { .None }
         puts.push(figure.Put { at: m3(here.mix(kit.vec3(place.x, high, place.z), much)), turn: model.Quat {}.slerp(turned, much).normalized(), heel, bears, left })
     }
-    f.at.y += carried(f, b, mut feet, s, ground, seen, treads) * much
+    let walks = smooth(s.goes)
+    let low = if walks > 0.0 { carried(f, b, mut feet, s, ground, seen, treads) * walks } else { 0.0 }
+    if walks < 1.0 { low += stood(f, b, mut feet, s, ground, seen, treads) * (1.0 - walks) }
+    f.at.y += low * much
     f.put_feet(b, legs, puts, SINKS)
 }
 
 /// How much higher or lower than its place a walk carries the body: evenly from what the feet allow at the last footfall to what they allow at the next one.
 /// Otherwise the hips would wait on a stair and then drop to the next.
 priv fn carried(f: figure.Figure, b: figure.Body, mut feet: figure.Feet, s: kit.SeenFeet, ground: Ground, seen: Seen, treads: [u64]) -> f32 {
-    let much = smooth(s.goes)
-    if much <= 0.0 { return 0.0 }
     let (last, next) = (treads[0], treads[0])
     for k in treads { if s.all[k].since < s.all[last].since { last = k } ; if s.all[k].since > s.all[next].since { next = k } }
     if last == next { return 0.0 }
     let (then, soon) = (s.all[last].clone(), s.all[next].clone())
     let yaw = seen.yaw
+    let apart = soon.since - then.since
     let legs = feet.legs.clone()
     // the lowest that one of them asks for, and halfway between the highest and the lowest foot
     let allows: [f32; 2] = [std.f32.MAX, std.f32.MAX]
@@ -192,7 +199,8 @@ priv fn carried(f: figure.Figure, b: figure.Body, mut feet: figure.Feet, s: kit.
     for i in 0..legs.len() {
         let (t, flat) = (s.all[treads[i]].clone(), feet.flat(i))
         let (ahead, behind) = (seen.from(kit.Vec3 {}, yaw, flat.0), seen.from(kit.Vec3 {}, yaw, flat.1))
-        let was = ground.finds(seen.from(t.at, t.yaw, narrowed(feet.spots(b, cues_of(t.clips))[i], flat.2, t.wide)), ahead, behind)
+        let lies = kit.turn_between(yaw, t.yaw)
+        let was = ground.finds(seen.from(t.at, t.yaw, narrowed(feet.spots(b, cues_of(t.clips))[i], flat.2, t.wide)), ahead.turned(lies), behind.turned(lies))
         let ankle = seen.from(kit.Vec3 {}, yaw, feet.ankle(i)).plus(kit.UP.times(feet.ankle(i).y * f.size))
         for when in 0..2u64 {
             let (at, middle) = (was, if when == 0 { then.at } else { soon.goes })
@@ -204,13 +212,45 @@ priv fn carried(f: figure.Figure, b: figure.Body, mut feet: figure.Feet, s: kit.
             // where the hip is then, seen from the ball
             let far = middle.level().plus(k3(f.hip(legs[i])).minus(k3(f.at)).level()).minus(at.at.level())
             let falls = treads[i] == (if when == 0 { last } else { next })
-            allows[when] = allows[when].min(at.at.y + f.stands_up_to(legs[i], m3(far), m3(ankle), !falls))
+            allows[when] = allows[when].min(at.at.y + f.stands_up_to(legs[i], m3(far), m3(ankle), if falls { 0.0 } else { 1.0 }))
+            // the one behind still stands while the body goes on
+            if !falls { allows[when] = allows[when].min(at.at.y + f.stands_up_to(legs[i], m3(far.plus(s.round.level().times((feet.gait(b, t.gait)[i].lasts - apart).max(0.0)))), m3(ankle), 1.0)) }
             low[when] = low[when].min(at.at.y)
             high[when] = high[when].max(at.at.y)
         }
     }
-    let from = SURE.max(soon.since - then.since).min(0.99)
+    let from = SURE.max(apart).min(0.99)
     let way = ((soon.since - from) / (1.0 - from)).clamp(0.0, 1.0)
     let at = [allows[k].min((low[k] + high[k]) * 0.5).max(low[k] - ground.long * SINKS) for k in 0..2u64]
-    (at[0] + (at[1] - at[0]) * way - ground.on) * much
+    at[0] + (at[1] - at[0]) * way - ground.on
+}
+
+/// The same for somebody who stands: as low as the lower foot asks for, and while a foot steps to another height evenly from the one to the other.
+priv fn stood(f: figure.Figure, b: figure.Body, mut feet: figure.Feet, s: kit.SeenFeet, ground: Ground, seen: Seen, treads: [u64]) -> f32 {
+    let legs = feet.legs.clone()
+    let aims = feet.spots(b, cues_of(s.aim))
+    let (body, yaw) = (kit.vec3(f.at.x, 0.0, f.at.z), seen.yaw)
+    let low = ground.on
+    for i in 0..legs.len() {
+        let (t, flat) = (s.all[treads[i]].clone(), feet.flat(i))
+        let (ahead, behind) = (seen.from(kit.Vec3 {}, yaw, flat.0), seen.from(kit.Vec3 {}, yaw, flat.1))
+        let ankle = seen.from(kit.Vec3 {}, yaw, feet.ankle(i)).plus(kit.UP.times(feet.ankle(i).y * f.size))
+        let hip = body.plus(k3(f.hip(legs[i])).minus(k3(f.at)).level())
+        let gait = feet.gait(b, t.gait)[i]
+        let step = smooth(t.gone)
+        let (then, soon) = (ground.on, ground.on)
+        if t.since <= gait.lasts {
+            let lies = kit.turn_between(yaw, t.yaw)
+            let was = ground.finds(seen.from(t.at, t.yaw, narrowed(feet.spots(b, cues_of(t.clips))[i], flat.2, t.wide)), ahead.turned(lies), behind.turned(lies)).at
+            then = then.min(was.y + f.stands_up_to(legs[i], m3(hip.minus(was.level())), m3(ankle), heel_of(gait, t.since)))
+        }
+        if step > 0.0 {
+            let mid = seen.from(body, yaw, flat.2)
+            let (goes, turns) = if s.walks { (mid.plus(k3(f.ball(legs[i])).level().minus(mid).times(s.wide)), 0.0f32) } else { (seen.from(t.to, t.turns, aims[i]), kit.turn_between(yaw, t.turns)) }
+            let will = ground.finds(goes, ahead.turned(turns), behind.turned(turns)).at
+            soon = soon.min(will.y + f.stands_up_to(legs[i], m3(hip.minus(will.level())), m3(ankle), 0.0))
+        }
+        low = low.min(then + (soon - then) * step)
+    }
+    (low - ground.on).max(-ground.long * SINKS)
 }

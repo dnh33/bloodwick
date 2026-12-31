@@ -212,6 +212,7 @@ pub fn Actor.step(mut a: Actor, place: Vec3, way: Vec3) {
     let flat = way.level()
     if flat.is_finite() && flat.length() > 0.000001 {
         let to = yaw_of(flat)
+        a.treads.faces = to
         a.yaw = if a.fresh || !(a.nimble > 0.0) { to } else { turn_towards(a.yaw, to, a.turns_by() * dt) }
         // no larger from round to round
         if a.yaw.abs() > std.f32.TAU { let whole = std.f32.TAU * (a.yaw / std.f32.TAU).trunc() ; a.yaw -= whole ; a.was_yaw -= whole }

@@ -19,7 +19,8 @@ test "a walk goes by the ground: half the way is less of the clip, and none is n
     let now = a.seen(1.0).clips[0].at
     assert ((now - was + 1.0) % 1.0 - 50.0 / 60.0).abs() < 0.001
     goes_on(mut a, 40, 0.0)
-    assert a.seen(1.0).clips[0].at == now && a.seen(0.3).clips[0].at == now
+    // the same place in its round, though it may be told as a round less
+    for k in [0.3f32, 1.0] { assert ((a.seen(k).clips[0].at - now + 1.5) % 1.0 - 0.5).abs() < 0.000001 }
     assert a.odd() == ""
 }
 
