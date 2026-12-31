@@ -1,0 +1,99 @@
+/// Marks on figures (`Actor.mark`): blood, soot and cuts that go along with the skin. They are looked up in the figures' own light (wounds.wgsl), by where
+/// each corner lies on the resting body, and not in the picture of the room's marks. Everything here is made when the first figure has one: until then
+/// figures give the card the same commands as if there were none.
+namespace plain
+
+priv const WOUND_SHADER: u32 = 645
+priv const WOUND_GROUP: u32 = 646
+priv const WOUNDS: u32 = 647
+const WOUND_PIPELINE: u32 = 648
+
+/// `rests`: the resting joints of every kind that ever had a mark, one behind the other.
+struct WoundRoom { ready: bool = false, has_group: bool = false, room: u32 = 0, any: bool = false, bodies: Vec<Wounded> = [], rests: Vec<f32> = [], marks: Vec<f32> = [] }
+/// A figure in this picture: where its joints begin on the card, where those of its kind at rest do in `rests`, and its marks in `marks`, all in rows of
+/// four, and its size.
+priv struct Wounded { joints: u32, rest: u64 = 0, first: u64 = 0, many: u64 = 0, size: f32 = 1.0 }
+
+/// The shader that lights figures, with their marks. It has each of its rows of looks three times as far apart.
+fn wounded_text() -> str {
+    let laid = "let hurt = wounds_at(p.rest, normalize(p.rest_out), max(length(dpdx(p.rest.xyz)), length(dpdy(p.rest.xyz))));\n  let mark = hurt.color;\n  let on_marks = hurt.more;"
+    let text = figure_text()
+        .replace("// MORE OF A POINT", "// where it lies on the resting body, and which figure it is\n  @location(14) rest: vec4f,\n  @location(15) rest_out: vec3f,")
+        .replace("figure_looks[number]", "figure_looks[number * 3u]")
+        .replace("// RESTS", r#"let body_ = figure_looks[number * 3u + 1u];
+  out.rest = vec4f(0.0, 0.0, 0.0, f32(number));
+  out.rest_out = vec3f(0.0, 1.0, 0.0);
+  if (figure_looks[number * 3u + 2u].y > 0.0) {
+    let still = at_rest(u32(body_.y) + (figure - u32(body_.x)) * 3u, joints, weights, corner, normal, body_.z);
+    out.rest = vec4f(still[0], f32(number));
+    out.rest_out = still[1];
+  }"#)
+        .replace("// MARKS", "$laid\n  $MARK_ON_IT")
+    let on_body = ON_BODY_WGSL.replace("body_marks", "figure_looks")
+    "$text\n$STAIN_WGSL\n$on_body\n$WOUNDS_WGSL"
+}
+
+fn WoundRoom.clear(mut w: WoundRoom) { w.any = false ; w.bodies.clear() ; w.marks.clear() }
+/// Once for every figure that is put in, before it is: what it wears.
+fn Cast.wears(mut c: Cast, r: u64, a: kit.Actor, mut p: Painter) {
+    let body = Wounded { joints: c.crew.next() }
+    let g = c.roles[r].guest[0]
+    let there = [m.clone() for m in a.marks if is_there(m.mark)]
+    if !there.is_empty() {
+        if g.still is .Some(at) { body.rest = at } else {
+            body.rest = c.wounds.rests.len() / 4
+            for x in c.crew.at_rest(g.kind, g.body) { c.wounds.rests.push(x) }
+            c.roles[r].guest[0].still = .Some(body.rest)
+        }
+        body.size = c.roles[r].guest[0].figure.size
+        body.first = c.wounds.marks.len() / 4
+        let rest = figure.Figure.new(c.roles[r].guest[0].body)
+        for m in if there.len() > kit.MOST_ON_BODY { there[there.len() - kit.MOST_ON_BODY..].to_vec() } else { there } {
+            if !m.mark.text.is_empty() { p.says("A mark on the figure assets/${c.roles[r].file} has the words \"${m.mark.text}\". Words lie only on what stands still: `p.mark`.") ; continue }
+            let joint = c.roles[r].guest[0].body.joint(m.joint)
+            // `Cast.knows` has said it already
+            if !joint.is_there() { continue }
+            let on = bones.spot(rest, c.roles[r].guest[0].body, joint, a.front)
+            let turn = m.mark.turn.tidy().then(on.turn)
+            for x in mark_rows(m.mark, on.at.times(body.size).plus(on.turn.apply(m.mark.at)), turn) { c.wounds.marks.push(x) }
+            body.many += 1
+        }
+        if body.many > 0 { c.wounds.any = true }
+    }
+    c.wounds.bodies.push(body)
+}
+/// Whether anybody in it has a mark, also one with `much: 0.0`.
+fn wounded(picture: kit.Picture) -> bool { picture.actors.find_index({ a => !a.marks.is_empty() }) is .Some(_) }
+/// The shader, once: before the first pass, or behind the loading page.
+fn Cast.expects_wounds(mut c: Cast, mut p: Painter) {
+    if c.wounds.ready { return }
+    c.wounds.ready = true
+    p.out.shader(WOUND_SHADER, p.lamps_in(for_level(wounded_text(), p.level)))
+    let before = p.seen.is_some()
+    p.out.pipeline(WOUND_PIPELINE, render.Pipeline { shader: WOUND_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: c.slots(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
+}
+/// `anew`: the joints have another buffer.
+fn Cast.send_wounds(mut c: Cast, anew: bool, mut p: Painter) {
+    if anew && c.wounds.has_group { p.out.free(WOUND_GROUP) ; c.wounds.has_group = false }
+    if !c.wounds.any { return }
+    c.expects_wounds(mut p)
+    // for each figure how it is painted, where its joints are, and where its marks are; then the joints at rest, then the marks
+    let rests = c.wounds.bodies.len() * 3
+    let marks = rests + c.wounds.rests.len() / 4
+    let b = std.bytes.Bytes.with_capacity((marks * 4 + c.wounds.marks.len()) * 4)
+    for i in 0..c.wounds.bodies.len() {
+        let w = c.wounds.bodies[i]
+        let _ = put(mut b, c.looks[i * 4..i * 4 + 4])
+        let _ = put(mut b, [w.joints.to_f32(), (rests + w.rest).to_f32(), w.size, 0.0, (marks + w.first).to_f32(), w.many.to_f32(), 0.0, 0.0])
+    }
+    let _ = put(mut b, c.wounds.rests)
+    let _ = put(mut b, c.wounds.marks)
+    if b.len().to_u32() > c.wounds.room {
+        if c.wounds.has_group { p.out.free(WOUND_GROUP) ; c.wounds.has_group = false }
+        if c.wounds.room > 0 { p.out.free(WOUNDS) }
+        c.wounds.room = b.len().to_u32() * 2
+        p.out.buffer(WOUNDS, c.wounds.room.to_u64(), render.STORAGE)
+    }
+    if !c.wounds.has_group { p.out.group(WOUND_GROUP, FIGURE_LAYOUT, [(.Uniform, FRAME), (.Storage, c.crew.joints()), (.Storage, WOUNDS)]) ; c.wounds.has_group = true }
+    p.out.write_buffer(WOUNDS, 0, b.view_of())
+}

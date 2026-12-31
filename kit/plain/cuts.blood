@@ -1,0 +1,178 @@
+/// Figures that lost a part (`Actor.cuts`). Package figure cuts their mesh (apart.blood); here it goes to the card, once for each figure and its cuts, and
+/// is drawn for that figure alone while the others of its kind go on in one draw. Until the first cut the card gets the same commands as ever.
+namespace plain
+
+priv const FLESH_SHADER: u32 = 649
+priv const FLESH_PIPELINE: u32 = 658
+/// A mesh that nobody was drawn with for so many pictures is thrown away.
+priv const FORGOTTEN: u32 = 300
+
+struct CutRoom { ready: bool = false, shelf: Vec<CutMesh> = [], on: Vec<CutOne> = [], now: u32 = 0 }
+/// `left`: what is there of each of the crew's parts. The buffers: indices of the file's corners, new corners, and their joints.
+priv struct CutMesh { role: u64, splits: Vec<figure.Split>, left: Vec<figure.Left>, indices: u32, corners: u32, skin: u32, used: u32 }
+/// A figure in this picture: the how manieth of its kind it is, and which of the shelf's meshes it has.
+struct CutOne { role: u64, nth: u32, mesh: u64, casts: bool, ball: Option<(kit.Vec3, f32)> }
+
+fn cut_open(picture: kit.Picture) -> bool { !picture.pieces.is_empty() || picture.actors.find_index({ a => !a.cuts.is_empty() }) is .Some(_) }
+fn flesh_text() -> str {
+    let text = figure_text()
+        .replace("// MORE OF A POINT", "// where in the cut it is, and what of it: flesh_at\n  @location(14) spot: vec4f,")
+        .replace("// RESTS", "let what = floor((-shine.b - 1.0) * 0.5);\n  out.spot = vec4f(-shine.r - 4.0, -shine.g - 4.0, -shine.b - 1.0 - what * 2.0, what);")
+        .replace("// OWN", r#"let raw = raw_at(p.spot, length(fwidth(p.spot.xy)));
+  s.normal = bumped(normalize(p.normal), across, down, clamp(dpdx(raw.high), -most, most), clamp(dpdy(raw.high), -most, most));
+  if (raw.cover < 0.5) { discard; }
+  s.albedo = raw.color;
+  s.roughness = raw.rough;"#)
+    "$text\n$FLESH_WGSL"
+}
+/// The shader, once: before the first pass, or behind the loading page.
+fn Cast.expects_cuts(mut c: Cast, mut p: Painter) {
+    if c.cuts.ready { return }
+    c.cuts.ready = true
+    p.out.shader(FLESH_SHADER, p.lamps_in(for_level(flesh_text(), p.level)))
+    let before = p.seen.is_some()
+    p.out.pipeline(FLESH_PIPELINE, render.Pipeline { shader: FLESH_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: c.slots(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
+}
+fn Cast.clear_cuts(mut c: Cast, mut p: Painter) {
+    c.cuts.now += 1
+    c.cuts.on.clear()
+    for m in c.cuts.shelf { if m.used + FORGOTTEN < c.cuts.now { for id in [m.indices, m.corners, m.skin] { p.out.free(id) } } }
+    let now = c.cuts.now
+    c.cuts.shelf.retain { m => m.used + FORGOTTEN >= now }
+}
+/// The figure that was just put in, the `nth` of its kind, if it lost something.
+fn Cast.cuts_of(mut c: Cast, r: u64, nth: u32, a: kit.Actor, ball: Option<(kit.Vec3, f32)>, mut p: Painter) {
+    if a.cuts.is_empty() { return }
+    c.expects_cuts(mut p)
+    c.crew.wants_bare()
+    if c.roles[r].guest[0].lies.is_empty() { c.roles[r].guest[0].lies = c.roles[r].guest[0].body.lies() }
+    let g = c.roles[r].guest[0]
+    let (size, rest) = (g.figure.size, figure.Figure.new(g.body))
+    let splits: Vec<figure.Split> = []
+    for x in a.cuts {
+        // `Cast.knows` has said it already
+        if bones.split_of(g.body, rest, size, a.front, x) is .Some(s) { splits.push(s) }
+    }
+    if splits.is_empty() { return }
+    let mesh = c.cuts.shelf.view_of().find_index { m => m.role == r && alike(m.splits, splits, g.tall) } ?? c.cuts.shelf.len()
+    if mesh == c.cuts.shelf.len() { let m = cut_mesh(g, r, move splits, mut p) ; c.cuts.shelf.push(move m) }
+    c.cuts.shelf[mesh].used = c.cuts.now
+    c.cuts.on.push(CutOne { role: r, nth, mesh, casts: a.casts, ball })
+}
+priv fn alike(a: [figure.Split], b: [figure.Split], tall: f32) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        let (x, y) = (a[i], b[i])
+        if x.joint != y.joint || x.far != y.far || x.place != y.place || x.at.minus(y.at).length() > tall * 0.0001 || x.out.dot(y.out) < 0.99999 { return false }
+    }
+    true
+}
+priv fn cut_mesh(g: Guest, role: u64, move splits: Vec<figure.Split>, mut p: Painter) -> CutMesh {
+    let m = g.body.model
+    let a = g.body.apart(g.lies, splits, [kit.Stuff.from_name(x.name) == .Skin for x in m.materials])
+    let (indices, corners, skin) = (std.bytes.Bytes.with_capacity(a.whole.len() * 4 + 4), std.bytes.Bytes.with_capacity(a.fresh.len() * 64 + 64), std.bytes.Bytes.with_capacity(a.fresh.len() * 12 + 12))
+    for i in a.whole { indices.push_u32_le(i) }
+    let (k, first) = (0u64, 0u32)
+    for node in m.nodes {
+        let .Some(which) = node.mesh else { continue }
+        let mesh = m.meshes[which]
+        if mesh.verts.is_empty() { continue }
+        for q in mesh.primitives {
+            if q.index_count == 0 { continue }
+            let run = a.parts[k]
+            for i in run.skin[0]..run.stain[0] + run.stain[1] { new_corner(mut corners, mut skin, a.fresh[i.to_u64()], m, mesh, q.material, first) }
+            k += 1
+        }
+        first += (mesh.verts.len() / model.VERT_FLOATS).to_u32()
+    }
+    let id = p.next
+    p.next += 3
+    for (n, b, what) in [(0u32, indices.view_of(), render.INDEX), (1, corners.view_of(), render.VERTEX), (2, skin.view_of(), render.VERTEX)] {
+        p.out.buffer(id + n, std.num.max(b.len(), 64), what)
+        if !b.is_empty() { p.out.write_buffer(id + n, 0, b) }
+    }
+    CutMesh { role, splits, left: a.parts, indices: id, corners: id + 1, skin: id + 2, used: 0 }
+}
+/// Colour as light, and roughness, for where the flesh has no shader of its own: in mirrors.
+priv fn plainly(t: figure.Tissue) -> ([f32; 3], f32) { if t == .Bone { ([0.45, 0.32, 0.20], 0.4) } else if t == .Flesh { ([0.17, 0.011, 0.008], 0.3) } else { ([0.06, 0.002, 0.002], 0.2) } }
+/// As `corner` in models.blood lays it out. Where in the cut it is stands in the place of its glow, below 0: only flesh_text reads that.
+priv fn new_corner(mut out: std.bytes.Bytes, mut skin: std.bytes.Bytes, f: figure.Fresh, m: model.Model, mesh: model.Mesh, material: Option<u64>, first: u32) {
+    for x in [f.at.x, f.at.y, f.at.z, f.normal.x, f.normal.y, f.normal.z] { out.push_u32_le(x.to_bits()) }
+    if f.tissue == .Skin {
+        let (s, shows, like) = (surface(m, material), if material is .Some(i) { has_pictures(m, i) } else { false }, std.bytes.Bytes.new())
+        if s.metal < 0.0 { s.metal = if material is .Some(i) { m.materials[i].metallic.clamp(0.0, 1.0) } else { 0.0 } }
+        corner(mut like, mesh, (f.like - first).to_u64(), model.Trs {}.to_affine(), s, shows, kit.Vec3 {}, 0.0)
+        if shows { for x in f.uv { out.push_u32_le(x.to_bits()) } } else { out.push_bytes(like.view_of()[24..32]) }
+        out.push_bytes(like.view_of()[32..64])
+    } else {
+        let code = kit.Stuff.Skin.code().to_f32()
+        let (color, rough) = plainly(f.tissue)
+        let kind: f32 = if f.tissue == .Flesh { 0.0 } else if f.tissue == .Bone { 1.0 } else { 2.0 }
+        for x in [-1.0 - code, -1.0, color[0], color[1], color[2], packed(rough, code), -4.0 - f.spot[0].clamp(-3.9, 3.9), -4.0 - f.spot[1].clamp(-3.9, 3.9), -1.0 - kind * 2.0 - f.spot[2].clamp(0.0, 1.99), 0.0] { out.push_u32_le(x.to_bits()) }
+    }
+    for j in f.joints { skin.push_byte(j.to_u8()) }
+    for w in f.shares { skin.push_u16_le((w * 65535.0 + 0.5).to_u32().to_u16()) }
+}
+
+/// Those of the row from `first` on that lost nothing, as runs.
+fn Cast.uncut(c: Cast, role: u64, first: u32, many: u32) -> Vec<(u32, u32)> {
+    let (out, from_): (Vec<(u32, u32)>, u32) = ([], first)
+    // in the order in which they were put in
+    for o in c.cuts.on {
+        if o.role != role || o.nth < from_ || o.nth >= first + many { continue }
+        if o.nth > from_ { out.push((from_, o.nth - from_)) }
+        from_ = o.nth + 1
+    }
+    if from_ < first + many { out.push((from_, first + many - from_)) }
+    out
+}
+/// Those that lost something, each by itself, with the pipeline that is set. `lit`: with the pictures of what they are made of; `last`: in the picture
+/// itself, where flesh has its own shader.
+fn Cast.draw_cuts(c: Cast, lit: bool, last: bool, shadow: bool, only: Option<(Look, kit.Vec3)>, mut p: Painter) {
+    for raw in [false, true] {
+        if raw && !last { continue }
+        if raw && !c.cuts.on.is_empty() {
+            p.out.use_pipeline(FLESH_PIPELINE)
+            p.out.use_group(0, FIGURE_GROUP)
+            p.out.use_group(2, NO_PICTURES)
+        }
+        for o in c.cuts.on {
+            if shadow && !o.casts { continue }
+            if only is .Some(l) { if o.ball is .Some(b) { if !l.0.sees(body(b.0, b.1, l.1)) { continue } } }
+            let g = c.roles[o.role].guest[0]
+            let m = c.cuts.shelf[o.mesh]
+            let k = 0u64
+            for part in c.crew.parts() {
+                if part.kind != g.kind { continue }
+                let l = m.left[k]
+                k += 1
+                if !raw {
+                    if lit && l.whole[1] + l.skin[1] > 0 {
+                        let set: Option<u64> = if part.material is .Some(i) { g.sets[i] } else { .None }
+                        p.out.use_group(2, if set is .Some(s) { p.sets[s].group } else { NO_PICTURES })
+                    }
+                    if l.whole[1] > 0 {
+                        p.out.vertices(0, g.corners, 0)
+                        p.out.vertices(1, c.crew.skin(part.kind), 0)
+                        p.out.vertices(2, c.crew.list(), part.from)
+                        p.out.indices(m.indices, 0)
+                        p.out.draw_indexed(l.whole[1], 1, l.whole[0], 0, o.nth)
+                    }
+                    if l.skin[1] + l.flesh[1] == 0 { continue }
+                }
+                p.out.vertices(0, m.corners, 0)
+                p.out.vertices(1, m.skin, 0)
+                p.out.vertices(2, c.crew.list(), part.bare)
+                if raw {
+                    // the blood lies next to the flesh in the list
+                    if l.flesh[1] + l.stain[1] > 0 { p.out.draw(l.flesh[1] + l.stain[1], 1, l.flesh[0], o.nth) }
+                    continue
+                }
+                if l.skin[1] > 0 { p.out.draw(l.skin[1], 1, l.skin[0], o.nth) }
+                if last || l.flesh[1] == 0 { continue }
+                if lit { p.out.use_group(2, NO_PICTURES) }
+                p.out.draw(l.flesh[1], 1, l.flesh[0], o.nth)
+            }
+        }
+    }
+}

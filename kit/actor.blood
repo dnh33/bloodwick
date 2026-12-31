@@ -37,6 +37,10 @@ pub struct Actor {
     pub color: Color = Color { r: 255, g: 255, b: 255 }
     pub glow: f32 = 0.0
     pub casts: bool = true
+    /// The blood, cuts and soot on it: `mark` lays them on, `marks.clear()` washes it.
+    pub marks: Vec<BodyMark> = []
+    /// Where parts of it came off (`Actor.cut`).
+    pub cuts: Vec<Cut> = []
     priv file: str
     priv tall: f32
     priv at: Vec3
@@ -112,7 +116,7 @@ pub fn Actor.stop_on(mut a: Actor, joint: str) { note(mut a.joints, joint) ; for
 
 /// Names are few; who makes new ones without end isn't followed for ever.
 priv const MOST_NAMES: u64 = 64
-priv fn note(mut names: Vec<str>, name: str) { if names.len() < MOST_NAMES && !names.contains(name) { names.push(name.clone()) } }
+fn note(mut names: Vec<str>, name: str) { if names.len() < MOST_NAMES && !names.contains(name) { names.push(name.clone()) } }
 priv fn Actor.lay_on(mut a: Actor, joint: str, clip: str, once: bool) {
     note(mut a.joints, joint)
     note(mut a.clips, clip)
@@ -211,6 +215,7 @@ pub fn Actor.step(mut a: Actor, place: Vec3, way: Vec3) {
         if a.yaw.abs() > std.f32.TAU { let whole = std.f32.TAU * (a.yaw / std.f32.TAU).trunc() ; a.yaw -= whole ; a.was_yaw -= whole }
         if a.fresh { a.was_yaw = a.yaw }
     }
+    for i in 0..a.marks.len() { a.marks[i].step() }
     let put = a.fresh
     a.fresh = false
     let share: f32 = if a.fade > 0.0 { dt / a.fade } else { 1.0 }
@@ -369,5 +374,7 @@ pub fn Actor.odd(a: Actor) -> str {
     if !(a.at.is_finite() && a.was_at.is_finite()) { return "stands at a place that is infinite or no number" }
     if !a.glow.is_finite() { return "has a `glow` that is infinite or no number" }
     if !a.front.is_finite() || a.front.level().length() < 0.001 { return "has a `front` that points nowhere on the ground" }
+    for m in a.marks { if odd_mark(m.mark) || !m.grows.is_finite() || !m.dries.is_finite() { return "has a mark at \"${m.joint}\" with a number that is infinite or none" } }
+    for c in a.cuts { if odd_cut(c) { return "has a cut at \"${c.joint}\" that lies nowhere or points nowhere" } }
     ""
 }

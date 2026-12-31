@@ -57,6 +57,8 @@ pub struct Part {
     pub count: u32
     /// Where its lines begin in the list of figures, in bytes.
     pub from: u32
+    /// The same lines once more for corners of the painter's own (`Body.apart`), whose shape no target changes. Only after `Crew.wants_bare`.
+    pub bare: u32 = 0
     priv crew: u32
     /// Its place among the kind's faces, and its block's first joint.
     priv face: Option<u64>
@@ -99,6 +101,7 @@ pub struct Crew {
     priv seats: Vec<Seat>
     priv parts: Vec<Part>
     priv eye: model.Vec3
+    priv bare: bool = false
     /// How many joints the buffer has room for, and how many lines the list of figures.
     priv room: u32
     priv lines: u32
@@ -247,6 +250,7 @@ pub fn Crew.clear(mut w: Crew, eye: model.Vec3) {
     w.seats.clear()
     w.shapes.clear()
     w.parts.clear()
+    w.bare = false
     w.eye = if eye.x.is_finite() && eye.y.is_finite() && eye.z.is_finite() { eye } else { model.Vec3 {} }
 }
 /// One more figure, as it stands now. `number` is yours: the shader gets it with every vertex. False when the kind isn't there or is another
@@ -261,12 +265,7 @@ pub fn Crew.put(mut w: Crew, kind: u32, b: Body, f: Figure, number: u32) -> bool
     stands.m[3] -= e.x
     stands.m[7] -= e.y
     stands.m[11] -= e.z
-    for block in w.kinds[kind.to_u64()].blocks {
-        match block {
-            .Skin(s) => { for k in 0..b.model.skins[s].joints.len() { for x in stands.times(f.places[b.model.skins[s].joints[k]].times(b.model.skins[s].inverse_bind[k])).m { w.rows.push(x) } } }
-            .Node(n) => { for x in stands.times(f.places[n]).m { w.rows.push(x) } }
-        }
-    }
+    joints_of(w.kinds[kind.to_u64()].blocks, b, f, stands, mut w.rows)
     let shapes = w.shapes.len()
     for face in w.kinds[kind.to_u64()].faces {
         // the strongest first
@@ -285,6 +284,23 @@ pub fn Crew.put(mut w: Crew, kind: u32, b: Body, f: Figure, number: u32) -> bool
     w.seats.push(Seat { kind, joints: base, number, shapes })
     true
 }
+/// Where the joints of the next figure that is put in begin on the card, in joints.
+pub fn Crew.next(w: Crew) -> u32 { ((w.still.len() + w.rows.len()) / 12).to_u32() }
+/// The joints of a kind at rest, in the same order as those of a figure that is put in, twelve numbers each and in the file's own units: for who wants to
+/// know in the shader where a corner lies on the body as it was made.
+pub fn Crew.at_rest(w: Crew, kind: u32, b: Body) -> Vec<f32> {
+    let out: Vec<f32> = []
+    if kind.to_u64() < w.kinds.len() && w.kinds[kind.to_u64()].mark == b.mark { joints_of(w.kinds[kind.to_u64()].blocks, b, Figure.new(b), model.Trs {}.to_affine(), mut out) }
+    out
+}
+priv fn joints_of(blocks: [Block], b: Body, f: Figure, stands: model.Affine, mut out: Vec<f32>) {
+    for block in blocks {
+        match block {
+            .Skin(s) => { for k in 0..b.model.skins[s].joints.len() { for x in stands.times(f.places[b.model.skins[s].joints[k]].times(b.model.skins[s].inverse_bind[k])).m { out.push(x) } } }
+            .Node(n) => { for x in stands.times(f.places[n]).m { out.push(x) } }
+        }
+    }
+}
 /// The picture before was another place or moment: all count as standing still. After `clear`, before `send`.
 pub fn Crew.forget(mut w: Crew) { w.old_rows.clear() ; w.old_seats.clear() ; w.old_shapes.clear() }
 /// Who a figure was in the picture before: the one with the same place in its kind's row, if it stood near.
@@ -301,6 +317,8 @@ priv fn Crew.before(w: Crew, s: Seat, nth: u64) -> Option<Seat> {
 }
 /// Whether the next `send` makes `joints` anew, because more have come than there is room for. `group` follows by itself.
 pub fn Crew.grows(w: Crew) -> bool { !w.rows.is_empty() && ((w.still.len() + w.rows.len() + w.old_rows.len()) / 12).to_u32() > w.room }
+/// For this picture: gives each part its lines once more, for corners that aren't in the file.
+pub fn Crew.wants_bare(mut w: Crew) { w.bare = true }
 /// Brings the joints to the card, and works out the draws: `parts` has them from now on. Once a picture. Gives what `grows` said.
 pub fn Crew.send(mut w: Crew, mut c: render.Commands) -> bool {
     w.parts.clear()
@@ -340,19 +358,9 @@ pub fn Crew.send(mut w: Crew, mut c: render.Commands) -> bool {
             let q = p
             q.many = many
             q.from = list.len().to_u32()
-            let nth = 0u64
-            for s in w.seats {
-                if s.kind != p.kind { continue }
-                // a row of the buffer that can't be a change stands for none: what is still lies there
-                let shape: u32 = if p.face is .Some(i) { if w.shapes[s.shapes + i] is .Some(at) { rows + at } else { 0 } } else { 0 }
-                for x in [joints + s.joints + p.block, s.number, shape] { list.push_u32_le(x) }
-                if w.line == 12 { continue }
-                if olds[nth] is .Some(o) {
-                    let was: u32 = if p.face is .Some(i) { if w.old_shapes[o.shapes + i] is .Some(at) { old_from / 4 + at } else { 0 } } else { 0 }
-                    for x in [old_from / 12 + o.joints + p.block, was] { list.push_u32_le(x) }
-                } else { for x in [joints + s.joints + p.block, shape] { list.push_u32_le(x) } }
-                nth += 1
-            }
+            q.bare = q.from
+            w.lines_of(p, olds, true, [joints, rows, old_from], mut list)
+            if w.bare && p.face.is_some() { q.bare = list.len().to_u32() ; w.lines_of(p, olds, false, [joints, rows, old_from], mut list) }
             w.parts.push(q)
         }
     }
@@ -360,6 +368,22 @@ pub fn Crew.send(mut w: Crew, mut c: render.Commands) -> bool {
     if lines > w.lines { w.lengthen(std.num.max(lines, w.lines * 2), mut c) }
     c.write_buffer(w.first + 3, 0, list.view_of())
     grows
+}
+/// A line for each figure of the part's kind. `at`: where this picture's figures begin on the card, in joints and in rows, and where those before, in floats.
+priv fn Crew.lines_of(w: Crew, p: Part, olds: [Option<Seat>], shaped: bool, at: [u32; 3], mut list: std.bytes.Bytes) {
+    let nth = 0u64
+    for s in w.seats {
+        if s.kind != p.kind { continue }
+        // a row of the buffer that can't be a change stands for none: what is still lies there
+        let shape: u32 = if shaped && p.face is .Some(i) { if w.shapes[s.shapes + i] is .Some(row) { at[1] + row } else { 0 } } else { 0 }
+        for x in [at[0] + s.joints + p.block, s.number, shape] { list.push_u32_le(x) }
+        if w.line == 12 { continue }
+        if olds[nth] is .Some(o) {
+            let was: u32 = if shaped && p.face is .Some(i) { if w.old_shapes[o.shapes + i] is .Some(row) { at[2] / 4 + row } else { 0 } } else { 0 }
+            for x in [at[2] / 12 + o.joints + p.block, was] { list.push_u32_le(x) }
+        } else { for x in [at[0] + s.joints + p.block, shape] { list.push_u32_le(x) } }
+        nth += 1
+    }
 }
 
 /// The draws of this picture, after `send`.

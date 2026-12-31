@@ -1,0 +1,7 @@
+/// Shows a surface that repeats, for `orc make`. orc puts it together like any other game, and the page takes the pictures.
+Package {
+    name: "game"
+    caps: []
+    deps: [Dep { name: "kit" }, Dep { name: "plain" }]
+    ffi: Ffi { symbols: ["orc_*"] }
+}

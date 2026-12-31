@@ -31,7 +31,7 @@ Write a list of what fills the picture most and longest: what the player steers,
 Nearly all the weight of a model is its pictures: about 1.3 MB with 1024. Stay below 20 MB for the whole game, for people wait while it loads. That court has 33 models with 106,000 triangles, no picture above 1024, and 21 MB; with larger pictures it was 60. What repeats inside a thing is a small model drawn many times: a balustrade as one mesh weighed 2.7 MB, its frame and one baluster drawn 51 times 1.8 MB. That saves loading, not triangles in the picture.
 
 ## 2. Sculpt and bake
-**The first choice is `orc make`:** a script of parts, each worn and dirtied, with fine relief, joints and clips. [models.md](models.md) is its guide. What follows here is the smaller way with Node only, for whoever can't fetch its 20 MB; its lists of what makes a surface good hold for both.
+**Walls and floors** get a surface that repeats without a seam: [models.md](models.md), "Surfaces that repeat". For things, **the first choice is `orc make`:** a script of parts, each worn and dirtied, with fine relief, joints and clips. [models.md](models.md) is its guide. What follows here is the smaller way with Node only, for whoever can't fetch its 20 MB; its lists of what makes a surface good hold for both.
 
 Shapes from code (`kit.Mesh`) can't carry pictures. `engine/art/sculpt.mjs` makes shapes from formulas and bakes colour, relief, roughness, metal and dirt into pictures inside one `.glb`. It needs only Node and takes seconds. The court's own models were made with a larger tool, Bloodshot: sculpted with very many triangles, reduced, and the fine shape baked into the pictures. You don't need it, not even for a golem or a robot. Here all fine shape has to come from `look`, above all from `h`, so compare, and don't take the first try. `engine/art/milestone.mjs` is a whole example: `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb`. Delete that file again if your game doesn't use it.
 
@@ -56,6 +56,19 @@ Write each material once, as a function of `p` and `n`, in one file beside your 
 - `.Limestone` for pale stone, and with `old: true` on the thing it has stood outside for long: rain streaks, lichen, moss on top. Give the clean colour as a number, and bring models that came out browner or greyer together with the `color` on the thing (0xFFEFD6, 0xD6CBB6). `.Limestone` and `.Leaves` are real pictures that the engine brings; `seed: 1`, `seed: 2` and so on let equal things look different.
 - Old brass: `color` 0xA57F45, `rough` 0.5, `metal` 1, `.Metal`. Bright, smooth brass everywhere looks like plastic.
 - An own shape can have a colour in each corner, `m.painted(..)`: darker below and in corners, paler on top.
+
+### A face that creases
+A head with shapes (shape keys) and a material whose name begins with `skin` gets its folds by one command:
+
+```sh
+node engine/art/creases.mjs assets/head.glb --without open --blood 0.3,0.4,0.09,0.08,0.6
+```
+
+It looks where each shape presses the skin together and draws fine lines across that way, close beside eyes and mouth and wide on the brow. Then `creases` and `flush` on the Thing show it ("A face that creases and flushes" in `engine/kit/README.md`).
+- **`--without NAME`** leaves a shape out, such as a jaw that opens with every word: it draws no folds, and in the game it folds nothing that others drew. Only the first eight shapes count, as in `bends`.
+- **`--blood ACROSS,DOWN,WIDE,HIGH,MUCH`** says where blood shows, in parts of the skin's picture, as often as you like: nose and ears most, then the cheeks. It breaks each place into patches by itself. Without it the parts that move most get it.
+- After every change to the model run it again. A shape that folds over itself, a hard black slit in the light of one candle, is a fault of the shape, and creases make it easier to see: weaken it in the model.
+- Look at rest, at the strongest shape and at two shapes together, in the light of the place. Creases at rest belong in the relief of the skin, not here.
 
 ### An opponent of stone or metal, in parts that move
 **Golems, statues that wake, robots and other machines can be made with `orc make`, with a skeleton and clips,** or with `engine/art/sculpt.mjs` alone: stiff parts that hang on each other, without a skeleton. **People, animals and whatever else has skin, fur or a face can't,** they come out as dolls. For those take a file with a skeleton that you may use ("Figures" in `engine/kit/README.md`), or keep them covered with helmet, hood and armour, and tell your person that this is the part to improve.

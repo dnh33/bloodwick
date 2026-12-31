@@ -61,6 +61,10 @@ pub fn Stuff.from_name(name: str) -> Stuff {
     for (word, stuff) in [(" skin", Stuff.Skin), (" wax", Stuff.Wax), (" hair", Stuff.Hair), (" eyeball", Stuff.Eye)] { if words.contains(word) { return stuff } }
     .Plain
 }
+/// What the left side of a face does alone (`Thing.left`): how much of each pose, as in `bends`.
+@derive(Copy, Eq, Show)
+pub struct Side { pub bends: [f32; 8] = [0.0; 8] }
+pub fn side(bends: [f32; 8]) -> Side { Side { bends } }
 
 /// Something in the picture.
 @derive(Copy, Eq, Show)
@@ -99,6 +103,10 @@ pub struct Thing {
     pub frost: f32 = 0.0
     /// Which of the game's own surfaces it has (`fn surface` of the game): that comes on top of its `stuff`, `color` and pictures. 0 to 14.
     pub own: Option<u32> = .None
+    /// One looks through it: water, ice. Only with `own`, whose text says how: it is told what lies behind (`o.through`, `behind(o, normal, 1.33)`).
+    /// It is drawn after all that is solid. `coat`, `frost`, `covering`, marks and `screen` don't show on it. It throws a shadow like any other thing:
+    /// `casts: false` for water. In mirrors, polished floors and small pictures it is solid.
+    pub clear: bool = false
     /// Which of the game's own surface pictures lies on it (`.covering` in `about`), in place of its `stuff`. On a model it lies on the parts
     /// that have no pictures themselves. Not on glass, on ribbons as thin as hair, or on figures.
     pub covering: Option<u32> = .None
@@ -116,6 +124,14 @@ pub struct Thing {
     pub shaded: bool = true
     /// How much of each of the model's poses (its shape keys, the first eight) is added: 0 none, 1 all.
     pub bends: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    /// The same for its left side alone, the half of the model with x above 0, when that does something else: a smile on one side, a lid that comes
+    /// late: `left: .Some(kit.side([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]))`. `bends` is then its right side. face.blood works both out.
+    pub left: Option<Side> = .None
+    /// How deep its skin creases where `bends` press it together: 0 not at all, 1 as the model's picture of creases says, 2 as in great age. For a model
+    /// whose material `skin` has such a picture; docs/looks.md says how one is made.
+    pub creases: f32 = 0.0
+    /// Blood in its skin: 1 flushed, 0 as it was painted, -1 drained. For any model of skin; where it shows is in the same picture, else everywhere.
+    pub flush: f32 = 0.0
     /// How far what is loose on it sways, metres. Loose is what the alpha of the model's corner colours says.
     pub sways: f32 = 0.0
     /// For a model with a skeleton: the first of its joints in `Picture.bones`, one for each joint of its skin. None: as it was made.
@@ -376,6 +392,8 @@ pub struct Picture {
     pub things: Vec<Thing>
     /// Figures, what they hold, and the light that they carry.
     pub actors: Vec<Actor>
+    /// What came off them: `p.piece`.
+    pub pieces: Vec<Piece> = []
     pub held: Vec<Held>
     pub borne: Vec<Borne>
     /// Sprites and lines that go with figures' joints. Only the picture knows where a joint is.
@@ -383,10 +401,19 @@ pub struct Picture {
     pub lines: Vec<Line> = []
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
+    /// Smoke and fog with depth, by `p.smoke` and `p.fog`.
+    pub bodies: Vec<Body> = []
     /// Depth-tested 3D text panels in the world.
     pub signs: Vec<Sign> = []
     /// Marks on what is solid (mark.blood), the later ones on top.
     pub marks: Vec<Mark> = []
+    /// Marks that go along with a thing: `add_worn` (worn.blood).
+    pub worn: Vec<WornBy> = []
+    /// For players who want to see less of it: leaves out all blood and cuts, on figures too. Soot, scratches and writing in them stay.
+    pub less_gore: bool = false
+    /// The player wants less motion, by the settings or by the system's own wish. Leave out here what shakes, sways or jerks, and keep what one needs to
+    /// play. Only `draw` knows of it, so the same presses still give the same game.
+    pub calm: bool = false
     pub words: Words
     /// With a room the picture is painted for indoors: see `Room`.
     pub room: Option<Room> = .None

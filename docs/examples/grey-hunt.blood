@@ -1,0 +1,340 @@
+/// The Grey Hunt: a gun (`kit.Gun`) against small creatures that jump (`kit.Jumper`). Shoot them out of the air before they are on your eye. A small
+/// game out of grey boxes: twelve of them come, four at a time, and five bites are the end.
+///
+/// To see it: `orc new hunt --from space`, put this file in place of all files in `hunt/game/` but `package.blood` and `web.blood`, delete the plays in
+/// `hunt/plays/`, then `orc open hunt`. W A S D walks, the mouse looks and fires, R loads. On a phone: two thumbs.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const AHEAD: u32 = 2
+const BACK: u32 = 3
+const FIRE: u32 = 4
+const LOAD: u32 = 5
+const AGAIN: u32 = 6
+
+const SHOT: u32 = 0
+const PUMP: u32 = 1
+const SHELL_IN: u32 = 2
+
+const MANY: u32 = 12
+const AT_ONCE: u64 = 4
+const BITES: u32 = 5
+/// So many pellets kill one.
+const TAKES: u32 = 3
+const REACH: f32 = 40.0
+/// So far beside a creature a pellet still counts, metres: they are small and quick.
+const KIND: f32 = 0.05
+const HAND: kit.Vec3 = kit.Vec3 { x: 0.15, y: -0.175, z: -0.46 }
+const WHITE: kit.Color = kit.Color { r: 255, g: 255, b: 255 }
+
+struct Imp { body: kit.Jumper, rest: u32, jumps: u32, struck: u32, dead: u32 }
+@derive(Copy)
+struct Puff { at: kit.Vec3, out: kit.Vec3, step: u32, wet: bool }
+
+pub struct Play {
+    seed: u64
+    steps: u32
+    me: kit.Walker
+    was_me: kit.Vec3
+    yaw: f32
+    tilt: f32
+    was_yaw: f32
+    was_tilt: f32
+    gun: kit.Gun
+    hit: kit.Impact
+    imps: Vec<Imp>
+    marks: Vec<kit.Mark>
+    puffs: Vec<Puff>
+    came: u32
+    killed: u32
+    /// Of these in mid-air.
+    in_air: u32
+    bites: u32
+    state: kit.State
+    /// Steps since it was won or lost.
+    over: u32
+}
+
+/// Floor, walls and ceiling, and what stands about. Nothing in it moves.
+fn room() -> Vec<kit.Solid> {
+    let all = kit.room(12.0, 16.0, 3.4, 0.3)
+    all.push(kit.block(kit.vec3(0.0, 3.55, 0.0), kit.vec3(12.6, 0.3, 16.6)))
+    all.push(kit.block(kit.vec3(-3.0, 1.7, -2.0), kit.vec3(0.7, 3.4, 0.7)))
+    all.push(kit.block(kit.vec3(2.6, 0.55, -3.0), kit.vec3(2.6, 1.1, 0.8)))
+    all.push(kit.block(kit.vec3(-1.0, 0.4, -5.6), kit.vec3(1.4, 0.8, 1.0)))
+    all
+}
+fn eye(at: kit.Vec3, yaw: f32, tilt: f32) -> kit.Camera { let from = at.plus(kit.UP.times(1.62)) ; kit.Camera { near: 0.05, ..kit.camera(from, from.plus(kit.way_of(yaw, tilt)), 62.0) } }
+fn Play.eye(g: Play) -> kit.Camera { eye(g.me.at, g.yaw, g.tilt) }
+/// The eye is the last of the seats, after the room.
+fn Play.seats(g: Play, room: [kit.Solid]) -> Vec<kit.Seat> { let all = kit.seats(room) ; all.push(g.eye().seat()) ; all }
+
+fn Play.fires(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
+    let from = g.eye()
+    s.play(.Own(SHOT), kit.How {})
+    let limbs: Vec<kit.Limb> = []
+    // before the first pellet knocks it off
+    let flew: Vec<bool> = []
+    for n in g.imps { limbs.push(n.body.limb()) ; flew.push(n.body.on().is_none()) }
+    let struck: u32 = 0
+    for way in g.gun.pellets(g.seed, from.ahead) {
+        let wall = kit.ray(from.at, way).first(room, REACH)
+        let end = if wall is .Some(h) { h.at } else { from.at.plus(way.times(REACH)) }
+        if kit.first_limb(limbs, from.at, end, KIND) is .Some(met) {
+            struck += 1
+            let n = met.limb
+            if flew[n] && g.imps[n].struck + 1 == TAKES { g.in_air += 1 }
+            g.imps[n].struck += 1
+            if g.imps[n].struck >= TAKES { g.imps[n].body.limp = true }
+            g.imps[n].body.hit(way.times(2.2).plus(kit.UP.times(0.4)))
+            g.puffs.push(Puff { at: met.at, out: way.times(-1.0), step: g.steps, wet: true })
+        } else if wall is .Some(h) {
+            g.puffs.push(Puff { at: h.at, out: h.normal, step: g.steps, wet: false })
+            g.marks.push(kit.Mark { stain: .Soot, at: h.at, turn: kit.facing(h.normal), wide: 0.09, high: 0.09, deep: 0.05, color: .Some(kit.rgb(0x050505)) })
+        }
+    }
+    // the blast blows off what sits on the eye, too
+    for n in 0..g.imps.len() { if g.imps[n].body.on() == .Some(room.len()) { g.imps[n].body.hit(from.ahead.times(6.0).plus(kit.UP)) } }
+    if struck > 0 { g.hit.lands(0.2 + 0.05 * struck.to_f32()) ; s.play(.Hit, kit.How { loud: 0.7 }) }
+    if g.marks.len() > 100 { g.marks = g.marks[g.marks.len() - 100..].to_vec() }
+}
+/// How far right and up one has to turn, radians, to whoever is in the air, and else to the nearest.
+fn Play.aim(g: Play) -> (f32, f32) {
+    let from = g.eye()
+    let (best, to) = (1000.0f32, from.ahead)
+    for n in g.imps {
+        if n.body.limp { continue }
+        let way = n.body.at.plus(n.body.velocity.times(kit.STEP)).minus(from.at)
+        let much = way.length() + (if n.body.does == .Flies { 0.0f32 } else { 20.0 })
+        if much < best { best = much ; to = way }
+    }
+    (-kit.turn_between(g.yaw, kit.yaw_of(to)), std.f32.atan2(to.y, to.level().length()) - g.tilt)
+}
+/// One step of all creatures: they rest, choose a place and jump.
+fn Play.creep(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
+    let seats = g.seats(room)
+    let on_eye = room.len()
+    let lens = kit.Perch { seat: on_eye, at: kit.vec3(-0.2, 0.06, -0.7), out: kit.vec3(0.0, 0.0, 1.0) }
+    for n in 0..g.imps.len() {
+        if g.imps[n].body.limp { g.imps[n].dead += 1 }
+        let after_me = g.imps.any { o => o.body.perch.seat == on_eye && !o.body.limp && o.body.does != .Falls }
+        if g.imps[n].body.does == .Sits {
+            if g.imps[n].rest > 0 { g.imps[n].rest -= 1 } else {
+                let r = kit.dice(g.seed + g.steps.to_u64(), "jump $n")
+                let goal: Option<kit.Perch> = if g.imps[n].jumps % 3 == 2 && !after_me && g.imps[n].body.can_reach(lens, seats, room) { .Some(lens) } else { .None }
+                for _ in 0..10u32 {
+                    if goal.is_some() { break }
+                    let way = kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(-0.4, 0.6), r.range_f32(-1.0, 1.0))
+                    let .Some(h) = kit.ray(g.imps[n].body.at, way).first(room, 9.0) else { continue }
+                    let there = kit.perch(seats, h.which, h.at, h.normal)
+                    // within sight of whoever has the gun, and not at the far end
+                    let ahead = h.at.minus(g.me.at).dot(kit.way_of(g.yaw, 0.0))
+                    if h.far > 2.0 && ahead > 1.5 && ahead < 9.0 && g.imps[n].body.can_reach(there, seats, room) { goal = .Some(there) }
+                }
+                if goal is .Some(to) { let _ = g.imps[n].body.jump(to, seats) } else { g.imps[n].rest = 10 }
+            }
+        }
+        let was_dead = g.imps[n].body.limp
+        match g.imps[n].body.step(seats, room) {
+            .Leapt => { g.imps[n].jumps += 1 ; s.play(.Jump, kit.How { pitch: 1.6, loud: 0.5, at: .Some(g.imps[n].body.at) }) }
+            .Landed => {
+                let r = kit.dice(g.seed + g.steps.to_u64(), "rest $n")
+                g.imps[n].rest = r.range_i32(20, 70).to_u32()
+                if g.imps[n].body.on() == .Some(on_eye) { g.bites += 1 ; g.imps[n].rest = 60 ; s.play(.Hit, kit.How { pitch: 0.7 }) }
+                if was_dead { s.play(.Land, kit.How { loud: 0.5, at: .Some(g.imps[n].body.at) }) }
+            }
+            _ => {}
+        }
+    }
+    let gone = g.imps.len()
+    g.imps.retain { i => i.dead < 90 }
+    g.killed += (gone - g.imps.len()).to_u32()
+    while g.imps.len() < AT_ONCE && g.came < MANY {
+        let r = kit.dice(g.seed, "comes ${g.came}")
+        let body = kit.jumper(kit.vec3(r.range_f32(-5.0, 5.0), 3.0, r.range_f32(-5.0, -1.0)))
+        body.radius = 0.23
+        body.speed = 7.5
+        body.warns = 32
+        body.follows = 0.7
+        g.imps.push(Imp { body, rest: 60, jumps: g.came, struck: 0, dead: 0 })
+        g.came += 1
+    }
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The Grey Hunt").mouse(.Look)
+            .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
+            .action("fire", ["Mouse0", "Space"]).action("load", ["KeyR"]).action("restart", ["Enter"])
+            .sound("shot", kit.Tone { like: .Break, pitch: 0.55, long: 0.6, bright: 0.7, body: 1.0, rough: 0.9, room: 0.6 })
+            .sound("pump", kit.Tone { like: .Click, pitch: 0.5, long: 1.6, body: 0.8, rough: 0.8 })
+            .sound("shell-in", kit.Tone { like: .Click, pitch: 0.75, body: 0.7 })
+            .preload("shot")
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, _detail: u32) -> Self {
+        let at = kit.vec3(0.0, 0.0, 4.5)
+        let gun = kit.gun(6)
+        gun.pellets = 9
+        gun.spread = 3.6
+        gun.every = 40
+        gun.ejects = 18
+        gun.load = 26
+        gun.one_by_one = true
+        Play {
+            seed, steps: 0, me: kit.walker(at), was_me: at, yaw: 0.0, tilt: -0.05, was_yaw: 0.0, was_tilt: -0.05, gun, hit: kit.Impact.new(),
+            imps: [], marks: [], puffs: [], came: 0, killed: 0, in_air: 0, bites: 0, state: .Menu, over: 0,
+        }
+    }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        if g.state == .Menu { if i.pressed(FIRE) { g.state = .Playing } ; return }
+        if i.pressed(AGAIN) || (g.over > 40 && i.pressed(FIRE)) { g = Play.start(g.seed + 1, 0) ; g.state = .Playing ; return }
+        g.steps += 1
+        g.puffs.retain { (f: Puff) -> bool => g.steps - f.step < 60 }
+        g.was_me = g.me.at
+        g.was_yaw = g.yaw
+        g.was_tilt = g.tilt
+        if g.state != .Playing {
+            // the gun comes to rest. Whoever is still firing sees the end first
+            let _ = g.gun.step(false, false)
+            g.over += 1
+            return
+        }
+        let room = room()
+        g.yaw -= i.now.look_x
+        g.tilt = (g.tilt + i.now.look_y).clamp(-1.4, 1.4)
+        g.me.steer.speed = 3.4
+        g.me.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.yaw), false, false, room)
+        // the creatures wait for a moment when one was hit; the hands and the eye never do
+        if g.hit.step(i).is_some() { g.creep(room, mut s) }
+        g.gun.makes_room(g.eye(), HAND, 0.57, room)
+        let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))
+        if did.shot { g.fires(room, mut s) }
+        if did.ejected {
+            s.play(.Own(PUMP), kit.How {})
+            let port = g.gun.grip(g.eye(), HAND, 1.0).put(kit.vec3(0.03, 0.02, -0.05))
+            g.gun.throws(g.seed, port, g.eye().right(), room)
+        }
+        if did.went_in { s.play(.Own(SHELL_IN), kit.How {}) }
+        if did.clicked { s.play(.Click, kit.How {}) }
+        // the last shot out: a thumb has enough to do, so it loads by itself
+        if i.pressed(LOAD) || did.clicked || (did.ejected && g.gun.left == 0) { let _ = g.gun.load() }
+        if g.killed == MANY { g.state = .Won } else if g.bites >= BITES { g.state = .Lost }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        // nothing moves any more once it is over
+        let k = if g.state == .Playing { p.between } else { 1.0 }
+        let eye = eye(g.was_me.mix(g.me.at, k), g.was_yaw + (g.yaw - g.was_yaw) * k, g.was_tilt + (g.tilt - g.was_tilt) * k)
+        p.camera = g.gun.seen(eye, k)
+        p.sun = kit.vec3(0.0, -1.0, 0.0)
+        p.sky = kit.rgb(0x0A0C10)
+        p.horizon = kit.rgb(0x0A0C10)
+        p.shade = 0.14
+        p.touch = 0.8
+        p.film = kit.Film { corners: 0.4, grain: 0.01 }
+        p.room = .Some(kit.Room { low: kit.vec3(-6.0, 0.0, -8.0), high: kit.vec3(6.0, 3.4, 8.0), middle: kit.vec3(0.0, 2.2, 1.0) })
+        for (x, z) in [(-2.4f32, -5.0f32), (2.4, -5.0), (0.0, 0.0), (0.0, 5.0)] {
+            p.lamps.push(kit.Lamp { at: kit.vec3(x, 3.1, z), color: kit.rgb(0xFFE4C0), reach: 10.0, bright: 2.6, casts: true, clear: 0.3 })
+            p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 3.37, z), size: kit.vec3(0.9, 0.06, 0.25), color: kit.rgb(0xFFF0D8), glow: 1.5, casts: false })
+        }
+        let room = room()
+        for n in 0..room.len() { p.solid(room[n], kit.rgb(if n == 0 { 0x6A6E72 } else if n < 6 { 0x8E9296 } else { 0x7A7E82 })) }
+        let waits = g.hit.between(p)
+        for n in g.imps {
+            let at = n.body.seen_on(room.len(), eye.seat(), waits)
+            draw_imp(mut p, n.body, at)
+            if n.body.lands() is .Some(l) { if n.body.perch.seat < room.len() { ring(mut p, n.body, l) } else { p.words.text(.Middle, 0.0, 14.0, 6.0, kit.rgb(0xFF6A3A), "At you!") } }
+        }
+        p.mark(kit.Mark { stain: .Soot, at: kit.Vec3 {}, much: 0.0 })
+        for m in g.marks { p.mark(m) }
+        for n in 0..g.puffs.len() {
+            let f = g.puffs[n]
+            let age = ((g.steps - f.step).to_f32() + k) * kit.STEP
+            if f.wet { p.burst(g.seed, "wet ${f.step} $n", f.at, age, kit.Burst { look: .Dust, count: 14, speed: 2.4, life: 0.5, size: 0.035, color: kit.rgb(0x9FD84A), bright: 1.2 }) }
+            else { p.burst(g.seed, "puff ${f.step} $n", f.at, age, kit.Burst { count: 5, speed: 5.0, life: 0.22, size: 0.012, way: f.out, spread: 0.6 }) }
+        }
+        draw_gun(mut p, g.gun, eye, k)
+        if g.state == .Menu {
+            let thumbs = p.words.hands == .Touch
+            p.words.text(.Middle, 0.0, -20.0, 12.0, WHITE, "The Grey Hunt")
+            p.words.text(.Middle, 0.0, -5.0, 5.0, WHITE, "They jump at your eye. Shoot them out of the air.")
+            p.words.text(.Middle, 0.0, 3.0, 5.0, WHITE, if thumbs { "Left thumb walks. Right thumb aims and fires." } else { "W A S D walks, the mouse aims and fires, R loads" })
+            p.words.text(.Middle, 0.0, 15.0, 6.0, kit.rgb(0xFFB020), if thumbs { "Tap to begin" } else { "Click to begin" })
+            return
+        }
+        p.words.box(.Middle, 0.0, 0.0, 0.7, 0.7, 0.35, WHITE)
+        p.words.text(.Bottom, 0.0, 5.0, 6.0, WHITE, "${g.gun.left}")
+        p.words.text(.TopLeft, 3.0, 3.0, 5.0, WHITE, "${MANY - g.killed} left")
+        p.words.bar(.TopRight, 3.0, 4.0, 30.0, 2.5, 1.0 - g.bites.to_f32() / BITES.to_f32(), kit.rgb(0xC2402E))
+        if g.state != .Playing {
+            p.words.text(.Middle, 0.0, -14.0, 10.0, WHITE, if g.state == .Won { "All of them" } else { "They got you" })
+            if g.over > 40 { p.words.text(.Middle, 0.0, 6.0, 5.0, WHITE, if p.words.hands == .Touch { "Tap for more" } else { "Fire for more" }) }
+        }
+    }
+    fn state(g: Self) -> kit.State { g.state }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.count("killed", g.killed.to_i64())
+        n.count("in_air", g.in_air.to_i64())
+        n.count("bites", g.bites.to_i64())
+        n.count("shots", g.gun.shots.to_i64())
+        n.count("left", g.gun.left.to_i64())
+        n.flag("stands", g.hit.stood)
+        let (right, up) = g.aim()
+        n.number("aim_right", right)
+        n.number("aim_up", up)
+    }
+    /// Turns to the next one and fires.
+    fn auto(g: Self) -> Option<kit.Moves> {
+        if g.state == .Menu { return .Some(kit.Moves { held: kit.holding([FIRE]) }) }
+        let (right, up) = g.aim()
+        let near = right.abs() < 0.03 && up.abs() < 0.03 && g.imps.any { n => !n.body.limp }
+        .Some(kit.Moves { held: if near && g.steps % 2 == 0 { kit.holding([FIRE]) } else { 0 }, look_x: right.clamp(-0.07, 0.07), look_y: up.clamp(-0.05, 0.05) })
+    }
+}
+
+fn bar(mut p: kit.Picture, from: kit.Vec3, to: kit.Vec3, thick: f32, color: kit.Color) {
+    p.add(kit.Thing { shape: .Cylinder, at: from.mix(to, 0.5), size: kit.vec3(thick, from.far_from(to), thick), turn: kit.standing(to.minus(from), kit.AHEAD), color })
+}
+/// Low while it crouches, long while it flies, dull once it is dead.
+fn draw_imp(mut p: kit.Picture, j: kit.Jumper, at: kit.Seat) {
+    let (skin, r, still) = (kit.rgb(0x2B2A2C), j.radius, j.on().is_some())
+    let flat: f32 = if j.does == .Crouches { 0.62 } else { 0.9 }
+    let long: f32 = if still { 1.05 } else { 1.4 }
+    p.add(kit.Thing { shape: .Ball, at: at.at, size: kit.vec3(r * 1.5, r * 1.5 * flat, r * 1.9 * long), turn: at.turn, color: skin })
+    for side in [-1.0f32, 1.0] {
+        let glow: f32 = if j.limp { 0.0 } else { 2.0 }
+        p.add(kit.Thing { shape: .Ball, at: at.point(kit.vec3(side * r * 0.33, r * 0.32, -r * 0.72 * long)), size: kit.vec3(0.05, 0.05, 0.05), color: kit.rgb(0xFFE9A0), glow })
+        for end in [-1.0f32, 1.0] {
+            let knee = at.point(kit.vec3(side * r * 1.3, r * 0.45 * flat, end * r * 0.8))
+            let foot = if still { kit.vec3(side * r * 1.25, -r * 0.97, end * r * 0.95) } else { kit.vec3(side * r * 0.9, -r * 0.5, end * r * 0.6 + r * 1.3) }
+            bar(mut p, at.point(kit.vec3(side * r * 0.5, 0.0, end * r * 0.5)), knee, 0.035, skin)
+            bar(mut p, knee, at.point(foot), 0.03, skin)
+        }
+    }
+}
+/// Where it will land: a ring that closes until it is there.
+fn ring(mut p: kit.Picture, j: kit.Jumper, l: kit.Landing) {
+    let color = kit.rgb(if j.does == .Flies { 0xFF3A1E } else { 0xFFB020 })
+    let (turn, wide) = (kit.standing(l.out, kit.AHEAD), 0.22 + 0.45 * (1.0 - l.share))
+    for k in 0..12u32 {
+        let t = kit.turn_about(kit.UP, k.to_f32() * std.f32.TAU / 12.0).then(turn)
+        p.add(kit.Thing { shape: .Box, at: l.at.plus(l.out.times(0.015)).plus(t.apply(kit.vec3(0.0, 0.0, -wide))), size: kit.vec3(wide * 0.38, 0.02, 0.05), turn: t, color, glow: 1.2, casts: false })
+    }
+}
+/// A shotgun out of boxes. The hand on its fore-end pumps.
+fn draw_gun(mut p: kit.Picture, gun: kit.Gun, eye: kit.Camera, k: f32) {
+    let h = gun.grip(eye, HAND, k)
+    let (steel, wood) = (kit.rgb(0x2A2C30), kit.rgb(0x3E3F42))
+    let pump = 0.09 * gun.pumped(k)
+    for (at, size, color, metal) in [
+        (kit.vec3(0.0, 0.0, -0.06), kit.vec3(0.034, 0.056, 0.20), steel, 0.8f32)
+        (kit.vec3(0.0, -0.035, 0.12), kit.vec3(0.030, 0.056, 0.18), wood, 0.0)
+        (kit.vec3(0.0, -0.022, -0.30 + pump), kit.vec3(0.040, 0.038, 0.14), wood, 0.0)
+    ] { p.add(kit.Thing { shape: .Box, at: h.put(at), size, turn: h.turn, color, metal, rough: 0.4, casts: false }) }
+    let along = kit.turn_about(kit.RIGHT, std.f32.PI * 0.5).then(h.turn)
+    for (y, long, wide) in [(0.018f32, 0.40f32, 0.028f32), (-0.016, 0.34, 0.024)] { p.add(kit.Thing { shape: .Cylinder, at: h.put(kit.vec3(0.0, y, -0.16 - long * 0.5)), size: kit.vec3(wide, long, wide), turn: along, color: steel, metal: 0.8, rough: 0.35, casts: false }) }
+    p.flash(gun, h.put(kit.vec3(0.0, 0.018, -0.57)), eye.ahead, k)
+    p.shells(gun, kit.Thing { shape: .Cylinder, at: kit.Vec3 {}, size: kit.vec3(0.024, 0.065, 0.024), color: kit.rgb(0xB03A2E), rough: 0.4 }, k)
+}

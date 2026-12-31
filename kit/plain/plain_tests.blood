@@ -1384,6 +1384,17 @@ test "a cone fades from its edge inwards, and one with a wrong number shines all
         assert (1.0 - thin.edge) * thin.quick >= 0.999 && thin.on(kit.vec3(0.0, 0.0, -1.0), 0.0) > 0.99
     }
 }
+test "the light that the rules reckon with goes the same ways as the one that is drawn" {
+    for (cone, soft) in [(50.0f32, 0.5f32), (90.0, 0.0), (20.0, 1.0), (300.0, 0.3), (0.0, 0.5), (0.0f32 / 0.0, 0.5)] {
+        let l = kit.Lamp { at: kit.Vec3 {}, color: kit.rgb(0xFFFFFF), reach: 9.0, aim: kit.vec3(0.3, -0.4, -2.0), cone, soft }
+        let b = beam_of(l)
+        for i in 0..64u32 {
+            let way = kit.way_of(i.to_f32() * 0.1, (i % 7).to_f32() * 0.2 - 0.6)
+            let (got, all) = (kit.lit_at(way.times(2.0), 0.0, [l], []), kit.lit_at(way.times(2.0), 0.0, [kit.Lamp { aim: kit.Vec3 {}, ..l }], []))
+            assert (got - all * b.on(way, 0.0)).abs() < 0.002
+        }
+    }
+}
 test "a torch that is turned away from a face doesn't take the closeup from the candle that lights it" {
     for (away, first) in [(true, 1.0f32), (false, -1.0)] {
         let p = ready([])
@@ -1841,6 +1852,18 @@ test "a game's own surface has a shader of its own, and what hasn't got one is d
     assert std.f32.from_bits(f[f.len() - BEHIND - 4 - 7]) == 7.0
     // nothing with one in sight: that pipeline isn't touched
     assert light(painted(mut p, a_picture(), 64, 64)) == [PIPELINES + THING]
+}
+test "the card is given what `uv` says of a corner, and one below 0 is refused" {
+    let m = kit.plane_mesh()
+    m.uv(1, 3.0, 0.5)
+    let p = ready([m.clone()])
+    // the shape stands behind the four of the kit; the first of its writes are its corners, 16 numbers each
+    let w = of_id(read(p.out.bytes()), MESHES + 8)
+    let whole = m.corners.len() * 16
+    let from = w.len() - whole
+    assert [std.f32.from_bits(w[from + k]) for k in [6u64, 7, 22, 23, 38, 39]] == [0.0f32, 0.0, 3.0, 0.5, 0.0, 0.0] && p.wrong.is_empty()
+    m.uv(0, -1.0, 0.0)
+    assert ready([m]).wrong.contains("`uv` is below 0")
 }
 test "a game's own text goes in front of nothing but itself, and a text without `fn surface` is refused" {
     assert with_own(thing_text(), "", 1) == thing_text()

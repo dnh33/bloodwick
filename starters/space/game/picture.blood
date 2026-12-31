@@ -10,7 +10,7 @@ fn race(mut p: kit.Picture, g: Play) {
     let pose = g.before.mix(g.pose, p.between)
     // Time starts over with each flight, even though the host counts every step.
     p.time = (g.clock.to_f32() - 1.0 + p.between).max(0.0) * kit.STEP
-    p.camera = pose.camera(p.time)
+    p.camera = pose.camera(p.time, p.calm)
     sky(mut p, g, pose)
     gates(mut p, g, pose)
     if g.flying && !f.over() { guide(mut p, g, pose) }

@@ -1,14 +1,15 @@
-/// A Surface Of Your Own: what `fn surface` of a game can do. A floor with veins that glow and beat, and a ball whose skin crawls. An example,
-/// not a game.
+/// A Surface Of Your Own: what `fn surface` of a game can do. A floor with veins that glow and beat, a ball whose skin crawls, and a
+/// ribbon on which light runs along its bends. An example, not a game.
 ///
 /// To see it: `orc new skin --from space`, put this file in place of all files in `skin/game/` but `package.blood` and `web.blood`, delete the
-/// plays in `skin/plays/`, then `orc open skin`. S takes both away and gives them back.
+/// plays in `skin/plays/`, then `orc open skin`. S takes all of them away and gives them back.
 namespace game
 
 const SKIN: u32 = 0
 /// The numbers of its surfaces, the same as in the text below.
 const VEINS: u32 = 0
 const CRAWLS: u32 = 1
+const RUNS: u32 = 2
 
 const SURFACE: str = r#"
 fn my_dots(at: vec2f) -> f32 {
@@ -40,10 +41,19 @@ fn my_crawl(o: Own) -> Own {
   out.rough = mix(0.55, 0.15, wave);
   return out;
 }
+fn my_run(o: Own) -> Own {
+  var out = o;
+  // metres along the ribbon and across it, which its corners were given: so the light follows every bend
+  let wave = fract(o.uv.x * 2.0 - o.time * 1.2);
+  let edge = smoothstep(0.0, 0.08, min(o.uv.y, 0.4 - o.uv.y));
+  out.glow = o.glow + vec3f(0.05, 0.9, 1.6) * (wave * wave * wave * edge);
+  return out;
+}
 fn surface(o: Own) -> Own {
   switch (o.which) {
     case 0u: { return my_veins(o); }
     case 1u: { return my_crawl(o); }
+    case 2u: { return my_run(o); }
     default: { return o; }
   }
 }
@@ -53,7 +63,7 @@ pub struct Play { skin: bool, steps: u64 }
 
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("A Surface Of Your Own").action("skin", ["KeyS"]) }
-    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [ribbon()] }
     fn surface() -> str { SURFACE }
     fn start(_seed: u64, _detail: u32) -> Self { Play { skin: true, steps: 0 } }
     fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
@@ -73,9 +83,29 @@ impl kit.Game for Play {
         p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.0, 0.7, 0.0), size: kit.vec3(1.4, 1.4, 1.4), color: kit.rgb(0x6E3A34), rough: 0.4, own: if_on(g.skin, CRAWLS) })
         p.box(kit.vec3(1.6, 0.5, -0.4), kit.vec3(0.8, 1.0, 0.8), kit.rgb(0x8A6A48))
         p.of(.Wood)
+        p.add(kit.Thing { shape: .Own(0), at: kit.vec3(0.0, 0.02, 1.5), color: kit.rgb(0x20262C), rough: 0.5, own: if_on(g.skin, RUNS) })
     }
     fn state(_g: Self) -> kit.State { .Playing }
     fn numbers(g: Self, mut n: kit.Numbers) { n.flag("skin", g.skin) }
     fn auto(_g: Self) -> Option<kit.Moves> { .None }
 }
+/// 40 cm wide, lying in two bends. `m.uv` tells each corner how far along it is and how far across, in metres.
+priv fn ribbon() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let long: f32 = 0.0
+    let before = bend(0)
+    for i in 0..41u32 {
+        let at = bend(i)
+        long += at.minus(before).length()
+        before = at
+        let side = bend(i + 1).minus(bend(i)).unit().cross(kit.UP).times(0.2)
+        let left = m.corner(at.minus(side), kit.UP)
+        let right = m.corner(at.plus(side), kit.UP)
+        m.uv(left, long, 0.0)
+        m.uv(right, long, 0.4)
+        if i > 0 { m.join(left - 2, right - 2, right) ; m.join(left - 2, right, left) }
+    }
+    m
+}
+priv fn bend(i: u32) -> kit.Vec3 { let k = i.to_f32() / 40.0 ; kit.vec3(k * 5.0 - 2.5, 0.0, (k * 9.0).sin() * 0.45) }
 priv fn if_on(on: bool, n: u32) -> Option<u32> { if on { .Some(n) } else { .None } }

@@ -30,3 +30,66 @@ test "careless sizes give a width of nothing, and a font of the game's own gives
     w.clear()
     assert w.width(5.0, "Lamps").is_none()
 }
+
+test "over and over_at handle Y inversion, exact edges, .Middle/.Top/.Bottom, unsupported corners, and invalid inputs" {
+    // Y inversion: positive point_y is UP (negative y in .Middle, near 0 in .Top, near 100 in .Bottom)
+    let up = Moves { point_x: 0.2, point_y: 0.4 }     // mx = +10, my_middle = -20, from_top = 30, from_bottom = 70
+    assert over(up, 10.0, -20.0, 10.0, 10.0)
+    assert !over(up, 10.0, 20.0, 10.0, 10.0)
+    assert over_at(up, .Top, 10.0, 25.0, 10.0, 10.0)
+    assert !over_at(up, .Top, 10.0, 35.0, 10.0, 10.0)
+    assert over_at(up, .Bottom, 10.0, 65.0, 10.0, 10.0)
+    assert !over_at(up, .Bottom, 10.0, 75.0, 10.0, 10.0)
+
+    // Exact edges inclusive (dyadic floats avoid 0.3f32 rounding); just outside is false
+    // Middle box x=12.5, y=-12.5, w=12.5, h=12.5 -> mx in [6.25, 18.75], my in [-18.75, -6.25] -> point_x, point_y in [0.125, 0.375]
+    assert over(Moves { point_x: 0.125, point_y: 0.375 }, 12.5, -12.5, 12.5, 12.5)
+    assert over(Moves { point_x: 0.375, point_y: 0.125 }, 12.5, -12.5, 12.5, 12.5)
+    assert !over(Moves { point_x: 0.124, point_y: 0.25 }, 12.5, -12.5, 12.5, 12.5)
+    assert !over(Moves { point_x: 0.376, point_y: 0.25 }, 12.5, -12.5, 12.5, 12.5)
+    assert !over(Moves { point_x: 0.25, point_y: 0.376 }, 12.5, -12.5, 12.5, 12.5)
+    assert !over(Moves { point_x: 0.25, point_y: 0.124 }, 12.5, -12.5, 12.5, 12.5)
+
+    // Top and Bottom exact edges: y=6.25, h=12.5 -> [6.25, 18.75] -> point_y in [0.625, 0.875] / [-0.875, -0.625]
+    assert over_at(Moves { point_x: 0.0, point_y: 0.875 }, .Top, 0.0, 6.25, 25.0, 12.5)
+    assert over_at(Moves { point_x: 0.0, point_y: 0.625 }, .Top, 0.0, 6.25, 25.0, 12.5)
+    assert !over_at(Moves { point_x: 0.0, point_y: 0.876 }, .Top, 0.0, 6.25, 25.0, 12.5)
+    assert !over_at(Moves { point_x: 0.0, point_y: 0.624 }, .Top, 0.0, 6.25, 25.0, 12.5)
+    assert over_at(Moves { point_x: 0.0, point_y: -0.875 }, .Bottom, 0.0, 6.25, 25.0, 12.5)
+    assert over_at(Moves { point_x: 0.0, point_y: -0.625 }, .Bottom, 0.0, 6.25, 25.0, 12.5)
+    assert !over_at(Moves { point_x: 0.0, point_y: -0.876 }, .Bottom, 0.0, 6.25, 25.0, 12.5)
+    assert !over_at(Moves { point_x: 0.0, point_y: -0.624 }, .Bottom, 0.0, 6.25, 25.0, 12.5)
+
+    // Matches placed() across landscape window sizes
+    for (width, height) in [(1280.0f32, 720.0f32), (1920.0, 1080.0), (2560.0, 1080.0), (1000.0, 1000.0)] {
+        for (corner, bx, by, bw, bh) in [(Corner.Middle, -12.0f32, 8.0f32, 11.4f32, 11.4f32), (Corner.Top, 15.0, 4.0, 18.0, 7.0), (Corner.Bottom, -20.0, 6.0, 14.0, 9.0)] {
+            let r = placed(corner, bx, by, bw, bh, width, height)
+            for (px, py, want) in [
+                (r[0] + r[2] * 0.5, r[1] + r[3] * 0.5, true),
+                (r[0] + 0.5, r[1] + 0.5, true),
+                (r[0] + r[2] - 0.5, r[1] + r[3] - 0.5, true),
+                (r[0] - 0.5, r[1] + r[3] * 0.5, false),
+                (r[0] + r[2] + 0.5, r[1] + r[3] * 0.5, false),
+                (r[0] + r[2] * 0.5, r[1] - 0.5, false),
+                (r[0] + r[2] * 0.5, r[1] + r[3] + 0.5, false),
+            ] {
+                let m = Moves { point_x: (px * 2.0 - width) / height, point_y: 1.0 - 2.0 * py / height }
+                assert over_at(m, corner, bx, by, bw, bh) == want
+            }
+        }
+    }
+
+    // Left/right corners depend on window width and return false
+    for c in [Corner.TopLeft, .TopRight, .Left, .Right, .BottomLeft, .BottomRight] {
+        assert !over_at(Moves { point_x: 0.0, point_y: 0.0 }, c, 0.0, 0.0, 100.0, 100.0)
+    }
+    // Non-positive sizes and non-finite numbers return false
+    let nan = std.f32.NAN
+    let inf = std.f32.INFINITY
+    assert !over(Moves {}, 0.0, 0.0, 0.0, 10.0)
+    assert !over(Moves {}, 0.0, 0.0, 10.0, -2.0)
+    assert !over(Moves { point_x: nan, point_y: 0.0 }, 0.0, 0.0, 10.0, 10.0)
+    assert !over(Moves { point_x: 0.0, point_y: inf }, 0.0, 0.0, 10.0, 10.0)
+    assert !over(Moves {}, nan, 0.0, 10.0, 10.0)
+    assert !over(Moves {}, 0.0, 0.0, inf, 10.0)
+}

@@ -1,0 +1,261 @@
+namespace kit
+
+/// Steps `n` times without the trigger, and counts what happened.
+priv fn waits(mut g: Gun, n: u32) -> (u32, u32, u32) {
+    let (thrown, put_in, loaded) = (0u32, 0u32, 0u32)
+    for _ in 0..n {
+        let did = g.step(false, false)
+        assert !did.shot && !did.clicked
+        if did.ejected { thrown += 1 }
+        if did.went_in { put_in += 1 }
+        if did.loaded { loaded += 1 }
+    }
+    (thrown, put_in, loaded)
+}
+
+test "it fires in the step of the press, once for each press, and clicks when it is empty" {
+    let g = gun(2)
+    assert g.step(true, true).shot && g.left == 1
+    for _ in 0..40u32 { assert !g.step(false, true).shot }
+    assert g.step(true, true).shot && g.left == 0
+    let _ = waits(mut g, 40)
+    let did = g.step(true, true)
+    assert did.clicked && !did.shot && !g.step(false, true).clicked && g.shots == 2
+}
+test "a press a little too early fires as soon as it can, a much too early one never" {
+    for (wait, shot) in [(3u32, true), (9, true), (2, false)] {
+        let g = Gun { every: 12, early: 8, ..gun(5) }
+        assert g.step(true, true).shot
+        let _ = waits(mut g, wait)
+        assert !g.step(true, true).shot
+        let at: Option<u32> = .None
+        for k in wait + 2..=30u32 { if g.step(false, false).shot { assert at.is_none() ; at = .Some(k) } }
+        assert at == (if shot { .Some(12) } else { .None })
+    }
+}
+test "held down it goes on by itself at its own pace, and only a gun that does so" {
+    for (goes_on, many) in [(true, 6u32), (false, 1)] {
+        let g = Gun { every: 5, goes_on, ..gun(30) }
+        for k in 0..30u32 { let _ = g.step(k == 0, true) }
+        assert g.shots == many && g.left == 30 - many
+    }
+}
+test "loading all at once: nothing is in before its end, and a shot breaks it off" {
+    let g = Gun { load: 30, spare: 5, ..gun(4) }
+    assert !g.load()
+    assert g.step(true, true).shot
+    let _ = waits(mut g, 20)
+    assert g.load() && !g.load() && g.is_loading()
+    assert waits(mut g, 29).1 == 0 && g.left == 3
+    // the shot comes in the step of the press, and nothing was gained or lost
+    assert g.step(true, true).shot && g.left == 2 && !g.is_loading() && g.spare == 5
+    assert waits(mut g, 60) == (0, 0, 0)
+    assert g.load() && waits(mut g, 30) == (0, 1, 1) && g.left == 4 && g.spare == 3
+}
+test "loading one by one keeps what is in when it is broken off, and ends when nothing is left to put in" {
+    let g = Gun { load: 10, one_by_one: true, every: 1, spare: 4, left: 0, ..gun(6) }
+    assert g.load()
+    // empty: a press can't break it off, and it doesn't click either
+    let did = g.step(true, true)
+    assert !did.shot && !did.clicked && g.is_loading()
+    assert waits(mut g, 24).1 == 2 && g.left == 2
+    g.stop_loading()
+    assert waits(mut g, 30).1 == 0 && g.left == 2 && g.spare == 2
+    assert g.load() && waits(mut g, 40) == (0, 2, 1) && g.left == 4 && g.spare == 0 && !g.load()
+}
+test "each shot throws one shell, after its pump, and no quick next shot swallows it" {
+    for (every, ejects) in [(12u32, 0u32), (12, 5), (12, 11), (12, 40), (1, 3)] {
+        let g = Gun { every, ejects, goes_on: true, ..gun(5) }
+        let thrown: u32 = 0
+        for _ in 0..100u32 {
+            if !g.step(false, true).ejected { continue }
+            thrown += 1
+            // and the pump is all the way back just then
+            assert g.pumped(0.0) == (if ejects == 0 { 0.0 } else { 1.0 })
+        }
+        assert g.shots == 5 && thrown == 5
+    }
+}
+test "the first pellet goes exactly where one looks, the others evenly round it and otherwise each time" {
+    let g = Gun { pellets: 40, spread: 5.0, ..gun(6) }
+    for way in [AHEAD, UP, vec3(3.0, -1.0, 2.0)] {
+        let _ = g.step(true, true)
+        let (all, again) = (g.pellets(7, way), g.pellets(7, way))
+        assert all == again && all.len() == 40 && all[0] == way.unit()
+        let (sum, inner) = (Vec3 {}, 0u32)
+        for v in all {
+            let off = v.dot(way.unit())
+            assert off >= degrees(5.01).cos() && (v.length() - 1.0).abs() < 0.0001
+            if off > degrees(2.5).cos() { inner += 1 }
+            sum = sum.plus(v)
+        }
+        // a quarter of the disc has about a quarter of them, and they pull to no side
+        assert inner >= 8 && inner <= 14 && sum.unit().dot(way.unit()) > degrees(0.6).cos()
+        let _ = waits(mut g, 20)
+        let _ = g.step(true, true)
+        assert g.pellets(7, way) != all && g.pellets(8, way) != g.pellets(7, way)
+        let _ = waits(mut g, 20)
+    }
+    assert Gun { pellets: 0, ..gun(1) }.pellets(1, AHEAD).len() == 1
+}
+test "a close wall gets many hits and each pellet has its own" {
+    let g = Gun { pellets: 9, spread: 4.0, ..gun(6) }
+    let _ = g.step(true, true)
+    let level = [block(vec3(-1.0, 0.0, -5.0), vec3(2.0, 4.0, 0.2)), block(vec3(1.0, 0.0, -8.0), vec3(2.0, 4.0, 0.2))]
+    let hits = [0u32, 0]
+    for way in g.pellets(3, AHEAD) { if ray(vec3(0.01, 0.0, 0.0), way).first(level, 40.0) is .Some(h) { hits[h.which] += 1 } }
+    assert hits[0] + hits[1] == 9 && hits[0] >= 2 && hits[1] >= 2
+}
+test "the kick is there in the first picture, dies away, and never moves what is in the middle" {
+    let g = gun(6)
+    let c = camera(vec3(1.0, 1.6, 2.0), vec3(-3.0, 0.5, -4.0), 60.0)
+    assert g.seen(c, 0.0) == c && g.thrown_back(0.0) == 0.0
+    let _ = g.step(true, true)
+    let was: f32 = 2.0
+    for k in 0..40u32 {
+        for between in [0.0f32, 0.5] {
+            let (s, back) = (g.seen(c, between), g.thrown_back(between))
+            assert s.at == c.at && s.ahead == c.ahead && back < was || back == 0.0
+            let .Some((x, y)) = s.shows(c.at.plus(c.ahead.times(9.0)), 1.8) else { assert false ; continue }
+            assert x.abs() < 0.0001 && y.abs() < 0.0001
+            if k == 0 && between == 0.0 { assert back == 1.0 && s.lens > c.lens && s.up != c.up }
+            if k > 16 { assert s == c }
+            was = back
+        }
+        let _ = g.step(false, false)
+    }
+}
+test "the flash is in the first picture and in no later one than the third step's" {
+    let g = gun(6)
+    let seen = ""
+    for k in 0..6u32 {
+        if k > 0 { let _ = g.step(k == 1, k == 1) }
+        let p = Picture.new()
+        p.flash(g, vec3(0.0, 1.0, 0.0), AHEAD, 0.0)
+        assert p.lamps.is_empty() == p.sprites.is_empty()
+        seen.push(if p.lamps.is_empty() { "." } else { "x" })
+    }
+    assert seen == ".xxx.."
+}
+test "a grip turns with the view: ahead of it is where one looks" {
+    let g = gun(6)
+    for (yaw, tilt) in [(0.0f32, 0.0f32), (1.2, 0.5), (-2.8, -1.1)] {
+        let way = way_of(yaw, tilt)
+        let h = g.grip(camera(Vec3 {}, way, 60.0), vec3(0.0, 0.0, -0.5), 1.0)
+        assert h.at.far_from(way.times(0.5)) < 0.0001 && h.put(AHEAD).far_from(way.times(1.5)) < 0.0001
+    }
+}
+test "it goes down softly to be loaded, and a shot has it up at once" {
+    let g = gun(6)
+    g.left = 3
+    let (c, place) = (camera(Vec3 {}, AHEAD, 60.0), vec3(0.0, 0.0, -0.5))
+    let was = g.grip(c, place, 1.0).at
+    assert g.load()
+    for _ in 0..40u32 {
+        let _ = g.step(false, false)
+        let now = g.grip(c, place, 1.0).at
+        assert now.far_from(was) < 0.02
+        was = now
+    }
+    assert was.y < -0.05 && g.step(true, true).shot && g.grip(c, place, 0.0).at.y > 0.0
+}
+test "before a wall it is drawn back and tipped up, never through it, and away from it it is as before" {
+    let (g, place, long) = (gun(6), vec3(0.15, -0.18, -0.46), 0.57f32)
+    let c = camera(vec3(0.0, 1.6, 0.0), vec3(0.0, 1.6, -5.0), 60.0)
+    let free = g.grip(c, place, 1.0)
+    for far in [5.0f32, 1.0, 0.8, 0.6, 0.45, 5.0] {
+        let wall = [block(vec3(0.0, 1.5, -far - 0.5), vec3(9.0, 9.0, 1.0))]
+        for _ in 0..90u32 { g.makes_room(c, place, long, wall) }
+        let h = g.grip(c, place, 1.0)
+        assert h.put(vec3(0.0, 0.0, -long)).z > -far && h.at.z > -far
+        if far == 5.0 { assert h.at.far_from(free.at) < 0.001 && h.put(AHEAD).far_from(free.put(AHEAD)) < 0.001 } else { assert h.at.z > free.at.z }
+    }
+}
+/// How deep the barrel is in something after a while there, at the deepest of its spots.
+priv fn deep(c: Camera, place: Vec3, long: f32, level: [Solid]) -> f32 {
+    let g = gun(6)
+    for _ in 0..90u32 { g.makes_room(c, place, long, level) }
+    let (h, most) = (g.grip(c, place, 1.0), -9.0f32)
+    for k in 0..=10u32 { for s in level { most = most.max(-s.nearest(h.put(vec3(0.0, 0.0, -long * k.to_f32() * 0.1))).far) } }
+    most
+}
+test "wherever one looks before a wall and under a low ceiling, the barrel is in neither" {
+    let (place, long) = (vec3(0.15, -0.18, -0.46), 0.57f32)
+    let bad = ""
+    for high in [1.8f32, 1.9, 2.2, 3.0] {
+        for far in [0.3f32, 0.4, 0.55, 0.8] {
+            let level = [block(vec3(0.0, 1.5, -far - 0.5), vec3(9.0, 9.0, 1.0)), block(vec3(0.0, high + 0.5, 0.0), vec3(9.0, 1.0, 9.0)), block(vec3(0.0, -0.5, 0.0), vec3(9.0, 1.0, 9.0))]
+            for k in 0..=16u32 {
+                let tilt = -1.2 + k.to_f32() * 0.1
+                let eye = vec3(0.0, 1.62, 0.0)
+                let d = deep(camera(eye, eye.plus(way_of(0.3, tilt)), 60.0), place, long, level)
+                if d >= 0.0 { bad.push("${high} ${far} ${tilt} : ${d}\n") }
+            }
+        }
+    }
+    assert bad == ""
+}
+test "to break off loading doesn't make it jump" {
+    for stop in 1..40u32 {
+        let g = Gun { load: 32, one_by_one: true, left: 0, ..gun(6) }
+        let (c, place) = (camera(Vec3 {}, AHEAD, 60.0), vec3(0.0, 0.0, -0.5))
+        assert g.load()
+        let _ = waits(mut g, 40 + stop)
+        let was = g.grip(c, place, 1.0)
+        g.stop_loading()
+        assert g.grip(c, place, 1.0) == was
+        let _ = g.step(false, false)
+        assert g.grip(c, place, 1.0).at.far_from(was.at) < 0.005
+    }
+}
+/// Where a shell thrown to the right from there comes to lie, for some seeds.
+priv fn lie(at: Vec3, level: [Solid]) -> Vec<Vec3> {
+    let out: Vec<Vec3> = []
+    for seed in 0..12u64 {
+        let g = gun(6)
+        let _ = g.step(true, true)
+        g.throws(seed, at, RIGHT, level)
+        let _ = waits(mut g, 600)
+        let p = Picture.new()
+        p.shells(g, Thing { shape: .Cylinder, at: Vec3 {}, size: vec3(0.02, 0.06, 0.02) }, 0.0)
+        for t in p.things { out.push(t.at.minus(UP.times(0.01))) }
+    }
+    out
+}
+test "a shell lies on the platform one stands on, whatever is below, and not in the air beside its edge" {
+    let high = block(vec3(0.0, -0.1, 0.0), vec3(4.0, 0.2, 4.0))
+    let deep = block(vec3(0.0, -3.5, 0.0), vec3(40.0, 1.0, 40.0))
+    for level in [[high].to_vec(), [high, deep].to_vec()] { for at in lie(vec3(0.0, 1.4, 0.0), level) { assert at.y.abs() < 0.001 } }
+    let many = [0u32, 0]
+    for at in lie(vec3(1.0, 1.4, 0.0), [high, deep]) {
+        if at.x <= 2.0 { assert at.y.abs() < 0.001 ; many[0] += 1 } else { assert (at.y + 3.0).abs() < 0.001 ; many[1] += 1 }
+    }
+    assert many[0] > 0 && many[1] > 0
+}
+test "a shell from inside a wall falls down its face, one under a low ceiling stays below it, and one in the solid rock isn't thrown" {
+    let (floor, wall) = (block(vec3(0.0, -0.5, 0.0), vec3(20.0, 1.0, 20.0)), block(vec3(1.0, 1.5, 0.0), vec3(1.0, 3.0, 20.0)))
+    for at in lie(vec3(0.6, 1.4, 0.0), [floor, wall]) { assert at.y.abs() < 0.001 && at.x < 0.5 }
+    for at in lie(vec3(0.0, 1.4, 0.0), [floor, block(vec3(0.0, 2.0, 0.0), vec3(20.0, 1.0, 20.0))]) { assert at.y.abs() < 0.001 }
+    assert lie(Vec3 {}, [block(Vec3 {}, vec3(9.0, 1.0, 9.0)), block(vec3(0.0, 0.7, 0.0), vec3(9.0, 1.0, 9.0)), block(vec3(0.0, -0.7, 0.0), vec3(9.0, 1.0, 9.0))]).is_empty()
+}
+test "a shell comes to lie on the floor or the table below it, never behind a wall, and the oldest go" {
+    let level = [block(vec3(0.0, -0.5, 0.0), vec3(20.0, 1.0, 20.0)), block(vec3(0.6, 1.0, 0.0), vec3(0.1, 4.0, 20.0)), block(vec3(-1.0, 0.4, 0.0), vec3(1.6, 0.1, 20.0))]
+    let g = Gun { every: 1, ..gun(60) }
+    let like = Thing { shape: .Cylinder, at: Vec3 {}, size: vec3(0.02, 0.06, 0.02) }
+    for k in 0..40u32 {
+        let _ = g.step(true, true)
+        g.throws(5, vec3(0.2, 1.4, 0.0), if k % 2 == 0 { RIGHT } else { RIGHT.times(-1.0) }, level)
+        let p = Picture.new()
+        p.shells(g, like, 0.5)
+        for t in p.things { assert t.at.is_finite() && t.at.x < 0.55 && t.at.y >= 0.0099 }
+    }
+    let _ = waits(mut g, 200)
+    let (p, later) = (Picture.new(), Picture.new())
+    p.shells(g, like, 0.0)
+    later.shells(g, like, 1.0)
+    assert p.things.len() == 16 && p.things == later.things
+    for t in p.things {
+        let on: f32 = if t.at.x < -0.2 { 0.45 } else { 0.0 }
+        assert (t.at.y - on - 0.01).abs() < 0.001 && t.turn.apply(UP).y.abs() < 0.001
+    }
+}

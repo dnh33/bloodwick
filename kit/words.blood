@@ -36,6 +36,35 @@ pub fn placed(corner: Corner, x: f32, y: f32, w: f32, h: f32, width: f32, height
     [width * sx + (dx - w * sx) * unit, height * sy + (dy - h * sy) * unit, w * unit, h * unit]
 }
 
+/// Whether the pointer is on a box anchored to `.Middle`, `.Top` or `.Bottom` (`x, y, w, h` in the same hundredths as `p.words`).
+/// Needs `.mouse(.Point).even()` in `about()`, and matches `placed` in landscape windows (`width >= height`), where the shorter side is the height.
+/// Returns `false` for left/right corners (which depend on window width), non-finite inputs, or non-positive sizes.
+pub fn over_at(now: Moves, corner: Corner, x: f32, y: f32, w: f32, h: f32) -> bool {
+    if !(now.point_x.is_finite() && now.point_y.is_finite() && x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite()) { return false }
+    if w <= 0.0 || h <= 0.0 { return false }
+    let mx = now.point_x * 50.0
+    if mx < x - w * 0.5 || mx > x + w * 0.5 { return false }
+    match corner {
+        .Middle => {
+            let my = -now.point_y * 50.0
+            my >= y - h * 0.5 && my <= y + h * 0.5
+        }
+        .Top => {
+            let my = (1.0 - now.point_y) * 50.0
+            my >= y && my <= y + h
+        }
+        .Bottom => {
+            let my = (1.0 + now.point_y) * 50.0
+            my >= y && my <= y + h
+        }
+        _ => false
+    }
+}
+
+/// Whether the pointer is on a box anchored to `.Middle` (`x, y, w, h` in hundredths, as in `p.words.box(.Middle, ..)`).
+/// Needs `.mouse(.Point).even()` in `about()`, and matches `placed` in landscape windows (`width >= height`).
+pub fn over(now: Moves, x: f32, y: f32, w: f32, h: f32) -> bool { over_at(now, .Middle, x, y, w, h) }
+
 /// What is to be written, as the host reads it: one thing a line (cli/CONTRACT.md, "Text and boxes").
 pub struct Words {
     priv lines: str

@@ -1,10 +1,14 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { Game, STEPS } from './game.js';
+import { Game, STEPS, pointed } from './game.js';
 import { Host } from './host.js';
 import { Bench } from './bench.js';
+import { Comfort } from './comfort.js';
+import { Keys } from './keys.js';
+import { Pads, TURN } from './pad.js';
 import { LEVELS, Player } from './play.js';
 import { Pair } from './pair.js';
+import { Settings } from './settings.js';
 import { Sounds, decoded, SoundLog, mixed, opus, readHeard } from './sound.js';
 import { Touch, layout, playable } from './touch.js';
 import { Values, listen } from './values.js';
@@ -16,7 +20,7 @@ const params = new URLSearchParams(location.search), tool = params.has('tool');
 const problems = [];
 /** A phone or a tablet: its first pointer is a finger. ?touch=1 and ?touch=0 say it by hand. */
 const phone = !tool && (params.has('touch') ? params.get('touch') !== '0' : matchMedia('(pointer: coarse)').matches);
-let running = true, workers = [], sound = null, maker = null, own = null, touch = null;
+let running = true, workers = [], sound = null, maker = null, own = null, touch = null, keys = null, comfort = new Comfort();
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
 
@@ -184,18 +188,21 @@ function thumbs(game) {
 function writes(game, words, now) {
   const width = innerWidth, height = innerHeight;
   if (touch) { touch.show(/^state (\w+)/.exec(game.numbersText())?.[1], !!(own?.paused || own?.alone)); words.room = touch.room; }
-  if (own) own.show({ numbers: game.numbers(), texts: readWords(game.words()), now, width, height }); else words.show(game.words(), width, height);
+  Object.assign(words, { letters: comfort.letters, ground: comfort.ground });
+  const text = keys.said(game.words());
+  if (own) own.show({ numbers: game.numbers(), texts: readWords(text), now, width, height }); else words.show(text, width, height);
 }
 
 /** A phone or a tablet without a mouse has most likely no keys either. It says so before the game begins and runs its
  *  battery down. Whoever has a keyboard all the same presses a key, and a tap goes on to look. */
 async function keyboard({ actions }) {
   const byKeys = actions.some((a) => a.keys.length && !a.keys.some((k) => k.startsWith('Mouse')));
-  if (own?.touch || touch || !byKeys || !matchMedia('(any-pointer: coarse)').matches || matchMedia('(any-pointer: fine)').matches) return;
+  const pad = () => { try { return own?.pad !== false && navigator.getGamepads().some((p) => p); } catch { return false; } };
+  if (own?.touch || touch || !byKeys || pad() || !matchMedia('(any-pointer: coarse)').matches || matchMedia('(any-pointer: fine)').matches) return;
   stopped.hidden = false;
   stopped.querySelector('h1').textContent = 'This game needs a keyboard';
-  stopped.querySelector('p').textContent = 'Open the same address on a computer to play it. If you have a keyboard here, press any key. To look at it without playing, tap the screen.';
-  await new Promise((done) => { for (const e of ['keydown', 'click']) addEventListener(e, done, { once: true }); });
+  stopped.querySelector('p').textContent = 'Open the same address on a computer to play it. If you have a keyboard here, press any key, or a button of a gamepad. To look at it without playing, tap the screen.';
+  await new Promise((done) => { for (const e of ['keydown', 'click', 'gamepadconnected']) addEventListener(e, done, { once: true }); });
   if (running) stopped.hidden = true;      // meanwhile the card may be lost, and that has to stay on the page
 }
 
@@ -300,15 +307,38 @@ function curtain(name) {
 }
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
+/** What this browser keeps for the visitor, if it does. */
+const store = () => { try { return localStorage; } catch { return null; } };
 /** For whoever plays: the game's steps follow the clock here, and only here. */
 function live({ game, host, module, build, letters, words }, cover) {
-  const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
-  const known = new Set(actions.flatMap((a) => a.keys));
+  const pressed = new Set(), taps = new Set(), { actions, mouse, even } = game.about, pads = new Pads(() => (own?.pad === false ? [] : navigator.getGamepads?.()));
+  keys = new Keys(game.about, store());
+  comfort = new Comfort(store(), matchMedia('(prefers-reduced-motion: reduce)'));
+  // A page of the game's own opens the settings itself.
+  keys.opens = !own && actions.some((a) => a.keys.length);
+  navigator.keyboard?.getLayoutMap?.().then((m) => { keys.how.layout = m; }, () => {});      // what is printed on this keyboard
   const look = [0, 0], point = [0, 0];
   let wheel = 0;
-  const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); };
+  const down = (code) => { pressed.add(code); taps.add(code); }, up = (code) => pressed.delete(code), none = () => { pressed.clear(); taps.clear(); };
+  /** Whether a pad was used last: the words say so then, and what lay there for fingers goes. */
+  const used = (pad) => { if (keys.pad === pad) return; keys.pad = pad; if (pad) touch?.use(false); game.hands(pad ? 2 : touch?.on ? 1 : 0); };
+  let locked = false;      // the mouse was held when the settings came
+  const settings = new Settings(keys, pads, comfort, { calms: game.i.has('orc_calm'), fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
+  const halted = () => !!(own?.paused || settings.open);
+  /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
+  const padded = () => {
+    const now = pads.poll(document.hidden || !document.hasFocus());
+    keys.how.sony = pads.sony;
+    if (pads.plays) used(true);
+    now.released.forEach(up);
+    for (const c of settings.pad(now.pressed)) if (keys.known.has(c)) { down(c); sound?.wake(); }
+    // A stick that is still held after a pause goes on; a button wants to be pressed anew.
+    for (const c of pads.down) if (c.startsWith('PadStick')) pressed.add(c);
+  };
+  /** Ctrl, Alt or the system's key is down, and the game doesn't have it itself: the browser's own shortcut. */
+  const browsers = (e) => [['ctrlKey', 'Control'], ['altKey', 'Alt'], ['metaKey', 'Meta']].some(([is, key]) => e[is] && !keys.known.has(`${key}Left`) && !keys.known.has(`${key}Right`));
   addEventListener('keydown', (e) => {
-    if (own?.paused || e.ctrlKey || e.metaKey || e.altKey || !known.has(e.code)) return;
+    if (halted() || browsers(e) || !keys.known.has(e.code)) return;
     touch?.use(false);
     e.preventDefault();
     if (!e.repeat) down(e.code);
@@ -331,7 +361,7 @@ function live({ game, host, module, build, letters, words }, cover) {
   // Inside somebody else's page the mouse often can't be taken. Then moving it over the picture turns the view, as far as the
   // picture goes. A page that had the mouse once is only left by Escape, and waits for the next click.
   let had = false, loose = false, near = false;
-  const refused = () => { loose = !had; }, begins = (button) => actions.some((a) => a.name === 'begin' && a.keys.includes(`Mouse${button}`));
+  const refused = () => { loose = !had; }, begins = (button) => actions.some((a, k) => a.name === 'begin' && keys.now[k].includes(`Mouse${button}`));
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } else for (const b of clicked) up(`Mouse${b}`); });
   document.addEventListener('pointerlockerror', refused);
   /** Takes the mouse, as it moves by itself, without what the system makes of that. Otherwise Chrome on Windows reads a hidden
@@ -354,13 +384,12 @@ function live({ game, host, module, build, letters, words }, cover) {
   addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022 * (own?.look.x ?? 1); look[1] -= e.movementY * 0.0022 * (own?.look.y ?? 1); }
     near = true;
-    point[0] = e.clientX / innerWidth * 2 - 1;
-    point[1] = 1 - e.clientY / innerHeight * 2;
+    [point[0], point[1]] = pointed(e.clientX, e.clientY, innerWidth, innerHeight, even);
   });
   addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
   sound = sounds({ game, module });
-  if (touch) touch.sound = sound;
+  if (touch) Object.assign(touch, { sound, settings: () => settings.shows(true) });
   const wrong = (e) => { console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
   // Each keeps the memory that its largest picture took, and a phone has little: there they are few.
   const hire = (most) => Array.from({ length: Math.min(most, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
@@ -444,18 +473,26 @@ function live({ game, host, module, build, letters, words }, cover) {
   };
   /** What is pressed and turned here since the last step: it counts once. */
   const presses = () => {
-    if (own?.paused || own?.alone || touch?.paused) { none(); look.fill(0); wheel = 0; if (touch?.on) touch.none(); }
+    const deaf = halted() || own?.alone || touch?.paused, leans = [];
+    if (deaf) { none(); look.fill(0); wheel = 0; if (touch?.on) touch.none(); }
     let held = own ? game.held(own.held()) : 0;
     if (touch?.on) {
       held |= game.held(touch.held());
-      const [x, y] = touch.turned(), at = touch.pointed();
+      const [x, y] = touch.turned(), { at } = touch;
       look[0] += x * (own?.look.x ?? 1); look[1] += y * (own?.look.y ?? 1);
-      if (at) [point[0], point[1]] = at;
+      if (at) [point[0], point[1]] = pointed(at.x, at.y, innerWidth, innerHeight, even);
     }
-    actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
+    keys.now.forEach((mine, k) => {
+      // A key beats a stick that is pushed only partly. Two machines tell each other only of what is held, so there is none of it for two.
+      const far = deaf || !solo || held >> k & 1 || mine.some((c) => !c.startsWith('PadStick') && (pressed.has(c) || taps.has(c))) ? 0 : pads.far(mine);
+      if (far) leans.push([k, far]);
+      if (mine.some((c) => pressed.has(c) || taps.has(c))) held |= 1 << k;
+    });
+    if (!deaf && mouse === 'look') { look[0] += pads.look[0] * TURN[0] / STEPS * (own?.look.x ?? 1); look[1] += pads.look[1] * TURN[1] / STEPS * (own?.look.y ?? 1); }
+    if (!deaf && mouse === 'point') pads.look.forEach((x, i) => { const end = even && !i ? innerWidth / innerHeight : 1; if (x) point[i] = Math.max(-end, Math.min(end, point[i] + x * 1.5 / STEPS)); });
     const turned = own?.turned?.();      // what a finger has turned since the last step
     if (turned) { look[0] += turned[0]; look[1] += turned[1]; }
-    const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] }, now = { held, ...bound, wheel };
+    const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] }, now = { held, ...bound, wheel, leans };
     taps.clear();
     look.fill(0);
     wheel = 0;
@@ -504,13 +541,17 @@ function live({ game, host, module, build, letters, words }, cover) {
     /** Back to a game for one, from its beginning. */
     end() { two.left(); if (solo) return; solo = true; seat = 0; game.two(crypto.getRandomValues(new Uint32Array(1))[0], 2); values.again(); },
   };
-  own?.live({ sound: sound ?? { loud() {} }, two, values, resume: take, locked: () => document.pointerLockElement === canvas });
+  /** For the game's own page: a screen of its own for the keys, or ours. */
+  const chooses = { list: () => keys.list(), change: (name, code) => keys.change(name, code), set: (name, codes) => keys.set(name, codes), shared: (name, code) => keys.shared(name, code), reset: () => keys.reset(), next: () => settings.next(), label: (name) => keys.label(name), get pad() { return keys.pad; } };
+  own?.live({ sound: sound ?? { loud() {} }, two, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; } }, resume: take, locked: () => document.pointerLockElement === canvas });
   listen(values, game.pages, { told: (text) => console.warn(text), numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());
   addEventListener('keydown', (e) => { if (e.code === 'F9' && !e.repeat) { e.preventDefault(); bench.toggle(); } });
-  let drawn = null;
+  let drawn = null, wanted = false;
+  let calm = false;
   const paint = (between) => {
+    if (comfort.calm !== calm && game.i.has('orc_calm')) game.calm(calm = comfort.calm);
     drawn = host.run(game.draw(...fit(), between));
     writes(game, words, performance.now());
   };
@@ -518,10 +559,11 @@ function live({ game, host, module, build, letters, words }, cover) {
     if (!running) return;
     // A card that can't keep up gets no third picture. A browser lets them pile up, and then the view follows the mouse three
     // pictures late. What the mouse does meanwhile counts for the next one.
+    padded();
     if (away >= AWAY) { requestAnimationFrame(frame); return; }
     touch?.upright();      // some browsers tell of a turn too early or not at all
     try {
-      if (own || touch) sound?.rest(!!(own?.still || touch?.paused));
+      sound?.rest(!!(own?.still || touch?.paused || (settings.open && !pair)));
       // A page that covers the whole picture spares a phone the drawing. What was asked for meanwhile still comes.
       if (pair) goes();
       if (own?.dark || touch?.stands) { last = null; none(); look.fill(0); wheel = 0; pauses += 1; work = 0; paused = true; background(); requestAnimationFrame(frame); return; }
@@ -530,7 +572,7 @@ function live({ game, host, module, build, letters, words }, cover) {
       const between = last === null ? 0 : now - last;
       last = now;
       if (pair) owed = pair.stuck ? 1 : Math.min(1, pair.clock);      // nothing stands still here for one of two
-      else if (own?.paused || touch?.paused) { owed = own?.wants?.() ? 1 : 0; none(); look.fill(0); wheel = 0; }      // one step, when it has set something
+      else if (halted() || touch?.paused) { owed = own?.wants?.() ? 1 : 0; none(); look.fill(0); wheel = 0; }      // one step, when it has set something
       const from = performance.now();
       values.apply();
       while (!pair && owed >= 1) {
@@ -539,6 +581,10 @@ function live({ game, host, module, build, letters, words }, cover) {
         game.step(seat ? other : now);
         sound?.hear(game.heard, game.steps, () => game.camera());
         owed -= 1;
+        // The game's own menu wants the settings. Once: a game that goes on wanting them doesn't lock anybody in.
+        const asks = solo && game.asks;
+        if (asks && !wanted) { owed = 0; settings.shows(true); }
+        wanted = asks;
       }
       background();
       const why = game.problem();
@@ -626,6 +672,8 @@ function live({ game, host, module, build, letters, words }, cover) {
 
 /** For the tools: everything happens when it is asked for, and nothing by the clock. */
 function driven({ game, host, words, module, letters, card }) {
+  keys = new Keys(game.about);
+  keys.opens = !own;
   const settle = async () => { await letters; return game.settle(file); };
   touch = thumbs(game);      // `orc see --phone` shows them; nobody touches them
   if (touch) game.hands(1);

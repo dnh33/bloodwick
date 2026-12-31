@@ -104,6 +104,14 @@ fn pieces(m: model.Model) -> Vec<Piece> {
             out[k].count += part.vertex_count.to_u32()
         }
     }
+    for k in 0..out.len() {
+        let .Some(i) = out[k].material else { continue }
+        if !has_creases(m, i) { continue }
+        let poses = std.mem.replace(mut out[k].poses, [])
+        let without = [folds_nothing(m, i, q) for q in 0..poses.len()]
+        pressed(out[k].corners.view_of(), out[k].indices, mut poses, without)
+        out[k].poses = poses
+    }
     out
 }
 /// Its pictures by their number in `images`: colour, normal, surface, glow.
@@ -119,7 +127,7 @@ priv fn is_mirrored(p: model.Affine) -> bool {
 
 @derive(Copy)
 priv struct Surface { stuff: kit.Stuff, color: [f32; 3], rough: f32, shine: [f32; 3], metal: f32 }
-priv fn surface(m: model.Model, material: Option<u64>) -> Surface {
+fn surface(m: model.Model, material: Option<u64>) -> Surface {
     let .Some(i) = material else { return Surface { stuff: .Plain, color: [1.0, 1.0, 1.0], rough: 0.6, shine: [0.0, 0.0, 0.0], metal: 0.0 } }
     let s = m.materials[i]
     Surface { stuff: kit.Stuff.from_name(s.name), color: [s.base_color[0], s.base_color[1], s.base_color[2]], rough: s.roughness.clamp(0.0, 1.0), shine: s.emissive,
@@ -218,7 +226,7 @@ priv fn packed_way(v: kit.Vec3) -> f32 {
     part(u.x) + part(u.y) * 256.0 + part(u.z) * 65536.0
 }
 /// `side`: from the middle of its ribbon to it, or nothing. A corner with one says so by a normal twice as long, and longer by `turn`.
-priv fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Affine, s: Surface, shows: bool, side: kit.Vec3, turn: f32) {
+fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Affine, s: Surface, shows: bool, side: kit.Vec3, turn: f32) {
     let v = k * model.VERT_FLOATS
     let at = place.point(model.Vec3 { x: mesh.verts[v], y: mesh.verts[v + 1], z: mesh.verts[v + 2] })
     let thin = has_side(side)

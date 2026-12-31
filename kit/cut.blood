@@ -1,0 +1,23 @@
+/// Where parts of a figure came off (`Actor.cuts`). A cut is only a plane that lies on the body as it was made: whoever paints closes both ends with
+/// flesh and bone wherever it lies. So a game may take a hand off at the wrist, and through the middle of the lower arm after that.
+namespace kit
+
+/// What this joint and all that hangs on it carries beyond a plane is gone.
+@derive(Eq)
+pub struct Cut {
+    pub joint: str
+    /// On the bone, metres from the joint, by the axes of `p.held`; and the way along the bone, towards the end that comes off.
+    pub at: Vec3 = Vec3 {}
+    pub out: Vec3
+    /// That end is what is left, and the body is gone.
+    pub far: bool = false
+    /// What one sees in it.
+    pub flesh: Flesh = .Arm
+}
+/// Which part of a body a cut goes through. Each has its bones, muscles, sinews and vessels where a human body has them, and its skin and fat as thick. For
+/// an animal take the nearest. `Trunk` is flesh with a spine.
+@derive(Copy, Eq)
+pub enum Flesh { Arm, Forearm, Hand, Finger, Thigh, Shin, Neck, Trunk }
+/// Takes off what this figure has beyond the cut. More cuts take off more, on the same limb too. `cuts.clear()` makes it whole again.
+pub fn Actor.cut(mut a: Actor, c: Cut) { note(mut a.joints, c.joint) ; a.cuts.push(c.clone()) }
+fn odd_cut(c: Cut) -> bool { !c.at.is_finite() || !c.out.is_finite() || !(c.out.length() > 0.000001) }

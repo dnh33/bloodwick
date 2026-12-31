@@ -29,7 +29,7 @@ export function engine() {
   put('kit/package.blood', 'Package { name: "kit", caps: [] }\n');
   put('kit/example/game/package.blood', manifest);
   put('kit/example/game/web.blood', fs.readFileSync(file('starters/square/game/web.blood')));
-  for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'cli/CONTRACT.md', 'docs/first-page.md', 'docs/blood.md', 'docs/looks.md', 'docs/models.md', 'package.lock', 'starters/art/sculpt.mjs', 'starters/art/jpeg.mjs', 'starters/art/milestone.mjs']) put(f, 'text\n');
+  for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'cli/CONTRACT.md', 'docs/first-page.md', 'docs/blood.md', 'docs/looks.md', 'docs/models.md', 'package.lock', 'starters/art/sculpt.mjs', 'starters/art/jpeg.mjs', 'starters/art/milestone.mjs', 'starters/art/creases.mjs']) put(f, 'text\n');
   put('docs/AGENTS.template.md', '# AGENTS.md\n\nRules\n');
   put('workspace.blood', 'Workspace { members: ["packages/*", "kit"] }\n');
   fs.mkdirSync(repo, { recursive: true });

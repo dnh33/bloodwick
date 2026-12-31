@@ -28,11 +28,15 @@ fn open<G: kit.Game + std.Storable>(seed: u64, level: u32) -> Stage<G> {
     let first = run.picture(1.0)
     painter.wants_pictured(first.pictured)
     painter.expects(first)
+    if !cast.is_empty() && wounded(first) { cast[0].expects_wounds(mut painter) }
+    if !cast.is_empty() && cut_open(first) { cast[0].expects_cuts(mut painter) }
     if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { painter.needs(t.stuff) } } }
     // and what the places it names will need, so that it is asked of the card from the start
     for name in about.places() {
         let p = run.place(name)
         painter.expects(p)
+        if !cast.is_empty() && wounded(p) { cast[0].expects_wounds(mut painter) }
+        if !cast.is_empty() && cut_open(p) { cast[0].expects_cuts(mut painter) }
         if p.pictured { for t in p.things { if look_of(t) == t.stuff.code() { painter.needs(t.stuff) } } }
     }
     Stage { run, painter, level: l, files: about.models(), cast }

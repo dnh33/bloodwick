@@ -23,7 +23,7 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 | `echo/` | How a room answers a sound, from its size and walls |
 | `packages/` | Deeper parts: places and exact maths, textures, models, the command stream, sun, lens. **Copies**, see below |
 | `cli/` | The command `orc` in Node, without packages from outside. `cli/web/` is the page of every game |
-| `cli/maker/` | What `orc make` runs in the browser: the modelling kit in Python, its materials, and the baking into one `.glb`. The guide is [docs/models.md](docs/models.md) |
+| `cli/maker/` | What `orc make` runs in the browser: the modelling kit in Python, its materials, surfaces that repeat (`sheets.py`), and the baking into one `.glb`. The guide is [docs/models.md](docs/models.md) |
 | `cli/bench/`, `cli/lib/bench.mjs` | The page of `orc bench` on the same maker, and its server. `own.js` is what differs in another edition of the page; everything else is the same there |
 | `cli/CONTRACT.md` | What a game exports. Page, tools and kit all keep to it |
 | `starters/` | Whole small games that `orc new` copies. `starters/art/` makes their models; its `sculpt.mjs` goes into every new game as `engine/art/` |
@@ -54,7 +54,7 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 | `tools/release.mjs` | `node tools/release-test.mjs` |
 | What every game holds: the kit, the packages, `orc upgrade` | `node tools/try-upgrade.mjs v0.1.0`, with the last version's tag: its games have to get here |
 
-On a pull request GitHub runs all of it by itself, in parts side by side, and a review follows (`.github/workflows/checks.yml`); [REVIEW.md](REVIEW.md) says what it flags. `node tools/checks.mjs --list` names the parts, `node tools/checks.mjs PART` runs one here. A new `cli/tests/*.test.mjs` is found by itself; any other new test needs its line in `tools/checks.mjs`.
+On a pull request GitHub runs all of it by itself, in parts side by side, and a review follows; a push to a branch `claude/...` gets the tests alone (`.github/workflows/checks.yml`); [REVIEW.md](REVIEW.md) says what it flags. `node tools/checks.mjs --list` names the parts, `node tools/checks.mjs PART` runs one here. A new `cli/tests/*.test.mjs` is found by itself; any other new test needs its line in `tools/checks.mjs`.
 
 Tests draw in software. They say nothing about speed, and a green test says nothing about looks.
 

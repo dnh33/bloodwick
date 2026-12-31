@@ -58,6 +58,8 @@ const THIN = false;
 const COATED = false;
 // And in those for what a game's own surface picture lies on (covered.wgsl).
 const COVERED = false;
+// And in the one for what one looks through (clear.blood). There `sky_seen` holds the picture behind it, and `depth_seen` how far that is.
+const CLEAR = false;
 // Whether there are small shadows and truer metal at all. False in the shaders of the lowest level (for_level in plain.blood).
 const FINER = true;
 
@@ -96,7 +98,7 @@ const EYE = 19u;
   // everywhere else, in mirrors, a ribbon is as it was made
   if (THIN && ribbon) {
     // the middle of the ribbon goes the way of this corner, joints and all
-    let m = vec4f(bent(vertex, corner - posed_side(vertex, shine.gba, much, more, how), normal / long_normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
+    let m = vec4f(bent(vertex, corner - posed_side(vertex, corner, shine.gba, much, more, how), normal / long_normal, much, more, how, max(-shine.r, 0.0)).place, 1.0);
     let mid = vec3f(dot(x, m), dot(y, m), dot(z, m));
     let t = thinned(mid, place - mid, out.normal, long_normal - 2.0);
     out.normal = thin_normal(out.normal, place - mid, frame.eye.xyz - mid, t.half_);
@@ -196,14 +198,18 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   var there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb;
   let stands = from_floor(s, m, view, place);
   there = mix(there, stands.rgb, stands.a);
-  let known = select(sun.ambient_down.rgb, sky_color(r), r.y > 0.0);
   let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
   let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
-  // the package mixes its mirror with the light around by the roughness; ours stays sharper for longer
+  // The mirror brings the sky's colour with it, so only the light that goes into the paint is made cooler. The package mixes its mirror
+  // with the light around by the roughness; ours stays sharper for longer.
   let rough = s.roughness;
-  let better = there * (1.0 - rough * rough) - known * (1.0 - rough) + ambient_from(s.normal) * (rough * rough - rough);
-  let more = there * (m.whole - 1.0);
-  return max(ambient_light(s, view) * cool + (better + more) * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
+  let given = ambient_from(s.normal);
+  let mirror = mix(there, given, rough * rough) + there * (m.whole - 1.0);
+  // light goes on between bright surfaces, so their hollows are less dark: as in the package's ambient_light
+  let ao = vec3f(s.occlusion);
+  let many = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
+  let paint = (1.0 - f) * (1.0 - s.metallic) * s.albedo * given * many * cool;
+  return max(paint + mirror * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
 // What kind of light goes into it, its normal without any relief, the way its strands run (for skin and eyes: 1 when they are looked
@@ -317,7 +323,9 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       let lift = m.along + s.normal * 0.12;
       let th2 = dot(normalize(lift), h);
       let round = sqrt(max(1.0 - tl * tl, 0.0));
-      let first = pow(sqrt(max(1.0 - th * th, 0.0)), 120.0) * 0.018;
+      // the rougher, the wider and the weaker: one so narrow that it takes a whole piece of a strand or none of it shows as dashes
+      let narrow = clamp(1.0 / max(pow(s.roughness, 4.0), 0.001), 8.0, 120.0);
+      let first = pow(sqrt(max(1.0 - th * th, 0.0)), narrow) * 0.018 * sqrt(narrow / 120.0);
       let second = pow(sqrt(max(1.0 - th2 * th2, 0.0)), 26.0) * 0.7;
       let side = saturate(flat_ * 0.8 + 0.2);
       let through = glows * exp(-deep / 0.012);
@@ -444,6 +452,9 @@ fn sun_seen(place: vec3f, n: vec3f, at: vec2f) -> f32 {
   if (out_ <= 0.0) { return fine; }
   return mix(fine, sun_shadow(place, n, at), out_);
 }
+// How much of `touching` counts. Light that only grazes skin or wax comes out of what lies round it as well (one_light), and no small thing
+// before it takes that away: cut out there, the glow would have holes with hard edges.
+fn touches(kind: u32, along: f32) -> f32 { return select(1.0, smoothstep(0.10, 0.50, along), kind == SKIN || kind == WAX); }
 // Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief,
 // and how steep a lamp has to stand for all of the relief to show.
 // With a film (up.w) a light is as strong as it is, for the film's curve takes what is bright. Without one, paint and what
@@ -498,7 +509,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
       open = mix(1.0, open, more.z);
     }
     if (FINER && touch > 0.0 && more.x >= 0.0 && open > 0.0 && along > 0.0) {
-      open = min(open, mix(1.0, touching(place, even.xyz, to_lamp, far, fract(turn * 0.15915494 + f32(i) * 0.618034)), touch * more.z));
+      open = min(open, mix(1.0, touching(place, even.xyz, to_lamp, far, fract(turn * 0.15915494 + f32(i) * 0.618034)), touch * more.z * touches(m.kind, along)));
     }
     if (COATED && m.coat.x > 0.0) { clear += mirrored(m.even, view, to_lamp, m.coat.y, vec3f(0.04), (light.w + more.y) / max(far, 0.02)) * come * open; }
     // no light left. Wax lets it so far in that a nearer limit would cut its glow off with a hard edge
@@ -520,14 +531,15 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   sum += s.albedo * (1.0 - s.metallic) * given * mix(1.0, s.occlusion, 0.7) + glint;
   let sun_there = dot(sun.sun_light.rgb, vec3f(1.0)) > 0.0;
   if (FINER && touch > 0.0 && sun_there && shade > 0.0 && dot(even.xyz, sun.to_sun.xyz) > 0.0) {
-    shade = min(shade, mix(1.0, touching(place, even.xyz, sun.to_sun.xyz, 1000.0, turn * 0.15915494), touch));
+    shade = min(shade, mix(1.0, touching(place, even.xyz, sun.to_sun.xyz, 1000.0, turn * 0.15915494), touch * touches(m.kind, dot(even.xyz, sun.to_sun.xyz))));
   }
   if (COATED && m.coat.x > 0.0 && sun_there) { clear += mirrored(m.even, view, sun.to_sun.xyz, m.coat.y, vec3f(0.04), 0.009) * sun.sun_light.rgb * shade; }
   if (!by_itself && s.soft == 0.0) {
     sum += direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade);
     if (FINER && frame.finer.y > 0.5) { sum += direct_light(bare, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) * (m.whole - 1.0); }
   } else if (sun_there) {
-    sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, select(1.0, 0.004, shade > 0.5), 1.0, 0.009, 1.0);
+    // the glow goes with the shade itself: switched on and off at half of it, the edge of the shade would be all grains
+    sum += one_light(s, m, view, sun.to_sun.xyz, sun.sun_light.rgb, shade, 0.004, shade, 0.009, 1.0);
   }
   var stays = 1.0;
   if (!m.unshaded) { stays = unseen_shadow(place, even.xyz, turn, looks); }
@@ -628,7 +640,9 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // what it is made of. Whatever brings normals of its own has said that already
   let painted_on = covering > 0u || textureDimensions(normal_picture).x > 1u;
   // places in a picture may be below 0 too, and then they say nothing about what it is made of
-  let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), textureDimensions(glow_picture).x) > 1u);
+  // (skin that doesn't glow has the picture of its creases there, and stays skin)
+  let creases = p.kind.y == SKIN && dot(p.glow, vec3f(1.0)) == 0.0;
+  let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), select(textureDimensions(glow_picture).x, 1u, creases)) > 1u);
   let side = vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z));
   let pixel = length(size_of_pixel);
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
@@ -673,7 +687,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // only snow lets light wander in it (one_light, and direct_light of package sun)
   s.soft = select(0.0, 1.0, kind == SNOW);
   let there = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
-  let seen = select(there, 1.0, THIN || frame.room_mid.w > 0.5);
+  let seen = select(there, 1.0, THIN || CLEAR || frame.room_mid.w > 0.5);
   // how much of the pixel is covered by what this lies in front of, itself included
   let cover = select(1.0, there, THIN);
   s.occlusion = more.r * seen;

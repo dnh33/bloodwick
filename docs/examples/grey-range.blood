@@ -1,0 +1,255 @@
+/// The Grey Range: a gun (`kit.Gun`) in a room of grey boxes. Nine pellets and each has its own hit, a kick that never moves the aim, a short stop when a
+/// box is hit, shells on the floor, and loading that a shot breaks off. An example, not a game.
+///
+/// To see it: `orc new range --from space`, put this file in place of all files in `range/game/` but `package.blood` and `web.blood`, delete the plays in
+/// `range/plays/`, then `orc open range`. W A S D walks, the mouse looks and fires, R loads. On a phone: two thumbs.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const AHEAD: u32 = 2
+const BACK: u32 = 3
+const FIRE: u32 = 4
+const LOAD: u32 = 5
+const AGAIN: u32 = 6
+
+const SHOT: u32 = 0
+const PUMP: u32 = 1
+const SHELL_IN: u32 = 2
+
+const REACH: f32 = 40.0
+/// So many pellets break a box: two good shots.
+const HOLDS_OUT: u64 = 13
+const MOST_HOLES: u64 = 120
+/// Where the gun is held, by the view's axes.
+const HAND: kit.Vec3 = kit.Vec3 { x: 0.15, y: -0.175, z: -0.46 }
+
+/// `holes`: where from its middle, and which way they look.
+struct Crate { at: kit.Vec3, was: kit.Vec3, side: f32, go: kit.Vec3, lean: kit.Spring, about: kit.Vec3, holes: Vec<(kit.Vec3, kit.Vec3)> }
+@derive(Copy)
+struct Puff { at: kit.Vec3, out: kit.Vec3, step: u32, broke: bool }
+
+pub struct Play {
+    seed: u64
+    hero: kit.Walker
+    was_at: kit.Vec3
+    yaw: f32
+    tilt: f32
+    was_yaw: f32
+    was_tilt: f32
+    gun: kit.Gun
+    hit: kit.Impact
+    crates: Vec<Crate>
+    holes: Vec<kit.Mark>
+    puffs: Vec<Puff>
+    steps: u32
+    met: u32
+    broken: u32
+}
+
+/// What stands still: the floor first.
+fn room() -> Vec<kit.Solid> {
+    let all = kit.room(12.0, 16.0, 3.4, 0.3)
+    all.push(kit.block(kit.vec3(0.0, 3.55, 0.0), kit.vec3(12.6, 0.3, 16.6)))
+    all.push(kit.block(kit.vec3(-2.6, 1.7, -1.4), kit.vec3(0.7, 3.4, 0.7)))
+    all.push(kit.block(kit.vec3(3.0, 0.55, -2.6), kit.vec3(2.6, 1.1, 0.5)))
+    all
+}
+fn hole(at: kit.Vec3, out: kit.Vec3) -> kit.Mark { kit.Mark { stain: .Soot, at, turn: kit.facing(out), wide: 0.09, high: 0.09, deep: 0.05, color: .Some(kit.rgb(0x050505)) } }
+fn Crate.body(c: Crate) -> kit.Solid { kit.block(c.at, kit.vec3(c.side, c.side, c.side)) }
+fn eye(at: kit.Vec3, yaw: f32, tilt: f32) -> kit.Camera { let from = at.plus(kit.UP.times(1.62)) ; kit.camera(from, from.plus(kit.way_of(yaw, tilt)), 62.0) }
+fn Play.eye(g: Play) -> kit.Camera { eye(g.hero.at, g.yaw, g.tilt) }
+
+/// One slides and hops until it lies still again. Only its picture leans.
+fn Crate.goes(mut c: Crate, room: [kit.Solid]) {
+    c.lean.follow(0.0, 0.07)
+    if c.go == (kit.Vec3 {}) { return }
+    let r = c.side * 0.5
+    let s = kit.slide(c.at, r, c.go.times(kit.STEP), c.go, room)
+    c.at = s.middle
+    let down = s.ground.is_some()
+    c.go = if down { s.velocity.level().times(0.86) } else { s.velocity.minus(kit.UP.times(9.8 * kit.STEP)) }
+    if down && c.go.length() < 0.03 { c.go = kit.Vec3 {} }
+}
+
+fn Play.fires(mut g: Play, mut s: kit.Sound) {
+    let (from, room) = (g.eye(), room())
+    s.play(.Own(SHOT), kit.How {})
+    let solids = room.clone()
+    for c in g.crates { solids.push(c.body()) }
+    let struck: u32 = 0
+    for way in g.gun.pellets(g.seed, from.ahead) {
+        let .Some(h) = kit.ray(from.at, way).first(solids, REACH) else { continue }
+        g.puffs.push(Puff { at: h.at, out: h.normal, step: g.steps, broke: false })
+        if h.which < room.len() {
+            if g.holes.len() >= MOST_HOLES { g.holes = g.holes[1..].to_vec() }
+            g.holes.push(hole(h.at, h.normal))
+            continue
+        }
+        let k = h.which - room.len()
+        struck += 1
+        g.crates[k].holes.push((h.at.minus(g.crates[k].at), h.normal))
+        g.crates[k].go = g.crates[k].go.plus(way.level().times(0.75)).plus(kit.UP.times(0.22))
+        g.crates[k].about = way.cross(kit.UP).unit_or(kit.RIGHT)
+        g.crates[k].lean.speed -= 0.7
+    }
+    if struck == 0 { return }
+    g.met += struck
+    let left: Vec<Crate> = []
+    for c in g.crates {
+        if c.holes.len() < HOLDS_OUT { left.push(c.clone()) ; continue }
+        g.broken += 1
+        g.puffs.push(Puff { at: c.at, out: kit.UP, step: g.steps, broke: true })
+        s.play(.Break, kit.How { at: .Some(c.at), reach: 30.0 })
+    }
+    // a graze stops three steps, a full load or a broken box five
+    g.hit.lands(if left.len() < g.crates.len() { 0.8 } else { 0.2 + 0.05 * struck.to_f32() })
+    g.crates = left
+    s.play(.Hit, kit.How { loud: 0.7 })
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The Grey Range").mouse(.Look)
+            .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
+            .action("fire", ["Mouse0", "Space"]).action("load", ["KeyR"]).action("restart", ["Enter"])
+            .sound("shot", kit.Tone { like: .Break, pitch: 0.55, long: 0.6, bright: 0.7, body: 1.0, rough: 0.9, room: 0.6 })
+            .sound("pump", kit.Tone { like: .Click, pitch: 0.5, long: 1.6, body: 0.8, rough: 0.8 })
+            .sound("shell-in", kit.Tone { like: .Click, pitch: 0.75, body: 0.7 })
+            .preload("shot")
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, _detail: u32) -> Self {
+        let crates: Vec<Crate> = []
+        for (x, y, z, side) in [(-0.4f32, 0.45f32, -2.2f32, 0.9f32), (1.7, 0.4, -5.2, 0.8), (-3.9, 0.5, -4.6, 1.0), (3.1, 1.4, -2.6, 0.6), (-1.2, 0.35, -6.4, 0.7), (4.6, 0.45, -6.2, 0.9)] {
+            let at = kit.vec3(x, y, z)
+            crates.push(Crate { at, was: at, side, go: kit.Vec3 {}, lean: kit.spring(0.0), about: kit.RIGHT, holes: [] })
+        }
+        let at = kit.vec3(0.4, 0.0, 4.0)
+        let gun = kit.gun(6)
+        gun.pellets = 9
+        gun.spread = 3.2
+        gun.every = 44
+        gun.ejects = 20
+        gun.load = 30
+        gun.one_by_one = true
+        gun.spare = 40
+        Play { seed, hero: kit.walker(at), was_at: at, yaw: 0.12, tilt: -0.1, was_yaw: 0.12, was_tilt: -0.1, gun, hit: kit.Impact.new(), crates, holes: [], puffs: [], steps: 0, met: 0, broken: 0 }
+    }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        if i.pressed(AGAIN) || (g.crates.is_empty() && i.pressed(FIRE)) { g = Play.start(g.seed + 1, 0) ; return }
+        g.steps += 1
+        let still = room()
+        // the world waits for a moment when something was hit, the hands and the eye never do
+        for k in 0..g.crates.len() { g.crates[k].was = g.crates[k].at }
+        if g.hit.step(i).is_some() { for k in 0..g.crates.len() { g.crates[k].goes(still) } }
+        g.was_at = g.hero.at
+        g.was_yaw = g.yaw
+        g.was_tilt = g.tilt
+        g.yaw -= i.now.look_x
+        g.tilt = (g.tilt + i.now.look_y).clamp(-1.4, 1.4)
+        let solids = still.clone()
+        for c in g.crates { solids.push(c.body()) }
+        g.hero.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.yaw), false, false, solids)
+        g.gun.makes_room(g.eye(), HAND, 0.57, solids)
+        let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))
+        if did.shot { g.fires(mut s) }
+        if did.ejected {
+            s.play(.Own(PUMP), kit.How {})
+            let port = g.gun.grip(g.eye(), HAND, 1.0).put(kit.vec3(0.03, 0.02, -0.05))
+            g.gun.throws(g.seed, port, g.eye().right(), solids)
+        }
+        if did.went_in { s.play(.Own(SHELL_IN), kit.How {}) }
+        // whoever pulls the trigger on an empty gun wants to load
+        if did.clicked { s.play(.Click, kit.How {}) }
+        if i.pressed(LOAD) || did.clicked { let _ = g.gun.load() }
+        g.puffs.retain { (f: Puff) -> bool => g.steps - f.step < 60 }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        let k = p.between
+        let eye = eye(g.was_at.mix(g.hero.at, k), g.was_yaw + (g.yaw - g.was_yaw) * k, g.was_tilt + (g.tilt - g.was_tilt) * k)
+        p.camera = g.gun.seen(eye, k)
+        p.sun = kit.vec3(0.0, -1.0, 0.0)
+        p.sky = kit.rgb(0x0A0C10)
+        p.horizon = kit.rgb(0x0A0C10)
+        p.shade = 0.10
+        p.touch = 0.8
+        p.film = kit.Film { corners: 0.4, grain: 0.01 }
+        p.room = .Some(kit.Room { low: kit.vec3(-6.0, 0.0, -8.0), high: kit.vec3(6.0, 3.4, 8.0), middle: kit.vec3(0.0, 2.2, 1.0) })
+        for (x, z) in [(-2.2f32, -5.0f32), (2.4, -5.0), (0.0, 0.0), (0.0, 5.0)] {
+            p.lamps.push(kit.Lamp { at: kit.vec3(x, 3.1, z), color: kit.rgb(0xFFE4C0), reach: 10.0, bright: 2.2, casts: true, clear: 0.3 })
+            p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 3.37, z), size: kit.vec3(0.9, 0.06, 0.25), color: kit.rgb(0xFFF0D8), glow: 1.5, casts: false })
+        }
+        let still = room()
+        for n in 0..still.len() { p.solid(still[n], kit.rgb(if n == 0 { 0x4A4D50 } else if n < 6 { 0x6A6E72 } else { 0x585C60 })) }
+        // what waits for the hit is held; the eye and the gun go on
+        let waits = g.hit.between(p)
+        for n in 0..g.crates.len() {
+            let c = g.crates[n].clone()
+            let (at, turn) = (c.was.mix(c.at, waits), kit.turn_about(c.about, c.lean.at))
+            p.add(kit.Thing { shape: .Box, at, size: kit.vec3(c.side, c.side, c.side), turn, color: kit.rgb(0xD0D3D6), seed: n.to_u32() })
+            for (from, out) in c.holes { p.mark(hole(at.plus(turn.apply(from)), turn.apply(out))) }
+        }
+        // one that isn't seen, so that the first real one finds its shaders made
+        p.mark(kit.Mark { stain: .Soot, at: kit.Vec3 {}, much: 0.0 })
+        for m in g.holes { p.mark(m) }
+        for n in 0..g.puffs.len() {
+            let f = g.puffs[n]
+            let age = ((g.steps - f.step).to_f32() + k) * kit.STEP
+            let name = "puff ${f.step} $n"
+            if f.broke {
+                p.burst(g.seed, name, f.at, age, kit.Burst { look: .Smoke, count: 14, speed: 1.6, life: 0.9, size: 0.35, falls: 0.3, color: kit.rgb(0xA8AAAC), bright: 0.8 })
+                p.burst(g.seed, "${name} bits", f.at, age, kit.Burst { look: .Dust, count: 60, speed: 5.0, life: 0.8, size: 0.05, color: kit.rgb(0xC2C4C6), bright: 0.8 })
+            } else {
+                p.burst(g.seed, name, f.at, age, kit.Burst { count: 5, speed: 5.0, life: 0.22, size: 0.012, way: f.out, spread: 0.6 })
+                p.burst(g.seed, "${name} dust", f.at.plus(f.out.times(0.03)), age, kit.Burst { look: .Smoke, count: 2, speed: 0.7, life: 0.5, size: 0.10, falls: 0.2, way: f.out, spread: 0.4, color: kit.rgb(0xA8AAAC), bright: 0.7 })
+            }
+        }
+        g.draw_gun(mut p, eye, k)
+        p.shells(g.gun, kit.Thing { shape: .Cylinder, at: kit.Vec3 {}, size: kit.vec3(0.024, 0.065, 0.024), color: kit.rgb(0xB03A2E), rough: 0.4 }, k)
+        let white = kit.rgb(0xFFFFFF)
+        p.words.box(.Middle, 0.0, 0.0, 0.7, 0.7, 0.35, white)
+        p.words.text(.Bottom, 0.0, 5.0, 6.0, white, "${g.gun.left} / ${g.gun.spare}")
+        if g.crates.is_empty() { p.words.text(.Middle, 0.0, -12.0, 7.0, white, if p.words.hands == .Touch { "Tap for new boxes" } else { "Fire for new boxes" }) }
+    }
+    fn state(g: Self) -> kit.State { if g.crates.is_empty() { .Won } else { .Playing } }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.count("left", g.gun.left.to_i64())
+        n.count("shots", g.gun.shots.to_i64())
+        n.count("met", g.met.to_i64())
+        n.count("broken", g.broken.to_i64())
+        n.count("holes", g.holes.len().to_i64())
+        n.flag("loading", g.gun.is_loading())
+        n.flag("stands", g.hit.stood)
+        n.number("yaw", g.yaw)
+        n.number("tilt", g.tilt)
+    }
+    fn auto(g: Self) -> Option<kit.Moves> {
+        if g.crates.is_empty() || (g.gun.left == 0 && g.gun.is_loading()) { return .Some(kit.Moves {}) }
+        let from = g.eye()
+        // the one that takes the least turning
+        let to = g.crates[0].at.minus(from.at)
+        for c in g.crates { let way = c.at.minus(from.at) ; if way.unit().dot(from.ahead) > to.unit().dot(from.ahead) { to = way } }
+        let (right, up) = (-kit.turn_between(g.yaw, kit.yaw_of(to)), std.f32.atan2(to.y, to.level().length()) - g.tilt)
+        let there = right.abs() < 0.02 && up.abs() < 0.02
+        let held = if there && g.steps % 2 == 0 { kit.holding([FIRE]) } else if to.length() > 5.0 { kit.holding([AHEAD]) } else { 0 }
+        .Some(kit.Moves { held, look_x: (right * 0.2).clamp(-0.06, 0.06), look_y: (up * 0.2).clamp(-0.04, 0.04) })
+    }
+}
+
+/// A shotgun out of boxes. The hand on its fore-end pumps.
+fn Play.draw_gun(g: Play, mut p: kit.Picture, eye: kit.Camera, k: f32) {
+    let h = g.gun.grip(eye, HAND, k)
+    let (steel, wood) = (kit.rgb(0x2A2C30), kit.rgb(0x3E3F42))
+    let pump = 0.09 * g.gun.pumped(k)
+    for (at, size, color, metal) in [
+        (kit.vec3(0.0, 0.0, -0.06), kit.vec3(0.034, 0.056, 0.20), steel, 0.8f32)
+        (kit.vec3(0.0, -0.035, 0.12), kit.vec3(0.030, 0.056, 0.18), wood, 0.0)
+        (kit.vec3(0.0, -0.022, -0.30 + pump), kit.vec3(0.040, 0.038, 0.14), wood, 0.0)
+        (kit.vec3(0.0, 0.042, -0.50), kit.vec3(0.005, 0.012, 0.012), steel, 0.8)
+    ] { p.add(kit.Thing { shape: .Box, at: h.put(at), size, turn: h.turn, color, metal, rough: 0.4, casts: false }) }
+    let along = kit.turn_about(kit.RIGHT, std.f32.PI * 0.5).then(h.turn)
+    for (y, long, wide) in [(0.018f32, 0.40f32, 0.028f32), (-0.016, 0.34, 0.024)] { p.add(kit.Thing { shape: .Cylinder, at: h.put(kit.vec3(0.0, y, -0.16 - long * 0.5)), size: kit.vec3(wide, long, wide), turn: along, color: steel, metal: 0.8, rough: 0.35, casts: false }) }
+    p.flash(g.gun, h.put(kit.vec3(0.0, 0.018, -0.57)), eye.ahead, k)
+}

@@ -6,6 +6,7 @@
 //     level medium                                 low, medium (without it) or high
 //     hold thrust+left 60                          these actions for 60 steps; 1.5s is the same as 90
 //     hold thrust 60 look 90 0                     and the mouse turns 90 degrees right in that time, 0 up
+//     hold ahead 60 lean 0.4                       a stick pushes them only so far, 0 to 1: slow walking
 //     wait 2s                                      nothing held; also with look, point and wheel
 //     tap restart                                  held for one step, then let go for one
 //     set door_width 0.78                          what a page around the game may set, before the next step; a colour without its #: 8a3b2c
@@ -33,7 +34,7 @@ export function readPlay(text) {
   text.split(/\r?\n/).forEach((raw, k) => {
     const line = k + 1, said = raw.replace(/(^|\s)#.*$/, '').trim();
     if (!said) return;
-    const w = said.split(/\s+/), order = { line, said, kind: w[0], held: [], look: [0, 0], point: null, wheel: 0, steps: 0 };
+    const w = said.split(/\s+/), order = { line, said, kind: w[0], held: [], look: [0, 0], point: null, wheel: 0, lean: null, steps: 0 };
     const no = (what, fix) => { play.wrong.push({ line, what, fix }); };
     // `hold`, `look`, `point` and `wheel` may follow in any order.
     const rest = (from) => {
@@ -45,6 +46,7 @@ export function readPlay(text) {
         if (w[p] === 'hold' && w[p + 1]) { order.held = w[p + 1].split('+'); p += 2; }
         else if ((w[p] === 'look' || w[p] === 'point') && a !== null && b !== null) { order[w[p]] = [a, b]; p += 3; }
         else if (w[p] === 'wheel' && a !== null) { order.wheel = a; p += 2; }
+        else if (w[p] === 'lean' && order.held.length && a > 0 && a <= 1) { order.lean = a; p += 2; }
         else return `can't read "${w.slice(p).join(' ')}"`;
       }
       return null;
@@ -73,7 +75,7 @@ export function readPlay(text) {
         order.steps = steps(w[at]);
         if (!order.steps) return no(`"${said}" has no time`, time);
         const bad = rest(at + 1);
-        if (bad) return no(bad, 'After the time there may be, each once: look RIGHT UP (degrees), point X Y (-1 to 1), wheel NOTCHES. Several actions at once: hold left+jump 30');
+        if (bad) return no(bad, 'After the time there may be, each once: look RIGHT UP (degrees), point X Y (-1 to 1; X may be more in a game with .even()), wheel NOTCHES, and lean 0.4 for a stick that is pushed only so far. Several actions at once: hold left+jump 30');
         break;
       }
       case 'set':
@@ -91,7 +93,7 @@ export function readPlay(text) {
         order.steps = w[4] === 'within' ? steps(w[5]) : null;
         if (!order.steps) return no('it does not say how long to try', `Write: until ${w.slice(1, 4).join(' ')} within 30s. ${time}`);
         const more = rest(6);
-        if (more) return no(more, 'After the time there may be, each once: hold ACTIONS, look RIGHT UP, point X Y, wheel NOTCHES.');
+        if (more) return no(more, 'After the time there may be, each once: hold ACTIONS, look RIGHT UP, point X Y, wheel NOTCHES, lean HOW_FAR (0 to 1, after hold).');
         break;
       }
       case 'expect': {
@@ -145,6 +147,7 @@ export class Player {
     this.gone = 0;       // steps of this order that are done
     this.stopped = false;
     for (const o of play.orders) {
+      if (o.lean !== null && !game.leans) throw Object.assign(new GameError('this game can\'t be told how far a stick is pushed', 'Export orc_lean in game/web.blood: `orc upgrade` brings it.', 'play'), { line: o.line });
       try { game.held(o.held); if (o.kind === 'set') o.put = game.value(o.name, o.value); } catch (e) { e.line = o.line; throw e; }
     }
     const first = this.known.get(0) ?? this.till(0);
@@ -187,8 +190,11 @@ export class Player {
       const first = this.gone === 0;
       this.gone += 1;
       this.since = [];
+      const held = o.kind === 'tap' && !first ? 0 : this.game.held(o.held);
       return {
-        held: o.kind === 'tap' && !first ? 0 : this.game.held(o.held),
+        // as the page does it: from half its way on a stick is held like a key, too
+        held: o.lean !== null && o.lean < 0.5 ? 0 : held,
+        ...(o.lean !== null && { leans: this.game.about.actions.flatMap((_, k) => (held >> k & 1 ? [[k, o.lean]] : [])) }),
         look: [o.look[0] * rad / o.steps, o.look[1] * rad / o.steps],
         point: this.point,
         wheel: first ? o.wheel : 0,

@@ -80,7 +80,7 @@ fn with_screen(wgsl: str) -> str {
 }
 /// For a game with views its own surfaces are told what the picture on them shows: `o.screen`, black where there is none.
 fn with_screen_told(wgsl: str) -> str {
-    let out = wgsl.replace("  soft: f32,\n}", "  soft: f32,\n  // the light of the small picture on it (`Thing.screen`), black without one. `glow` begins as it\n  screen: vec3f,\n}").replace("shine_of_its_own, s.soft));", "shine_of_its_own, s.soft, seen_screen));")
+    let out = wgsl.replace("  soft: f32,\n}", "  soft: f32,\n  // the light of the small picture on it (`Thing.screen`), black without one. `glow` begins as it\n  screen: vec3f,\n}").replace(", s.soft));", ", s.soft, seen_screen));")
     if out.contains("var<private> seen_screen") { out } else { "${out}var<private> seen_screen: vec3f;\n" }
 }
 /// What `look_through` asked for, if it can be drawn.
@@ -182,8 +182,10 @@ fn Painter.through_view<O: Others>(mut p: Painter, mut others: O, picture: kit.P
                     if thing_bytes_with(mut bytes, s, c.at, cover) is .Some(rows) {
                         for j in 0..8u64 { b[j] = tidy(b[j]) }
                         let (at, corners, poses) = p.poses[m]
+                        let left: Option<[f32; 8]> = if poses > 0 && !(s.shape is .Liquid(_)) && !(s.shape is .Ground(_)) { left_of(s) } else { .None }
+                        b = both_sides(b, left)
                         let joint: u32 = if bones is .Some(n) { if n.to_u64() < std.num.min(picture.bones.len(), MOST_BONES) { n + 1 } else { 0 } } else { 0 }
-                        let _ = put(mut bytes, [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], at.to_f32(), corners.to_f32(), (poses + 16 * joint).to_f32(), tidy(sways)])
+                        let _ = put(mut bytes, [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], at.to_f32(), if left.is_some() { -corners.to_f32() } else { corners.to_f32() }, (poses + 16 * joint).to_f32(), tidy(sways)])
                         let _ = put(mut bytes, rows)
                         count += 1
                     }

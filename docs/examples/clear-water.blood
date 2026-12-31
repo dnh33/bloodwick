@@ -1,0 +1,113 @@
+/// Water And Ice You Look Through: what `clear` on a thing and `behind` in its surface can do. A brook over pebbles that bends and tints its
+/// bed, and a block of ice that turns blue the deeper one looks into it. An example, not a game.
+///
+/// To see it: `orc new brook --from space`, put this file in place of all files in `brook/game/` but `package.blood` and `web.blood`, delete the
+/// plays in `brook/plays/`, then `orc open brook`. C makes both solid and clear again.
+namespace game
+
+const CLEAR: u32 = 0
+/// The numbers of its surfaces, the same as in the text below.
+const WATER: u32 = 0
+const ICE: u32 = 1
+
+const SURFACE: str = r#"
+fn my_dots(at: vec2f) -> f32 {
+  let c = vec2u(vec2i(floor(at)) + 40000) * vec2u(1597334677u, 3812015801u);
+  return f32(((c.x ^ c.y) * 1597334677u) >> 8u) / 16777216.0;
+}
+fn my_soft(at: vec2f) -> f32 {
+  let f = fract(at);
+  let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(my_dots(at), my_dots(at + vec2f(1.0, 0.0)), w.x), mix(my_dots(at + vec2f(0.0, 1.0)), my_dots(at + vec2f(1.0, 1.0)), w.x), w.y);
+}
+// How high the brook stands, metres: ripples that run with it, two that go at different speeds, so that they never repeat.
+fn my_ripples(uv: vec2f, time: f32) -> f32 {
+  return 0.016 * my_soft(vec2f(uv.x * 3.0 - time * 1.9, uv.y * 5.0)) + 0.007 * my_soft(vec2f(uv.x * 8.0 - time * 3.4, uv.y * 11.0 + 7.0));
+}
+fn my_water(o: Own) -> Own {
+  var out = o;
+  // metres along the brook and across it. It runs ahead, which is -z
+  let step = 0.02;
+  let here = my_ripples(o.uv, o.time);
+  let along = (my_ripples(o.uv + vec2f(step, 0.0), o.time) - here) / step;
+  let across = (my_ripples(o.uv + vec2f(0.0, step), o.time) - here) / step;
+  out.normal = normalize(vec3f(-across, 1.0, along));
+  out.rough = 0.05;
+  let b = behind(o, out.normal, 1.33);
+  // water swallows red first, then green
+  out.through = b.color * exp(-b.deep * vec3f(1.5, 0.45, 0.30));
+  // foam where it gets thin at the banks and round stones, torn and carried along
+  let torn = my_soft(vec2f(o.uv.x * 7.0 - o.time * 2.2, o.uv.y * 16.0)) * 0.6 + my_soft(vec2f(o.uv.x * 23.0 - o.time * 6.0, o.uv.y * 40.0)) * 0.4;
+  let foam = smoothstep(0.45, 0.75, torn + 0.35 * (1.0 - smoothstep(0.0, 0.09, b.deep))) * (1.0 - smoothstep(0.02, 0.14, b.deep));
+  // where it is drawn as a solid thing, `o.clear` is 0 and the water has only this colour
+  out.color = mix(vec3f(0.02, 0.09, 0.10), vec3f(0.85), foam);
+  out.rough = mix(out.rough, 0.8, foam);
+  out.clear = o.clear * (1.0 - foam) * 0.94;
+  return out;
+}
+fn my_ice(o: Own) -> Own {
+  var out = o;
+  let uneven = vec3f(my_soft(o.within.yz * 5.0), my_soft(o.within.zx * 5.0 + 3.0), my_soft(o.within.xy * 5.0 + 8.0)) - 0.5;
+  out.normal = normalize(o.even + uneven * 0.22);
+  out.rough = 0.12;
+  let b = behind(o, out.normal, 1.31);
+  out.through = b.color * exp(-b.deep * vec3f(2.6, 0.75, 0.32));
+  // light goes into it and comes back blue, all the more the deeper it is: that is paint
+  out.color = vec3f(0.16, 0.50, 0.72);
+  out.soft = 1.0;
+  out.clear = o.clear * exp(-b.deep * 0.75);
+  return out;
+}
+fn surface(o: Own) -> Own {
+  switch (o.which) {
+    case 0u: { return my_water(o); }
+    case 1u: { return my_ice(o); }
+    default: { return o; }
+  }
+}
+"#
+
+pub struct Play { clear: bool, steps: u64 }
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("Water And Ice You Look Through").action("clear", ["KeyC"]) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [brook()] }
+    fn surface() -> str { SURFACE }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { clear: true, steps: 0 } }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        g.steps += 1
+        if i.pressed(CLEAR) { g.clear = !g.clear }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        p.camera = kit.camera(kit.vec3(0.5, 1.35, 2.7), kit.vec3(0.05, -0.15, -0.3), 52.0)
+        p.sun = kit.vec3(-0.5, 0.75, 0.35)
+        // the bed, the banks, and pebbles between them
+        let stone = kit.rgb(0x8A8278)
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.75, 0.0), size: kit.vec3(12.0, 0.5, 12.0), color: kit.rgb(0xA08E70), rough: 0.9, stuff: .Stone })
+        for side in [-1.0f32, 1.0] { p.add(kit.Thing { shape: .Box, at: kit.vec3(side * 3.5, -0.45, 0.0), size: kit.vec3(5.0, 0.9, 12.0), color: stone, rough: 0.9, stuff: .Stone, seed: if side > 0.0 { 1 } else { 2 } }) }
+        for k in 0..70u32 {
+            let (a, b) = ((k * 37 % 71).to_f32() / 71.0, (k * 53 % 73).to_f32() / 73.0)
+            let big = 0.10 + 0.16 * ((k * 29 % 31).to_f32() / 31.0)
+            p.add(kit.Thing { shape: .Ball, at: kit.vec3(a * 1.8 - 0.9, -0.48, b * 6.0 - 3.6), size: kit.vec3(big * 1.3, big * 0.8, big), color: if k % 3 == 0 { kit.rgb(0xB65C3E) } else if k % 3 == 1 { kit.rgb(0xD8CDB4) } else { kit.rgb(0x5E6A70) }, rough: 0.7, seed: k })
+        }
+        // one that stands out of the water
+        p.ball(kit.vec3(-0.35, -0.28, 0.35), 0.24, stone)
+        // light goes into both, so neither throws a shadow on what is in it
+        p.add(kit.Thing { shape: .Own(0), at: kit.vec3(0.0, -0.14, 0.0), own: .Some(WATER), clear: g.clear, casts: false })
+        p.ball(kit.vec3(1.55, 0.36, -0.95), 0.16, kit.rgb(0xD03020))
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(1.55, 0.5, -0.7), size: kit.vec3(0.9, 1.0, 0.9), turn: kit.turn_about(kit.UP, 0.5), own: .Some(ICE), clear: g.clear, casts: false })
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.flag("clear", g.clear) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+/// Two metres wide and twelve long, from behind the camera to far ahead. `m.uv` tells each corner how far along it is and how far across.
+priv fn brook() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let corners = [m.corner(kit.vec3(-1.0, 0.0, 6.0), kit.UP), m.corner(kit.vec3(1.0, 0.0, 6.0), kit.UP), m.corner(kit.vec3(1.0, 0.0, -6.0), kit.UP), m.corner(kit.vec3(-1.0, 0.0, -6.0), kit.UP)]
+    for (k, u, v) in [(0u64, 0.0f32, 0.0f32), (1, 0.0, 2.0), (2, 12.0, 2.0), (3, 12.0, 0.0)] { m.uv(corners[k], u, v) }
+    m.join(corners[0], corners[1], corners[2])
+    m.join(corners[0], corners[2], corners[3])
+    m
+}

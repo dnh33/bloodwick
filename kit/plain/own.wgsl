@@ -10,6 +10,9 @@ struct Own {
   // Where in the world, metres; and the same measured from the thing's middle along its own sides, for what is to go along with it.
   place: vec3f,
   within: vec3f,
+  // Where this point lies in the thing's pictures: what a model's file gives its corners, or `m.uv(corner, u, v)` on a shape of the game's
+  // own. Boxes, balls and the like have 0 everywhere, and a model's part without any says nothing by it.
+  uv: vec2f,
   // The way to the eye, how many metres away that is, and how many metres of the surface one pixel covers. What is finer than that
   // has to fade away before it flickers.
   view: vec3f,
@@ -37,6 +40,11 @@ struct Own {
   open: f32,
   // Light that it gives by itself, 1 is white in the sun. It begins as the thing's glow.
   glow: vec3f,
+  // On a clear thing (`Thing.clear`), and 0 everywhere else, also where such a thing is drawn as a solid one, as in mirrors: how much of it one
+  // looks through, 1 water, 0 foam. The rest is paint, `color` in the light. And the light that comes through it: at first what stands
+  // straight behind, as it is. `behind` (behind.wgsl) tells it bent, and how deep it lies.
+  clear: f32,
+  through: vec3f,
   // 1: light wanders in it and comes out blue past the edge of its shade, as in snow.
   soft: f32,
 }

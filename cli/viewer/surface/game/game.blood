@@ -1,0 +1,29 @@
+/// A wall of three by three sheets of one surface, for `orc make`. One sheet is one unit wide here whatever its size is in a game, so that
+/// nothing has to be built anew: the tools say by the input where the lamp hangs.
+namespace game
+
+/// `look_x`, `look_y`: where the lamp is, right and up from the wall's middle. `point_x`: how far before it. `point_y`: how bright. `wheel`: how much light there is without it.
+const LAMP: u32 = 0
+
+pub struct Play { lamp: kit.Vec3, bright: f32, day: f32 }
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("A surface").action("lamp", []).covering(kit.Covering { color: "color.jpg", relief: "relief.jpg", surface: "surface.jpg", metres: 1.0 }) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Play { Play { lamp: kit.vec3(0.0, 0.0, 1.0), bright: 0.0, day: 1.0 } }
+    fn step(mut g: Play, i: kit.Input, mut _s: kit.Sound) {
+        if i.holds(LAMP) { g.lamp = kit.vec3(i.now.look_x, i.now.look_y, i.now.point_x) ; g.bright = i.now.point_y ; g.day = i.now.wheel }
+    }
+    fn draw(g: Play, mut p: kit.Picture) {
+        p.sky = kit.rgb(0xB8BABB)
+        p.horizon = kit.rgb(0xB8BABB)
+        p.clouds = 0.0
+        p.sun_color = kit.rgb(0x000000)
+        p.shade = g.day
+        if g.bright > 0.0 { p.lamp(g.lamp, kit.rgb(0xFFF0DC), 12.0, g.bright) }
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, -0.1), size: kit.vec3(3.0, 3.0, 0.2), covering: .Some(0) })
+    }
+    fn state(_g: Play) -> kit.State { .Playing }
+    fn numbers(_g: Play, mut _n: kit.Numbers) {}
+    fn auto(_g: Play) -> Option<kit.Moves> { .None }
+}
