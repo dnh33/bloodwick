@@ -408,6 +408,7 @@ g.wolf.step(g.ways.from(g.wolf.at), false, false, g.level)
 - `g.ways.reach = 80.0` counts further than the 40 metres it does by itself, up to 1000.
 - **Another size:** `kit.ways_for(level, 0.3, 0.6)` for one that crawls under tables, `kit.ways_for(level, 0.6, 2.4)` for a giant. `kit.ways` takes somebody of 1.75 m.
 - It takes steps of up to half the radius and slopes of up to about 45 degrees, as the walker does, and nothing jumps or climbs. It looks at the ground every half metre, every quarter for narrow walkers, so a ledge finer than that can escape it. Leave a gap that they are to get through a hand wider than they are.
+- **A door that shuts:** the map knows each solid by its place in the list. `g.ways.remove_solid(index)` opens a way, `g.ways.replace_solid(index, door)` shuts it again or moves what stands there, and `g.ways.add_solid(crate)` gives the number of something new. Call them only when something changed, and keep the list for the walker in step. The next `lead_to` counts the way round it. A shut door that the creature can open stays out of the map: the way leads through it, and the game opens it when the creature stands there.
 - It only says which way: the walker still collides with everything, also with what the map doesn't know.
 
 ## Not in it
