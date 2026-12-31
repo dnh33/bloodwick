@@ -1,0 +1,99 @@
+/// The Low Way: Space jumps and C crouches (`kit.Crouch`), seen out of one's own eyes (`kit.FirstPerson`). A passage of grey boxes with a pit, a duct one
+/// only gets through crouching, steps, and a ledge that wants a jump. An example, not a game.
+///
+/// To see it: `orc new low --from space`, put this file in place of all files in `low/game/` but `package.blood` and `web.blood`, delete the plays in
+/// `low/plays/`, then `orc open low`. On a phone: two thumbs, and a button for each.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const AHEAD: u32 = 2
+const BACK: u32 = 3
+const JUMP: u32 = 4
+const CROUCH: u32 = 5
+const AGAIN: u32 = 6
+const GOAL: f32 = -23.0
+
+struct Play { hero: kit.Walker, crouch: kit.Crouch, eyes: kit.FirstPerson, steps: u32, jumps: u32, falls: u32, feet: u32, state: kit.State }
+
+/// Across the whole passage, from z to z and from one height to another.
+fn part(near: f32, far: f32, low: f32, high: f32) -> kit.Solid { kit.block(kit.vec3(0.0, (low + high) * 0.5, (near + far) * 0.5), kit.vec3(3.2, high - low, near - far)) }
+/// Floors, steps and the duct first, then the walls and the ceiling.
+fn way() -> Vec<kit.Solid> {
+    [
+        part(4.0, -3.0, -1.5, 0.0), part(-3.0, -4.8, -1.5, -1.0), part(-4.8, -12.0, -1.5, 0.0)
+        part(-12.0, -12.4, -1.5, 0.18), part(-12.4, -12.8, -1.5, 0.36), part(-12.8, -13.2, -1.5, 0.54), part(-13.2, -18.0, -1.5, 0.72)
+        part(-18.0, -26.0, -1.5, 1.82), part(-7.0, -10.0, 1.25, 4.4)
+        part(4.2, 4.0, -1.5, 4.6), part(-26.0, -26.2, -1.5, 4.6), part(4.2, -26.2, 4.4, 4.6)
+        kit.block(kit.vec3(-1.7, 1.55, -11.0), kit.vec3(0.2, 6.1, 30.4)), kit.block(kit.vec3(1.7, 1.55, -11.0), kit.vec3(0.2, 6.1, 30.4))
+    ]
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The Low Way").mouse(.Look)
+            .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
+            .action("jump", ["Space"]).action("crouch", ["KeyC"]).action("restart", ["KeyR"])
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _detail: u32) -> Self {
+        let hero = kit.walker(kit.vec3(0.0, 0.0, 2.5))
+        hero.steer.speed = 4.2
+        let crouch = kit.crouch()
+        crouch.step(mut hero, false, false, way())
+        Play { hero, crouch, eyes: kit.first_person(hero, way()), steps: 0, jumps: 0, falls: 0, feet: 0, state: .Playing }
+    }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        if i.pressed(AGAIN) || (g.state == .Won && i.pressed(JUMP)) { g = Play.start(0, 0) ; return }
+        g.steps += 1
+        let level = way()
+        g.crouch.step(mut g.hero, i.pressed(CROUCH), i.holds(CROUCH), level)
+        let want = kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.eyes.yaw)
+        g.hero.step(want.times(g.crouch.pace(g.hero)), i.pressed(JUMP), i.holds(JUMP), level)
+        g.eyes.step(g.hero, i.now.look_x, i.now.look_y, level)
+        if g.hero.steer.jumped { g.jumps += 1 ; s.play(.Jump, kit.How { loud: 0.3, pitch: 0.6 }) }
+        if g.eyes.stepped { g.feet += 1 ; s.play(.Step, kit.How { loud: if g.crouch.down { 0.12 } else { 0.35 } }) }
+        if g.eyes.landed > 0.0 { g.falls += 1 ; s.play(.Land, kit.How { loud: (g.eyes.landed * 0.08).min(0.8) }) }
+        if g.hero.at.z < GOAL && g.state == .Playing { g.state = .Won ; s.play(.Win, kit.How { loud: 0.5 }) }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        p.camera = g.eyes.seen(p.between, p.calm)
+        p.sun = kit.vec3(0.0, -1.0, 0.0)
+        p.sky = kit.rgb(0x0A0C10)
+        p.horizon = kit.rgb(0x0A0C10)
+        p.shade = 0.10
+        p.touch = 0.8
+        p.film = kit.Film { corners: 0.4, grain: 0.01 }
+        p.room = .Some(kit.Room { low: kit.vec3(-1.6, -1.0, -26.0), high: kit.vec3(1.6, 4.4, 4.0), middle: kit.vec3(0.0, 2.4, -11.0) })
+        for (y, z) in [(4.1f32, 0.5f32), (4.1, -5.6), (1.15, -8.5), (4.1, -12.5), (4.1, -17.0), (4.1, -22.5)] {
+            let small = y < 2.0
+            p.lamps.push(kit.Lamp { at: kit.vec3(0.0, y - 0.1, z), color: kit.rgb(if small { 0xFFB070 } else { 0xFFE4C0 }), reach: if small { 4.0 } else { 9.0 }, bright: if small { 0.5 } else { 2.0 }, casts: !small, clear: 0.2 })
+            p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, y + if small { 0.08 } else { 0.27 }, z), size: if small { kit.vec3(0.3, 0.03, 0.1) } else { kit.vec3(0.9, 0.06, 0.25) }, color: kit.rgb(0xFFF0D8), glow: 1.5, casts: false })
+        }
+        let level = way()
+        for n in 0..level.len() { p.solid(level[n], kit.rgb(if n == 8 { 0x8A6A48 } else if n < 8 { 0x54585C } else { 0x6A6E72 })) }
+        let white = kit.rgb(0xFFFFFF)
+        let touch = p.words.hands == .Touch
+        let says = if g.state == .Won { if touch { "Through. Tap for once more" } else { "Through. {key jump} for once more" } } else if g.crouch.kept { "Too low to stand up" } else if g.hero.at.z > -4.8 { if touch { "The large button jumps" } else { "{key jump} jumps" } } else if g.hero.at.z > -10.0 { if touch { "Hold the small button to crouch" } else { "Hold {key crouch} to crouch" } } else { "" }
+        if !says.is_empty() { p.words.text(.Bottom, 0.0, 8.0, 6.0, white, says) }
+    }
+    fn state(g: Self) -> kit.State { g.state }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.place("at", g.hero.at)
+        n.number("eyes", g.eyes.ray().from.y - g.hero.at.y)
+        n.count("jumps", g.jumps.to_i64())
+        n.count("landings", g.falls.to_i64())
+        n.count("feet", g.feet.to_i64())
+        n.flag("down", g.crouch.down)
+        n.flag("kept", g.crouch.kept)
+    }
+    /// Straight ahead, with a jump over the pit and up the ledge, and down for the duct.
+    fn auto(g: Self) -> Option<kit.Moves> {
+        let z = g.hero.at.z
+        let held: Vec<u32> = [AHEAD]
+        if (z < -2.3 && z > -4.6) || (z < -16.6 && z > -18.6) { held.push(JUMP) }
+        if z < -6.0 && z > -9.0 { held.push(CROUCH) }
+        .Some(kit.Moves { held: kit.holding(held) })
+    }
+}

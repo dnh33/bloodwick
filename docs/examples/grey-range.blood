@@ -112,7 +112,7 @@ impl kit.Game for Play {
     fn about() -> kit.About {
         kit.about("The Grey Range").mouse(.Look)
             .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
-            .action("fire", ["Mouse0", "Space"]).action("load", ["KeyR"]).action("restart", ["Enter"])
+            .action("fire", ["Mouse0"]).action("load", ["KeyR"]).action("restart", ["Enter"])
             .sound("shot", kit.Tone { like: .Break, pitch: 0.55, long: 0.6, bright: 0.7, body: 1.0, rough: 0.9, room: 0.6 })
             .sound("pump", kit.Tone { like: .Click, pitch: 0.5, long: 1.6, body: 0.8, rough: 0.8 })
             .sound("shell-in", kit.Tone { like: .Click, pitch: 0.75, body: 0.7 })
