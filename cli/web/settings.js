@@ -30,17 +30,21 @@ export class Settings {
     addEventListener('keydown', (e) => {
       const takes = () => { e.preventDefault(); e.stopPropagation(); }, way = { ArrowUp: -1, ArrowDown: 1 }[e.code];
       if (!e.repeat) used(false);
-      if (!e.repeat && this.caught(e.code)) return takes();
+      if (!e.repeat && this.caught(e.code)) { this.last = e.code; return takes(); }
       if (e.code === 'F1' && (this.open || keys.opens)) { takes(); if (!e.repeat) this.shows(!this.open); return; }
       if (!this.open) return;
       if (way) { takes(); return this.moves(way); }
       e.stopPropagation();      // Tab, Enter and Escape are the browser's own here
       if (e.repeat && e.code !== 'Tab') e.preventDefault();
     }, { capture: true });
+    // A browser may press the row again when the chosen key goes up, and a right click also asks for its menu.
+    addEventListener('keyup', (e) => { if (e.code === this.last) e.preventDefault(); this.last = null; }, { capture: true });
+    addEventListener('contextmenu', (e) => { if (this.open || this.last === 'Mouse2') e.preventDefault(); }, { capture: true });
     addEventListener('pointerdown', (e) => {
       used(false);
+      this.last = null;
       // Who clicks another button has changed his mind.
-      if (e.pointerType !== 'mouse' || e.target.closest?.('button, a, input, select, [role=button]')) this.caught('Escape'); else if (this.caught(`Mouse${e.button}`)) { e.preventDefault(); e.stopPropagation(); }
+      if (e.pointerType !== 'mouse' || e.target.closest?.('button, a, input, select, [role=button]')) this.caught('Escape'); else if (this.caught(`Mouse${e.button}`)) { this.last = `Mouse${e.button}`; e.preventDefault(); e.stopPropagation(); }
     }, { capture: true });
   }
   /** The key or button that is pressed next, null for Escape. */

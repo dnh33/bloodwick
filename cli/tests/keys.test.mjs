@@ -21,6 +21,7 @@ test('a game that names no button gets them by what its keys usually are, and no
   assert.deepEqual(odd, [['Mouse0', 'PadR2'], ['Digit1', 'PadX'], ['Digit2', 'PadB'], ['Space', 'PadA'], []]);
   const many = withPad(act(Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`a${i}`, [`Key${String.fromCharCode(65 + i)}`]])))).flat().filter((c) => c.startsWith('Pad'));
   assert.equal(new Set(many).size, many.length);
+  assert.deepEqual(withPad(act({ begin: ['Space', 'Enter'], jump: ['Space'], one: ['KeyT'], two: ['KeyT', 'KeyU'] })), [['Space', 'Enter', 'PadA'], ['Space', 'PadA'], ['KeyT', 'PadX'], ['KeyT', 'KeyU', 'PadX']], 'one key, one button');
   const named = act({ jump: ['Space', 'PadB'], use: ['KeyE'] });
   assert.deepEqual(withPad(named), [['Space', 'PadB'], ['KeyE']], 'who names one says all of them');
 });
@@ -33,6 +34,8 @@ test('a player\'s keys: kept, checked, given back', () => {
   assert.ok(k.known.has('KeyJ') && !k.known.has('Space'));
   assert.match(k.change('jump', 'Escape'), /Escape/);
   assert.match(k.change('jump', 'KeyM'), /sound/);
+  assert.match(k.change('jump', 'ControlLeft'), /browser/);
+  assert.match(k.change('jump', 'Mouse3'), /leaves the page/);
   assert.match(k.change('jump', 'PadBack'), /settings/);
   assert.equal(new Keys({ name: 'Film', actions: act({ skip: ['Enter', 'Escape'] }) }).change('skip', 'PadB'), undefined, 'a game that has Escape itself keeps it');
   assert.match(k.change('fly', 'KeyF'), /no action/);
@@ -71,7 +74,7 @@ const pad = (o = {}) => ({ connected: true, mapping: 'standard', id: 'Pad', axes
 test('sticks and triggers as keys, and the right one as a mouse', () => {
   const p = pad(), pads = new Pads(() => [null, p]);
   assert.deepEqual(pads.poll(), { pressed: [], released: [] });
-  p.buttons[0] = { pressed: true, value: 1 }; p.buttons[7] = { pressed: false, value: 0.6 }; p.axes = [0.1, -0.9, 0.1, 0.05];
+  p.buttons[0] = { pressed: true, value: 1 }; p.buttons[7] = { pressed: false, value: 0.6 }; p.axes = [0.1, -0.9, 0.2, 0.1];
   assert.deepEqual(pads.poll(), { pressed: ['PadA', 'PadR2', 'PadStickUp'], released: [] });
   assert.deepEqual(pads.look, [0, 0], 'a worn stick that rests beside its middle turns nothing');
   p.axes = [0, -0.4, 1, -1];
@@ -80,6 +83,10 @@ test('sticks and triggers as keys, and the right one as a mouse', () => {
   p.axes = [0, -0.3, 0, 0];
   assert.deepEqual(pads.poll().released, ['PadStickUp']);
   assert.deepEqual(pads.poll(true), { pressed: [], released: ['PadA', 'PadR2'] }, 'in the background nothing is held');
+  p.buttons[0] = p.buttons[7] = p.buttons[9];
+  p.axes = [0.2, 0.1, 0.1, 0.2];
+  assert.deepEqual([pads.poll().pressed, pads.walk, pads.plays], [[], [0, 0], false], 'and nobody plays with one that only rests there');
+  p.buttons[0] = { pressed: true, value: 1 }; p.buttons[7] = { pressed: true, value: 1 };
   p.axes = [0.3, -0.4, 0, 0];
   pads.poll();
   const [side, up] = [pads.far(['KeyD', 'PadStickRight']), pads.far(['PadStickUp'])];
@@ -140,9 +147,17 @@ async function played(change, work) {
 test('in a browser: a pad plays, a key is changed, the words follow, and it is there again', () => played(null, async ({ page, box, begun, told, until, stick, press }) => {
   await begun();
   assert.deepEqual([(await told()).key, (await told()).hands], ['Right arrow', 0]);
-  // a little is slow, and says that a pad is in the hands
-  await stick(0.35);
-  await until((t) => t.x > 0.1 && t.hands === 2 && t.key === 'Left stick right');
+  // a worn stick, which doesn't come back to its middle, is nobody who plays
+  await stick(0.2);
+  await page.keyboard.press('ArrowLeft', { delay: 100 });
+  const rests = await until((t) => t.x < 0);
+  assert.equal(rests.hands, 0);
+  await stick(0.6);
+  await until((t) => t.hands === 2 && t.key === 'Left stick right');
+  // a little is slow
+  await stick(0.4);
+  const from = await told();
+  await until((t) => t.x > from.x + 0.1);
   await stick(0);
   // F1, the row of `right`, another key
   await page.keyboard.press('F1');
@@ -158,6 +173,13 @@ test('in a browser: a pad plays, a key is changed, the words follow, and it is t
   await row.click();
   await page.keyboard.press('F5');
   assert.match(await box.innerText(), /can.t be taken/);
+  await row.click();
+  await page.evaluate(() => addEventListener('contextmenu', (e) => { window.menu = e.defaultPrevented; }));
+  await page.mouse.click(8, 8, { button: 'right' });
+  assert.equal(await row.getAttribute('aria-label'), 'Right: Right click or R1');
+  assert.equal(await page.evaluate(() => window.menu), true, 'the browser\'s menu stays away');
+  await row.click();
+  await page.keyboard.press('KeyL');
   await row.click();
   await page.keyboard.press('Escape');
   assert.equal(await box.count(), 1, 'Escape leaves the key as it is, and only the next one closes');

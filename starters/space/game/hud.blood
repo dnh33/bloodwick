@@ -4,6 +4,8 @@ namespace game
 const WHITE: u32 = 0xF4F8FF
 const DIM: u32 = 0x9FB2D8
 const NIGHT: u32 = 0x070C1E
+/// The four keys that steer, as the player has them now.
+const WAYS: str = "{key up} {key left} {key down} {key right}"
 
 fn words(mut w: kit.Words, g: Play) {
     if !g.flying { title(mut w, g) } else if g.flight.over() { result(mut w, g) } else { flight_words(mut w, g) }
@@ -20,13 +22,6 @@ fn clock(ticks: u32) -> str {
 /// Words that come and go. A letter keeps its shadow however faint it is, so the last of it is left out.
 fn say(mut w: kit.Words, corner: kit.Corner, x: f32, y: f32, size: f32, color: kit.Color, k: f32, text: str) {
     if k > 0.2 { w.text(corner, x, y, size, color.faded(k), text) }
-}
-
-/// A key as it lies on the keyboard.
-fn key(mut w: kit.Words, x: f32, y: f32, wide: f32, name: str, k: f32) {
-    if k <= 0.2 { return }
-    w.box(.Left, x, y, wide, 6.0, 1.1, kit.rgb(0x1B2747).faded(0.85 * k))
-    say(mut w, .Left, x + wide * 0.5 - name.len().to_f32() * 1.02, y, 4.2, kit.rgb(WHITE), k, name)
 }
 
 /// Comes in softly between two moments, in steps.
@@ -61,13 +56,8 @@ fn title(mut w: kit.Words, g: Play) {
         say(mut w, .BottomLeft, 10.0, 4.0, 4.0, kit.rgb(DIM), c * 0.8, "{key settings}: settings")
         return
     }
-    key(mut w, 10.0, y, 6.0, "W", b)
-    key(mut w, 17.0, y, 6.0, "A", b)
-    key(mut w, 24.0, y, 6.0, "S", b)
-    key(mut w, 31.0, y, 6.0, "D", b)
-    say(mut w, .Left, 39.0, y, 4.4, kit.rgb(DIM), b, "or arrows: steer")
-    key(mut w, 10.0, y + 8.0, 27.0, "SPACE", b)
-    say(mut w, .Left, 39.0, y + 8.0, 4.4, kit.rgb(DIM), b, "hold: boost")
+    say(mut w, .Left, 10.0, y, 5.0, kit.rgb(WHITE), b, "$WAYS: steer")
+    say(mut w, .Left, 10.0, y + 7.5, 5.0, kit.rgb(WHITE), b, "{key go}: hold to boost")
     say(mut w, .Left, 10.0, y + 20.5, 6.4, kit.rgb(AMBER), c * breath(t), "Press {key go} to fly")
     say(mut w, .BottomLeft, 10.0, 4.0, 4.0, kit.rgb(DIM), c * 0.8, "M: sound on or off     {key settings}: settings")
     if g.best > 0 { say(mut w, .Left, 10.0, y + 28.0, 4.4, kit.rgb(DIM), c, "Best ${clock(g.best)}") }
@@ -111,7 +101,7 @@ fn flight_words(mut w: kit.Words, g: Play) {
         return
     }
     // what somebody hasn't found out yet, one thing at a time
-    let hint = if !f.steered { if touch { "Drag your left thumb to steer" } else if w.hands == .Pad { "Left stick to steer" } else { "W A S D or arrows to steer" } } else if f.lit == 0 && f.boost > 0.55 && f.shields > 1 { if touch { "Hold your right thumb to boost" } else { "Hold {key go} to boost" } } else { "" }
+    let hint = if !f.steered { if touch { "Drag your left thumb to steer" } else if w.hands == .Pad { "Left stick to steer" } else { "$WAYS to steer" } } else if f.lit == 0 && f.boost > 0.55 && f.shields > 1 { if touch { "Hold your right thumb to boost" } else { "Hold {key go} to boost" } } else { "" }
     if !hint.is_empty() { say(mut w, .Top, 0.0, 29.5, 5.2, kit.rgb(WHITE), breath(f.ticks * 2), hint) }
     if f.note == .Nothing { return }
     let age = f.ticks - f.noted
