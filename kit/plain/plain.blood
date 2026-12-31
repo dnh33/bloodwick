@@ -256,6 +256,7 @@ struct Painter {
     coat_ready: bool = false
     frost_ready: bool = false
     clear_ready: bool = false
+    clear_sea_ready: bool = false
     face_ready: bool = false
     /// Which models bring a picture of their creases.
     creased: Vec<bool> = []
@@ -744,7 +745,7 @@ fn Painter.expects(mut p: Painter, first: kit.Picture) {
     if p.level > 0 && coated { p.prepare_coat() }
     if first.things.find_index({ t => t.frost > 0.0 && !t.unseen }) is .Some(_) || first.held.find_index({ h => h.thing.frost > 0.0 && !h.thing.unseen }) is .Some(_) { p.prepare_frost() }
     if first.things.find_index({ t => lives(t) && !t.unseen }) is .Some(_) { p.prepare_face() }
-    if first.things.find_index({ t => p.is_clear(t) }) is .Some(_) { p.prepare_clear() }
+    if first.things.find_index({ t => p.is_clear(t) }) is .Some(_) || first.held.find_index({ h => p.is_clear(h.thing) }) is .Some(_) { p.prepare_clear() ; if first.sea.is_some() { p.prepare_clear_sea() } }
     if first.polish.is_some() { p.prepare_polish() }
     if first.sprites.find_index({ s => s.look == .Fire }) is .Some(_) { p.prepare_fire() }
     if !first.bodies.is_empty() { p.prepare_bodies() }
@@ -1508,7 +1509,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                 let d = Draw { mesh: m.to_u32(), count, casting, first, unseen, hidden, coated: coated && !screen && !clear, owned: !screen && !clear && owned && (cover > 0 || !p.skin.is_empty()), frosted: frosted && !screen && !clear, living: living && !frosted && !screen && !clear && !p.thin[m] && !p.glassy[m], worn, screen, clear, set: if clear { p.sets_of[m] } else if screen { .Some(p.view_sets[cover.to_u64() - many - 1]) } else if cover > 0 { .Some(p.cover_sets[cover.to_u64() - 1]) } else { p.sets_of[m] } }
                 if d.frosted && !p.thin[m] { p.prepare_frost() }
                 if d.living { p.prepare_face() }
-                if d.clear { p.prepare_clear() }
+                if d.clear { p.prepare_clear() ; if picture.sea.is_some() { p.prepare_clear_sea() } }
                 if p.glassy[m] { panes.push(d) } else { draws.push(d) ; if d.coated && !d.frosted && !d.living && !p.thin[m] { p.prepare_coat() } }
             }
             first += count + unseen + hidden
@@ -1519,6 +1520,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     for i in 0..picture.things.len() {
         if picture.things[i].covering is .Some(n) { if n.to_u64() >= p.coverings.len() { p.says("Thing number $i of the picture has the surface picture $n (`covering`), and `about` names ${p.coverings.len()}. The first is 0.") } }
         if picture.things[i].clear && picture.things[i].own.is_none() { p.says("Thing number $i of the picture is `clear`, but has no surface of the game's own (`own`) that says what one sees through it.") }
+        if picture.things[i].clear && picture.things[i].own.is_some() && !p.skin.is_empty() && !picture.things[i].unseen && !p.is_clear(picture.things[i]) { p.says("Thing number $i of the picture is `clear`, but its model is all glass or hair, which is drawn as it always is. Give it a material that is solid and not called hair, or leave `clear` out.") }
         if picture.things[i].screen is .Some(n) { if n >= p.views.many { p.says("Thing number $i of the picture shows small picture number $n (`screen`), and `about` asks for ${p.views.many} with `.views(..)`. The first is 0.") } }
     }
     if first > p.room {
@@ -1782,8 +1784,21 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.draw(3, 1, 0, 0)
     }
     let clears = draws.find_index({ d => d.clear }) is .Some(_)
-    if clears { p.paint_clear(draws, balls, eye, turn) }
-    if waters && !clears && (sign_quads > 0 || !panes.is_empty()) {
+    if clears {
+        p.paint_clear(draws, balls, eye, turn)
+        // the water before what stands in it
+        if waters {
+            p.out.end_pass()
+            p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
+            p.out.use_pipeline(CLEAR_SEA)
+            p.out.use_group(0, FRAME_GROUP)
+            p.out.use_group(1, p.light.group())
+            p.out.use_group(2, DEPTH_GROUP)
+            p.out.use_group(3, CLEAR_GROUPS + turn)
+            p.out.draw(3, 1, 0, 0)
+        }
+    }
+    if waters && (sign_quads > 0 || !panes.is_empty()) {
         p.out.end_pass()
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
     }

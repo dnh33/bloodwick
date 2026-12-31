@@ -55,6 +55,8 @@ test('one sees through clear things what stands behind them, whatever else is dr
     // and it is the clearness that shows it: in solid ice nobody knows of it
     assert.ok(look(solid, hidden, 'c.png').equals(look(solid, '', 'd.png')), 'something shines through solid ice');
     assert.ok(!see(text, 'e.png').equals(see(text.replaceAll(', 1.33)', ', 1.0)'), 'f.png')), 'water bends nothing');
+    // ice that stands in the sea: the water is drawn over it by a shader of its own
+    see(text.replace(BALL, '        p.sea = .Some(kit.Sea { level: 0.4 })\n'), 'sea.png');
     fs.writeFileSync(path.join(to, 'assets/pane.glb'), pane);
     const all = text.replace(`own: .Some(ICE), clear: g.clear, casts: false })\n`, (m) => m + EVERYTHING).replace('.action("clear"', '.views(1, 160, 120).model("pane.glb").action("clear"');
     assert.ok(all.includes('p.polish') && all.includes('.views('));
