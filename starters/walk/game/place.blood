@@ -1,0 +1,66 @@
+/// The cellar: what is solid in it, and where things hang and stand. Metres, up is +y, ahead is -z.
+namespace game
+
+const START: kit.Vec3 = kit.Vec3 { x: 0.0, y: 0.0, z: 2.2 }
+/// The low arch, from z to z: 1.25 m high, so one crouches there.
+const ARCH: (f32, f32) = (-7.0, -8.4)
+/// How high the floor lies behind the four steps.
+const HIGH: f32 = 0.72
+
+/// From corner to corner.
+fn part(x: (f32, f32), y: (f32, f32), z: (f32, f32)) -> kit.Solid {
+    kit.block(kit.vec3((x.0 + x.1) * 0.5, (y.0 + y.1) * 0.5, (z.0 + z.1) * 0.5), kit.vec3(x.1 - x.0, y.1 - y.0, z.0 - z.1))
+}
+/// So many of `solids` are floors, the next ones walls and vaults, and the rest are barrels.
+const FLOORS: u64 = 6
+const WALLS: u64 = 13
+
+fn solids() -> Vec<kit.Solid> {
+    let across = (-1.7f32, 1.7f32)
+    let all = [
+        part(across, (-0.6, 0.0), (3.2, -12.0))
+        part(across, (-0.6, 0.18), (-12.0, -12.36)), part(across, (-0.6, 0.36), (-12.36, -12.72)), part(across, (-0.6, 0.54), (-12.72, -13.08))
+        part(across, (-0.6, HIGH), (-13.08, -18.0))
+        part((1.7, 5.4), (-0.6, HIGH), (-13.4, -17.2))
+
+        part((-2.2, -1.7), (-0.6, 3.9), (3.7, -18.5)), part((1.7, 2.2), (-0.6, 3.9), (3.7, -14.6)), part((1.7, 2.2), (-0.6, 3.9), (-16.0, -18.5))
+        // over the way into the side room
+        part((1.7, 2.2), (2.85, 3.9), (-14.6, -16.0))
+        part(across, (-0.6, 3.9), (3.7, 3.2)), part(across, (-0.6, 3.9), (-18.0, -18.5))
+        part(across, (1.25, 3.0), ARCH)
+        part(across, (2.55, 3.0), (3.2, ARCH.0)), part(across, (3.45, 3.9), (ARCH.1, -18.0))
+        part((2.2, 5.9), (-0.6, 3.9), (-12.9, -13.4)), part((2.2, 5.9), (-0.6, 3.9), (-17.2, -17.7)), part((5.4, 5.9), (-0.6, 3.9), (-13.4, -17.2))
+        part((2.2, 5.4), (3.2, 3.9), (-13.4, -17.2))
+    ]
+    for (at, _) in barrels() { all.push(kit.cylinder(at.plus(kit.vec3(0.0, 0.43, 0.0)), 0.33, 0.86)) }
+    all
+}
+/// Where the barrels stand, and how each is turned.
+fn barrels() -> Vec<(kit.Vec3, f32)> {
+    [
+        (kit.vec3(-1.33, 0.0, 0.7), 0.4), (kit.vec3(-1.30, 0.0, -0.02), 2.1), (kit.vec3(1.34, 0.0, -5.6), 1.2)
+        (kit.vec3(1.32, 0.0, -9.4), 3.0), (kit.vec3(1.30, 0.0, -10.12), 5.2), (kit.vec3(-1.33, HIGH, -17.5), 0.9)
+        (kit.vec3(5.0, HIGH, -13.8), 2.6), (kit.vec3(4.28, HIGH, -13.8), 4.4), (kit.vec3(5.02, HIGH, -14.52), 1.7)
+    ]
+}
+
+/// A lantern on a wall: where its foot is, the middle of its glass, the wall's way out, and where one stands to light it.
+struct Lantern { foot: kit.Vec3, glass: kit.Vec3, out: kit.Vec3, stand: kit.Vec3 }
+fn lantern(n: u32) -> Lantern {
+    let (at, out) = match n {
+        0 => (kit.vec3(-1.7, 1.30, -4.2), kit.RIGHT)
+        1 => (kit.vec3(1.7, 1.30, -11.4), kit.RIGHT.times(-1.0))
+        2 => (kit.vec3(5.4, HIGH + 1.30, -15.8), kit.RIGHT.times(-1.0))
+        _ => (kit.vec3(0.1, HIGH + 1.30, -18.0), kit.vec3(0.0, 0.0, 1.0))
+    }
+    let foot = at.plus(out.times(0.17))
+    let stand = at.plus(out.times(1.35))
+    Lantern { foot, glass: foot.plus(kit.UP.times(0.12)), out, stand: kit.vec3(stand.x, 0.0, stand.z) }
+}
+/// Where to go next on the way to that lantern, for the game's own player: round the corner of the side room by its middle.
+fn way_to(here: kit.Vec3, n: u32) -> kit.Vec3 {
+    let to = lantern(n).stand
+    let door = kit.vec3(0.4, 0.0, -15.3)
+    let (inside, goes_in) = (here.x > 2.0, to.x > 2.0)
+    if goes_in && !inside && here.z > -14.9 { door } else if inside && !goes_in { kit.vec3(0.9, 0.0, -15.3) } else { to }
+}
