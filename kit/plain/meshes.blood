@@ -275,6 +275,17 @@ fn box_of_patch(q: Patch, t: kit.Thing, rows: [f32; 12], bones: [kit.Bone]) -> B
     Box3 { at: middle, half: spread(x, y, z, half).plus(kit.vec3(0.003, 0.003, 0.003)) }
 }
 
+/// The ball around all of these boxes, `None` without any.
+fn round_boxes(boxes: [Box3]) -> Option<(kit.Vec3, f32)> {
+    if boxes.is_empty() { return .None }
+    let (lo, hi) = (boxes[0].at.minus(boxes[0].half), boxes[0].at.plus(boxes[0].half))
+    for b in boxes {
+        lo = kit.vec3(lo.x.min(b.at.x - b.half.x), lo.y.min(b.at.y - b.half.y), lo.z.min(b.at.z - b.half.z))
+        hi = kit.vec3(hi.x.max(b.at.x + b.half.x), hi.y.max(b.at.y + b.half.y), hi.z.max(b.at.z + b.half.z))
+    }
+    .Some((lo.mix(hi, 0.5), hi.minus(lo).length() * 0.5))
+}
+
 /// Whether any of the box can come into the view.
 fn Look.sees_box(l: Look, b: Box3) -> bool {
     let v = b.at.minus(l.at)

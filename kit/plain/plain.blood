@@ -1495,10 +1495,16 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                         if !picture.worn.is_empty() && !screen && !clear && !p.thin[m] && !p.glassy[m] { if p.wears(picture, i, balls.len()) && !t.unseen { worn = true } }
                         let (mid, r) = p.balls[m]
                         let big = t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs())
-                        balls.push(Ball { at: t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size))), r: r * big + tidy(t.sways).abs() * 2.0 + 0.002, casts: kind == 0
-                            mark: if kind != 0 || joint > 0 || t.sways != 0.0 || pool.is_some() { 0 } else { marked(marked(MARK, [m.to_f32(), t.at.x, t.at.y, t.at.z, t.size.x, t.size.y, t.size.z, t.turn.x, t.turn.y, t.turn.z, t.turn.w, turns.to_f32()]), b) } })
+                        let ball_at = t.at.minus(c.at).plus(t.turn.apply(mid.stretched(t.size)))
+                        let ball_r = r * big + tidy(t.sways).abs() * 2.0 + 0.002
                         p.begins.push(p.boxes.len())
                         if !t.unseen { for q in p.patches[m] { p.boxes.push(box_of_patch(q, t, rows, picture.bones)) } }
+                        // joints may have taken it anywhere, eyes in a head that bows: the ball goes round where its patches are now
+                        if joint > 0 {
+                            if round_boxes(p.boxes[p.begins[balls.len()]..]) is .Some((at, r)) { ball_at = at ; ball_r = r }
+                        }
+                        balls.push(Ball { at: ball_at, r: ball_r, casts: kind == 0
+                            mark: if kind != 0 || joint > 0 || t.sways != 0.0 || pool.is_some() { 0 } else { marked(marked(MARK, [m.to_f32(), t.at.x, t.at.y, t.at.z, t.size.x, t.size.y, t.size.z, t.turn.x, t.turn.y, t.turn.z, t.turn.w, turns.to_f32()]), b) } })
                         now.push(rows)
                         bends.push(b)
                         if kind == 3 { hidden += 1 } else if t.unseen { unseen += 1 } else { count += 1 ; if t.coat > 0.0 && p.level > 0 { coated = true } ; if t.frost > 0.0 { frosted = true } ; if lives(t) { living = true ; if t.creases > 0.0 && t.shape is .Model(n) { if !p.creased[n.to_u64()] { p.says("Thing number $i of the picture has creases, but its model has no picture of them on a material whose name begins with skin. This makes one: node engine/art/creases.mjs assets/HEAD.glb") } } } ; if t.own is .Some(n) { owned = true ; if n >= MOST_OWN || p.skin.is_empty() { p.says(if p.skin.is_empty() { "Thing number $i of the picture has a surface of the game's own (`own`), but the game has no `fn surface`." } else { "Thing number $i of the picture has the surface $n of the game's own: the last one is 14." }) } } }
