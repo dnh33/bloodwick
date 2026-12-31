@@ -106,10 +106,11 @@ test('pictures are read as they are: PNG, JPEG in one go and in passes, and what
   assert.deepEqual([faults(r), r.unchecked.length], [[], 1], JSON.stringify(r));
 });
 
-test('the starters\' baked models are finished, and those with a colour alone aren\'t', () => {
-  const of = (f) => faults(judge(fs.readFileSync(path.join(import.meta.dirname, '../../starters', f))));
+test('the starters\' baked models are finished, and the same with a colour alone aren\'t', () => {
+  const read = (f) => fs.readFileSync(path.join(import.meta.dirname, '../../starters', f)), of = (f) => faults(judge(read(f)));
+  const bare = (f) => { const file = readGlb(read(f)); for (const m of file.json.materials) for (const o of [m, m.pbrMetallicRoughness ?? {}]) for (const k of Object.keys(o)) if (k.endsWith('Texture')) delete o[k]; return faults(finish(file, flatten(file))); };
   for (const f of ['arena/assets/head.glb', 'arena/assets/coat.glb', 'arena/assets/tail2.glb', 'arena/assets/plinth.glb', 'arena/assets/beam.glb', 'space/assets/shale.glb', 'space/assets/basalt.glb', 'space/assets/signal.glb']) assert.deepEqual(of(f), [], f);
-  for (const f of ['arena/assets/dhow.glb', 'arena/assets/emitter.glb', 'space/assets/cinder.glb']) assert.deepEqual(of(f), ['surface'], f);
+  for (const f of ['arena/assets/dhow.glb', 'arena/assets/emitter.glb', 'space/assets/cinder.glb']) assert.deepEqual([of(f), bare(f)], [[], ['surface']], f);
 });
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-finish-'));
