@@ -337,11 +337,46 @@ test('two links taken over one after the other: the player\'s own is still besid
   assert.deepEqual(all(), ['good two', 'good mine', '1']);
   assert.ok(k.back() && k.takeOver('good three'));
   assert.deepEqual(all(), ['good three', 'good mine', '1']);
-  // what comes after a link's save that was put aside is the player's own again
-  k.putAside('good three', 'it was bad');
-  k.write('good new');
-  assert.ok(k.takeOver('good four'));
-  assert.deepEqual(all(), ['good four', 'good new', '1']);
+});
+test('a link\'s save that is no good, whatever is wrong with it: the player goes on with their own, and it is never taken for a link\'s', () => {
+  const LINKED = `${KEY} linked`;
+  const goesOn = (store, why) => {
+    const { k, on, one, fresh } = visit(store);
+    assert.equal(on.got.at(-1), 'good mine', why);
+    assert.deepEqual([flat(store.all)[KEY], store.all[BEFORE], store.all[LINKED], store.all[STRIKES]], ['good mine', undefined, undefined, undefined], why);
+    Object.assign(on, { steps: 700, text: 'good and further' });
+    k.keep(on, 5000);
+    assert.ok(k.takeOver('good next') && store.all[BEFORE] === 'good and further' && [one, fresh].includes(on), why);
+  };
+  const taken = (link) => { const store = shelf({ [KEY]: 'good mine' }); assert.ok(visit(store).k.takeOver(link)); return store; };
+  const stops = taken('good link');
+  for (let i = 0; i < 2; i++) visit(stops).k.stopped(5);
+  goesOn(stops, 'the game stopped twice');
+  assert.equal(stops.all[ASIDE], 'good link');
+  const ends = taken('good link');
+  for (let i = 0; i < 2; i++) visit(ends).k.enter();
+  goesOn(ends, 'the page ended twice');
+  goesOn(taken('bad'), 'refused, and the older copy is their own');
+  const half = taken('good link'), newest = SLOTS.find((s) => unwrapped(half.all[s])?.text === 'good link');
+  half.all[newest] = 'broken';
+  goesOn(half, 'the newer copy broken, and the older one is their own');
+  const both = taken('bad');
+  for (const slot of SLOTS) both.all[slot] = wrapped(3, 'bad');
+  goesOn(both, 'both copies refused');
+  const broken = taken('good link');
+  for (const slot of SLOTS) broken.all[slot] = 'broken';
+  goesOn(broken, 'both copies broken');
+  const gone = taken('good link');
+  for (const slot of SLOTS) delete gone.all[slot];
+  goesOn(gone, 'both copies gone');
+});
+test('a link taken over where nothing was, played on for long, and then a second one: what was played is kept beside it', () => {
+  const store = shelf(), { k, one } = visit(store);
+  assert.ok(k.takeOver('good link') && !k.hasBefore());
+  Object.assign(one, { steps: 700, text: 'good for forty hours' });
+  k.keep(one, 5000);
+  assert.ok(k.takeOver('good two') && k.takeOver('good three'));
+  assert.deepEqual([flat(store.all)[KEY], store.all[BEFORE]], ['good three', 'good for forty hours']);
 });
 test('only a page that others can reach gives a link', () => {
   assert.deepEqual(['https://example.com/play/', 'http://127.0.0.1:4700/', 'file:///games/play.html', 'about:srcdoc', 'blob:https://example.com/1'].map(linkable), [true, true, false, false, false]);
