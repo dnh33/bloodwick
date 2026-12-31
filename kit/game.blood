@@ -328,9 +328,11 @@ pub struct Input {
     /// The second player's, in a game for two. Nothing is ever held there in a game for one.
     pub other: Moves = Moves {}
     pub other_before: u32 = 0
+    /// Which step this is: 1 the first. `kit.Player` keeps it, to know whether the picture shows what it did last.
+    pub step: u64 = 0
 }
 /// The same with the two players changed over: the rules for one then serve the other, too.
-pub fn Input.turned(i: Input) -> Input { Input { now: i.other, before: i.other_before, other: i.now, other_before: i.before } }
+pub fn Input.turned(i: Input) -> Input { Input { now: i.other, before: i.other_before, other: i.now, other_before: i.before, step: i.step } }
 
 /// There are 32 bits; an action beyond them is never held.
 priv fn is_in(held: u32, action: u32) -> bool { action < 32 && held >> action & 1 == 1 }
@@ -421,6 +423,8 @@ pub struct Run<G> {
     priv keeps: u32
     /// What sticks do in the next step.
     priv leans: Leans = Leans {}
+    /// What was turned since the last step, right and up, for the next picture alone.
+    priv turned: Option<(f32, f32)> = .None
 }
 
 pub fn run<G: Game + std.Storable>(seed: u64, level: u32) -> Run<G> {
@@ -435,11 +439,12 @@ pub fn Run.step<G: Game>(mut r: Run<G>, now: Moves) {
     r.note(mend_moves(mut input))
     input.leans = r.leans
     r.leans = Leans {}
+    r.turned = .None
     // emptied here and not at the end, so that it can be read as often as somebody likes between two steps
     r.sound.clear()
     let other = r.other
     r.note(mend_moves(mut other))
-    r.game.step(Input { now: input, before: r.before, other, other_before: r.other_before }, mut r.sound)
+    r.game.step(Input { now: input, before: r.before, other, other_before: r.other_before, step: r.steps + 1 }, mut r.sound)
     if !r.values.is_empty() { r.game.set_from(r.values) }
     r.before = now.held
     r.other_before = other.held
@@ -454,6 +459,9 @@ pub fn Run.set<G: Game>(mut r: Run<G>, which: u32, x: f32) -> bool {
     r.seen = 0
     true
 }
+/// For the host: how far the view was turned since the last step, right and up, radians. Only the next picture hears of it, as `p.turned`; the next
+/// step gets it with all the rest.
+pub fn Run.turns<G: Game>(mut r: Run<G>, right: f32, up: f32) { r.turned = if right.is_finite() && up.is_finite() { .Some((right, up)) } else { .None } }
 /// What the second player does in the next step.
 pub fn Run.other<G: Game>(mut r: Run<G>, now: Moves) { r.other = now }
 /// A game for two, from its beginning. The two players' pictures may be made differently, so nobody's `level` counts.
@@ -560,6 +568,9 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     p.words.hands = r.hands
     p.calm = r.calm
     p.between = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }
+    p.steps = r.steps
+    p.turned = r.turned
+    r.turned = .None
     p.time = ((r.steps.to_f64() - 1.0 + p.between.to_f64()).max(0.0) * STEP.to_f64()).to_f32()
     if r.game.seen_by(r.seat) is .Some(g) { g.draw(mut p) } else { r.game.draw(mut p) }
     r.note(p.mend(r.camera))

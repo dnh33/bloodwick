@@ -414,6 +414,11 @@ pub struct Picture {
     /// The player wants less motion, by the settings or by the system's own wish. Leave out here what shakes, sways or jerks, and keep what one needs to
     /// play. Only `draw` knows of it, so the same presses still give the same game.
     pub calm: bool = false
+    /// How many steps the game has made.
+    pub steps: u64 = 0
+    /// How far the player has turned the view since the last of them, right and up, radians. `kit.Player` shows it at once. `.None`: nobody told, as in
+    /// the tools and in a game for two.
+    pub turned: Option<(f32, f32)> = .None
     pub words: Words
     /// With a room the picture is painted for indoors: see `Room`.
     pub room: Option<Room> = .None

@@ -42,6 +42,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `smoke.blood` | Smoke that curls and fog that lies, lit by flames | `p.smoke(g.seed, "wick", wick, kit.Smoke { age })`, `p.fog(g.seed, "floor", at, size, kit.Fog {})` |
 | `ease.blood` | Curves for a movement, and the short way from one turn to another | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `crouch.blood` | Crouching, low ceilings, and eyes that go down with the head | `g.crouch.step(mut g.hero, i.pressed(CROUCH), i.holds(CROUCH), g.level)`, `g.crouch.pace(g.hero)`, `g.crouch.eyes(p.between)` |
+| `player.blood` | **Somebody one plays through their own eyes: mouse, walking, running, jumping, crouching and the camera in one piece** | `.first_person()` in `about`, `g.me.step(i, g.level)`, `p.camera = g.me.seen(p)` |
 | `first_person.blood` | Looking out of the hero's eyes: steps, landing, crouching, low ceilings | `g.eyes.step(g.hero, i.now.look_x, i.now.look_y, g.level)`, `p.camera = g.eyes.seen(p.between, p.calm)`, `g.eyes.ray()` |
 | `breath.blood` | Running until one is out of breath, and getting it back | `kit.breath(10.0)`, `g.breath.step(wants_to_run)`, `g.breath.share()` |
 | `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
@@ -206,7 +207,39 @@ if !p.calm { p.camera = g.gun.seen(p.camera, p.between) }      // what shakes, s
 
 A `kit.Scene` has a `calm` of its own, in which no shot moves. Join the two in `draw`, before `seen` and `focused`: `let film = kit.Scene { calm: g.film.calm || p.calm, ..g.film }`.
 
+## Through somebody's own eyes
+
+**Take `kit.Player` for every game that is seen out of the hero's eyes.** It is all the parts below put together the right way: the mouse, walking with a start and a stop, running, jumping, crouching, low ceilings, steps and the camera. Written anew in each game this goes wrong in the same places, above all with a view that is upside down.
+
+```blood
+const USE: u32 = kit.OWN                                                // your own actions come after its seven
+
+me: kit.Player                                                          // in the struct
+me: kit.player(kit.vec3(0.0, 0.0, 3.0), 0.0, level)                     // in `start`: where, which way (0 is -z), what is solid
+kit.about("The Cellar").first_person().action("use", ["KeyE"])          // in `about`, before any action of your own
+```
+```blood
+g.me.step(i, g.level)                                                   // every step, after the solids have moved
+if g.me.eyes.stepped { s.play(.Step, kit.How { loud: 0.2 }) }           // a foot came down: his sound and his head are one
+if i.pressed(USE) { if g.me.eyes.ray().first(g.level, 2.0) is .Some(hit) { g.touch(hit.which) } }
+
+p.camera = g.me.seen(p)                                                 // in `draw`
+p.add(g.me.hand(p, kit.Thing { shape: .Model(0), at: kit.vec3(0.25, -0.2, -0.45), casts: false }))      // held before the eyes
+g.me.numbers(mut n)                                                     // in `numbers`: me.x, me.y, me.z, me.eyes, me.speed, me.yaw, me.tilt, me.down
+```
+
+- **Mouse up looks up, and at once.** `p.turned` is what the mouse did after the last step, and `seen` shows it in the very next picture, without smoothing. Never put a minus before `look_y`: whoever wants it upside down, slower or faster sets that in the page's settings (F1), each for mouse, gamepad and finger.
+- **Keys:** W A S D, Shift runs, Space jumps, C crouches. A gamepad and a phone get theirs from that. What your game doesn't have: `g.me.ways.jump = .None`; so for `run` and `crouch`. The key stays in `about`, then without use.
+- **Speed:** `walks` 1.7 m/s, `runs` 2.9, `backwards` and `sideways` as parts of it, `starts` and `stops` in seconds. An arcade game takes 4 to 6 m/s. The jump is 0.5 m high (`hero.steer.jump_high`), the eyes are 1.63 m above the floor, crouching 0.93 m.
+- `g.me.waits = true` while a menu, a film or a lock has the player: he neither walks nor looks, comes to a stand, and still falls. After it, the view goes on from where it was.
+- **Somewhere else at once:** `g.me.put(at, yaw, g.level)`. The parts themselves are `g.me.hero`, `g.me.crouch` and `g.me.eyes`, with all that stands below.
+- **`orc check` measures the controls** in the running game, whoever wrote them: whether mouse up looks up and right looks right, whether each key goes where one looks, and whether whoever lets go stands. It needs a kept play in which the state is `Playing`.
+
+A small whole game to begin from: `orc new my-game --from walk`.
+
 ## Jumping and crouching
+The parts by themselves, for a hero seen from outside, or one that walks in a way of its own. `kit.Player` above does all of this.
+
 Players expect Space to jump and C to crouch, in every game where somebody walks:
 
 ```blood
