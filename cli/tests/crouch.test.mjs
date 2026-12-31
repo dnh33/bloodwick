@@ -12,24 +12,24 @@ const PLAY = `# falls into the pit and jumps out, stops at the duct, goes in cro
 seed 1
 hold ahead 90
 wait 20
-expect at.y < -0.9
+expect me.y < -0.9
 expect landings = 1
 hold ahead+jump 40
 hold ahead 2s
-expect at.z < -6
-expect at.z > -6.7
-expect eyes > 1.6
+expect me.z < -6
+expect me.z > -6.7
+expect me.eyes > 1.6
 hold ahead+crouch 65
-expect at.z < -7.5
-expect eyes < 1.0
+expect me.z < -7.5
+expect me.eyes < 1.0
 wait 40
 expect kept = true
-expect eyes < 1.0
+expect me.eyes < 1.0
 hold ahead 2s
 wait 20
-expect at.z < -10.5
-expect down = false
-expect eyes > 1.6
+expect me.z < -10.5
+expect me.down = false
+expect me.eyes > 1.6
 `;
 const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-crouch-')), to = path.join(at, 'low');
 const orc = (cwd, ...args) => spawnSync(process.execPath, [ORC, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ORC_WARM: '2' } });
