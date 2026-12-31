@@ -41,6 +41,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `cues.blood` | What happens when, counted in steps: once or going round | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
+| `lock.blood` | A keypad with a code | `kit.keypad("0451")`, `g.pad.step(left, right, up, down, use, back, i.now)`, `g.pad.draw(mut p.words)` |
 | `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
 | `save.blood` | What will be there again at the next visit, as text. No game is asked for it yet | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | A bag with a grid, and things that turn in it | `kit.pack_grid(8, 5)`, `bag.auto_place(kind, 3, 2, 1)`, `bag.at(col, row)`, `bag.move_item(id, col, row, turned)` |
@@ -158,6 +159,24 @@ for shot in mut g.shots {
 ```
 
 With `.None` it flies straight on. Take out shots that are no longer `active`. In `draw`: `seen_at`, `seen_turn` and `p.trail(shot.trail, 0.1, ink, 1.0)`.
+
+## A keypad
+
+`kit.keypad("0451")` needs no actions beyond the directions, use and back. Step it and draw it only while it is open.
+
+```blood
+let outcome = g.pad.step(i.pressed(LEFT), i.pressed(RIGHT), i.pressed(UP), i.pressed(DOWN), i.pressed(USE), i.pressed(BACK), i.now)
+match outcome {
+    .Opened => { g.pad_open = false ; s.play(.Win, kit.How {}) }
+    .Wrong => s.play(.Hit, kit.How { pitch: 0.6 })
+    _ => {}
+}
+// in `draw`:
+if g.pad_open { g.pad.draw(mut p.words) }
+```
+
+- **Mouse and finger** need `.mouse(.Point).even()` in `about()`, `"Mouse0"` among the keys of `USE`, and a window that isn't higher than wide. A game that looks with the mouse has no arrow: there the keypad goes by keys, and by the thumbs' stick and button on a phone. When it is opened again, call `g.pad.reset()`.
+- **Boxes of your own:** `kit.over(i.now, x, y, w, h)` says whether the arrow or the finger is on a box that stands at `.Middle` with the same numbers, `kit.over_at` does it for `.Top` and `.Bottom`, too. Both need `.even()`.
 
 ## A bag with a grid
 

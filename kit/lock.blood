@@ -1,0 +1,252 @@
+/// A keypad that opens something, for the keyboard, and for mouse and finger in a game with `.mouse(.Point).even()`.
+///
+///     // in `start`: 4-digit keypad with code "0451"
+///     let pad = kit.keypad("0451")
+///
+///     // in `step` (while keypad overlay is open):
+///     let outcome = g.pad.step(i.pressed(LEFT), i.pressed(RIGHT), i.pressed(UP), i.pressed(DOWN), i.pressed(USE), i.pressed(BACK), i.now)
+///     match outcome {
+///         .Opened => { g.pad_open = false ; s.play(.Win, kit.How {}) }
+///         .Wrong => s.play(.Hit, kit.How { pitch: 0.6 })
+///         _ => {}
+///     }
+///
+///     // in `draw`:
+///     if g.pad_open { g.pad.draw(mut p.words) }
+namespace kit
+
+@derive(Copy, Eq, Show)
+pub enum LockState {
+    Working
+    /// A key was taken (play click sound).
+    Ticked
+    /// Wrong code (play fail sound).
+    Wrong
+    /// Lock opened cleanly.
+    Opened
+}
+
+/// 3x4 numeric keypad (`1..9`, `CLR`, `0`, `OK`) navigated by D-pad/WASD + confirm OR direct pointer/touch clicks.
+pub struct Keypad {
+    /// The digits typed so far.
+    pub entered: str = ""
+    /// The chosen key, 0 to 11, row by row from the top left.
+    pub cursor: u32 = 0
+    pub opened: bool = false
+    /// So many steps it still shows that the code was wrong.
+    pub wrong_flash: u32 = 0
+    priv code: str
+    priv max_len: u32 = 8
+    priv last_px: f32 = 0.0
+    priv last_py: f32 = 0.0
+    /// Whether a step has seen the pointer yet, and whether it has moved off the keys since: then no key is chosen.
+    priv met: bool = false
+    priv beside: bool = false
+}
+
+priv const KEYPAD_MAX_LEN: u32 = 8
+priv const KEYPAD_W: f32 = 13.0
+/// 44 pixels on a phone that lies on its side, for a finger.
+priv const KEYPAD_H: f32 = 11.4
+priv const KEYPAD_GAP: f32 = 1.6
+priv const KEYPAD_TOP_Y: f32 = -12.4
+priv const FLASH_STEPS: u32 = 30
+
+priv fn sanitize_digits(code: str, max_len: u32) -> str {
+    let out = ""
+    let count: u32 = 0
+    for i in 0..code.len() {
+        if count >= max_len { break }
+        let b = code.byte(i)
+        if b >= 48 && b <= 57 {
+            std.text.push_scalar(mut out, b.to_u32())
+            count += 1
+        }
+    }
+    out
+}
+
+priv fn pop_last_byte(s: str) -> str {
+    if s.is_empty() { return "" }
+    let out = ""
+    for i in 0..(s.len() - 1) {
+        std.text.push_scalar(mut out, s.byte(i).to_u32())
+    }
+    out
+}
+
+/// Center and size (`cx, cy, w, h`) of keypad button `idx` (0..11) in `.Middle` hundredths.
+priv fn keypad_key_rect(idx: u32) -> (f32, f32, f32, f32) {
+    let col = idx % 3
+    let row = idx / 3
+    let cx = (col.to_f32() - 1.0) * (KEYPAD_W + KEYPAD_GAP)
+    let cy = KEYPAD_TOP_Y + row.to_f32() * (KEYPAD_H + KEYPAD_GAP)
+    (cx, cy, KEYPAD_W, KEYPAD_H)
+}
+
+priv fn keypad_label(idx: u32) -> str {
+    match idx {
+        0 => "1", 1 => "2", 2 => "3"
+        3 => "4", 4 => "5", 5 => "6"
+        6 => "7", 7 => "8", 8 => "9"
+        9 => "CLR", 10 => "0", _ => "OK"
+    }
+}
+
+priv fn keypad_hit(pointer: Moves) -> Option<u32> {
+    for idx in 0..12u32 {
+        let (cx, cy, kw, kh) = keypad_key_rect(idx)
+        if over(pointer, cx, cy, kw, kh) { return .Some(idx) }
+    }
+    .None
+}
+
+/// Creates a 3x4 keypad whose secret code keeps only ASCII digits (capped at 8).
+pub fn keypad(code: str) -> Keypad {
+    Keypad { entered: "", code: sanitize_digits(code, KEYPAD_MAX_LEN), max_len: KEYPAD_MAX_LEN }
+}
+
+pub fn Keypad.reset(mut k: Keypad) {
+    k.entered = ""
+    k.cursor = 0
+    k.opened = false
+    k.wrong_flash = 0
+    k.last_px = 0.0
+    k.last_py = 0.0
+    k.met = false
+    k.beside = false
+}
+
+priv fn Keypad.activate_key(mut k: Keypad, idx: u32) -> LockState {
+    if idx >= 12 { return .Working }
+    if idx == 9 {
+        if !k.entered.is_empty() {
+            k.entered = ""
+            return .Ticked
+        }
+        return .Working
+    }
+    if idx == 11 {
+        if k.code.is_empty() || k.entered == k.code {
+            k.opened = true
+            return .Opened
+        }
+        k.entered = ""
+        k.wrong_flash = FLASH_STEPS
+        return .Wrong
+    }
+    let digit: u32 = if idx == 10 { 48 } else { 49 + idx }
+    if k.entered.len() < k.max_len.to_u64() {
+        std.text.push_scalar(mut k.entered, digit)
+    }
+    if !k.code.is_empty() && k.entered.len() >= k.code.len() {
+        if k.entered == k.code {
+            k.opened = true
+            return .Opened
+        }
+        k.entered = ""
+        k.wrong_flash = FLASH_STEPS
+        return .Wrong
+    }
+    .Ticked
+}
+
+/// Advances the keypad for one step. Pass `i.now` for `pointer`. For mouse and finger it needs `.mouse(.Point).even()` in
+/// `about()` and `Mouse0` among the keys of `press`, and a window that isn't higher than wide. A click beside the keys types nothing.
+pub fn Keypad.step(mut k: Keypad, left: bool, right: bool, up: bool, down: bool, press: bool, back: bool, pointer: Moves) -> LockState {
+    if k.wrong_flash > 0 { k.wrong_flash -= 1 }
+    if k.opened { return .Working }
+
+    let ptr_ok = pointer.point_x.is_finite() && pointer.point_y.is_finite()
+    let moved = ptr_ok && (pointer.point_x != k.last_px || pointer.point_y != k.last_py)
+    if ptr_ok {
+        k.last_px = pointer.point_x
+        k.last_py = pointer.point_y
+    }
+
+    let dir_used = left || right || up || down
+    let cur = if k.cursor < 12 { k.cursor } else { 0 }
+    let col = cur % 3
+    let row = cur / 3
+    if left { col = if col == 0 { 2 } else { col - 1 } }
+    if right { col = (col + 1) % 3 }
+    if up { row = if row == 0 { 3 } else { row - 1 } }
+    if down { row = (row + 1) % 4 }
+    if dir_used {
+        k.cursor = row * 3 + col
+        k.beside = false
+    } else if moved {
+        if keypad_hit(pointer) is .Some(idx) {
+            k.cursor = idx
+            k.beside = false
+        } else if k.met {
+            // a mouse that only rests there as the keypad opens takes nothing from who plays with keys
+            k.beside = true
+        }
+    } else {
+        k.cursor = cur
+    }
+    k.met = true
+
+    if back {
+        if !k.entered.is_empty() {
+            k.entered = pop_last_byte(k.entered)
+            return .Ticked
+        }
+        return .Working
+    }
+
+    if !press || k.beside { return .Working }
+    k.activate_key(k.cursor)
+}
+
+pub fn Keypad.draw(k: Keypad, mut w: Words) {
+    let panel = if k.wrong_flash > 0 {
+        rgb(0x3B1518).faded(0.92)
+    } else if k.opened {
+        rgb(0x143322).faded(0.92)
+    } else {
+        rgb(0x141922).faded(0.9)
+    }
+    w.box(.Middle, 0.0, 0.0, 48.0, 71.0, 2.0, panel)
+
+    let title = if k.opened { "OPEN" } else if k.wrong_flash > 0 { "WRONG" } else { "CODE" }
+    let title_color = if k.opened { rgb(0x78E08F) } else if k.wrong_flash > 0 { rgb(0xFF7B72) } else { rgb(0xC9D1D9) }
+    w.text(.Middle, 0.0, -31.0, 4.0, title_color, title)
+
+    let display_bg = if k.wrong_flash > 0 { rgb(0x2B0F12).faded(0.95) } else { rgb(0x0B0E14).faded(0.95) }
+    w.box(.Middle, 0.0, -23.7, 42.2, 8.0, 1.0, display_bg)
+
+    let shown = ""
+    let slots = std.num.min(k.code.len(), KEYPAD_MAX_LEN.to_u64())
+    let entered_len = std.num.min(k.entered.len(), KEYPAD_MAX_LEN.to_u64())
+    let shown_len = if slots > 0 { slots } else { entered_len }
+    for i in 0..shown_len {
+        if i > 0 { shown.push(" ") }
+        if i < entered_len {
+            let b = k.entered.byte(i)
+            std.text.push_scalar(mut shown, if b >= 48 && b <= 57 { b.to_u32() } else { 63 })
+        } else {
+            shown.push("_")
+        }
+    }
+    if shown.is_empty() { shown = "OK" }
+    w.text(.Middle, 0.0, -23.7, 5.0, if k.opened { rgb(0x78E08F) } else { rgb(0xE9E4D8) }, shown)
+
+    for idx in 0..12u32 {
+        let (cx, cy, kw, kh) = keypad_key_rect(idx)
+        let selected = !k.opened && !k.beside && idx == k.cursor
+        let bg = if selected {
+            rgb(0x4C6B94).faded(0.96)
+        } else if idx == 9 {
+            rgb(0x3A2528).faded(0.9)
+        } else if idx == 11 {
+            rgb(0x1F3A2C).faded(0.9)
+        } else {
+            rgb(0x232A36).faded(0.9)
+        }
+        let fg = if selected { rgb(0xFFFFFF) } else { rgb(0xE2E6EC) }
+        w.box(.Middle, cx, cy, kw, kh, 1.2, bg)
+        w.text(.Middle, cx, cy, 4.0, fg, keypad_label(idx))
+    }
+}
