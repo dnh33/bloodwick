@@ -126,6 +126,7 @@ wrong NAME WHY                  number: one of its numbers is infinite or none; 
 - `LOUD` is 0 to 1, `PITCH` 0.1 to 4, 1 as made.
 - The page passes over a name that doesn't exist and a `wrong` line. The tools call both a fault, and a line that hasn't this form.
 - The same name played twice in a step is heard once, the louder one. At most 24 sounds are heard at once; the faintest ends first.
+- On an iPhone the sounds are also heard while its switch is on silence, as those of a film are, and music from another app ends then. A muted game leaves both alone.
 - The host says when sound may begin: after the first key or click, never in a hidden page, and not while it is muted. Once the game has asked for a sound, M mutes and unmutes, and the page remembers it. In a game that has `KeyM` in one of its actions, M is the game's, and there is no other way to mute it. Nothing of that comes back to the game. On a live page, `window.orcSound.stats()` counts how many sounds were asked for, started, dropped as late or unavailable.
 - In plays, `sound.NAME` is how often the game asked to begin a sound so far, after combining duplicates in a step and counting each new loop start: it follows `orc_heard`, never the browser's sound device, so plays stay the same on every computer. So no number of the game may begin with `sound.`.
 

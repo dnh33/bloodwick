@@ -70,9 +70,9 @@ export const varied = (step, vary = 0.03) => { const x = Math.sin(step * 12.9898
 export class Sounds {
   /** `list`: what orc_sounds names. `make(i)`: a promise of its samples, { samples, channels }, or of a whole { buffer }, or null. It is asked for all of
    *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. Sounds with `preload: true` may be loaded earlier via `preload()`. */
-  constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, keep = true, used = () => {}, store, clock = () => performance.now() / 1000 } = {}) {
+  constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, session = globalThis.navigator?.audioSession, keep = true, used = () => {}, store, clock = () => performance.now() / 1000 } = {}) {
     const stats = { requested: 0, started: 0, droppedLate: 0, unavailable: 0, byName: Object.create(null), recentDrops: [] }, known = new Set(list.map((s) => s.name));
-    Object.assign(this, { list, make, known, stats, clock, opening: new Map(), told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false, rooms: new Map(), room: null });
+    Object.assign(this, { list, make, known, stats, clock, opening: new Map(), told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), Context, page, user, session, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false, rooms: new Map(), room: null });
     // A game that uses M itself can't be unmuted, so it doesn't ask what another game on this address was told.
     this.store = !keep ? null : store ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
     try { this.off = this.store?.getItem('orc sound') === 'off'; } catch { this.off = false; }
@@ -154,6 +154,7 @@ export class Sounds {
         out.connect(end);
         end.connect(ctx.destination);
         Object.assign(this, { ctx, out });
+        this.aloud();
         if (this.list.some((s) => s.echo)) this.house();
       }
       if (this.ctx && !this.runs && !this.page?.hidden && !this.resting) this.ctx.resume()?.then?.(() => this.opened(), () => {});
@@ -222,8 +223,12 @@ export class Sounds {
     }
     for (const x of this.rooms.values()) if (x.on && x.leaves && x.leaves < now) { this.sent.disconnect(x.folds); x.on = false; x.leaves = null; }
   }
+  /** An iPhone's switch for silence also silences a page, unless the page says that it plays, as a film does. That ends the music of another
+   *  app, so a muted game doesn't. A page that has chosen something itself, as for a microphone, keeps it. */
+  aloud() { this.safe(() => { const s = this.session, was = this.off ? 'playback' : 'auto'; if (s?.type === was) s.type = this.off ? 'auto' : 'playback'; }); }
   mute(off = !this.off) {
     this.off = off;
+    if (this.ctx) this.aloud();
     this.safe(() => this.store?.setItem('orc sound', off ? 'off' : 'on'));
     this.safe(() => this.out?.gain.setTargetAtTime(off ? 0 : 0.9 * (this.volume ?? 1), this.ctx.currentTime, SOFT));
     return off;
@@ -385,7 +390,7 @@ export function leads(log, { list, made, begin, rate = 60 }) {
  *  step, so rooms, walls and everything a game can ask for sound as they do there. `made`: a sound's name to its samples or its buffer. */
 export async function mixed(log, { list, made, begin, seconds, rate = 60 }) {
   const first = leads(log, { list, made, begin, rate }), lead = (begin - first) / rate, frames = Math.max(1, Math.round(seconds * RATE)), skip = Math.round(lead * RATE);
-  const ctx = new OfflineAudioContext(2, skip + frames, RATE), s = new Sounds(list, () => null, { Context: function Mix() { return ctx; }, page: null, user: null, keep: false });
+  const ctx = new OfflineAudioContext(2, skip + frames, RATE), s = new Sounds(list, () => null, { Context: function Mix() { return ctx; }, page: null, user: null, session: null, keep: false });
   Object.assign(s, { steady: true, used: true, places: true });
   for (const one of list) if (made.get(one.name)) s.ready.set(one.name, { ...made.get(one.name), ...one }); else s.failed.add(one.name);
   s.wake();
