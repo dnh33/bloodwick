@@ -24,7 +24,7 @@ orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally
 orc make NAME [--draft] [--json]         # a model: models/NAME.py -> assets/NAME.glb, then judges it as orc model does. engine/docs/models.md
                                         # or concrete, stone, metal that repeats without a seam, for walls and floors
 orc bench [--no-browser]                 # for a person: say what you want and a model grows in the browser, by their own Claude Code. You use orc make
-orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
+orc model FILE.glb [--json]              # is this model or figure fit, and not a lazy one: its surfaces, measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
 orc bones assets/fox.glb                 # a figure's joints for the rules: where a hand is, which limb a blow meets. engine/kit/README.md, "Where a joint is"
 orc speed win --at 5s --at 40s           # real graphics card speed and processor share (ask the person first; never on a stranger's game)
 orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/
@@ -64,7 +64,14 @@ The folder began as a whole game: code, models, plays that passed. If yours is a
 
 ## Looks
 
-Plain shapes are for finding out whether the game plays well. Before anybody else sees it, read `engine/docs/looks.md` and work by it:
+**Do the 3D properly from the first model on; nobody should have to ask for it.** Plain shapes are for finding out whether the game plays well, and no person is shown them as the game. `orc model` and `orc make` fail a lazy model: no surface pictures, one flat colour, a surface as smooth as plastic, edges like knives, never sculpted, or only a draft.
+
+- `orc model FILE.glb` has to say PASS for every model that the game loads. Run it on each one you make or bring, and look at the sheet it draws.
+- When it fails, make the model better: `sculpt` every solid part, give each material wear, dirt and `fine` relief. Never answer with noise in a picture, and never with a reason that only lets it through.
+- Is a thing truly smooth and plain, such as new enamel or a ball of light plastic? Then write down why, in the model itself: `PLAIN = 'why'` in `models/NAME.py`, or `orc model FILE.glb --plain "why"`. Everybody who judges the model gets to read it.
+- Some models of the starter are older than this rule and fail it. Make them anew or delete them if you use them where a player looks; don't take them as the measure.
+
+Before anybody else sees the game, read `engine/docs/looks.md` and work by it:
 
 1. The three to five things one looks at most become models with baked surfaces. `orc make NAME` makes them out of a short script of parts, with wear, dirt and relief: `engine/docs/models.md` has a whole lantern and a figure with joints to begin from.
    An opponent of stone or metal, such as a golem, a statue or a robot, you can make yourself, with joints and movements: the same guide says how. People and animals you can't: take a file with a skeleton, or keep them covered, and say so.

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { ask, keeper, putInto, reach, serve, theirs } from '../lib/bench.mjs';
 import { launch } from '../lib/browser.mjs';
-import { GENERATOR } from '../lib/make.mjs';
+import { GENERATOR } from '../lib/glb.mjs';
 import { bringMaker } from '../lib/maker.mjs';
 import { game } from './kit.mjs';
 

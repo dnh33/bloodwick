@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { withReason } from '../lib/finish.mjs';
 import { lookAt, measure, pictureSize, readGlb } from '../lib/glb.mjs';
 import { moments } from '../lib/figure.mjs';
 import { clipLine } from '../lib/model.mjs';
@@ -16,6 +17,8 @@ import { game } from './kit.mjs';
 
 const look = (parts, change) => measure(readGlb(glb(parts, change))), has = (list, where, what) => list.find((p) => where.test(p.where) && what.test(p.what));
 const good = block([-1, 0, -2], [1, 1, 2]);
+/** The good block for the command: bare on purpose, and its file says so (finish.test.mjs has the rest of that). */
+const meant = withReason(glb([good]), 'A bare block of one colour, made up for the tests of its measures');
 
 test('a good block: its measures, and nothing to complain about', () => {
   const { facts, problems, hints } = look([good]);
@@ -96,7 +99,8 @@ test('the starters\' own models have no fault', () => {
 });
 
 test('the command: a sheet, exit codes, and what nobody looked at', () => {
-  const a = orc(path.join(models, 'kestrel.glb'), '--out', 'sheet.png');
+  fs.copyFileSync(path.join(models, 'kestrel.glb'), path.join(at, 'kestrel.glb'));
+  const a = orc('kestrel.glb', '--plain', 'A racer in smooth new paint, and only its panels, seams and engines have pictures', '--out', 'sheet.png');
   assert.equal(a.code, 0, JSON.stringify(a.json.problems));
   assert.deepEqual(a.json.size, { x: 2.4, y: 0.691, z: 2.1 });
   assert.equal(a.json.sheet, 'sheet.png');
@@ -110,17 +114,17 @@ test('the command: a sheet, exit codes, and what nobody looked at', () => {
 
 test('--measure: many at once, without the engine and without a browser, and it says that nobody has seen them', () => {
   const empty = path.join(at, 'no-tools'), run = (...a) => { const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'model', '--measure', ...a, '--json'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_HOME: empty } }); return { code: r.status, json: JSON.parse(r.stdout) }; };
-  fs.writeFileSync(path.join(at, 'fine.glb'), glb([good]));
+  fs.writeFileSync(path.join(at, 'fine.glb'), meant);
   fs.writeFileSync(path.join(at, 'torn.glb'), 'no');
   fs.writeFileSync(path.join(at, 'boned.glb'), glb([good], (j) => { j.skins = [{ joints: [0] }]; }));
-  const one = run('fine.glb'), kestrel = path.join(models, 'kestrel.glb');
+  const one = run('fine.glb'), shale = path.join(models, 'shale.glb');
   assert.equal(one.code, 0, JSON.stringify(one.json));
   assert.deepEqual([one.json.models[0].size, one.json.sheet], [measure(readGlb(glb([good]))).facts.size, undefined]);
   assert.match(one.json.unchecked[0], /with --measure nobody has seen it/);
-  const all = run('fine.glb', 'torn.glb', 'boned.glb', kestrel);
+  const all = run('fine.glb', 'torn.glb', 'boned.glb', shale);
   assert.deepEqual([all.code, all.json.models.map((m) => m.verdict)], [1, ['pass', 'fail', 'void', 'pass']], JSON.stringify(all.json.problems));
   assert.ok(has(all.json.problems, /^torn\.glb$/, /./) && all.json.problems.length === 1 && all.json.unchecked.some((u) => /^boned\.glb: with bones/.test(u)), JSON.stringify(all.json));
-  assert.deepEqual(all.json.models[3].size, { x: 2.4, y: 0.691, z: 2.1 });
+  assert.deepEqual(all.json.models[3].size, measure(readGlb(fs.readFileSync(shale))).facts.size);
   assert.equal(run('boned.glb').code, 2, 'only bones: that is no pass');
   assert.deepEqual([run().code, run('none.glb').code, run('fine.glb', '--out', 'x.png').code], [2, 2, 2]);
   assert.ok(!fs.existsSync(empty), 'nothing was fetched, built or kept');
@@ -145,7 +149,7 @@ test('a broken engine is not the model\'s fault and no pass either', () => {
   const root = path.join(import.meta.dirname, '../..'), engine = path.join(at, 'engine');
   for (const f of ['packages', 'kit', 'figure', 'bones', 'echo', 'workspace.blood', 'docs', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'package.lock', 'cli/CONTRACT.md', 'starters/art/sculpt.mjs', 'starters/art/jpeg.mjs', 'starters/art/milestone.mjs', 'starters/art/creases.mjs']) fs.cpSync(path.join(root, f), path.join(engine, f), { recursive: true });
   fs.appendFileSync(path.join(engine, 'kit/plain/plain.blood'), '\npub fn broken( {\n');
-  fs.writeFileSync(path.join(at, 'good.glb'), glb([good]));
+  fs.writeFileSync(path.join(at, 'good.glb'), meant);
   fs.writeFileSync(path.join(at, 'inside.glb'), glb([{ ...good, triangles: good.triangles.map(([a, b, c]) => [a, c, b]) }]));
   const run = (file) => { const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'model', file, '--json'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_REPO: engine } }); return { code: r.status, json: JSON.parse(r.stdout) }; };
   const a = run('good.glb');
@@ -303,7 +307,7 @@ test('a clip that carries it away: at its end it is there, and not at the beginn
 });
 
 test('in a game a file is found by the name that the game gives it', async () => {
-  const g = game(({ write }) => write('assets/ship.glb', glb([good])));
+  const g = game(({ write }) => write('assets/ship.glb', meant));
   try {
     const [short, long, none] = await Promise.all(['ship.glb', 'assets/ship.glb', 'shp.glb'].map((f) => g.orc('model', f, '--out', `${f.replace('/', '-')}.png`, '--json')));
     assert.deepEqual([short.code, short.json.triangles, long.code, none.code], [0, long.json.triangles, 0, 2], JSON.stringify([short.json.problems, none.json.problems]));

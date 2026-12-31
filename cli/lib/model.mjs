@@ -3,7 +3,8 @@
 // a game either.
 import fs from 'node:fs';
 import path from 'node:path';
-import { lookAt, measure, reach, readGlb } from './glb.mjs';
+import { finish, withReason, wrongReason } from './finish.mjs';
+import { flatten, isMade, lookAt, measure, reach, readGlb } from './glb.mjs';
 import { CLI } from './browser.mjs';
 import { HEIGHT, LENS, MOST_CLIPS, WIDTH, hold, strips } from './clips.mjs';
 import { atRest, moments, numbered } from './figure.mjs';
@@ -21,6 +22,7 @@ import { HOME, PARTS, wrong } from './tools.mjs';
 const fault = (what) => Object.assign(stopped(what, 'This is a fault of the engine and not of the model. Bring its repository up to date.', 'the engine'), { engine: true });
 
 export const help = `orc model FILE.glb [--clip NAME | --quick] [--out SHEET.png] [--json]
+orc model FILE.glb --plain "WHY"                           writes into the file why it has no surface of its own
 orc model --measure FILE.glb [FILE.glb ...] [--json]      only the measures, of many at once, in a moment
   Measures a model and says what is wrong with it and what to do: size in metres, which way up and forward, triangles and
   their order, holes, thin faces, normals, colours, pictures and parts. Then one sheet shows it from eight sides, drawn by
@@ -38,6 +40,10 @@ orc model --measure FILE.glb [FILE.glb ...] [--json]      only the measures, of 
   picture takes a while.
   --measure builds nothing and draws nothing: size, triangles, holes and the like, for trying things out. Nobody has seen
   the model then, and the engine hasn't loaded it. A file with bones it can't measure: only the engine reads those.
+  A lazy model fails: more than a third of it only a colour without a picture, one colour nearly everywhere, no relief, all
+  edges as sharp as a knife, parts that sculpt() never touched, or a draft. Glass, water, leaves and what glows needn't have
+  any of it. If something is meant to be plain, its file has to say why, in a sentence: PLAIN = '..' in a script of orc make,
+  or --plain here for a file from elsewhere (--plain "" takes it out). The reason is shown every time.
   WRONG makes it fail. LOOK may be meant so.`;
 
 // Where the eye is, seen from the model's middle. The front looks to -z, so the eye that sees it stands there.
@@ -146,6 +152,12 @@ const measures = (file, { size: { x, y, z }, ...facts }) => [
   `${file}: ${x} m wide (x), ${y} m high (y), ${z} m deep (z), its lowest place at y ${facts.lowest}`,
   `${facts.triangles} triangles, ${facts.materials} materials${facts.paintedCorners ? ', painted corners' : ''}, ${facts.pictures.length} pictures, ${facts.openEdges} open edges, left and right ${Math.round(facts.alike['left and right'] * 100)}% alike`,
 ];
+/** Adds what finish() found to what measure() did. */
+function finished(found, { problems, hints, facts, unchecked }) {
+  found.problems.push(...problems); found.hints.push(...hints);
+  if (Object.keys(facts).length) found.facts.finish = facts;
+  if (unchecked.length) found.unchecked = unchecked;
+}
 /** Many files, measured and not drawn: neither the engine nor a browser is asked. */
 function onlyMeasure(files) {
   const lines = [], problems = [], hints = [], bones = [], models = files.map(({ name, file }) => {
@@ -155,6 +167,7 @@ function onlyMeasure(files) {
       const glb = readGlb(fs.readFileSync(file));
       if (glb.json.skins?.length) { bones.push(name); lines.push(`${name}: it has bones, not measured`); return { file: name, verdict: 'void' }; }
       found = measure(glb);
+      if (found.facts.triangles) finished(found, finish(glb, found.flat));
     } catch (e) {
       if (e.name !== 'Stopped') throw e;
       problems.push({ where: name, what: e.message, fix: e.fix });
@@ -170,9 +183,21 @@ function onlyMeasure(files) {
   return { verdict: problems.length ? 'fail' : bones.length === files.length ? 'void' : 'pass', models, problems, hints, unchecked, lines };
 }
 
-export async function model(argv) {
-  const { named, plain } = options(argv, { out: true, clip: true, quick: false, measure: false }), alone = named.clip !== undefined;
-  if (named.measure) for (const k of ['clip', 'quick', 'out']) if (named[k]) throw stopped(`--measure and --${k} don't go together`, '--measure draws nothing, so there is no sheet.');
+/** Writes into a model's file why it is meant to be plain. */
+function say(file, why, name, game) {
+  const bytes = fs.readFileSync(file), script = game && path.join('models', path.basename(file).replace(/\.glb$/i, '.py')), poor = why && wrongReason(why);
+  if (poor) throw stopped(`--plain "${why.slice(0, 60)}" says too little`, `Please ${poor}: --plain "A thin steel wire, 2 mm, that nobody sees from nearer than 10 m"`);
+  if (fs.lstatSync(file).isSymbolicLink()) throw stopped(`${name} is a link to somewhere else`, 'Name the file itself.');
+  // the next orc make would write over it
+  if (script && isMade(bytes) && fs.existsSync(path.join(game, script))) throw stopped(`${name} is made out of ${script.replaceAll('\\', '/')}`, `Say it there, below its first line: PLAIN = '${why.replaceAll("'", '’') || '..'}', and make it again.`);
+  const next = `${file}.${process.pid}`;
+  try { fs.writeFileSync(next, withReason(bytes, why)); move(next, file); } finally { fs.rmSync(next, { force: true }); }
+}
+
+/** `trial`: it was only made to find its shape, so what makes it unfinished is told and is no fault yet. */
+export async function model(argv, { trial = false } = {}) {
+  const { named, plain } = options(argv, { out: true, clip: true, plain: true, quick: false, measure: false }), alone = named.clip !== undefined;
+  if (named.measure) for (const k of ['clip', 'quick', 'out', 'plain']) if (named[k] !== undefined && named[k] !== false) throw stopped(`--measure and --${k} don't go together`, '--measure draws nothing, so there is no sheet.');
   if (alone && named.quick) throw stopped('--clip and --quick don\'t go together', 'Use one of them.');
   if (named.measure ? !plain.length : plain.length !== 1) throw stopped(named.measure ? 'it needs a file' : 'it needs one file', plain.length > 1 ? 'One after the other, or only their measures: orc model --measure FILE.glb FILE.glb' : 'For example: orc model assets/ship.glb');
   let game = null;
@@ -185,10 +210,11 @@ export async function model(argv) {
   };
   if (named.measure) return onlyMeasure(plain.map((name) => ({ name, file: find(name) })));
   const file = find(plain[0]);
+  if (named.plain !== undefined) say(file, named.plain.trim(), plain[0], game);
   const bytes = fs.readFileSync(file), name = path.basename(file).replace(/\.glb$/i, '');
   const missing = Object.keys(PARTS).map((p) => [PARTS[p].name, wrong(p)]).filter(([, w]) => w).map((x) => x.join(' ')).join(', ');
-  let found = null, whole = null;
-  try { const glb = readGlb(bytes); if (glb.json.skins?.length) whole = glb.json; else found = measure(glb); } catch (e) {
+  let found = null, whole = null, made = null;
+  try { const glb = readGlb(bytes); if (glb.json.skins?.length) { whole = glb.json; made = { flat: flatten(glb) }; } else { made = found = measure(glb); } if (made.flat.triangles.length && !made.flat.bad) made = finish(glb, made.flat); else made = null; } catch (e) {
     if (e.name !== 'Stopped') throw e;
     return { verdict: 'fail', file: plain[0], problems: [{ where: plain[0], what: e.message, fix: e.fix }], lines: [] };
   }
@@ -200,18 +226,18 @@ export async function model(argv) {
   const drawable = () => found?.facts.triangles && !found.flat.bad;
   if (!missing && (whole || drawable())) try {
     await inLine(path.join(HOME, 'viewer'), 'orc model', async () => {
-      const made = await viewer(whole ? 'figure' : 'model');
-      if (whole) { figure = asFigure(made.module, bytes, whole); found = figure.found ?? null; }
+      const shown = await viewer(whole ? 'figure' : 'model');
+      if (whole) { figure = asFigure(shown.module, bytes, whole); found = figure.found ?? null; }
       if (figure?.moments) {
         const names = figure.card.clips.map((c) => c.name);
         if (alone && !names.includes(named.clip)) throw stopped(`the figure has no clip ${named.clip}`, `It has: ${names.join(', ') || 'none'}.`);
         const first = alone ? names.indexOf(named.clip) : 0, many = named.quick ? 0 : alone ? 1 : Math.min(names.length, MOST_CLIPS);
         if (many) clips = figure.moments(first, many).map((all, k) => ({ name: names[first + k], index: first + k, all })).filter((c) => c.all.length);
       }
-      if (drawable()) seen = await views(made, bytes, found.flat, { figure, clips, alone, name: path.basename(file) });
+      if (drawable()) seen = await views(shown, bytes, found.flat, { figure, clips, alone, name: path.basename(file) });
     });
   } catch (e) { if (!e.engine) throw e; broken = e; }
-  const problems = [...(figure?.no ? [figure.no] : []), ...(found?.problems ?? [])], hints = [...(found?.hints ?? [])], unchecked = [], lines = [], facts = found?.facts ?? {}, card = figure?.card;
+  const problems = [...(figure?.no ? [figure.no] : []), ...(found?.problems ?? []), ...(!trial && made?.problems || [])], hints = [...(found?.hints ?? []), ...(made?.hints ?? []), ...(trial && made?.problems || [])], unchecked = [...(made?.unchecked ?? [])], lines = [], facts = found?.facts ?? {}, card = figure?.card;
   if (figure?.scale) {
     // In the file's own units, seen from its front. Where its lowest place is, the card says.
     const { x, y, z } = facts.size ?? {}, own = (v) => Number((v / figure.scale).toPrecision(4));
@@ -240,6 +266,7 @@ export async function model(argv) {
       }
     } finally { await paper.close(); }
   }
+  if (made && Object.keys(made.facts).length) facts.finish = made.facts;
   if (facts.size) {
     const { x, y, z } = facts.size, [first, second] = measures(plain[0], facts);
     lines.push(card ? `${plain[0]}: at rest ${x} wide, ${y} high and ${z} deep, in the file's own units` : first, second);

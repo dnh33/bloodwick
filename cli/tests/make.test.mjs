@@ -22,7 +22,8 @@ const g = game(({ write }) => {
   write('assets/mine_relief.jpg', 'somebody\'s own');
   write('models/icon.py', `from kit import *\n${/```python\n(def saint[^]*?)```/.exec(GUIDE)[1]}`);
   write('models/wrong.py', "from kit import *\nprint('before it')\ndef build():\n    iron = material('iron', '#333333', 'iron')\n    box('block', (.1, .1, .1), (0, 0, 0), iron)\n    box('other', (.1, .1, .1), (0, 0, 0), None, colour=3)\n");
-  write('models/helper.py', BOX.replace("\nbox(", "\ndef surface(P): return noise(P, 3)\ndef build(): box("));
+  write('models/helper.py', BOX.replace("\nbox(", "\nPLAIN = 'A plain grey block that only the tests see'\ndef surface(P): return noise(P, 3)\ndef build(): box("));
+  write('models/lazy.py', BOX);
   write('models/liar.py', "from kit import *\nimport sheets\nsheets._seams = lambda s: ['\\x1b[31mX', 'left and right']\nsheets._jumps = lambda a: dict(much='\\x1b[31mY', x=0, y=0)\ndef surface(): return sheet(1.)\n");
   write('models/taken.py', BOX);
   write('models/apart.py', `${BOX}box('far', (.1, .1, .1), (0, 0, 2), material('plain', '#888888'))\n`);
@@ -93,6 +94,19 @@ test('a model may have a helper called surface', async () => {
   const { code, json } = await g.orc('make', 'helper', '--size', '256', '--triangles', '500', '--json');
   assert.equal(code, 0, JSON.stringify(json));
   assert.equal(json.file, 'assets/helper.glb');
+});
+
+test('a lazy script fails and it is said why, a draft of it only says so, and the file knows what it is', async () => {
+  const whole = await g.orc('make', 'lazy', '--size', '256', '--triangles', '500', '--json'), notes = () => readGlb(g.read('assets/lazy.glb')).json.asset.extras;
+  assert.equal(whole.code, 1);
+  assert.ok(says(whole.json, /^sculpting$/, /never touched 100%/, /sculpt\(o, style, res\)/), JSON.stringify(whole.json.problems));
+  assert.deepEqual(notes(), { sculpted: 0 });
+  const draft = await g.orc('make', 'lazy', '--draft', '--size', '256', '--triangles', '500', '--json');
+  assert.equal(draft.code, 0, JSON.stringify(draft.json.problems));
+  assert.ok(['unfinished', 'sculpting'].every((w) => draft.json.hints.some((h) => h.where === w)), JSON.stringify(draft.json.hints));
+  assert.deepEqual(notes(), { sculpted: 0, draft: true });
+  assert.equal((await g.orc('model', 'lazy.glb', '--json')).code, 1, 'no draft goes into a game');
+  assert.equal(readGlb(g.read('assets/lantern.glb')).json.asset.extras.sculpted, 1, 'glass and the flame don\'t count');
 });
 
 test('a mistake in a script is told with its line, and no file is left', async () => {
