@@ -102,6 +102,8 @@ export const KINDS = {
   color: { steps: [[5, 26], [9, 40], [9, 40]], twice: true },
   relief: { steps: [[7, 16], [17, 32], [8, 18]] },
   surface: { steps: [[6, 26], [8, 30], [8, 30]] },
+  // what repeats is seen from near and lies on whole walls: there the finest grain has to stay
+  sheet: { steps: [[3, 9], [5, 18], [5, 18]], twice: true }, lean: { steps: [[2, 9], [6, 18], [3, 11]] }, stuff: { steps: [[2, 9], [3, 14], [3, 14]] },
 };
 /** `rgb`: three bytes a point. `kind`: one of KINDS, or such a thing itself. */
 export function jpeg(rgb, wide, high, kind) {

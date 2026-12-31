@@ -2,6 +2,7 @@
 It needs numpy alone. Metres, Z up, the front looks to -Y. docs/models.md is its guide."""
 import ast, contextlib, io, math, zlib
 import numpy as np
+from sheets import SIDE, Sheet, concrete, metal, sheet, step, stone, _surface
 
 PARTS, MATERIALS, JOINTS, CLIPS = [], {}, [], {}
 MOST, ALL = 60000, 1500000            # corners one sculpted part may have, and all together; finer than that the browser gets slow
@@ -273,7 +274,6 @@ def cells(P, freq=1., seed=0): return _strewn(P, freq, seed)[0]          # 0 at 
 def flakes(P, freq=1., seed=0, tilt=.6):
     """broken stone: flat faces at angles, about -.5 to .5; times .02 it breaks 1 cm deep"""
     _, own, to = _strewn(P, freq, seed); return own[..., 3]*.35+tilt*(to*own[..., 3:]).sum(-1)
-def step(x, a, b): x = np.clip((x-a)/(b-a), 0, 1); return x*x*(3-2*x)
 def seed_of(name): return zlib.crc32(str(name).encode())
 def points(o): return o.P.astype('f')
 def normals(o): return _normals(o.P, o.F)
@@ -570,12 +570,16 @@ def _tell(e, code):
     return dict(text=f'{type(e).__name__}: {e}'[:500], line=line, inside=inside, held='; '.join(held[:8])[:400])
 
 
-def _run(code):
-    """gives the model, or `wrong`: the first mistake. `all`: every one that could be found. `skipped` in a model: the mistakes that cost only one part each"""
+def _run(code, side=0):
+    """side: how many points its pictures have if it is a surface; 0 where only things are made. Gives the model, or `wrong`: the first mistake. `all`: every one that could be found. `skipped` in a model: the mistakes that cost only one part each"""
     def fresh(): PARTS.clear(); MATERIALS.clear(); JOINTS.clear(); CLIPS.clear(); np.random.seed(1); return {'__name__': 'asset'}
     said = io.StringIO()      # what the run that counts has printed: a script with a mistake runs twice
     def made(program, space):
-        said.seek(0); said.truncate(); exec(program, space); f, tris = space.get('build'), space.get('TRIS') or 0
+        said.seek(0); said.truncate(); SIDE[0] = side or SIDE[0]; exec(program, space); f, tris = space.get('build'), space.get('TRIS') or 0
+        repeats = space.get('surface')
+        if not callable(f) and not PARTS and callable(repeats) and not getattr(getattr(repeats, '__code__', None), 'co_argcount', 1):      # in a script that makes a thing it is only a helper's name
+            if not side: raise ValueError('surface() is for orc make. Here a script makes a thing: give it a build()')
+            return dict(sheet=_surface(repeats()))
         if callable(f): f(*(['high'] if f.__code__.co_argcount else []))
         r = _collect(); r['tris'] = int(tris.get('game', 0) if isinstance(tris, dict) else tris); return r
     try:
@@ -598,4 +602,4 @@ def _twice(code, fresh, made):
     return dict(r, skipped=bad[:6]) if r and bad else dict(wrong=lost, all=bad or [lost])
 
 
-__all__ = [k for k in globals() if not k.startswith('_') and k not in ('ast', 'contextlib', 'io', 'PARTS', 'MATERIALS', 'JOINTS', 'CLIPS', 'FINE', 'MOST', 'ALL', 'Part', 'Material')]
+__all__ = [k for k in globals() if not k.startswith('_') and k not in ('ast', 'contextlib', 'io', 'PARTS', 'MATERIALS', 'JOINTS', 'CLIPS', 'FINE', 'SIDE', 'MOST', 'ALL', 'Part', 'Material')]

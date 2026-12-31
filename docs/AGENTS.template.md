@@ -22,6 +22,7 @@ orc see win --film --sound               # with everything the game asks to be h
 orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, watch numbers and how often a sound began
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
 orc make NAME [--draft] [--json]         # a model: models/NAME.py -> assets/NAME.glb, then judges it as orc model does. engine/docs/models.md
+                                        # or concrete, stone, metal that repeats without a seam, for walls and floors
 orc bench [--no-browser]                 # for a person: say what you want and a model grows in the browser, by their own Claude Code. You use orc make
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
 orc bones assets/fox.glb                 # a figure's joints for the rules: where a hand is, which limb a blow meets. engine/kit/README.md, "Where a joint is"
