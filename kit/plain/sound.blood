@@ -14,8 +14,14 @@ fn sounds_json(about: kit.About) -> str {
         if made is .File(file, _) { w.key("file") ; w.str(file) }
         if made is .Echo(_) { w.key("echo") ; w.bool(true) }
         if about.is_close(name) { w.key("near") ; w.bool(true) }
+        let channel = about.channel_of(name)
+        if channel != .Effects { w.key("channel") ; w.str(channel.name()) }
+        if channel == .Music || channel == .Ambient { w.key("under") ; w.f64(about.left_under_speech().to_f64()) }
         if made is .Part(file, from, long) { w.key("file") ; w.str(file) ; w.key("from") ; w.f64(from.to_f64()) ; w.key("long") ; w.f64(long.to_f64()) }
         if made is .Cut(file, from, long) { w.key("file") ; w.str(file) ; w.key("from") ; w.f64(from.to_f64()) ; w.key("long") ; w.f64(long.to_f64()) }
+        if about.is_kept(name) { w.key("keep") ; w.bool(true) }
+        if about.has_ears(name) { w.key("ears") ; w.bool(true) }
+        if about.hush_of(name) is .Some(h) { w.key("hush") ; w.begin_array() ; w.f64(h.0.to_f64()) ; w.f64(h.1.to_f64()) ; w.end_array() }
         if about.preloaded(name) { w.key("preload") ; w.bool(true) }
         w.end_object()
     }

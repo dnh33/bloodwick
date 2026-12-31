@@ -1,6 +1,6 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { Game, STEPS, pointed } from './game.js';
+import { CHANNELS, Game, STEPS, pointed } from './game.js';
 import { Host } from './host.js';
 import { Bench } from './bench.js';
 import { Comfort } from './comfort.js';
@@ -370,7 +370,8 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
       return true;
     },
   };
-  const settings = new Settings(keys, pads, comfort, { progress, calms: game.i.has('orc_calm'), fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
+  const has = CHANNELS.filter((c) => game.sounds.some((s) => !s.echo && (s.channel ?? 'effects') === c)), louder = () => sound?.chosen(comfort.loudIn(has));
+  const settings = new Settings(keys, pads, comfort, { progress, kinds: has, sounds: louder, calms: game.i.has('orc_calm'), fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
   const halted = () => !!(own?.paused || settings.open);
   /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
   const padded = () => {
@@ -436,6 +437,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
   sound = sounds({ game, module });
+  louder();
   if (touch) Object.assign(touch, { sound, settings: () => settings.shows(true) });
   const wrong = (e) => { if (running) keeper?.stopped(beside || !solo ? Infinity : game.steps); console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
   busy = () => !solo;
@@ -599,7 +601,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   };
   /** For the game's own page: a screen of its own for the keys, or ours. */
   const chooses = { list: () => keys.list(), change: (name, code) => keys.change(name, code), set: (name, codes) => keys.set(name, codes), shared: (name, code) => keys.shared(name, code), reset: () => keys.reset(), next: () => settings.next(), label: (name) => keys.label(name), get pad() { return keys.pad; } };
-  own?.live({ sound: sound ?? { loud() {} }, two, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; } }, resume: take, locked: () => document.pointerLockElement === canvas });
+  own?.live({ sound: sound ?? { loud() {} }, two, values, keys: chooses, settings: { open: () => settings.shows(true), get opened() { return settings.open; } }, comfort: { get letters() { return comfort.letters; }, get ground() { return comfort.ground; }, get calm() { return comfort.calm; }, loud: (kind) => comfort.loud(kind) }, resume: take, locked: () => document.pointerLockElement === canvas });
   listen(values, game.pages, { told: (text) => console.warn(text), numbers: () => { try { return running ? game.numbers() : null; } catch { return null; } } });
   // What a picture costs here: F9 measures for some seconds and writes it over the game, ?bench does so from the start.
   const bench = new Bench(host, () => game.sharp());

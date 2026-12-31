@@ -26,6 +26,21 @@ test('what the player chose is kept, and the system\'s wish for less motion coun
   assert.equal(none.ground, true, 'without a store it holds for this visit');
 });
 
+test('how loud each kind of sound is, is kept, and nothing that can\'t be is read', () => {
+  const kept = box(), c = new Comfort(kept);
+  assert.deepEqual(['all', 'music'].map((k) => c.loud(k)), [1, 1]);
+  c.makes('music', 0.4); c.makes('all', 0);
+  const again = new Comfort(kept);
+  assert.deepEqual(['all', 'music', 'speech'].map((k) => again.loud(k)), [0, 0.4, 1]);
+  again.makes('effects', 0);
+  assert.deepEqual([['effects'], ['effects', 'music']].map((has) => again.loudIn(has)('effects')), [1, 0], 'a game of one kind has no row for it');
+  assert.equal(again.loudIn(['effects'])('all'), 0);
+  again.reset();
+  assert.equal(new Comfort(kept).loud('all'), 1);
+  const o = new Comfort(box(new Map([['orc comfort', '{"loud":{"music":7,"speech":"no","effects":0.5,"else":0}}']])));
+  assert.deepEqual(['music', 'speech', 'effects'].map((k) => o.loud(k)), [1, 1, 0.5]);
+});
+
 const CALM = (does) => `@export("orc_calm")
 pub fn c_calm(h: u64, on: u32) { let g = std.hot.box_take<Game>(h) ; ${does} ; std.hot.box_put(h, move g) }
 @export("orc_words")`;
