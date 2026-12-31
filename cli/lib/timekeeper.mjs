@@ -23,11 +23,11 @@ const MOST_LIST = 24e6;
 
 export class Timekeeper {
   /** `build`: a text that says which game it is; who has another one isn't let in. Without it the first one who comes says it. `each`: so many steps go in one message, a part of 60 without a rest. `most`: when the list has more
-   *  bytes than this, nobody comes in any more. */
-  constructor({ seed, many, build, each = 3, most = MOST_LIST }) {
+   *  bytes than this, nobody comes in any more. `keeps`: for so many steps a seat that was left is only for whoever sat there and comes with the same secret. */
+  constructor({ seed, many, build, each = 3, most = MOST_LIST, keeps = 0 }) {
     if (!(Number.isInteger(many) && many >= 1 && many <= MOST_SEATS)) throw new RangeError(`a game has 1 to ${MOST_SEATS} seats, and not ${many}`);
     if (!(Number.isInteger(each) && each >= 1 && MARK % each === 0)) throw new RangeError(`${MARK} steps can't be sent ${each} at a time`);
-    Object.assign(this, { seed: BigInt.asUintN(64, BigInt(seed)), many, build, each, most });
+    Object.assign(this, { seed: BigInt.asUintN(64, BigInt(seed)), many, build, each, most, keeps });
     this.seats = Array.from({ length: many }, () => ({ who: null, guest: null, left: 0 }));
     this.guests = new Set();
     this.now = 0; this.clock = 0; this.last = nobody(many);
@@ -63,7 +63,7 @@ export class Timekeeper {
   /** One's own seat again, or one that nobody had, or the one that was left first. */
   seatFor(who) {
     const free = this.seats.map((s, k) => ({ ...s, k })).filter((s) => !s.guest);
-    return (free.find((s) => who && s.who === who) ?? free.find((s) => s.who === null) ?? free.sort((a, b) => a.left - b.left)[0])?.k ?? null;
+    return (free.find((s) => who && s.who === who) ?? free.find((s) => s.who === null) ?? free.filter((s) => this.now - s.left >= this.keeps).sort((a, b) => a.left - b.left)[0])?.k ?? null;
   }
   receive(guest, bytes) {
     if (guest.over) return;

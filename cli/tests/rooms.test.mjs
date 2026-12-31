@@ -12,14 +12,14 @@ import { throwAway } from '../lib/cache.mjs';
 import { inLine } from '../lib/line.mjs';
 import { HOME, fetchPart, systemName, wrongWith } from '../lib/tools.mjs';
 import { Many } from '../web/many.js';
-import { HELLO, NO, PRESSES, Reader, Writer, writePress } from '../web/turns.js';
+import { HELLO, NO, PRESSES, Reader, VERSION, Writer, writePress } from '../web/turns.js';
 
 const REPO = path.join(import.meta.dirname, '../..'), read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8');
 const PIN = { url: 'https://registry.npmjs.org/@cloudflare/workerd-linux-64/-/workerd-linux-64-1.20261229.1.tgz', sha: '5a8895b05c9f44443dbfe35cc5a945d0f8b8ab5e578144a73bed075f5b393af7' };
 const PART = { name: 'workerd 1.20261229.1', folder: 'workerd-1.20261229.1', programs: ['bin/workerd'], size: '51 MB', wanted: (f) => f.slice(f.indexOf('/') + 1) || null };
 const skip = systemName === 'linux-x64' ? false : 'workerd is pinned here for Linux on x86-64 only';
 const SITE = 'https://game.example.com', at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-rooms-'));
-let server, base;
+let server, base, long;
 /** What wrangler.json says, as workerd wants it. The limits of `rooms.mjs` that are waited for are shorter here; everything else is the file as it is. */
 function config(port, vars, disk) {
   const how = JSON.parse(read('cli/rooms/wrangler.json')), q = JSON.stringify;
@@ -55,8 +55,13 @@ before(async () => {
   await inLine(HOME, 'the test of rooms', async () => { if (wrongWith(to, PART, PIN.sha)) await fetchPart(to, PART, PIN, console.error); });
   server = await runs({ SITES: `${SITE} https://other.example.com`, MOST_ROOMS: '12' });
   base = server.base;
+  // goes on by itself beside the others: a game that is old enough to have been saved
+  long = { server: await runs({ SITES: SITE }) };
+  const r = await fetch(`${long.server.base}/open`, { method: 'POST', headers: { origin: SITE }, body: '{"many":3}' });
+  long.code = (await r.json()).code;
+  long.players = ['a', 'b'].map((who) => player(long.code, who, 'toy', long.server.base));
 });
-after(() => { server?.stop(); throwAway(at); });
+after(() => { server?.stop(); long?.server.stop(); throwAway(at); });
 
 let people = 0;
 const somebody = () => `192.0.2.${++people}`;
@@ -66,8 +71,8 @@ const asks = async (way, { body, who = somebody(), origin = SITE, method = body 
 };
 const opens = async (body = {}, who) => { const r = await asks('/open', { body, who }); assert.equal(r.status, 200, JSON.stringify(r.says)); return r.says; };
 /** A bare connection, and what it was told at the end. */
-function line(code, { who = somebody(), origin = SITE } = {}) {
-  const ws = new WebSocket(`${base.replace('http', 'ws')}/in?code=${code}`, { headers: { 'cf-connecting-ip': who, ...(origin && { origin }) } }), l = { ws, got: [], no: null };
+function line(code, { who = somebody(), origin = SITE, to = base } = {}) {
+  const ws = new WebSocket(`${to.replace('http', 'ws')}/in?code=${code}`, { headers: { 'cf-connecting-ip': who, ...(origin && { origin }) } }), l = { ws, got: [], no: null };
   ws.binaryType = 'arraybuffer';
   l.open = new Promise((done) => { ws.onopen = () => done(true); ws.onerror = () => done(false); });
   l.over = new Promise((done) => { ws.onclose = () => done(l.no); });
@@ -75,10 +80,10 @@ function line(code, { who = somebody(), origin = SITE } = {}) {
   return l;
 }
 /** A player with a small game, in which every press changes all that comes after it. */
-function player(code, who, build = 'toy') {
-  const l = line(code), kept = new Map(), p = { l, said: [], sure: new Map() }, mix = (h, x) => Math.imul(h ^ (x | 0), 0x01000193) >>> 0;
+function player(code, who, build = 'toy', to = base) {
+  const l = line(code, { to }), kept = new Map(), p = { l, said: [], sure: new Map() }, mix = (h, x) => Math.imul(h ^ (x | 0), 0x01000193) >>> 0;
   let state = 0, next = 1, step = 0;
-  const game = { begin: ({ seed, seat }) => { p.seed = seed; p.seat = seat; state = Number(seed & 0xffffffn); }, keep: () => { kept.set(next, state); return next++; }, back: (n) => { state = kept.get(n); }, drop: (n) => kept.delete(n), mark: (n) => kept.get(n),
+  const game = { begin: ({ seed, seat }) => { p.seed = seed; p.seat = seat; state = Number(seed & 0xffffffn); }, keep: () => { kept.set(next, state); return next++; }, back: (n) => { state = kept.get(n); }, drop: (n) => kept.delete(n), mark: (n) => kept.get(n), whole: () => new Uint8Array(Uint32Array.of(state).buffer), from: (b, k) => { p.from = k; [state] = new Uint32Array(b.slice().buffer); return true; },
     step({ seats }) { for (const s of seats) state = s ? mix(mix(state, s[0] + 1), s[1] * 1e6) : mix(state, 7); } };
   l.open.then(() => {
     p.many = new Many({ game, who, build, say: (...s) => p.said.push(s), send: (b) => { if (l.ws.readyState === 1) l.ws.send(b); }, read: () => [step++ % 40 < 20 ? 1 : 2, 0.01, 0] });
@@ -122,8 +127,13 @@ test('friends open a room, come in by its code and play one game; whoever comes 
   const c = player(code, 'c'); await until(() => c.said.length, 'the third');
   assert.equal(await player(code, 'd').l.over, 'all seats are taken');
   assert.ok([a, again, c].every((p) => p.said.length === 1), JSON.stringify([a, again, c].map((p) => p.said)));
+  // a seat that somebody just left is kept for them, whoever else has the code
+  again.leaves(); await again.l.over;
+  assert.equal(await player(code, 'd').l.over, 'all seats are taken');
+  const back = player(code, 'b'); await until(() => back.said.length, 'the seat was kept');
+  assert.equal(back.seat, b.seat);
   // nobody is there any more: the room is over, and its code leads nowhere
-  for (const p of [a, again, c]) p.leaves();
+  for (const p of [a, back, c]) p.leaves();
   await wait(3500);
   assert.equal(await line(code).over, 'there is no such room, or it has ended');
   assert.equal((await asks(`/lets?code=${code}`, { body: { key, everybody: true } })).status, 403);
@@ -171,7 +181,7 @@ test('nobody opens rooms without end, and nobody guesses for long', { skip }, as
 test('who sends rubbish, too much or nothing at all is sent away, and the others play on', { skip }, async () => {
   const { code } = await opens({ many: 2 }), good = player(code, 'good');
   await until(() => good.said.length, 'in');
-  const hello = (who = '') => new Writer(HELLO).u8(1).text('toy').text(who).done();
+  const hello = (who = '') => new Writer(HELLO).u8(VERSION).text('toy').text(who).done();
   const tries = async (work) => { const l = line(code); await l.open; await work(l.ws); return l.over; };
   const unread = 'a message that nobody can read', quiet = 'nothing was heard from you';
   assert.deepEqual(await Promise.all([tries((ws) => ws.send('text')), tries((ws) => ws.send(new Uint8Array(70000))), tries((ws) => ws.send(new Uint8Array([99]))), tries(() => {})]), [unread, unread, unread, quiet]);
@@ -181,10 +191,47 @@ test('who sends rubbish, too much or nothing at all is sent away, and the others
   const hidden = player(code, 'hidden');
   await until(() => hidden.said.length, 'in'); clearInterval(hidden.clock);
   assert.equal(await hidden.l.over, 'you were away for too long');
-  // more at the door than it has room for
-  const crowd = Array.from({ length: 9 }, () => line(code)), full = (await Promise.all(crowd.map((l) => l.over))).filter((why) => why === 'too many are at the door');
-  assert.equal(full.length, 4);
+  // from one address three may stand at the door, and from all eight
+  const one = somebody(), own = Array.from({ length: 5 }, () => line(code, { who: one })), others = Array.from({ length: 7 }, () => line(code)), ends = (l) => Promise.all(l.map((x) => x.over));
+  const door = (l) => l.filter((why) => why === 'too many are at the door').length;
+  const [mine, theirs] = await Promise.all([ends(own), ends(others)]);
+  assert.ok(door(mine) >= 2, `${mine}`); assert.equal(door([...mine, ...theirs]), 4);
   assert.deepEqual(good.said, [['ready', good.seat]]);
   assert.ok(good.many.now - good.many.sure < 30);
   good.leaves();
+});
+/** A line that never closes, whatever it is asked. */
+async function stubborn(code) {
+  const s = net.connect(new URL(base).port, '127.0.0.1'), frame = (body) => Buffer.concat([Buffer.from([0x82, 0x80 | body.length, 0, 0, 0, 0]), body]);
+  s.on('error', () => {});
+  let heard = '';
+  s.on('data', (d) => { heard += d.toString('latin1'); });
+  s.write(`GET /in?code=${code} HTTP/1.1\r\nhost: 127.0.0.1\r\norigin: ${SITE}\r\ncf-connecting-ip: ${somebody()}\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
+  await until(() => heard.includes('101'), 'a line');
+  s.write(frame(Buffer.from([99])));
+  await until(() => heard.includes('nobody can read'), 'sent away');
+  return { s, frame, cut: new Promise((done) => { s.on('close', () => done(true)); }) };
+}
+test('who doesn\'t close their line can\'t keep a room open, and who floods it ends it', { skip }, async () => {
+  const [first, second] = await Promise.all([opens(), opens()]), good = player(first.code, 'good'), other = player(second.code, 'other');
+  await until(() => good.said.length && other.said.length, 'in');
+  const [quiet, loud] = await Promise.all([stubborn(first.code), stubborn(second.code)]);
+  await wait(500);
+  assert.equal(good.said.length, 1);
+  good.leaves();
+  assert.equal(await Promise.race([quiet.cut, wait(8000)]), true);
+  const many = Buffer.concat(Array(1000).fill(loud.frame(Buffer.from([99]))));
+  for (let k = 0; k < 60 && !loud.s.destroyed; k++) { loud.s.write(many); await wait(5); }
+  assert.equal(await Promise.race([other.l.over, wait(8000)]), 'somebody floods this room, and it is over');
+  assert.equal(await Promise.race([loud.cut, wait(8000)]), true);
+  await opens();      // the hall goes on
+});
+test('whoever comes later begins with the whole game that the others gave', { skip }, async () => {
+  const [a] = long.players;
+  await until(() => a.many.sure > 1980, 'half a minute', 40);
+  const late = player(long.code, 'late', 'toy', long.server.base);
+  await until(() => late.said.length, 'in');
+  assert.ok(late.from >= 1800 && late.from % 1800 === 0, `from step ${late.from}`);
+  await wait(2500);
+  for (const p of [...long.players, late]) { assert.deepEqual(p.said, [['ready', p.seat]]); p.leaves(); }
 });

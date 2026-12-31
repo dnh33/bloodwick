@@ -15,10 +15,16 @@ const SECOND = 1000, MINUTE = 60 * SECOND;
 const EMPTY = MINUTE;
 /** So long somebody may be there without a seat, without sending anything at all, and without playing: a hidden page sends, but presses nothing. */
 const HELLO_IN = 10 * SECOND, DEAD = 30 * SECOND, AWAY = 5 * MINUTE;
-/** The longest message in, as on one computer (lib/room.mjs), and so many more connections than seats. */
-const LONGEST = 1 << 16, SPARE = 4;
-/** So many may come into one room in a minute, and so many bytes go out to them: they wait in memory for whoever doesn't read. */
-const COME = 40, WELCOMES = 60e6;
+/** The longest message in, as on one computer (lib/room.mjs). */
+const LONGEST = 1 << 16;
+/** What one room takes, from all and from one address: lines without a seat, and comings in a minute. Friends in one house have one address. */
+const DOOR = 8, OWN_DOOR = 3, COME = 60, OWN_COME = 20;
+/** So many bytes may be on their way to those who come in: they wait in memory for whoever doesn't read. And so long may the list be that they get. */
+const WELCOMES = 60e6, LIST = 8e6;
+/** A line can only be asked to close. Whoever doesn't, and sends so much after that, ends the room: nothing less would stop them, and each message costs. */
+const DEAF = 4e6, EACH = 100;
+/** A seat that was left is kept for so many steps for whoever sat there. */
+const KEEPS = 3600;
 /** A Durable Object has 128 MB. A turn takes some 230 bytes more there than its own, measured in Node. */
 const HEAVY = 90e6, TURN = 230;
 /** Each room tells the hall that it is there, and the hall forgets one that it hasn't heard of for so long. */
@@ -41,15 +47,22 @@ export class Hall extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, key TEXT, who TEXT, many INTEGER, here INTEGER, everybody INTEGER, heard INTEGER)');
   }
   async opens({ who, many, build, everybody }) {
-    this.sql.exec('DELETE FROM rooms WHERE heard < ?', Date.now() - FORGETS);
+    this.sweeps();
     const { every, own } = this.sql.exec('SELECT count(*) AS every, count(CASE WHEN who = ? THEN 1 END) AS own FROM rooms', who).one();
     if (own >= number(this.env, 'ROOMS_EACH', 1, 1000)) return { no: 'you have too many rooms open' };
     if (every >= number(this.env, 'MOST_ROOMS', 1, 10000)) return { no: 'all rooms are taken' };
     const code = [...random(8)].map((b) => SIGNS[b & 31]).join(''), key = [...random(16)].map((b) => b.toString(16).padStart(2, '0')).join('');
     // It is written down before anything is waited for, so that many who ask at once can't get past the limits.
     this.sql.exec('INSERT INTO rooms VALUES (?, ?, ?, ?, 0, ?, ?)', code, key, who, many, everybody ? 1 : 0, Date.now());
+    if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + FORGETS);
     try { await this.env.ROOM.getByName(code).begins({ code, many, build }); } catch (e) { this.ends(code); throw e; }
     return { code, key };
+  }
+  sweeps() { this.sql.exec('DELETE FROM rooms WHERE heard < ?', Date.now() - FORGETS); }
+  /** While there are rooms: one that broke off can't say that it is over, and nobody's address stays here for that. */
+  async alarm() {
+    this.sweeps();
+    if (this.sql.exec('SELECT count(*) AS n FROM rooms').one().n) await this.ctx.storage.setAlarm(Date.now() + FORGETS);
   }
   lets({ code, key, everybody }) {
     const [room] = this.sql.exec('SELECT key FROM rooms WHERE code = ?', code), bytes = (t) => new TextEncoder().encode(t);
@@ -67,13 +80,14 @@ export class Hall extends DurableObject {
 export class Room extends DurableObject {
   begins({ code, many, build }) {
     if (this.keeper) throw new Error(`the room ${code} is there already`);
-    Object.assign(this, { code, build, born: Date.now(), lines: new Map(), came: [], told: 0, tells: 0 });
-    this.keeper = new Timekeeper({ seed: crypto.getRandomValues(new BigUint64Array(1))[0], many, build });
+    Object.assign(this, { code, hours: number(this.env, 'HOURS', 1, 24), born: Date.now(), lines: new Map(), open: new Set(), came: [], told: 0, tells: 0 });
+    this.keeper = new Timekeeper({ seed: crypto.getRandomValues(new BigUint64Array(1))[0], many, build, most: LIST, keeps: KEEPS });
     this.rests();
   }
   /** Nobody is there. Only one thing is left to do, so that the clock costs nothing. */
   rests() {
     clearInterval(this.clock); clearInterval(this.watch); this.clock = null;
+    if (this.told) this.says(0);
     this.end = setTimeout(() => this.ends(), EMPTY);
   }
   wakes() {
@@ -89,61 +103,76 @@ export class Room extends DurableObject {
     this.keeper = null;
     if (why) for (const guest of [...keeper.guests]) keeper.refuses(guest, why);
     this.hall((h) => h.ends(this.code));
+    // Whoever doesn't close their line would keep the room in memory, and so on the bill. This cuts it, once the hall knows and the others have read why.
+    setTimeout(() => { if (this.open.size) this.ctx.abort('the room is over'); }, 2 * SECOND);
   }
+  says(here) { this.told = here; this.tells = Date.now(); this.hall((h) => h.hears(this.code, here)); }
   /** The hall may be away for a moment, and a game goes on without it. */
   hall(says) { this.ctx.waitUntil(says(hall(this.env)).catch((e) => console.error(`the hall can't be told of a room: ${e}`))); }
 
-  fetch() {
+  /** A page comes in, or hears in plain words why not: whoever is refused before gets no line to this object, for it couldn't sleep then. */
+  fetch(request) {
+    const who = request.headers.get(WHO), why = this.keeper ? this.full(who) : NONE_SUCH;
+    if (why) return Response.json({ no: why }, { status: 409 });
     const { 0: page, 1: ws } = new WebSocketPair();
     ws.binaryType = 'arraybuffer';
     ws.accept();
-    const why = this.keeper ? this.full() : 'there is no such room, or it has ended';
-    if (why) refuses(ws, why); else this.comes(ws);
+    this.comes(ws, who);
     return new Response(null, { status: 101, webSocket: page });
   }
   /** Why nobody can come in just now. */
-  full() {
-    const { keeper } = this, now = Date.now(), bytes = keeper.long + (keeper.whole?.length ?? 0);
-    if (keeper.guests.size >= keeper.many + SPARE) return 'too many are at the door';
+  full(who) {
+    const now = Date.now(), open = [...this.open], own = (l) => l.who === who;
+    // without a seat, or sent away and still not closed
+    const door = open.filter((l) => l.guest.over || l.guest.seat === null);
+    if (door.length >= DOOR || door.filter(own).length >= OWN_DOOR) return 'too many are at the door';
     this.came = this.came.filter((c) => now - c.at < MINUTE);
-    if (this.came.length >= COME || this.came.reduce((n, c) => n + c.bytes, bytes) > WELCOMES) return 'too many came at once, try again in a minute';
-    this.came.push({ at: now, bytes });
+    const coming = open.filter((l) => l.guest.over || now - l.came < MINUTE).reduce((n, l) => n + l.bytes, this.welcome());
+    if (this.came.length >= COME || this.came.filter(own).length >= OWN_COME || coming > WELCOMES) return 'too many came at once, try again in a minute';
+    this.came.push({ at: now, who });
     return null;
   }
-  comes(ws) {
-    const line = { came: Date.now(), heard: Date.now() };
+  /** So many bytes whoever comes in now gets. */
+  welcome() { return this.keeper.long + (this.keeper.whole?.length ?? 0); }
+  comes(ws, who) {
+    const line = { who, came: Date.now(), heard: Date.now(), bytes: this.welcome(), after: 0 };
     if (!this.lines.size) this.wakes();
     const guest = this.keeper.comes({
       send(bytes) { try { ws.send(bytes); } catch { leaves(); } },
       close() { leaves(); shuts(ws, 1000); },
     });
-    this.lines.set(guest, line);
+    line.guest = guest;
+    this.lines.set(guest, line); this.open.add(line);
     const leaves = () => {
       guest.leaves();
       if (this.lines.delete(guest) && !this.lines.size && this.keeper) this.rests();
     };
     ws.addEventListener('message', ({ data }) => {
-      if (guest.over) return;
+      if (guest.over) {
+        line.after += EACH + (data.length ?? data.byteLength);
+        if (line.after > DEAF && this.keeper) this.ends('somebody floods this room, and it is over');
+        return;
+      }
       if (typeof data === 'string' || data.byteLength > LONGEST) { this.keeper.refuses(guest, 'a message that nobody can read'); return; }
       line.heard = Date.now();
       guest.receive(new Uint8Array(data));
     });
-    for (const e of ['close', 'error']) ws.addEventListener(e, () => { leaves(); shuts(ws, 1000); });
+    for (const e of ['close', 'error']) ws.addEventListener(e, () => { this.open.delete(line); leaves(); shuts(ws, 1000); });
   }
   /** Once a second: who only stands there has to go, for the room costs as long as somebody is in it. */
   looks() {
     const { keeper } = this, now = Date.now();
-    if (now - this.born > number(this.env, 'HOURS', 1, 24) * 60 * MINUTE || keeper.list.length * TURN + keeper.long > HEAVY) { this.ends('the room has been open for too long and is over'); return; }
+    if (now - this.born > this.hours * 60 * MINUTE || keeper.list.length * TURN + keeper.long > HEAVY) { this.ends('the room has been open for too long and is over'); return; }
     for (const [guest, line] of [...this.lines]) {
       if (guest.seat === null ? now - line.came > HELLO_IN : now - line.heard > DEAD) keeper.refuses(guest, 'nothing was heard from you');
       else if (guest.seat !== null && (keeper.now - guest.heard) / 60 * SECOND > AWAY) keeper.refuses(guest, 'you were away for too long');
     }
     const here = keeper.seats.filter((s) => s.guest).length;
-    if (here === this.told && now - this.tells < TELLS) return;
-    this.told = here; this.tells = now;
-    this.hall((h) => h.hears(this.code, here));
+    if (here !== this.told || now - this.tells >= TELLS) this.says(here);
   }
 }
+/** Where the Worker tells a room who asks. Whatever a page writes there is written over. */
+const WHO = 'orc-who', NONE_SUCH = 'there is no such room, or it has ended';
 const hall = (env) => env.HALL.getByName('hall');
 const shuts = (ws, code) => { try { ws.close(code); } catch { /* it is shut already */ } };
 const refuses = (ws, why) => { ws.send(new Writer(NO).text(why).done()); shuts(ws, 1000); };
@@ -151,6 +180,7 @@ const refuses = (ws, why) => { ws.send(new Writer(NO).text(why).done()); shuts(w
 /** Who asks: an address, and of a long one only the part that a provider gives to a customer, for whoever has one has all behind it. */
 export function whoAsks(address) {
   if (!address?.includes(':')) return address || 'nobody';
+  if (address.includes('.')) return address.slice(address.lastIndexOf(':') + 1);      // an old, short one in the form of a long one
   const [front, back] = address.toLowerCase().split('::').map((p) => (p ? p.split(':') : [])), all = back ? [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back] : front;
   return all.slice(0, 3).map((g) => g.replace(/^0+(?=.)/, '')).join(':');
 }
@@ -186,15 +216,22 @@ async function answers(request, env, { from, sites, head }) {
 
   const { success } = await env[url.pathname === '/list' ? 'LOOKS' : 'KNOCKS'].limit({ key: who });
   const code = (url.searchParams.get('code') ?? '').toLowerCase().replace(/[\s-]/g, '');
-  const why = !success ? 'too many tries, wait a minute' : socket && !CODE.test(code) ? 'there is no such room, or it has ended' : null;
+  let why = success ? null : 'too many tries, wait a minute';
   if (why && !socket) return no(why, 429);
-  if (why) {
+  if (socket) {
+    if (!why && !CODE.test(code)) why = NONE_SUCH;
+    if (!why) {
+      const asks = new Request(request);
+      asks.headers.set(WHO, who);
+      const answer = await env.ROOM.getByName(code).fetch(asks);
+      if (answer.status === 101) return answer;
+      why = (await answer.json()).no;
+    }
     const { 0: page, 1: ws } = new WebSocketPair();
     ws.accept();
     refuses(ws, why);
     return new Response(null, { status: 101, webSocket: page });
   }
-  if (socket) return env.ROOM.getByName(code).fetch(request);
   if (url.pathname === '/list') return says(await hall(env).lists());
 
   const asks = await reads(request);
