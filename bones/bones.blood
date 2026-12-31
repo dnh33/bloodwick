@@ -59,6 +59,22 @@ pub fn Bones.limbs(mut b: Bones, who: kit.Actor) -> Vec<kit.Limb> {
 /// Which of its limbs a blow or a shot meets first on its way from one place to another, as `kit.first_limb`.
 pub fn Bones.first(mut b: Bones, who: kit.Actor, from: kit.Vec3, to: kit.Vec3, thick: f32) -> Option<kit.Met> { kit.first_limb(b.limbs(who), from, to, thick) }
 
+/// Lays a mark on it that is given as it lies in the world now, as for `p.mark`: where a blow met a limb. From here on it goes along with that limb's skin.
+///
+///     if g.bones.first(g.fox, was, tip, 0.01) is .Some(met) {
+///         g.bones.mark(mut g.fox, met.limb, kit.Mark { at: met.at, turn: kit.facing(met.out), wide: 0.12, high: 0.2, deep: 0.08, grown: 0.1, wet: 1.0 }, 4.0, 60.0)
+///     }
+///
+/// `grows`, `dries`: seconds, as in `kit.BodyMark`.
+pub fn Bones.mark(mut b: Bones, mut who: kit.Actor, limb: u64, m: kit.Mark, grows: f32, dries: f32) {
+    assert limb < b.pairs.len()
+    b.pose(who)
+    let from = b.pairs[limb].from
+    let there = spot(b.figure, b.body, from, who.front)
+    let back = there.turn.back()
+    who.mark(kit.BodyMark { joint: b.body.name_of(from), mark: kit.Mark { at: back.apply(m.at.minus(there.at)), turn: m.turn.tidy().then(back), ..m.clone() }, grows, dries })
+}
+
 priv fn Bones.pose(mut b: Bones, who: kit.Actor) {
     let s = who.seen(1.0)
     // bones of another file would answer, and wrongly

@@ -22,6 +22,8 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `limb.blood` | The parts of a body that can be hit, and which of them a blow meets first, and where along it | `kit.first_limb(arm, was, now, 0.01)` |
+| `gun.blood` | A gun: many pellets, a kick that never moves the aim, shells, loading that can be broken off | `g.gun.step(i.pressed(FIRE), i.holds(FIRE)).shot`, `g.gun.pellets(g.seed, look)`, `g.gun.seen(eye, p.between)` |
+| `impact.blood` | A hit that is felt: what was hit stands still for a moment, and the picture can shake | `g.hit.lands(0.5)`, `g.hit.step(i)`, `g.hit.between(p)` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
 | `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)` |
 | `face.blood` | A face with one side late and a smile that stays, whose skin creases and flushes | `g.face.follow(shapes, flush)`, `g.face.on(thing)` |
@@ -41,6 +43,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `cues.blood` | What happens when, counted in steps: once or going round | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
+| `lock.blood` | A keypad, the dial of a safe, a lockpick | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "cellar door", 0.5, 3)`, `g.pad.step(..)`, `g.pad.draw(mut p.words)` |
 | `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
 | `jumper.blood` | Small fast creatures that jump onto walls, cars, people and the camera, hold on, and can be hit in the air | `kit.jumper(at)`, `imp.jump(kit.perch(seats, h.which, h.at, h.normal), seats)`, `imp.step(seats, level)`, `imp.lands()`, `imp.hit(push)` |
 | `save.blood` | What will be there again at the next visit, as text. No game is asked for it yet | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
@@ -68,6 +71,37 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **Letters of your own**: `.font("NAME.ttf")` in `about`, one .ttf below `assets/`, for all of `p.words`. The kit's stand in for signs that it hasn't. `p.words.width` gives `.None` then, so give your boxes a width by hand. It needs its line in CREDITS.md, and many licences of fonts, the Open Font License too, want their whole text to go along: put it into CREDITS.md, which every published game shows. If its figures aren't equally wide, numbers that count jump. A file that is missing or broken is told by `orc see` and `orc check`, and the words are then in the kit's letters.
 - `haze` is how far one sees, in metres; 0 is for ever.
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
+
+## A gun
+`let gun = kit.gun(6)` in `start` holds six shots, and its fields say the rest: a shotgun is `gun.pellets = 9`, `gun.spread = 3.0` (degrees from the middle to the edge), `gun.every = 48` (steps between two shots), `gun.ejects = 20` (the pump), `gun.load = 32` with `gun.one_by_one = true`. A rifle that goes on while it is held: `gun.every = 6`, `gun.goes_on = true`, `gun.kick = 0.4`. Several weapons are several of them: call `stop_loading()` on the one that is put away, and go on with `let _ = other.step(false, false)` for it in every step, or its shells stand still in the air.
+```blood
+// in `step`, after walking and looking; `eye` is the camera without its kick, `level` all that can be hit
+g.gun.makes_room(eye, HAND, 0.57, level)      // drawn back and tipped out of the way before a wall; 0.57 m from the grip to the barrel's end
+let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))
+if did.shot {
+    s.play(.Own(SHOT), kit.How {})
+    for way in g.gun.pellets(g.seed, eye.ahead) {
+        if kit.ray(eye.at, way).first(level, 40.0) is .Some(hit) { g.struck(hit) }
+    }
+}
+if did.ejected { g.gun.throws(g.seed, port, eye.right(), level) }      // the empty shell: it falls, hops and stays
+if did.clicked || i.pressed(LOAD) { let _ = g.gun.load() }
+
+// in `draw`
+let grip = g.gun.grip(eye, HAND, p.between)    // HAND: kit.Vec3 { x: 0.15, y: -0.18, z: -0.46 }: where one's own hands hold it, thrown back by a shot, down while loading
+p.add(kit.Thing { shape: .Model(0), at: grip.at, turn: grip.turn })
+p.flash(g.gun, grip.put(kit.vec3(0.0, 0.02, -0.57)), eye.ahead, p.between)
+p.shells(g.gun, kit.Thing { shape: .Cylinder, at: kit.Vec3 {}, size: kit.vec3(0.024, 0.065, 0.024), color: kit.rgb(0xB03A2E) }, p.between)
+p.camera = g.gun.seen(eye, p.between)
+```
+- **At once.** The shot falls in the step of the press, and its flash and kick are in the first picture after it, on slow screens too. A press up to `gun.early` steps before the gun is ready still counts.
+- **The first pellet goes exactly where one looks,** the others lie evenly round it. The kick only leans the picture over and widens it for a moment, about its middle: whatever stands in the middle stays there, and no rule knows of it. Give the rules and `grip` the camera without it.
+- **Which limb:** `kit.first_limb(limbs, eye.at, end, 0.0)` for each pellet, with `end` where it met a wall or its reach ends; with a figure's own joints `g.bones.first(g.fox, eye.at, end, 0.0)`.
+- **Loading** gives what went in by then, and a shot, `g.gun.stop_loading()` or an empty pocket (`gun.spare`) ends it. An empty gun can't fire until something is in.
+- **The short stop on a hit** is `kit.Impact`: `g.hit.lands(0.3)` in the step of the hit is three steps, 1.0 is six. Through somebody's eyes only the world waits, for a view that sticks feels broken: `if g.hit.step(i).is_some() { move the ones that were hit }`, and draw them with `g.hit.between(p)`. Seen from outside everything waits: `let .Some(i) = g.hit.step(i) else { return }` first in `step`, which keeps what is pressed meanwhile, and `p.camera = g.hit.seen(eye, mut p)` in `draw`, which shakes, too.
+- Not in it: smoke from the barrel, bullets that take time to fly (`first_ball` does those), and shadows from the flash. A shell sees only the floor where it lands and the wall in its way.
+
+A whole one: [The Grey Range](https://github.com/dnh33/bloodwick/blob/main/docs/examples/grey-range.blood).
 
 ## Two players
 
@@ -132,7 +166,7 @@ p.words.box(.Middle, x, y, 2.0, 2.0, 1.0, ink)
 
 ## Seeing and hearing
 
-`kit.Eyes` looks for somebody within a view and not through walls, a `kit.Noise` is heard half as far behind a wall, and a `kit.Memory`, begun with `kit.memory()`, grows surer while it sees and forgets with time. For sight in the dark ask in `step` how much light there is, with the lamps that still burn. Only lamps with `casts: true` are stopped by walls. Give the night a little `ambient` if somebody should still be seen from near.
+`kit.Eyes` looks for somebody within a view and not through walls, a `kit.Noise` is heard half as far behind a wall, and a `kit.Memory`, begun with `kit.memory()`, grows surer while it sees and forgets with time. For sight in the dark ask in `step` how much light there is, with the lamps that still burn. Only lamps with `casts: true` are stopped by walls, and one with an `aim` lights only its cone. Give the night a little `ambient` if somebody should still be seen from near.
 
 ```blood
 let light = kit.lit_at(hero.at.plus(kit.UP), 0.15, lamps, level)
@@ -159,6 +193,45 @@ for shot in mut g.shots {
 ```
 
 With `.None` it flies straight on. Take out shots that are no longer `active`. In `draw`: `seen_at`, `seen_turn` and `p.trail(shot.trail, 0.1, ink, 1.0)`.
+
+## Locks
+
+`kit.keypad`, `kit.dial_lock` and `kit.pin_lock` are a keypad, the dial of a safe and a lockpick. They need no actions beyond the directions, use and back. Step one and draw it only while it is open.
+
+```blood
+if i.pressed(BACK) && g.pad.entered.is_empty() { g.pad_open = false }          // back takes a digit away, and then closes it
+let outcome = g.pad.step(i.pressed(LEFT), i.pressed(RIGHT), i.pressed(UP), i.pressed(DOWN), i.pressed(USE), i.pressed(BACK), i.now)
+match outcome {
+    .Opened => { g.pad_open = false ; s.play(.Win, kit.How {}) }
+    .Wrong => s.play(.Hit, kit.How { pitch: 0.6 })
+    _ => {}
+}
+// the dial of a safe, `kit.dial_lock(40, [8, 32, 4])`: right to 8, left to 32, right to 4, with use at each
+let outcome = g.dial.step(i.axis(LEFT, RIGHT), i.pressed(USE))
+// a lockpick, `kit.pin_lock(seed, "cellar door", 0.5, 3)`: steer the pick, then hold use
+let outcome = g.pin.step(i.axis(LEFT, RIGHT), i.holds(USE))
+// in `draw`:
+if g.pad_open { g.pad.draw(mut p.words) }
+```
+
+- **Mouse and finger** need `.mouse(.Point).even()` in `about()` and a window that isn't higher than wide. For the keypad it is enough to put `"Mouse0"` among the keys of `USE`. A game that looks with the mouse has no arrow: there all three go by keys, and by the thumbs' stick and button on a phone. `reset()` begins one anew. For the lockpick that brings back every broken pick, so a game that only closes the panel leaves it out.
+- The dial and the lockpick know no pointer. Give `Mouse0` an action of its own, `CLICK`, and make a direction and a press out of it. The keypad then takes `i.pressed(USE) || i.pressed(CLICK)`:
+
+```blood
+// the dial: hold beside the number to turn that way, tap the number to take it
+let on_number = kit.over(i.now, 0.0, -0.5, 14.0, 12.0)
+let turn = if i.holds(CLICK) && !on_number { if i.now.point_x < 0.0 { -1.0f32 } else { 1.0 } } else { i.axis(LEFT, RIGHT) }
+let outcome = g.dial.step(turn, i.pressed(USE) || (i.pressed(CLICK) && on_number))
+// the lockpick: drag along its track, hold below it to turn the lock
+let on_track = kit.over(i.now, 0.0, -5.5, 46.0, 12.0)
+let steer = if i.holds(CLICK) && on_track { (i.now.point_x / 0.33 - g.pin.pick) * 20.0 } else { i.axis(LEFT, RIGHT) }
+let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
+```
+
+- What counts is the last turn, and it has to be the right way: whoever turned past a number goes back a little before it and on to it again, or round once more. A slower dial, `i.axis(LEFT, RIGHT) * 0.5`, is easier to stop.
+- `dial.closeness` says how far the next number is, for a click or a tremble that lets a player feel it. The drawing shows neither that nor where the lockpick would open the lock. `pin.picks_left` is 0 when all are broken.
+- Only digits count in a code: "O451" with a letter is 451. A code without digits and a dial without numbers open at the first try.
+- **Boxes of your own:** `kit.over(i.now, x, y, w, h)` says whether the arrow or the finger is on a box that stands at `.Middle` with the same numbers, `kit.over_at` does it for `.Top` and `.Bottom`, too. Both need `.even()`.
 
 ## Small creatures that jump
 
@@ -188,7 +261,7 @@ match g.imp.step(seats, g.level) {
 - `speed`, `arc` (how high the curve rises, as a share of its length) and `radius` are its own. Up to a wall, a ceiling or a roof it is the same curve: it leaves outwards and comes from outside.
 - A solid that runs into it takes it along. It doesn't walk or crawl, and it doesn't feel other jumpers.
 
-`docs/examples/jumpers.blood` has four of them in a yard with a car, a man and his hat.
+`docs/examples/jumpers.blood` has four of them in a yard with a car, a man and his hat. In `docs/examples/grey-hunt.blood` they are shot out of the air with a `kit.Gun`, also by touch.
 
 ## A bag with a grid
 
@@ -289,6 +362,26 @@ if g.bones.first(g.fox, tip_was, tip, 0.01) is .Some(met) {           // a blade
 - **After every change of the file run `orc bones` again;** `orc check` says so when it was forgotten.
 - It adds about 65 KB to the game for a clip of 1.5 seconds with 65 joints, and nothing to one that has none. A game for two puts all of it by with every step, so leave clips that nobody plays out of the file.
 - A body whose joints the game sets itself (`p.bones`) has its places already: give them to `kit.first_limb`.
+
+### Wounds: marks that go along with a figure
+```blood
+if g.bones.first(g.fox, tip_was, tip, 0.01) is .Some(met) {           // `g.bones` as above, with its limbs
+    let m = kit.Mark { at: met.at, turn: kit.facing(met.out), wide: 0.14, high: 0.24, deep: 0.08, seed: g.steps, wet: 1.0, grown: 0.1 }
+    g.bones.mark(mut g.fox, met.limb, m, 4.0, 60.0)                   // it has spread after 4 seconds and is dry after 60
+    g.bones.mark(mut g.fox, met.limb, kit.Mark { stain: .Cut, wide: 0.03, high: 0.09, ..m }, 0.5, 0.0)
+}
+```
+The mark is a `kit.Mark` as in "Marks that stay" below, given as it lies in the world at that moment. From then on it belongs to the actor: `p.actor(g.fox)` shows it, it sits on the skin wherever the joints carry it, bends where the skin bends, and never falls on the wall behind it or on what an arm passes by. `Actor.step` lets it grow and dry, so it is the same in every replay.
+- **Without a blow,** or without the bones in the rules: `g.fox.mark(kit.BodyMark { joint: "head", mark: kit.Mark { at: kit.vec3(0.03, 0.1, -0.1), .. }, grows: 3.0 })`, with `at` and `turn` by the axes of `p.held`: metres from the joint, ahead is -z.
+- **Stains:** `.Blood`, `.Cut` (one open cut along the mark's height; lay blood below it), `.Scratches`, `.Soot`. Blood runs towards the mark's own bottom and stays so when the body turns or falls. `grown` 0 to 1 is how far it has spread, and works for `p.mark` too.
+- `deep` reaches through to thin things: about the thickness of the limb, 0.05 on a hand, 0.15 on a chest under cloth.
+- **On its own body** a mark lies on all that is in its box while the body stands at rest, as its file shows it. A large one on a thigh also reaches the other thigh, or a hand that hangs beside it, and goes along with that hand. Keep `wide` and `deep` small where limbs are close at rest.
+- **Times:** with `grows` a mark begins at its `grown`, and at nothing yet if you don't name one. With `dries` it begins at its `wet`, and wet if you don't name one.
+- **Eight on one figure;** the ninth takes the place of the oldest. `g.fox.marks` is the list, `g.fox.marks.clear()` washes it. A body out of several files is several actors: each has its own marks.
+- **Less gore:** `p.less_gore = true` leaves out all blood and cuts, on figures and in the room; soot, scratches and writing in them stay. Give players a switch for it.
+- **Ready behind the loading page:** the first wound needs a shader of its own. Give a figure in the first picture, or in a `place`, one mark with `much: 0.0`, and take `stain: .Soot` for it: `less_gore` takes blood out before the painter sees it.
+- **What it costs:** each pixel of a figure looks through that figure's own marks, so only bodies near the camera cost something. A picture in which nobody has any is drawn as before. Not timed on a graphics card yet.
+- **Not in it:** writing, small pictures, all mirrors, and bodies whose joints the game sets itself (`p.bones`).
 
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:
@@ -408,7 +501,7 @@ p.add(kit.Thing { shape: .Box, at, size: kit.vec3(2.2, 0.04, 0.64), covering: .S
 
 **Marks that stay:** `p.mark(kit.Mark { at, turn: kit.facing(out), wide: 0.5, high: 0.5, seed })` lays blood, soot (`stain: .Soot`) or scratches (`.Scratches`) on whatever is solid inside its box: a wall, a chest and the cloth over it, the edge between them. `kit.facing` takes the way that the surface looks, such as the `normal` of a hit. On what stands upright blood runs down (`runs`) and soot is drawn upwards; `wet` blood shines and stands out a little, dry blood is dull and brown. With `text` it is writing in that stain: with a finger in blood, with coal, or cut in. The kit keeps no marks: hold them in the game, lay them on in every `draw`, and let the oldest go. `deep` is how far before and behind the surface it takes, so keep it small where somebody may walk through and larger over folds.
 
-For the light their number hardly matters: each pixel looks once, not once for each mark. Drawing them costs by how much of the picture they cover, and marks piled on one another each cost anew, so don't throw a hundred at one spot. The first one brings a step of its own. 4,000 in view are the most, and each letter counts. A game without marks is drawn as before. If a mark comes only later, give the first picture or a `place` one with `much: 0.0`, and its shaders are made behind the loading page. **Limits:** a mark lies in the world, so a thing that moves slides out from under it. The figures of `p.actor`, glass, ribbons as thin as hair, screens, small pictures and all mirrors don't show marks, nor does a picture whose shorter side is over 4,096 dots (an 8K screen on `high`). A whole one: [The Marked Room](https://github.com/dnh33/bloodwick/blob/main/docs/examples/marks.blood).
+For the light their number hardly matters: each pixel looks once, not once for each mark. Drawing them costs by how much of the picture they cover, and marks piled on one another each cost anew, so don't throw a hundred at one spot. The first one brings a step of its own. 4,000 in view are the most, and each letter counts. A game without marks is drawn as before. If a mark comes only later, give the first picture or a `place` one with `much: 0.0`, and its shaders are made behind the loading page. **Limits:** a mark lies in the world, so a thing that moves slides out from under it. The figures of `p.actor` have marks of their own ("Wounds", above) and don't show these; nor do glass, ribbons as thin as hair, screens, small pictures and all mirrors, or a picture whose shorter side is over 4,096 dots (an 8K screen on `high`). A whole one: [The Marked Room](https://github.com/dnh33/bloodwick/blob/main/docs/examples/marks.blood).
 
 **Perfectly even:** everything that is `.Plain` gets a little unevenness, spots and wear by itself, because no paint is quite even. `smooth: true` on a Thing takes that away: for a product, moulded plastic, lacquer, a wall in a clean studio. In a model it is for the materials whose names say no stuff, and for those with a picture of their own, whatever their name: they then show only that. A material called wood that has no picture stays wood. The soft edges of boxes and cylinders stay.
 

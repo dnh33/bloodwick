@@ -372,3 +372,41 @@ test "a blink closes eyes that are half shut and no more, and can be ended" {
     for _ in 0..1200 { a.step(HOME, AHEAD) }
     assert a.seen(1.0).shapes.is_empty()
 }
+fn a_wound(seed: u32) -> BodyMark { BodyMark { joint: "arm", mark: Mark { at: Vec3 {}, seed, grown: 0.0, wet: 1.0 }, grows: 1.0, dries: 2.0 } }
+test "a wound grows and dries by the game's own steps, and stays as it was told without a time" {
+    let a = actor("man.glb", 1.8, HOME)
+    a.mark(a_wound(1))
+    a.mark(BodyMark { joint: "leg", mark: Mark { at: Vec3 {}, grown: 0.4, wet: 0.3 } })
+    for _ in 0..30 { a.step(HOME, AHEAD) }
+    assert near(a.marks[0].mark.grown, 0.5) && near(a.marks[0].mark.wet, 0.75) && a.marks[1].mark.grown == 0.4 && a.marks[1].mark.wet == 0.3
+    for _ in 0..200 { a.step(HOME, AHEAD) }
+    assert a.marks[0].mark.grown == 1.0 && a.marks[0].mark.wet == 0.0
+    // whoever paints it looks for the joints in the file
+    assert a.joint_names() == ["arm", "leg"]
+}
+test "a wound with a time and nothing else begins small and wet, and one that names its beginning keeps it" {
+    let a = actor("man.glb", 1.8, HOME)
+    a.mark(BodyMark { joint: "arm", mark: Mark { at: Vec3 {} }, grows: 1.0, dries: 2.0 })
+    a.mark(BodyMark { joint: "arm", mark: Mark { at: Vec3 {}, grown: 0.3, wet: 0.6 }, grows: 1.0, dries: 2.0 })
+    a.mark(BodyMark { joint: "arm", mark: Mark { at: Vec3 {} } })
+    assert [(m.mark.grown, m.mark.wet) for m in a.marks] == [(0.0f32, 1.0f32), (0.3, 0.6), (1.0, 0.0)]
+}
+test "the ninth wound takes the place of the oldest" {
+    let a = actor("man.glb", 1.8, HOME)
+    for i in 0..11u32 { a.mark(a_wound(i)) }
+    assert [m.mark.seed for m in a.marks] == [3, 4, 5, 6, 7, 8, 9, 10]
+}
+test "with less gore blood and cuts are left out, on figures too, and soot stays" {
+    let p = Picture.new()
+    let a = actor("man.glb", 1.8, HOME)
+    for stain in [Stain.Blood, Stain.Cut, Stain.Soot, Stain.Scratches] {
+        p.mark(Mark { at: Vec3 {}, stain })
+        a.mark(BodyMark { joint: "arm", mark: Mark { at: Vec3 {}, stain } })
+    }
+    p.actor(a)
+    let all = p.clone()
+    let eye = p.camera
+    p.less_gore = true
+    assert all.mend(eye).is_empty() && p.mend(eye).is_empty()
+    assert all.marks.len() == 4 && all.actors[0].marks.len() == 4 && p.marks.len() == 2 && p.actors[0].marks.len() == 2
+}

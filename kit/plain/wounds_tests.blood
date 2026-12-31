@@ -1,0 +1,71 @@
+namespace plain
+
+fn hurt(move a: kit.Actor, many: u64) -> kit.Actor { for i in 0..many { a.mark(kit.BodyMark { joint: "hand", mark: kit.Mark { at: kit.vec3(0.0, 0.0, 0.01 * i.to_f32()), seed: i.to_u32() } }) } ; a }
+fn with(actors: [kit.Actor]) -> kit.Picture { let q = kit.Picture.new() ; q.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF)) ; for a in actors { q.actor(a) } ; q }
+fn is_a_wound(id: u32) -> bool { id >= WOUND_SHADER && id <= WOUND_PIPELINE }
+/// What was written for the marks, as numbers.
+fn wounds_written(all: [Command]) -> Vec<f32> {
+    for c in all { if c.code == 3 && c.words[0] == WOUNDS { return [std.f32.from_bits(w) for w in c.words[3..]] } }
+    []
+}
+
+test "figures without marks give the card the same commands as if there were none, also after some" {
+    for level in 0..3u32 {
+        let (never, once) = (a_stage(level), a_stage(level))
+        let bare = [post(1.8, kit.vec3(0.0, 0.0, 0.0)), post(1.2, kit.vec3(1.0, 0.0, 0.0))]
+        for round in 0..2 {
+            let a = never.shows(with(bare))
+            assert all_same(a, once.shows(with(bare)))
+            for c in a { assert !one_of(c.code, [1u32, 3, 9, 10, 11, 13]) || !is_a_wound(c.words[0]) }
+            if round > 0 { break }
+            // one that is not there at all is none
+            let unseen = bare[0].clone()
+            unseen.mark(kit.BodyMark { joint: "hand", mark: kit.Mark { at: kit.Vec3 {}, much: 0.0 } })
+            assert all_same(never.shows(with(bare)), once.shows(with([unseen, bare[1].clone()])))
+            let _ = never.shows(with(bare))
+            assert [w[0] for w in of(once.shows(with([hurt(bare[0].clone(), 3), bare[1].clone()])), 13) if w[0] == WOUND_PIPELINE].len() == 1
+            // the picture before stands now in the one of two and now in the other, and both had the same figures in it
+        }
+        assert never.p.wrong.is_empty() && once.p.wrong.is_empty()
+    }
+}
+test "the first wound may come at any time, on any level, and with any number of figures: all is made before the passes, once" {
+    for level in 0..3u32 {
+        let s = a_stage(level)
+        let made = Set.new<u32>()
+        for (many, marks) in [(1u64, 0u64), (1, 1), (3, 8), (60, 8), (1, 0), (2, 1)] {
+            let all = s.shows(with([hurt(post(1.8, kit.vec3(i.to_f32(), 0.0, 0.0)), marks) for i in 0..many]))
+            made_outside_passes(all)
+            for c in all {
+                if one_of(c.code, [1u32, 9, 10, 11]) && is_a_wound(c.words[0]) { assert made.insert(c.words[0]) }
+                if c.code == OP_FREE && is_a_wound(c.words[0]) { assert made.remove(c.words[0]) }
+            }
+        }
+        assert s.p.wrong.is_empty()
+    }
+}
+test "a mark lies where the joint is at rest, whatever the figure does, and is as large as it was told" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.vec3(5.0, 1.0, -3.0))
+    a.mark(kit.BodyMark { joint: "hand", mark: kit.Mark { at: kit.vec3(0.0, 0.0, -0.1), wide: 0.2, high: 0.3, grown: 0.5 } })
+    let still = wounds_written(s.shows(with([a.clone()])))
+    a.play_once("Raise")
+    for _ in 0..90 { a.step(kit.vec3(9.0, 0.0, 9.0), kit.vec3(1.0, 0.0, 0.0)) }
+    let raised = wounds_written(s.shows(with([a.clone()])))
+    // one figure: three rows for it, then four joints of three rows at rest, then the mark
+    let at = (3 + 4 * 3) * 4u64
+    assert still.len() == at + 20 && still[at..].to_vec() == raised[at..].to_vec() && still[12..at].to_vec() == raised[12..at].to_vec()
+    assert still[8] == 15.0 && still[9] == 1.0 && still[5] == 3.0
+    // the file has 200 units from its feet to its top, here 2 m; its hand is 50 to its right, which is -x, and 100 up. Ahead is +z there
+    let m = still[at..].to_vec()
+    for (got, want) in [(m[0], -0.5f32), (m[1], 1.0), (m[2], 0.1), (m[3], 0.45), (m[7], 0.1), (m[11], 0.15)] { assert (got - want).abs() < 0.0001 }
+}
+test "words on a figure are told of, and the shader has all its pieces" {
+    let s = a_stage(1)
+    let a = post(1.8, kit.Vec3 {})
+    a.mark(kit.BodyMark { joint: "hand", mark: kit.Mark { at: kit.Vec3 {}, text: "NO" } })
+    let _ = s.shows(with([a.clone()]))
+    assert s.p.wrong.contains("post.glb") && s.p.wrong.contains("\"NO\"")
+    let on = wounded_text()
+    assert !figure_text().contains("wounds_at") && on.contains("rest_out: vec3f,") && on.contains("at_rest(u32(") && on.contains("let hurt = wounds_at(") && !on.contains("figure_looks[number]")
+}

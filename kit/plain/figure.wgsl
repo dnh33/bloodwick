@@ -39,5 +39,6 @@ fn bent(v: u32, corner: vec3f, normal: vec3f, much: vec4f, more: vec4f, how: vec
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
+  // RESTS
   return out;
 }

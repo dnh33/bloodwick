@@ -210,6 +210,26 @@ test('on a phone a game whose page refuses the controls says that it needs a key
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+test('with even the game hears the arrow and a finger in halves of the height, in a window of any shape', async () => {
+  const g = game(({ swap }) => { swap('game/game.blood', '"mouse": "none"', '"mouse": "point", "even": true'); swap('game/game.blood', '["KeyR"]', '["Mouse0", "KeyR"]'); swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub px: f32 = 0.0\n    pub py: f32 = 0.0\n'); swap('game/web.blood', '_point_x: f32, _point_y: f32', 'point_x: f32, point_y: f32'); swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    g.px = point_x\n    g.py = point_y'); swap('game/web.blood', 'place ${g.x}', 'point ${g.px} ${g.py}'); }), browser = await launch(), o = await start(g);
+  try {
+    const page = await browser.newPage(), told = async () => (/point (\S+) (\S+)/.exec(await page.locator('#words').innerText().catch(() => '')) ?? []).slice(1).map(Number);
+    await page.goto(o.url);
+    for (const [width, height] of [[640, 360], [300, 300], [240, 480]]) {
+      await page.setViewportSize({ width, height });
+      assert.ok(await until(async () => { await page.mouse.move(width / 4, height / 4); await page.mouse.move(width * 0.75, height / 4); const [x, y] = await told(); return Math.abs(x - width / height / 2) < 0.001 && Math.abs(y - 0.5) < 0.001; }), `${width} x ${height}: ${await told()}`);
+    }
+    // and a finger on a phone held sideways, with controls of the page's own
+    const phone = await (await browser.newContext({ viewport: { width: 667, height: 331 }, hasTouch: true, isMobile: true })).newPage(), at = async () => (/point (\S+) (\S+)/.exec(await phone.locator('#words').innerText().catch(() => '')) ?? []).slice(1).map(Number);
+    await phone.goto(o.url);
+    // left of the middle, too: the first row of a keypad isn't the stick's
+    for (const left of [500, 280]) {
+      const want = [(left * 2 - 667) / 331, 1 - 100 / 331 * 2];
+      assert.ok(await until(async () => { await phone.touchscreen.tap(left, 100); const [x, y] = await at(); return Math.abs(x - want[0]) < 0.01 && Math.abs(y - want[1]) < 0.01; }), `a finger: ${await at()}, and not ${want}`);
+    }
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
 test('each button of the mouse is held for as long as it is down, whatever the others do', async () => {
   const g = game(({ swap }) => {
     swap('game/game.blood', '"mouse": "none"', '"mouse": "point"'); swap('game/game.blood', '"ArrowRight", ', '"Mouse0", "ArrowRight", '); swap('game/game.blood', '"ArrowLeft", ', '"Mouse2", "ArrowLeft", '); swap('game/game.blood', '["KeyR"]', '["Mouse1", "KeyR"]');
