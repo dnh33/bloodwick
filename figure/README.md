@@ -30,6 +30,7 @@ let lantern = f.holds(fox, hand)                           // where a thing in i
 | An arm that points | `point(shoulder, hand, place, most)`: the hand comes to lie that way, however the elbow is bent |
 | A smile, closed eyes | `shape(body, name, much)`, by the names of the file's morph targets (`body.shapes()`); `unshape()` leaves them to the clips. The eight strongest at once |
 | A joint turned by hand | `bend(joint, turn)`, in the figure's axes: x its left, y up, z ahead |
+| Feet on the ground | `body.feet(body.legs())` once, then `put_feet(body, legs, puts, sinks)`: where the ball of each foot is to be. The hips go down as far as a leg is too short, and the knees bend. `gait` tells when a foot is down in a clip |
 | A thing in a hand | `holds(body, joint)`: put it there as it would be at rest, upright and facing +z |
 | Steps that keep up with the ground | `set_speed(speed / the clip's own)` |
 
