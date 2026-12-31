@@ -6,7 +6,7 @@ The makers of the ORC BLOOD engine. Its code is under MIT or Apache-2.0, as you 
 ## Its sounds
 Every sound is cut, mixed and shaped from real recordings under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/); short tones worked out by a script lie under some of them for weight, and `ring` is only such a tone. The five files are CC0-1.0, too: take them for a game of your own.
 
-- assets/gun.wav: Still North Media and the engine's makers, CC0-1.0
+- assets/gun.wav: Still North Media and beansqueso31 on Freesound, cut and mixed by the engine's makers, CC0-1.0
 - assets/creature.wav, assets/self.wav: recordings of Freesound named below, cut and mixed by the engine's makers, CC0-1.0
 - assets/tone.mp3: AlexanderChe on Freesound, made into a loop by the engine's makers, CC0-1.0
 - assets/panic.mp3: TheCurlyOne on Freesound, made into a loop by the engine's makers, CC0-1.0
@@ -25,7 +25,7 @@ All else, with the name of what was made of it, by way of the collection FSD50K:
 - "Squeaking Metal Closet Door in Basement 1.aif" by RutgerMuller, sound 104367 of Freesound (far)
 - "Yellow wattlebird" by Hanbaal, sound 178871 of Freesound (looks)
 - "Chihuahuas Fight/Growl" by Mewsel, sound 208032 of Freesound (hurt)
-- "Footsteps on Concrete.mp3" by harrietniamh, sound 219673 of Freesound (step)
+- "Footsteps on concrete" by callumgrgbrrgbrvb, sound 431902 of Freesound (step)
 - "Bottle cap fall.wav" by beansqueso31, sound 235903 of Freesound (shell_falls)
 - "Crunching Bones.wav" by spookymodem, sound 249811 of Freesound (wet)
 - "weird screech.wav" by Reitanna, sound 252257 of Freesound (leaps)
@@ -35,7 +35,7 @@ All else, with the name of what was made of it, by way of the collection FSD50K:
 - "splat.ogg" by gprosser, sound 360942 of Freesound (wet, on_me)
 - "splat2.ogg" by gprosser, sound 361030 of Freesound (wet)
 - "basement Pravdi st. 24 160928_0260.wav" by AlexanderChe, sound 362431 of Freesound (tone)
-- "I7_dripping ceiling.mp3" by Iamgiorgio, sound 371830 of Freesound (drip)
+- "Water_drop_1.wav", "Water_drop_2.wav" and "Water_drop_4.wav" by Adam_N, sounds 166317, 166316 and 166318 of Freesound (drip)
 - "Dog Shih Tzu Growling 06.wav" by Glitchedtones, sound 372533 of Freesound (looks, warns)
 - "Dog Shih Tzu Growling 02.wav" by Glitchedtones, sound 372534 of Freesound (looks)
 - "Whoosh_1.wav" by lzmraul, sound 389458 of Freesound (flies)
