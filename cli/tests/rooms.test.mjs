@@ -194,7 +194,8 @@ test('who sends rubbish, too much or nothing at all is sent away, and the others
   const tries = async (work) => { const l = line(code); await l.open; await work(l.ws); return l.over; };
   const unread = 'a message that nobody can read', quiet = 'nothing was heard from you';
   assert.deepEqual(await Promise.all([tries((ws) => ws.send('text')), tries((ws) => ws.send(new Uint8Array(70000))), tries((ws) => ws.send(new Uint8Array([99]))), tries(() => {})]), [unread, unread, unread, quiet]);
-  assert.equal(await tries((ws) => { ws.send(hello()); for (let k = 0; k < 300; k++) ws.send(writePress(new Writer(PRESSES).u32(0).u8(1), [0, 0, 0]).done()); }), 'too many messages');
+  // the count begins anew each second, and one may fall in between: also half of these is too much
+  assert.equal(await tries((ws) => { ws.send(hello()); for (let k = 0; k < 600; k++) ws.send(writePress(new Writer(PRESSES).u32(0).u8(1), [0, 0, 0]).done()); }), 'too many messages');
   assert.equal(await tries((ws) => ws.send(hello())), quiet);
   // a hidden page still answers, but nobody plays there
   const hidden = player(code, 'hidden');
@@ -206,7 +207,7 @@ test('who sends rubbish, too much or nothing at all is sent away, and the others
   const [mine, theirs] = await Promise.all([ends(own), ends(others)]);
   assert.ok(door(mine) >= 2, `${mine}`); assert.equal(door([...mine, ...theirs]), 4);
   // too much at once may be a network that hung: only the second time keeps somebody out
-  const fast = somebody(), fresh = (await opens()).code, bursts = async () => { const l = line(fresh, { who: fast }); await l.open; for (let k = 0; k < 300; k++) if (l.ws.readyState === 1) l.ws.send(k ? new Uint8Array([PRESSES, 0, 0, 0, 0, 0]) : hello()); return l.over; };
+  const fast = somebody(), fresh = (await opens()).code, bursts = async () => { const l = line(fresh, { who: fast }); await l.open; for (let k = 0; k < 600; k++) if (l.ws.readyState === 1) l.ws.send(k ? new Uint8Array([PRESSES, 0, 0, 0, 0, 0]) : hello()); return l.over; };
   assert.deepEqual([await bursts(), await bursts(), await bursts()], ['too many messages', 'too many messages', TOO_MUCH]);
   assert.deepEqual(good.said, [['ready', good.seat]]);
   assert.ok(good.many.now - good.many.sure < 30);
