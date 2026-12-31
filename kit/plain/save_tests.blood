@@ -1,0 +1,52 @@
+namespace plain
+
+/// Keeps one number.
+struct KeepsGame { n: i64 }
+impl kit.Game for KeepsGame {
+    fn about() -> kit.About { kit.about("Keeps").saves("keeps", 1) }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { KeepsGame { n: 1 } }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.n += 1 }
+    fn draw(g: Self, mut p: kit.Picture) {}
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.count("n", g.n) }
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+    fn save(g: Self, mut s: kit.Save) { s.count("n", g.n) }
+    fn load(mut g: Self, s: kit.Saved) -> bool { g.n = s.count("n", 1, 99) ?? 1 ; true }
+}
+fn same_bytes(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+test "a save goes out and in through the numbers of the contract" {
+    let (buf, h): (Vec<u8>, u64) = (Vec.filled(256, 0u8), new_game<KeepsGame>(1, 0))
+    step<KeepsGame>(h, kit.Moves {})
+    let n = save<KeepsGame>(h, mut buf).to_u64()
+    let text = [b for b in buf[0..n]]
+    assert same_bytes(text, std.bytes.of_str("orc-save 1 1\nn 2\nend 1\n"))
+    // no room: only how much it is
+    let none: Vec<u8> = []
+    assert save<KeepsGame>(h, mut none).to_u64() == n
+    let again = new_game<KeepsGame>(1, 0)
+    assert load<KeepsGame>(again, text) == 1 && save<KeepsGame>(again, mut buf).to_u64() == n && same_bytes(buf[0..n], text)
+    free<KeepsGame>(h)
+    free<KeepsGame>(again)
+}
+test "whatever bytes come as a save, the game stays whole" {
+    let h = new_game<KeepsGame>(1, 0)
+    let good = std.bytes.of_str("orc-save 1 1\nn 2\nend 1\n")
+    let x: u64 = 12345
+    for round in 0..3000u64 {
+        let bytes = good.clone()
+        for _ in 0..(round % 4 + 1) {
+            x = (x * 1664525 + 1013904223) % 4294967296
+            let at = (x >> 8) % bytes.len()
+            bytes[at] = (x >> 24).to_u8()
+        }
+        let _ = load<KeepsGame>(h, bytes)
+        let _ = load<KeepsGame>(h, bytes[0..(x >> 9) % bytes.len()])
+    }
+    assert load<KeepsGame>(h, good) == 1
+    free<KeepsGame>(h)
+}

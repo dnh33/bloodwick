@@ -26,7 +26,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `impact.blood` | A hit that is felt: what was hit stands still for a moment, and the picture can shake | `g.hit.lands(0.5)`, `g.hit.step(i)`, `g.hit.between(p)` |
 | `worn.blood` | Marks that a thing wears, such as blood on a body whose joints the game sets | `p.add_worn(arm, g.hurt)` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
-| `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)` |
+| `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)`; a pupil that answers a light: `pupil: kit.pupil(0.3)` on the eyes, `kit.pupil_shines`, `kit.pupil_thread`. Only on a model whose material is named `eyeball`: any other shape turns to metal by it, and on a figure of `p.actor` it does nothing |
 | `face.blood` | A face with one side late and a smile that stays, whose skin creases and flushes | `g.face.follow(shapes, flush)`, `g.face.on(thing)` |
 | `spring.blood` | Numbers and places that follow a goal with weight, never with a jump | `g.lean.follow(goal, 0.06)` |
 | `ground.blood` | Ground that keeps footprints and digging | `g.snow.press(x, z, 0.14, -0.08)`, `g.snow.height(x, z)`, `p.ground(g.snow, thing)` |
@@ -50,7 +50,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `lock.blood` | A keypad, the dial of a safe, a lockpick | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "cellar door", 0.5, 3)`, `g.pad.step(..)`, `g.pad.draw(mut p.words)` |
 | `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
 | `jumper.blood` | Small fast creatures that jump onto walls, cars, people and the camera, hold on, and can be hit in the air | `kit.jumper(at)`, `imp.jump(kit.perch(seats, h.which, h.at, h.normal), seats)`, `imp.step(seats, level)`, `imp.lands()`, `imp.hit(push)` |
-| `save.blood` | What will be there again at the next visit, as text. No game is asked for it yet | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
+| `save.blood` | What will be there again at the next visit | `.saves("three-moons", 1)`, `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | A bag with a grid, and things that turn in it | `kit.pack_grid(8, 5)`, `bag.auto_place(kind, 3, 2, 1)`, `bag.at(col, row)`, `bag.move_item(id, col, row, turned)` |
 | `status.blood` | Effects that last a while: cold, poison, haste | `g.fx.apply(kit.Effect { tag: COLD, left: 90 })`, `g.fx.strength(COLD)`, `g.fx.step()` |
 | `trail.blood` | Footprints and wheel tracks | `kit.trail(64, 720)`, `g.tracks.stamp(at, way, tag, left)`, `g.tracks.marks()`, `g.tracks.seen_by(eyes, at, yaw, level)` |
@@ -144,6 +144,41 @@ One is drawn a picture, the others keep what they showed; before the first time 
 - **One camera only:** `only: .Views` on a thing and only the small pictures have it (what shows on the monitor and nowhere else), `.Main` and they don't. The shadow pictures are the main one's: what is `.Views` throws no shadow and gives no light, and the shadow of what is `.Main` still falls in a view.
 - **A lamp at the lens, night:** `p.through = .Some(kit.Through { view: 0, camera, lamp: 1.0, night: true })`. `night` is grey with the dark lifted.
 - **Snow, lines, a dead channel:** give the screen thing a surface of the game's own (`own`). There `o.screen` is the light of its picture, black on a thing without one, and `o.glow` begins as that: `out.glow = o.screen * (0.8 + 0.2 * sin(o.within.y * 900.0 + o.time * 20.0));`. Mix in noise of your own where a channel opens.
+
+## Saves
+What is to be there again at the next visit: how far somebody got, a best time, what was opened. Three things, and the page does the rest:
+
+```blood
+kit.about("Three Moons").saves("three-moons", 1)      // a name for the save that stays when the game is renamed, and the version of its values
+
+// in `impl kit.Game for Play`
+fn save(g: Self, mut s: kit.Save) {
+    s.count("level", g.level.to_i64())
+    s.number("best", g.best)
+    for i in 0..g.gates.len() { s.flag("gate.$i", g.gates[i]) }
+}
+fn load(mut g: Self, s: kit.Saved) -> bool {          // once, after `start`, before the first step
+    g.level = (s.count("level", 1, 9) ?? 1).to_u32()  // the smallest and the largest that the game can bear
+    g.best = s.number("best", 0.0, 9999.0) ?? 0.0
+    for i in 0..g.gates.len() { g.gates[i] = s.flag("gate.$i") ?? false }
+    true                                              // false: of no use, begin as if there were none
+}
+```
+
+One best score is one line in each of the three. Also `counts("times", g.times)`, whole numbers in a row, read with how many there may be and their limits, `s.counts("times", 12, 0, 99999)`, all of them or `.None`; `text("name", "Grom")`, read with the most letters it may have, and `place("hero", g.at)`, read with how far from 0 it may be. A number comes back to the bit. A whole one, with checkpoints and a best time: [Five Lanterns](https://github.com/dnh33/bloodwick/blob/main/docs/examples/five-lanterns.blood).
+
+- **Never trust a save.** It lies in the player's browser and may be old or written by somebody else. A value that is missing, isn't a number or lies outside your limits is `.None`, so say with `??` what then. Choose limits that the game can really bear: whoever is at a place inside a wall, or has a level that isn't there, can't play.
+- **`save` is asked about once a second.** What it says then is what is kept. For checkpoints keep the values of the last checkpoint in the game, and write those.
+- **What changes together is written together:** a chest that is open, and what was in it.
+- **After a restart write the new beginning,** or a reload brings the old game back: a save without any value never wipes out an older one. And `g = Play.start(..)` forgets the best time too, so carry over what is to last.
+- **Keep what was decided, not what it can be told from:** `won`, and not "the last enemy is dead".
+- A new value needs no new version. Raise it when a value means something else, and look at `s.version()` in `load`. A save from a newer version than the game's is refused.
+- `orc play` tries it: a play fails when the game doesn't take its own save, or stops on a damaged one. `LOOK` means that the game writes something else once it has read its save: look at what `load` leaves out. No player's save is read or changed.
+- Written plays and all of `orc` begin without a save. `?seed=1` behind the game's address begins without one too, and leaves it as it is. For a unit test: `let text = r.save()` of one `kit.run<Play>(1, 1)`, and `r.load(std.bytes.of_str(text))` of another.
+- Each player's browser has its own, and nothing is sent anywhere. The page keeps two copies by turns, so a writing that breaks costs nothing. When the game is played in two tabs, the one that was played last goes on, and the other stops and offers to go on from there.
+- A game for two is never kept. The player's own save waits meanwhile and is there again after it.
+- A save that stops the game in its first ten seconds, twice in a row, is put aside. It comes back when the game fails without it too. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
+- A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
 
 ## Keys, gamepads and settings
 `.action("jump", ["Space"])` is all a game needs. A gamepad works by itself: W A S D are the left stick and the D-pad, Space is A, E is X, the left mouse button is the right trigger, and the right stick looks around. A game that wants it another way names the buttons beside the keys, and then for every action that is to have one: `.action("jump", ["Space", "PadB"])`. The names stand in `cli/CONTRACT.md` of the engine, "Actions".
@@ -326,7 +361,7 @@ if bag.at(col, row) is .Some(item) {
 }
 ```
 
-What doesn't fit leaves the bag as it was. `bag.save` and `bag.load` wait for saves in `kit.Game`.
+What doesn't fit leaves the bag as it was. In a save: `g.bag.save(mut s, "bag")`, and `g.bag.load(s, "bag")` in the game's `load`.
 
 ## Effects that last a while
 
@@ -338,7 +373,7 @@ g.hero.steer.speed = speed * (1.0 - g.fx.strength(COLD))
 if g.fx.step().contains(COLD) { g.warm = true }                                        // what ended in this step
 ```
 
-The same tag again: `.Refresh` keeps the longer time and the greater strength, `.Stack` adds both up to `max_steps` and `max_strength`, `.Ignore` leaves the first one alone. Up to 64 tags at once. `fx.save` and `fx.load` wait for saves in `kit.Game`.
+The same tag again: `.Refresh` keeps the longer time and the greater strength, `.Stack` adds both up to `max_steps` and `max_strength`, `.Ignore` leaves the first one alone. Up to 64 tags at once. In a save: `g.fx.save(mut s, "fx")`, and `g.fx.load(s, "fx", 64, 90, 1.0)` in the game's `load`, for at most 64 tags, 90 steps and strength 1.
 
 ## Footprints
 
@@ -458,17 +493,17 @@ for i in 0..g.pieces.len() { g.pieces[i].step(g.level) ; let _ = g.pieces[i].kic
 // in `draw`
 for q in g.pieces { p.piece(q) }
 ```
-The blow takes the limb off at the nearest of its cuts, which lie about every five centimetres, with all that hangs on it. Flesh and bone close both ends. The next blow on the same limb takes the next piece, up to its beginning. The file needs nothing ready for it, and the same blows do the same in every replay.
+The blow takes the limb off at the nearest of its cuts, which lie about every five centimetres, with all that hangs on it. Both ends are closed as a body is inside: skin, fat, each muscle, sinews, vessels, and bone with its marrow, where they lie in that part of a human body. The edge is torn, blood runs down the skin and drops hang from an end that looks at the ground. The next blow on the same limb takes the next piece, up to its beginning. The file needs nothing ready for it, and the same blows do the same in every replay.
 - **What falls** is a `kit.Piece`: it hits walls and the floor, slides, comes to rest and falls on when what it lies on goes, down a hole too. `level` is the list of solids that a `Walker` gets. `kick` is a foot, or anything round, that walks into it; `push` is a blow. `piece.limbs()` with `kit.first_limb` tells whether something meets it. Take the oldest out of the list when there are many: each costs as much to draw as a figure of its own.
 - **What is gone is gone for the rules:** no blow meets it, and what its hand held is no longer drawn. `g.bones.has(g.fox, "hand.R")` says whether a joint is still on it: ask it before the hand strikes or shoots, and let what it held fall.
 - **The body stands on** without its legs or its head, and plays its clips. That it falls or dies is the game's rule: `if !g.bones.has(g.fox, "foot.L") { .. }`.
 - **Fingers** are limbs too: `.limb("index.R", "index.tip.R", 0.01).comes_off(.Finger)`.
 - **A round part** without a second joint, as a head, is a `ball` for blows. For it to come off, name the neck, from "neck" to "head", with `comes_off`.
 - **Skin and cloth:** flesh closes what has a material whose name begins with `skin`, and a sleeve or a trouser leg round it stays open. In a figure without such a material it closes the innermost shell round the bone. Hair and a chin that hang on the head go with the head.
-- **A cut of your own,** at any place and at any slant, without a blow: `g.fox.cut(kit.Cut { joint: "elbow.R", at: .., out: .. })`, by the axes of `p.held`: metres from the joint, on the bone, and the way towards the end that goes. It makes no piece. `g.fox.cuts.clear()` makes the figure whole again.
+- **A cut of your own,** at any place and at any slant, without a blow: `g.fox.cut(kit.Cut { joint: "elbow.R", at: .., out: .., flesh: .Forearm })`, by the axes of `p.held`: metres from the joint, on the bone, and the way towards the end that goes. `down` is where the blood runs, by the same axes; left out, it runs as if the body had stood as in its file. It makes no piece. `g.fox.cuts.clear()` makes the figure whole again.
 - **Less gore:** with `p.less_gore = true` every figure is drawn whole, no piece is drawn, and the rules stay as they are.
 - **Ready behind the loading page:** the first cut needs a shader of its own. In a `place`, draw the figure once with a cut, as `a.cut(kit.Cut { joint: "hand.R", out: kit.AHEAD })` on a clone.
-- **What it costs:** each cut makes two meshes once. That took 5 to 18 ms with a figure of 26,000 triangles, so it can be a picture that comes late: a short stop on the hit (`kit.Impact`) hides it. After that a figure that lost something is drawn by itself, and no longer in one go with others of its file. A picture in which nobody lost anything is drawn as before. Not timed on a graphics card yet.
+- **What it costs:** each blow makes two meshes once, of the body and of the piece. That took 20 to 65 ms with a figure of 26,000 triangles and 50 to 75 ms with one of 86,000, more with each cut that it has already, so some pictures come late: a short stop on the hit (`kit.Impact`) hides it. After that a figure that lost something is drawn by itself, and no longer in one go with others of its file. A picture in which nobody lost anything is drawn as before. Not timed on a graphics card yet.
 - **Not in it:** bodies whose joints the game sets itself (`p.bones`), blood that spurts or runs on the ground (lay a `kit.Mark` there), and a limb that hangs by a thread.
 
 ## Sound

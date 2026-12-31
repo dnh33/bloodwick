@@ -42,3 +42,16 @@ test "nothing asked of eyes breaks them" {
     let half = gaze(turned_aside(0.0)).mix(gaze(turned_aside(20.0)), 0.5)
     assert way_off(half.way, turned_aside(10.0)) < 0.001
 }
+test "a pupil says in one number how wide it is and what is in it, and the shader can read it out again" {
+    for wide in [0.0f32, 0.12, 0.3, 0.7, 0.92, 1.5] {
+        let reach = pupil(wide)
+        assert reach >= 0.12 && reach <= 0.92
+        let shines = pupil_shines(wide)
+        assert shines.floor() == 1.0 && (shines - 1.0 - reach).abs() < 0.001
+        for way in [0.0f32, 0.4, 1.0] {
+            let swims = pupil_thread(wide, way)
+            assert swims.floor() >= 2.0 && swims.floor() <= 65.0
+            assert (swims - swims.floor() - reach).abs() < 0.001
+        }
+    }
+}

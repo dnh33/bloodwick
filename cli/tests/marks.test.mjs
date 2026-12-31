@@ -233,7 +233,7 @@ impl kit.Game for Play {
         for i in 0..g.pieces.len() { g.pieces[i].step([kit.block(kit.vec3(0.0, -0.1, 0.0), kit.vec3(8.0, 0.2, 8.0))]) }
     }
     fn draw(g: Self, mut p: kit.Picture) {
-        p.camera = kit.camera(kit.vec3(-0.4, 1.0, 4.0), kit.vec3(-0.4, 0.8, 0.0), 45.0)
+        p.camera = if NEAR { kit.camera(kit.vec3(-0.26, 0.4, 0.9), kit.vec3(-0.26, 0.95, 0.0), 30.0) } else { kit.camera(kit.vec3(-0.4, 1.0, 4.0), kit.vec3(-0.4, 0.8, 0.0), 45.0) }
         p.sun = kit.vec3(0.2, 0.6, 0.9)
         p.less_gore = LESS
         p.box(kit.vec3(0.0, -0.1, 0.0), kit.vec3(8.0, 0.2, 8.0), kit.rgb(0xB0A898))
@@ -256,8 +256,8 @@ test('a hand comes off where a blow meets the arm, lies beside the figure, and w
     for (const d of ['assets', 'plays']) fs.mkdirSync(path.join(to, d));
     fs.copyFileSync(path.join(REPO, 'figure/files/strider.glb'), path.join(to, 'assets/strider.glb'));
     assert.equal(orc(to, 'bones', 'assets/strider.glb').status, 0);
-    const shot = (cuts, less, level) => {
-      fs.writeFileSync(path.join(to, 'game/game.blood'), CUT.replace('CUTS', cuts).replace('LESS', less));
+    const shot = (cuts, less, level, near = false) => {
+      fs.writeFileSync(path.join(to, 'game/game.blood'), CUT.replace('CUTS', cuts).replace('LESS', less).replace('NEAR', near));
       const run = orc(to, 'see', '--at', '2s', '--level', level, '--late', '--size', '480x360', '--no-words', '--json', '--out', 'seen.png'), seen = JSON.parse(run.stdout);
       assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
       assert.deepEqual(seen.late, []);
@@ -269,12 +269,14 @@ test('a hand comes off where a blow meets the arm, lies beside the figure, and w
       for (let y = c; y < d; y++) for (let x = a; x < b; x++) { const [r, g, b] = pixels.subarray((y * width + x) * each); if (g > 40 && g > 1.6 * r && g > 1.6 * b) body++; if (r > 40 && r > 2 * g && r > 2 * b) flesh++; }
       return { body, flesh };
     };
-    const [hand, end, floor] = [[246, 264, 172, 192], [246, 264, 145, 172], [0, 60, 262, 310]], seen = {};
+    const [hand, floor, all] = [[246, 264, 172, 192], [0, 60, 262, 310], [0, 480, 0, 360]], seen = {};
     for (const level of ['low', 'high']) {
       const whole = seen[level] = shot(false, false, level), cut = shot(true, false, level);
-      assert.ok(count(whole, ...hand).body > 100 && count(whole, ...end).flesh === 0 && count(whole, ...floor).body === 0, `${level}: the whole figure isn't where this test looks`);
+      assert.ok(count(whole, ...hand).body > 100 && count(whole, ...floor).body === 0, `${level}: the whole figure isn't where this test looks`);
       assert.ok(count(cut, ...hand).body < 10, `${level}: the hand is still on it`);
-      assert.ok(count(cut, ...end).flesh > 5, `${level}: no flesh where it came off`);
+      // the end looks at the ground, so from below
+      const [none, flesh] = [false, true].map((cuts) => count(shot(cuts, false, level, true), ...all).flesh);
+      assert.ok(none === 0 && flesh > 100, `${level}: no flesh where it came off: ${flesh} dots, ${none} before`);
       assert.ok(count(cut, ...floor).body > 60, `${level}: the hand doesn't lie on the floor`);
     }
     assert.ok(shot(true, true, 'low').pixels.equals(seen.low.pixels), 'with less gore something is gone, or lies about');
