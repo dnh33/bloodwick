@@ -43,6 +43,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `cues.blood` | What happens when, counted in steps: once or going round | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
 | `save.blood` | What will be there again at the next visit, as text. No game is asked for it yet | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
+| `pack_grid.blood` | A bag with a grid, and things that turn in it | `kit.pack_grid(8, 5)`, `bag.auto_place(kind, 3, 2, 1)`, `bag.at(col, row)`, `bag.move_item(id, col, row, turned)` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -152,6 +153,19 @@ for shot in mut g.shots {
 ```
 
 With `.None` it flies straight on. Take out shots that are no longer `active`. In `draw`: `seen_at`, `seen_turn` and `p.trail(shot.trail, 0.1, ink, 1.0)`.
+
+## A bag with a grid
+
+`kit.pack_grid(8, 5)` has 1 to 16 cells a side and holds up to 128 things. The first cell, (0, 0), is at the top left.
+
+```blood
+let id = bag.auto_place(kind, 3, 2, 1)          // the first place it fits, row by row, then turned; .None: full
+if bag.at(col, row) is .Some(item) {
+    let moved = bag.move_item(item.id, item.col, item.row, !item.rotated)
+}
+```
+
+What doesn't fit leaves the bag as it was. `bag.save` and `bag.load` wait for saves in `kit.Game`.
 
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad.
