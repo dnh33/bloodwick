@@ -220,9 +220,7 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   let bright = dot(frame.sky.rgb, vec3f(0.3, 0.5, 0.2));
   let cool = min(mix(vec3f(1.0), frame.sky.rgb / max(bright, 0.004), 0.62), vec3f(1.9));
   let r = reflect(-view, s.normal);
-  var q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
-  if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
-  var there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb;
+  var there = around_in(r, s.roughness * (f32(textureNumLevels(around)) - 1.5));
   let stands = from_floor(s, m, view, place);
   there = mix(there, stands.rgb, stands.a);
   let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
