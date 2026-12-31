@@ -44,6 +44,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- An eye answers a light: `pupil: kit.pupil(0.3)` on a thing says how wide its pupil is, and the iris is drawn together or apart around it. `kit.pupil_shines` lets light come back out of it as from a beast's in the dark, `kit.pupil_thread` lets a pale thread swim across. Only for a material named `eyeball`; without a `pupil` it stays as it was painted.
+- Skin and eyes seen from less than half a metre away: the edge of a shade is softer and less red, and of the flames only a near one stands in the eye; the sun always does. From farther away nothing is different.
 - **First person in one piece:** `kit.Player` looks, walks, runs, jumps, crouches and has the camera, put together the right way. `.first_person()` in `about` gives it its keys, your own begin at `kit.OWN`. Mouse up looks up, and the view shows in the next picture what the mouse did after the last step. For that `kit.Input` has `step`, `kit.Picture` has `steps` and `turned`, and `kit.FirstPerson` has `seen_now`, all with defaults. A game that doesn't take it plays and looks as before. To take it, put `g.me.step(i, level)` in place of your own turning, `kit.Walker` and camera, and add `@export("orc_turned") pub fn orc_turned(h: u64, right: f32, up: f32) { plain.turned<Play>(h, right, up) }` to `game/web.blood` if `orc upgrade` left that file alone. (kit/README.md, "Through somebody's own eyes")
 - **`orc new --from walk`:** Cellar Lights, a small whole game in the first person, for every game of that kind to begin from.
 - **How fast the view turns, and upside down or not,** in the settings of every game that looks by the mouse, each for mouse, gamepad and finger. Up is up until the player says otherwise. Nothing to do in `game/`.
@@ -181,6 +183,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- Splashes of blood (`kit.Mark`, on walls and on figures), small ones above all, had runs that began with a straight, level edge beside the splash. Now each run begins round, and on a splash that grows it comes bit by bit instead of at once. Nothing to change in `game/`.
 - With `p.touch`, a sun or a lamp that only grazes skin or wax left dark patches with hard edges in its glow, like holes. Now the small shadows fade out where the light comes in that flat. The edge of the sun's shade on skin, hair and cloth was grainy, because the glow was switched on and off there; now it goes with the shade. Nothing to change in `game/`.
 - The white shine on hair was always so narrow that each short piece of a strand was all bright or dark, and hair in the sun showed flat dashes. Now it goes by the material's roughness: up to 0.3 it is as before, rougher hair has a wider and weaker one. Nothing to change in `game/`; make the hair's material smoother if it should gleam as sharply as it did.
 - A lamp close to a wall or a ceiling threw a dark strip with one straight edge on it, beside the next corner, where nothing stands. It came with `casts` and, more faintly, with a `flame`. Now it is gone, and real shadows are as they were. Nothing to change in `game/`; a game that moved its lamps away from the walls for it can put them back.

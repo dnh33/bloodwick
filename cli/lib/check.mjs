@@ -246,7 +246,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   const asked = new Set();      // the files that a play or the first pictures wanted
   const answer = (unchecked, more = {}) => ({ made, asked, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(hints.length && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], ...more, lines } });
   const never = ['how it looks and whether it is fun: look with orc see, and let somebody play', 'speed: everything here is drawn in software', 'other browsers than Chromium'];
-  const rest = (why) => [`files, shaders, sounds, unit tests and ${p.good.length} kept plays: ${why}`, ...never];
+  const rest = (why) => [`files, shaders, sounds, unit tests and ${p.good.length} kept plays: ${why}`, `the controls, and whether a browser sends each key: ${why}`, ...never];
 
   await bringPackages(game);
   const types = fromBlood(game, await runBlood(['--json', '--all-errors', 'check'], { cwd: game }));
@@ -261,7 +261,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     if (!tests.length) throw stopped('the game has no unit tests', 'Write one: test "NAME" { ... } in a file in game/. A unit test needs no picture and no browser.');
     if (!clang) throw stopped('the game\'s unit tests need clang 16 or newer, and this computer has none', 'Install clang. Everything else works without it: orc check');
     tested(await unitTests(game));
-    return answer([`files, shaders, sounds and ${p.good.length} kept plays: left out by --tests`, ...never]);
+    return answer([`files, shaders, sounds and ${p.good.length} kept plays: left out by --tests`, 'the controls, and whether a browser sends each key: left out by --tests', ...never]);
   }
   made = await build(game);
   problems.push(...made.problems);

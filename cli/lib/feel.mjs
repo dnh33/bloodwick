@@ -135,6 +135,7 @@ export function homemade(game) {
     const code = fs.readFileSync(path.join(game, 'game', f), 'utf8').replace(/\/\/.*$/gm, (t) => ' '.repeat(t.length));
     for (const { index, 0: { length } } of code.matchAll(/\.look_y\b/g)) {
       if (/^\s*(?:\.abs\(\)\s*)?(?:[!=]=|[<>])/.test(code.slice(index + length))) continue;
+      if (/\blook_y:\s*[\w.]*$/.test(code.slice(0, index)) && /^\s*[,}]/.test(code.slice(index + length))) continue;      // only handed on
       let open = index, deep = 0;      // the bracket that it stands in
       for (; open >= 0 && deep >= 0; open--) deep += code[open] === ')' ? 1 : code[open] === '(' ? -1 : 0;
       if (deep < 0 && /\.step\s*$/.test(code.slice(0, open + 1))) continue;

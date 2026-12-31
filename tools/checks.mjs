@@ -15,7 +15,7 @@ const root = path.join(import.meta.dirname, '..'), node = process.execPath, orc 
 const MACHINES = 4;                            // how many share orc's other tests
 // The longest of those, dealt out first so that no computer gets them all. Measured on GitHub, in rounds of four: longest first,
 // then the other way round, and so on. A new test that takes over a minute belongs in here. Only the time hangs on this list, never whether a test runs.
-const SLOW = ['views', 'marks', 'frost', 'own-pictures', 'places', 'close-light', 'own-surface', 'clear-water', 'faces', 'every-lamp', 'values', 'tracks', 'sun-closeup', 'modelbench', 'figures', 'open', 'hidden-walls', 'bones', 'publish', 'card', 'still-room', 'see', 'wax', 'surfaces', 'smooth-metal', 'corners', 'short-film', 'gun', 'jumpers', 'hunt', 'saves', 'first-person'];
+const SLOW = ['views', 'marks', 'frost', 'own-pictures', 'places', 'close-light', 'own-surface', 'clear-water', 'faces', 'every-lamp', 'values', 'tracks', 'sun-closeup', 'modelbench', 'figures', 'open', 'hidden-walls', 'bones', 'publish', 'card', 'still-room', 'see', 'wax', 'surfaces', 'smooth-metal', 'corners', 'short-film', 'gun', 'jumpers', 'hunt', 'saves', 'eyes', 'first-person'];
 // These take a computer each, or two: then the first runs the tests whose names match, and the second all the others.
 const LONG = { make: null, model: 'bones|clip|from anywhere' };
 const OLD = 'deb49f5';                         // version 0.1.0: a hash is in every clone, a tag isn't

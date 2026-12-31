@@ -26,7 +26,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `impact.blood` | A hit that is felt: what was hit stands still for a moment, and the picture can shake | `g.hit.lands(0.5)`, `g.hit.step(i)`, `g.hit.between(p)` |
 | `worn.blood` | Marks that a thing wears, such as blood on a body whose joints the game sets | `p.add_worn(arm, g.hurt)` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
-| `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)` |
+| `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)`; a pupil that answers a light: `pupil: kit.pupil(0.3)` on the eyes, `kit.pupil_shines`, `kit.pupil_thread`. Only on a model whose material is named `eyeball`: any other shape turns to metal by it, and on a figure of `p.actor` it does nothing |
 | `face.blood` | A face with one side late and a smile that stays, whose skin creases and flushes | `g.face.follow(shapes, flush)`, `g.face.on(thing)` |
 | `spring.blood` | Numbers and places that follow a goal with weight, never with a jump | `g.lean.follow(goal, 0.06)` |
 | `ground.blood` | Ground that keeps footprints and digging | `g.snow.press(x, z, 0.14, -0.08)`, `g.snow.height(x, z)`, `p.ground(g.snow, thing)` |

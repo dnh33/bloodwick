@@ -225,6 +225,7 @@ test('a craft that loops hangs upside down and is right all the same, keys that 
 test('a call over several lines is no code of the game\'s own, and neither is a question', () => {
   const g = path.join(at, 'lines'), write = (t) => { fs.mkdirSync(path.join(g, 'game'), { recursive: true }); fs.writeFileSync(path.join(g, 'game/game.blood'), t); return homemade(g).length; };
   assert.equal(write('g.eyes.step(g.hero,\n    i.now.look_x, i.now.look_y,\n    g.level)\nif i.now.look_y != 0.0 { g.moved = true }\n'), 0);
+  assert.equal(write('let mine = kit.Moves { look_x: i.now.look_x, look_y: i.now.look_y }\ng.me.step(kit.Input { now: mine, ..i }, g.level)\n'), 0);
   assert.equal(write('g.tilt = (g.tilt + i.now.look_y).clamp(-1.0, 1.0)\n'), 1);
 });
 test('what several places say together', () => {

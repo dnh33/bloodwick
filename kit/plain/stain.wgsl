@@ -49,12 +49,15 @@ fn runs_from(u: f32, v: f32, r: f32, wide: f32, long: f32, seed: u32) -> f32 {
     let from_ = sqrt(max(r * r - mid * mid, 0.0)) * 0.55;
     let len = long * (0.18 + 0.82 * k);
     let t = (v - from_) / max(len, 1e-4);
-    let thick = 0.0024 + 0.0040 * luck(vec2i(i, 3), seed + 11u);
+    // a short run is thin, so that on a growing splash it comes bit by bit and not all at once
+    let thick = (0.0024 + 0.0040 * luck(vec2i(i, 3), seed + 11u)) * saturate(len / 0.02);
     let bent_ = (cloud(vec2f(v * 24.0, f32(i) * 7.3), seed + 12u) - 0.5) * 0.007;
     let line = thick * (1.0 - 0.45 * saturate(t)) + thick * 1.6 * exp(-max(v - from_, 0.0) / 0.014) - abs(u - mid - bent_);
     // it stops in a drop
     let end = vec2f(u - mid - bent_, (v - from_ - len) * 0.6);
-    most = max(most, max(select(line, -1.0, t < 0.0 || t > 1.0), thick * 1.45 - length(end)));
+    // and begins round: a small splash may not reach that far, and a straight edge would show
+    let begun = select(-1.0, thick * 2.6 - length(vec2f(u - mid - bent_, (v - from_) * 0.8)), t < 0.0);
+    most = max(most, max(max(select(line, -1.0, t < 0.0 || t > 1.0), begun), thick * 1.45 - length(end)));
   }
   return most;
 }
