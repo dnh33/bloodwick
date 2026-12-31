@@ -105,7 +105,7 @@ pub struct Jumper {
     pub grabs: f32 = 0.3
     /// While it falls, metres a second, each second.
     pub gravity: f32 = 18.0
-    /// Set it when it dies: it drops, bounces and lies there, and jumps no more.
+    /// Set it when it dies: it drops, wherever it is, bounces and lies there, and jumps no more.
     pub limp: bool = false
     /// What it carries, a number of the game's. It keeps it through jumps and falls until the game takes it away.
     pub holds: Option<u64> = .None
@@ -127,6 +127,8 @@ pub struct Jumper {
     priv to_out: Vec3 = UP
     priv gone: u32 = 0
     priv steps: u32 = 1
+    /// It sits in a gap narrower than itself, or is still on its way out of it.
+    priv tight: bool = false
     /// Where it sat before the jump that it crouches for.
     priv sat: Perch = Perch { seat: 0, at: Vec3 {} }
 }
@@ -143,7 +145,8 @@ pub fn Jumper.settle(mut j: Jumper, on: Perch, seats: [Seat]) {
     j.turn = standing(out, if way.length() > 0.5 { way } else { j.turn.apply(AHEAD) })
     j.own = j.turn.then(s.turn.back())
     j.perch = on
-    j.does = if j.limp { .Lies } else { .Sits }
+    // a limp one finds rest only on ground: from everything else it drops in its next step
+    j.does = if j.limp && out.y > GROUND_NORMAL { .Lies } else { .Sits }
     j.at = s.point(on.at).plus(out.times(j.radius))
 }
 
@@ -167,7 +170,8 @@ priv fn Jumper.aim(mut j: Jumper, seats: [Seat]) {
 }
 priv fn Jumper.start(mut j: Jumper) {
     j.from = j.at
-    j.from_out = j.turn.apply(UP)
+    // out of a gap there is only the way along it
+    j.from_out = if j.tight { Vec3 {} } else { j.turn.apply(UP) }
     j.from_turn = j.turn
     // never so short that nobody sees it
     j.steps = std.num.clamp(steps_of(j.from.far_from(j.to) / j.speed.max(0.1)), 6, 600)
@@ -191,7 +195,7 @@ pub fn Jumper.can_reach(j: Jumper, goal: Perch, seats: [Seat], solids: [Solid]) 
     for i in 1..=16u32 {
         let to = t.along(i.to_f32() / 16.0)
         // a little smaller than it is, for it touches what it leaves
-        if ray_to(from, to).first_ball(t.radius * 0.8, solids, from.far_from(to)) is .Some(h) {
+        if ray_to(from, to).first_ball(if t.tight { t.radius * SLIM } else { t.radius * 0.8 }, solids, from.far_from(to)) is .Some(h) {
             return h.which == goal.seat && h.at.far_from(t.to) < t.radius * 2.0
         }
         from = to
@@ -202,6 +206,7 @@ pub fn Jumper.can_reach(j: Jumper, goal: Perch, seats: [Seat], solids: [Solid]) 
 /// One step. `seats`: as they are now, the level's first and in its order.
 pub fn Jumper.step(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Jumped {
     j.was = Seat { at: j.at, turn: j.turn }
+    if j.limp && j.does != .Lies { j.does = .Falls }
     match j.does {
         .Sits | .Lies => { let on = j.perch ; j.ride(on, seats, solids) }
         .Crouches => {
@@ -232,10 +237,17 @@ priv fn Jumper.ride(mut j: Jumper, on: Perch, seats: [Seat], solids: [Solid]) ->
     j.at = s.point(on.at).plus(s.turn.apply(on.out).times(j.radius))
     j.turn = j.own.then(s.turn).tidy()
     j.velocity = j.at.minus(j.was.at).times(1.0 / STEP)
+    j.tight = false
     let .Some(h) = j.run_into(solids, .Some(on.seat)) else { return .Nothing }
-    j.settle(perch(seats, h.which, h.at, h.normal), seats)
+    let there = j
+    there.settle(perch(seats, h.which, h.at, h.normal), seats)
+    // no more room there than here: it stays, or it would change sides in every step
+    if there.run_into(solids, .Some(h.which)).is_some() { j.tight = true ; return .Nothing }
+    j = there
     .Landed
 }
+/// So much of its radius counts between two things that are closer together than it is wide.
+priv const SLIM: f32 = 0.2
 /// What has moved into it, and where that one's nearest surface is.
 priv fn Jumper.run_into(j: Jumper, solids: [Solid], but: Option<u64>) -> Option<Hit> {
     for i in 0..solids.len() {
@@ -249,12 +261,14 @@ priv fn Jumper.run_into(j: Jumper, solids: [Solid], but: Option<u64>) -> Option<
 priv fn Jumper.go(mut j: Jumper, go: Vec3, solids: [Solid]) -> Option<Hit> {
     let most = go.length()
     j.velocity = go.times(1.0 / STEP)
-    if ray(j.at, go).first_ball(j.radius, solids, most) is .Some(h) {
+    if ray(j.at, go).first_ball(if j.tight { j.radius * SLIM } else { j.radius }, solids, most) is .Some(h) {
         j.at = j.at.plus(go.unit().times(h.far))
         return .Some(h)
     }
     j.at = j.at.plus(go)
-    j.run_into(solids, .None)
+    let met = j.run_into(solids, .None)
+    if j.tight { j.tight = met.is_some() ; return .None }
+    met
 }
 priv fn Jumper.fly(mut j: Jumper, seats: [Seat], solids: [Solid]) -> Jumped {
     j.gone += 1
