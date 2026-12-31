@@ -472,6 +472,8 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         let broken = false
         for c in own[i].paints { if !c.is_finite() { broken = true } }
         if broken { p.says("Shape ${i} of `meshes` has a corner whose colour is infinite or none at all (NaN).") }
+        // below 0 the shader reads there what a corner is made of (thing.wgsl)
+        if own[i].uvs.find_index({ c => !(c[0].is_finite() && c[1].is_finite() && c[0] >= 0.0 && c[1] >= 0.0) }).is_some() { p.says("Shape ${i} of `meshes` has a corner whose `uv` is below 0, infinite or none at all (NaN).") }
         let _ = p.shape(own[i])
     }
     p.own = own.len().to_u32()
@@ -496,7 +498,7 @@ fn with_own(wgsl: str, skin: str, level: u32) -> str {
   var out_by = 0.0;
   if (mine > 0u) {
     let far = length(frame.eye.xyz - p.place);
-    let o = surface(Own(mine - 1u, p.kind.z, LEVEL, p.place + sun.eye.xyz, p.within, view, far, length(abs(across) + abs(down)), normalize(p.normal), sun.to_sun.xyz, sun.sun_light.rgb * shade,
+    let o = surface(Own(mine - 1u, p.kind.z, LEVEL, p.place + sun.eye.xyz, p.within, p.uv, view, far, length(abs(across) + abs(down)), normalize(p.normal), sun.to_sun.xyz, sun.sun_light.rgb * shade,
       frame.more.w, frame.tells, p.mark, s.albedo, s.roughness, max(s.metallic, 0.0), s.normal, 0.0, s.occlusion, shine_of_its_own, s.soft));
     s.albedo = clamp(o.color, vec3f(0.0), vec3f(16.0));
     s.roughness = clamp(o.rough, 0.045, 1.0);
@@ -814,8 +816,9 @@ fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
         for v in m.corners[i] { b.push_u32_le(v.to_bits()) }
         let own = if i < m.paints.len() && m.paints[i].is_finite() { m.paints[i] } else { kit.vec3(1.0, 1.0, 1.0) }
         own = kit.vec3(own.x.clamp(0.0, 16.0), own.y.clamp(0.0, 16.0), own.z.clamp(0.0, 16.0))
-        // no place in a picture, its colour, and a roughness of -1: the thing says it
-        for v in [0.0f32, 0.0, own.x, own.y, own.z, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
+        let uv = if i < m.uvs.len() { m.uvs[i] } else { [0.0f32, 0.0] }
+        // its place in a picture, its colour, and a roughness of -1: the thing says it
+        for v in [uv[0], uv[1], own.x, own.y, own.z, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
     }
     let far: f32 = 0.0
     for c in m.corners { far = far.max((c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt()) }
