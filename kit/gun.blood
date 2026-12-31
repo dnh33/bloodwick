@@ -56,6 +56,11 @@ pub struct Gun {
     /// How far it is lowered for loading, in the step before and now.
     priv low_was: Spring = Spring {}
     priv low: Spring = Spring {}
+    /// How far a wall pushes it back, metres, and tips it up, radians, in the step before and now.
+    priv back_was: Spring = Spring {}
+    priv back: Spring = Spring {}
+    priv tips_was: Spring = Spring {}
+    priv tips: Spring = Spring {}
     priv thrown: Vec<Shell> = []
 }
 /// Full, with room for so many shots. The rest is said field by field, as in the example above.
@@ -177,15 +182,33 @@ pub fn Gun.seen(g: Gun, camera: Camera, between: f32) -> Camera {
 pub struct Grip { pub at: Vec3, pub turn: Turn }
 /// Where a part of it is that lies here from the grip: right, up, and ahead is -z.
 pub fn Grip.put(h: Grip, part: Vec3) -> Vec3 { h.at.plus(h.turn.apply(part)) }
+/// The view's axes: ahead is where the camera looks, and up stays up.
+priv fn view_of(c: Camera) -> Turn { turn_about(RIGHT, std.f32.atan2(c.ahead.y, c.ahead.level().length())).then(turn_about(UP, yaw_of(c.ahead))) }
+/// For a gun in one's own hands, once in every step after walking: before a wall it is drawn back, and then its barrel goes up, so that it doesn't
+/// reach into it. `place` as for `grip`, `long` from there to the barrel's end. Only its picture moves, a shot goes where one looks.
+pub fn Gun.makes_room(mut g: Gun, camera: Camera, place: Vec3, long: f32, solids: [Solid]) {
+    let whole = long - place.z
+    let from = camera.at.plus(view_of(camera).apply(vec3(place.x, place.y, 0.0)))
+    let room = if ray(from, camera.ahead).first_ball(0.04, solids, whole) is .Some(h) { h.far } else { whole }
+    let back = (whole - room).clamp(0.0, 0.2)
+    // what is left of the way ahead, as a part of its length
+    let part = if long > 0.0 { ((room + place.z + back) / long).clamp(0.0, 1.0) } else { 1.0 }
+    let tips = std.f32.atan2((1.0 - part * part).sqrt(), part)
+    g.back_was = g.back
+    g.tips_was = g.tips
+    // out of the way quickly, back again softly
+    g.back.follow(back, if back > g.back.at { 0.015 } else { 0.08 })
+    g.tips.follow(tips, if tips > g.tips.at { 0.015 } else { 0.08 })
+}
 /// The gun in one's own hands, `place` metres from the eye by the view's axes. It is thrown back by a shot and goes down while it is loaded.
 pub fn Gun.grip(g: Gun, camera: Camera, place: Vec3, between: f32) -> Grip {
     let back = g.thrown_back(between) * g.kick
     let part = if g.loads == 0 { 0.0 } else { ((g.load.to_f32() - g.loads.to_f32() + between) / std.num.max(g.load, 1).to_f32()).clamp(0.0, 1.0) }
     // it stays down until all is in, and gives a little for each that goes in
     let down = g.low_was.mix(g.low, between).at * (0.85 + 0.15 * (part * std.f32.PI).sin())
-    let own = turn_about(RIGHT, 0.14 * back - 0.3 * down).then(turn_about(AHEAD, -0.5 * down))
-    let view = turn_about(RIGHT, std.f32.atan2(camera.ahead.y, camera.ahead.level().length())).then(turn_about(UP, yaw_of(camera.ahead)))
-    let there = place.plus(vec3(-0.03 * down, 0.012 * back - 0.07 * down, 0.075 * back))
+    let own = turn_about(RIGHT, 0.14 * back - 0.3 * down + g.tips_was.mix(g.tips, between).at).then(turn_about(AHEAD, -0.5 * down))
+    let view = view_of(camera)
+    let there = place.plus(vec3(-0.03 * down, 0.012 * back - 0.07 * down, 0.075 * back + g.back_was.mix(g.back, between).at))
     Grip { at: camera.at.plus(view.apply(there)), turn: own.then(view) }
 }
 /// Fire at the barrel's end and its light on what is near, for the last shot.
