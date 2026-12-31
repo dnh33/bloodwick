@@ -176,6 +176,7 @@ The cross and the lantern are two scripts of about 40 and 25 lines, drawn by thi
 | `orc check` | Also reads the shaders for maths that an iPhone may work out differently |
 | On a phone | Every game plays with two thumbs on a phone held sideways, without a line for it: a stick, buttons, pause, words that say "Tap", and a card that asks to turn the phone |
 | Gamepad and keys | A gamepad works in every game by itself, slow walking on the stick too. F1 lets the player change each key, and the words on the screen follow |
+| Comfort | Larger words, a dark ground behind them and less motion, in the settings of every game |
 | A page of its own | A game can bring its own page for words, menus, pause and touch, and lighter files for phones |
 | P and F9 | How fast a game runs, and what each part of a picture costs on your computer |
 

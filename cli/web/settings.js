@@ -1,19 +1,22 @@
 // The settings on the page of every game: F1, a gamepad's Back, or the game's own menu opens them. Keys are changed here, by keyboard, mouse or pad.
 // The game stands still behind it and hears nothing.
+import { LARGER } from './comfort.js';
 import { isPad } from './keys.js';
 
 const STYLE = `
 #settings { box-sizing: border-box; width: min(560px, 100vw); max-width: none; max-height: 100dvh; margin: auto; padding: 0; border: 1px solid #ffffff2e; border-radius: 12px; background: #0b0e14f5; color: #f2f3f6; font: 600 17px/1.3 Own, Letters, system-ui, sans-serif; overflow: auto; overscroll-behavior: contain; }
 #settings::backdrop { background: #000a; }
 #settings h1 { margin: 0; padding: 18px 22px 8px; font: inherit; font-size: 24px; }
+#settings h2 { margin: 0; padding: 12px 22px 4px; font: inherit; color: #b9bdc9; }
 #settings .rows { padding: 0 10px; }
-#settings button { box-sizing: border-box; min-height: 46px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+#settings button { box-sizing: border-box; min-height: 46px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 #settings .rows button { display: flex; justify-content: space-between; align-items: center; gap: 20px; width: 100%; padding: 6px 12px; text-align: left; }
 #settings .rows span + span { color: #b9bdc9; text-align: right; }
 #settings .foot { position: sticky; bottom: 0; padding: 8px 22px 16px; background: #0b0e14; }
 #settings .foot p { min-height: 2.6em; margin: 0 0 6px; color: #ffd48a; }
 #settings .foot div { display: flex; gap: 10px; }
 #settings .foot button { flex: 1; border: 1px solid #ffffff59; }
+@media (max-height: 460px) { #settings h1 { padding: 10px 22px 4px; font-size: 20px; } #settings .foot { padding: 6px 22px 8px; } #settings .foot p { min-height: 0; margin: 0; } }
 #settings button:hover { background: #ffffff14; }
 #settings button:focus { outline: 2px solid #fff; outline-offset: -2px; background: #ffffff1f; }
 `;
@@ -24,9 +27,10 @@ const AGAIN = [24, 7];      // pictures until a way that is held goes on to the 
 export class Settings {
   open = false;
   waits = null;       // somebody chooses a key: the next one that is pressed goes there and does nothing else
-  /** `pads`: pad.js. `turns(on)`: it was opened or closed. `used(pad)`: what was pressed last, a key or the mouse, or a pad. */
-  constructor(keys, pads, { turns = () => {}, used = () => {} } = {}) {
-    Object.assign(this, { keys, pads, turns, used });
+  /** `pads`: pad.js. `comfort`: comfort.js. `calms`: the game can be told of less motion. `fingers()`: whether it is played by touch, where there are
+   *  no keys to change. `turns(on)`: it was opened or closed. `used(pad)`: what was pressed last, a key or the mouse, or a pad. */
+  constructor(keys, pads, comfort, { calms = false, fingers = () => false, turns = () => {}, used = () => {} } = {}) {
+    Object.assign(this, { keys, pads, comfort, calms, fingers, turns, used });
     addEventListener('keydown', (e) => {
       const takes = () => { e.preventDefault(); e.stopPropagation(); }, way = { ArrowUp: -1, ArrowDown: 1 }[e.code];
       if (!e.repeat) used(false);
@@ -85,20 +89,27 @@ export class Settings {
     box.addEventListener('close', () => { if (this.box === box) this.shows(false); });      // Escape, or a phone's own way back
     this.says = make('p');
     this.says.setAttribute('role', 'status');
-    back.onclick = () => { this.keys.reset(); this.says.textContent = ''; this.writes(); };
+    back.onclick = () => { this.keys.reset(); this.comfort.reset(); this.says.textContent = ''; this.writes(); };
     done.onclick = () => this.shows(false);
     ends.append(done, back);
     foot.append(this.says, ends);
-    this.rows = this.keys.list().filter((a) => a.first.length || a.keys.length).map(({ name }) => { const b = make('button'); b.onclick = () => this.changes(name, b); return [name, b]; });      // what has none only the page can hold
+    const { comfort } = this, yes = (on) => (on ? 'On' : 'Off'), eases = make('div', 'rows');
+    this.eases = [
+      ['Larger words', () => (comfort.letters === 1 ? 'Off' : `${comfort.letters} times`), () => comfort.set('letters', LARGER[(LARGER.indexOf(comfort.letters) + 1) % LARGER.length])],
+      ['Dark ground behind words', () => yes(comfort.ground), () => comfort.set('ground', !comfort.ground)],
+      ...(this.calms ? [['Less motion', () => yes(comfort.calm), () => comfort.set('calm', !comfort.calm)]] : []),
+    ].map(([name, value, does]) => { const b = make('button'); b.onclick = () => { does(); this.writes(); }; eases.append(b); return [name, value, b]; });
+    this.rows = this.fingers() ? [] : this.keys.list().filter((a) => a.first.length || a.keys.length).map(({ name }) => { const b = make('button'); b.onclick = () => this.changes(name, b); return [name, b]; });      // what has none only the page can hold
     const rows = make('div', 'rows');
     rows.append(...this.rows.map(([, b]) => b));
-    box.append(make('h1', '', 'Settings'), rows, foot);
+    box.append(make('h1', '', 'Settings'), eases, ...(this.rows.length ? [make('h2', '', 'Keys'), rows] : []), foot);
     this.writes();
     box.showModal();
     box.querySelector('button').focus();
   }
   row(b, name, value) { b.replaceChildren(make('span', '', name), make('span', '', value)); b.setAttribute('aria-label', `${name}: ${value}`); }
   writes() {
+    for (const [name, value, b] of this.eases) this.row(b, name, value());
     const list = this.keys.list();
     // A pad's buttons only for who has one: to all others they are riddles.
     for (const [name, b] of this.rows) { const a = list.find((x) => x.name === name); this.row(b, nice(name), a.called.filter((_, i) => this.pads.there || !isPad(a.keys[i])).join(' or ') || 'no key'); }

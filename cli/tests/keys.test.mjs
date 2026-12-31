@@ -201,8 +201,8 @@ test('the settings by a pad alone, and out of the game\'s own menu', () => playe
   await press(8);
   assert.equal(await box.count(), 1);
   const at = () => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent);
-  assert.match(await at(), /^Right:/);
-  await press(13);
+  assert.equal(await at(), 'Larger words: Off');
+  for (let i = 0; i < 3; i++) await press(13);
   assert.match(await at(), /^Left:/);
   await stick(0, -1);
   await page.waitForFunction(() => /^Right:/.test(document.activeElement.getAttribute('aria-label')));
