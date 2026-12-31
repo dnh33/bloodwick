@@ -174,6 +174,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `.preload("NAME")` in `about`: the page fetches and reads that sound, or works it out, behind the loading page, so that the first word or a scare in the first second is heard in its step. Before, one that was asked for first and wasn't ready within a quarter of a second was left out. Without it nothing changes. In a browser `orcSound.stats()` counts what was asked for, begun, too late and missing.
 - `kit.scene(18.0)` begins a short scene told in shots (`kit.Shot`: from where, at what, which lens), with hard cuts between them. `passed` gives a cue in its one step, `part` moves a light or a door, `step(true)` skips it through a moment of dark, `calm` keeps the camera still, and it ends with a cut to what the player sees (`kit/scene.blood`).
 - `orc see --film --sound` is a film with everything that the game asks to be heard: the sounds are played by the same code as in the game, with its rooms, walls and places, and mixed at the end. A film that is ended early has none.
+- **Ramps and tilted solids:** `kit.ramp(from, to, wide, thick)` is a block to walk up, and `.turned(turn)` tilts any solid. Rays, touching, the walker, the cameras and `p.solid` go by it (`kit/README.md`, "Walking, cameras, collisions"). `kit.Solid` has the field `turn` for it, with a default. A game without anything tilted plays and draws as before.
 
 ### Mended
 

@@ -251,3 +251,8 @@ test "jumper: the same steps give the same creature, to the bit" {
         assert a == b
     }
 }
+test "a seat tilts along with its solid" {
+    let roof = block(vec3(1.0, 2.0, -3.0), vec3(2.0, 0.2, 4.0)).turned(turn_about(RIGHT, 0.5)).facing(0.8)
+    let on = perch([roof.seat()], 0, shows(roof, vec3(0.5, 0.1, 1.0)).plus(roof.middle), shows(roof, UP))
+    assert near3(on.at, vec3(0.5, 0.1, 1.0)) && near3(on.out, UP)
+}
