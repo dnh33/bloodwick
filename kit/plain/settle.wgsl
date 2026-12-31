@@ -65,6 +65,20 @@ fn stands_still(mid: vec2i, z: array<f32, 9>) -> f32 {
   return 1.0 - smoothstep(0.1, 0.4, most);
 }
 
+// 1 where the picture before was about as bright here, 0 where a lamp has gone out or on since: then what was seen of a bar is of no use, and it
+// would glow on. One of four places round it lies beside the bar, and that is the one most like what is seen now.
+fn same_light(uv: vec2f, now: f32) -> f32 {
+  var least = 1e6;
+  // turned a little against the picture, so that not all four fall on the next bars of an even row
+  var way = vec2f(1.6, 2.6);
+  for (var i = 0; i < 4; i++) {
+    way = vec2f(-way.y, way.x);
+    let was = to_y(eased(textureSampleLevel(kept, soft_, uv + way * frame.screen.zw, 0.0).rgb)).x;
+    least = min(least, abs(was - now) / max(max(was, now), 1e-4));
+  }
+  return 1.0 - smoothstep(0.15, 0.35, least);
+}
+
 fn old_at(uv: vec2f) -> vec3f {
   // sharper than the card's own reading (Catmull and Rom, in five looks)
   let size = frame.screen.xy;
@@ -140,7 +154,7 @@ fn old_at(uv: vec2f) -> vec3f {
     // not where something moves by itself: whoever walks past behind a railing would leave stripes
     let calm = stands_still(vec2i(mid), depths);
     thin *= calm;
-    known *= calm;
+    known *= calm * same_light(old_uv, m1.x / 9.0);
   }
   if (frame.moved.w < 0.5 || any(old_uv < vec2f(0.0)) || any(old_uv > vec2f(1.0))) { return vec4f(uneased(now), thin); }
   let mean = m1 / 9.0;
@@ -150,7 +164,7 @@ fn old_at(uv: vec2f) -> vec3f {
   // strands beside and over one another never look the same twice, however well one follows them: what they were counts longer
   hair = saturate(hair / 9.0 * 1.6);
   let slack = mix(2.6, mix(1.05, 2.2, hair), saturate(moving * 0.25));
-  // is the bar met now, then its colour is among those beside or close to them, and they give the bounds: when a lamp goes out, the bar is dark at once, too. Is it not, then
+  // is the bar met now, then its colour is among those beside or close to them, and they give the bounds: when a lamp goes out, little of it stays on the bar. Is it not, then
   // nothing says how it looks, and all is let through (`eased` colours are below 1)
   let open_ = smoothstep(0.2, 0.6, known);
   let free = open_ * (1.0 - bent(depths));

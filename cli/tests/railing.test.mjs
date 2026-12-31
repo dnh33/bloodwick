@@ -23,7 +23,7 @@ function dots(file) {
   return { width, height, each, pixels: out };
 }
 // Seed 1: the camera walks past a railing 10 m away, whose bars are a quarter of a dot wide and nine dots apart. Seed 2: it stands, and a white box goes
-// by behind a closer one.
+// by behind a closer one. Seed 3: the camera walks past pale bars, and the sun goes out just before the last picture.
 const GAME = `namespace game
 pub struct Play { seed: u64, steps: u64 }
 impl kit.Game for Play {
@@ -33,12 +33,13 @@ impl kit.Game for Play {
     fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { g.steps += 1 }
     fn draw(g: Self, mut p: kit.Picture) {
         let t = g.steps.to_f32() / 60.0
-        let x = if g.seed == 1 { t * 1.2 } else { 0.0f32 }
+        let x = if g.seed != 2 { t * 1.2 } else { 0.0f32 }
         p.camera = kit.camera(kit.vec3(x, 1.2, 10.0), kit.vec3(x, 1.2, 0.0), 55.0)
         p.film = kit.Film {}
         p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, -1.1), size: kit.vec3(40.0, 20.0, 0.2), color: kit.rgb(0x8C8880), rough: 0.9 })
-        let (apart, thick) = if g.seed == 1 { (0.4f32, 0.012f32) } else { (0.24f32, 0.036f32) }
-        for i in 0..48u32 { p.add(kit.Thing { shape: .Box, at: kit.vec3((i.to_f32() - 24.0) * apart, 1.2, 0.0), size: kit.vec3(thick, 2.4, thick), color: kit.rgb(0x080808), rough: 0.9, casts: false }) }
+        let (apart, thick) = if g.seed == 1 { (0.4f32, 0.012f32) } else if g.seed == 2 { (0.24f32, 0.036f32) } else { (0.125f32, 0.0175f32) }
+        if g.seed == 3 && g.steps > 44 { p.sun_color = kit.rgb(0x000000) }
+        for i in 0..48u32 { p.add(kit.Thing { shape: .Box, at: kit.vec3((i.to_f32() - 24.0) * apart, 1.2, 0.0), size: kit.vec3(thick, 2.4, thick), color: if g.seed == 3 { kit.rgb(0xF0F0F0) } else { kit.rgb(0x080808) }, rough: 0.9, casts: false }) }
         if g.seed == 2 { p.add(kit.Thing { shape: .Box, at: kit.vec3(-1.0 + t * 1.6, 1.2, -0.5), size: kit.vec3(0.8, 2.0, 0.2), color: kit.rgb(0xFFFFFF), rough: 0.9, casts: false }) }
     }
     fn state(_g: Self) -> kit.State { .Playing }
@@ -56,11 +57,11 @@ test('bars thinner than a dot stay while one walks past them, and who walks behi
     for (const d of ['assets', 'plays']) fs.mkdirSync(path.join(to, d));
     fs.writeFileSync(path.join(to, 'game/game.blood'), GAME);
     // the mean brightness of each column of the picture, over the rows of the railing
-    const columns = (seed) => {
+    const columns = (seed, top = 100) => {
       const seen = JSON.parse(orc(to, 'see', '--seed', String(seed), '--at', '0.5s', '--level', 'medium', '--size', '360x240', '--no-words', '--json', '--out', `seen${seed}.png`).stdout);
       assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
       const { width, each, pixels } = dots(path.join(to, `seen${seed}.png`));
-      return Array.from({ length: width }, (_, x) => { let sum = 0; for (let y = 100; y < 140; y++) for (let c = 0; c < 3; c++) sum += pixels[(y * width + x) * each + c]; return sum / 120; });
+      return Array.from({ length: width }, (_, x) => { let sum = 0; for (let y = top; y < top + 40; y++) for (let c = 0; c < 3; c++) sum += pixels[(y * width + x) * each + c]; return sum / 120; });
     };
     const walked = columns(1), stood = columns(2);
     const wall = (row) => [...row].sort((a, b) => a - b)[Math.floor(row.length * 0.7)];
@@ -71,5 +72,7 @@ test('bars thinner than a dot stay while one walks past them, and who walks behi
     // the box is half as bright again as the wall. A trail, and the wall that shines through it, are something between the two
     const between = stood.filter((v) => v > 1.1 * wall(stood) && v < 1.44 * wall(stood)).length;
     assert.ok(between < 7, `where somebody walks behind the railing, ${between} columns (20, 2) are neither the wall nor who walks`);
+    const mean = (row) => row.slice(60, 300).reduce((a, b) => a + b) / 240, glow = mean(columns(3)) / mean(columns(3, 20));
+    assert.ok(glow < 1.35, `pale bars and the wall between them are ${glow} times (1.59, 1.22) as bright as the wall above when the sun has just gone out`);
   } finally { throwAway(at); }
 });
