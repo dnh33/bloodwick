@@ -67,12 +67,18 @@ fn how_far(uv: vec2f) -> f32 {
   let d = textureLoad(depth_seen, vec2i(clamp(uv * size, vec2f(0.0), size - 1.0)), 0);
   return select(1e6, frame.matrix[3].z / d, d > 0.0);
 }
-// A picture that was worked out smaller than this one, at this dot. The card's own reading mixes what lies on both sides of an outline: the wall
-// behind a crate would have a pale rim, because the crate's front is open to the room and the wall behind it isn't. So only what lies as far
-// away as the dot itself counts, and all of it alike where nothing does.
-fn as_far(picture: texture_2d<f32>, uv: vec2f) -> vec4f {
+fn seen_place(uv: vec2f) -> vec3f {
+  let p = uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) - frame.shake.xy;
+  return (frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y) * how_far(uv);
+}
+// A picture that was worked out smaller than this one, at this dot, which looks along `n`. The card's own reading mixes what lies on both sides
+// of an outline: the wall behind a crate would have a pale rim, because the crate's front is open to the room and the wall behind it isn't, and
+// the lit edge of a step would look nibbled. So only what lies in the dot's own plane counts, and all of it alike where nothing does.
+fn as_far(picture: texture_2d<f32>, uv: vec2f, n: vec3f) -> vec4f {
   let size = vec2f(textureDimensions(picture));
-  let z = how_far(uv);
+  let here = seen_place(uv);
+  // how wide a dot of that picture is there
+  let wide = length(here) * 2.0 * length(frame.up.xyz) / size.y;
   let p = uv * size - 0.5;
   let low = floor(p);
   let part = p - low;
@@ -82,7 +88,7 @@ fn as_far(picture: texture_2d<f32>, uv: vec2f) -> vec4f {
     let step_ = vec2f(f32(i & 1u), f32(i >> 1u));
     let q = clamp(low + step_, vec2f(0.0), size - 1.0);
     let share = mix(1.0 - part, part, step_);
-    let w = share.x * share.y * (max(1.0 - abs(how_far((q + 0.5) / size) - z) / (0.04 * z + 0.02), 0.0) + 1e-4);
+    let w = share.x * share.y * (max(1.0 - abs(dot(seen_place((q + 0.5) / size) - here, n)) / (0.6 * wide + 0.0005), 0.0) + 1e-4);
     sum += textureLoad(picture, vec2i(q), 0) * w;
     total += w;
   }
@@ -2315,7 +2321,7 @@ fn runs_of(p: vec2f, letter: vec4f, long: f32, seed: u32) -> f32 {
 }
 fn any_below(at: vec2i) -> bool { return at.x < 0 || at.y < 0; }
 // Without a film the lowest level has no such picture.
-fn sky_at(uv: vec2f) -> f32 { return select(1.0, as_far(sky, uv).r, frame.up.w > 0.5 || frame.right.w > 0.0); }
+fn sky_at(uv: vec2f) -> f32 { return select(1.0, as_far(sky, uv, unpack_normal(textureLoad(normals, vec2i(uv * vec2f(textureDimensions(normals))), 0).zw)).r, frame.up.w > 0.5 || frame.right.w > 0.0); }
 "#
 
 pub const ON_BODY_WGSL: str = r#"// The marks of one body, looked through by each of its pixels, few as they are: for a figure (wounds.wgsl) and for a thing (worn.wgsl). Behind stain.wgsl.
@@ -4211,8 +4217,9 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
 
 // What kind of light goes into it, its normal without any relief, the way its strands run, and where in the picture it is.
 // `lids`: only for an eye, how much of the light its lids and lashes let through to here.
-// `coat`: how much of a clear layer lies on it, and how rough that is. `whole`: what light that goes to and fro in rough metal adds.
-struct Into { kind: u32, even: vec3f, along: vec3f, at: vec2f, unshaded: bool, lids: f32, coat: vec2f, whole: vec3f }
+// `coat`: how much of a clear layer lies on it, and how rough that is. `whole`: what light that goes to and fro in rough metal adds. `side`: the way its side looks, also where its edge is
+// drawn round.
+struct Into { kind: u32, even: vec3f, along: vec3f, at: vec2f, unshaded: bool, lids: f32, coat: vec2f, whole: vec3f, side: vec3f }
 
 // Eyes. The picture is laid over the ball from the front: its middle is the pupil, `CORNEA` the edge of the iris.
 const CORNEA = 0.155;
@@ -4344,19 +4351,20 @@ fn mirror_share(f0: vec3f, rough: f32, nv: f32) -> vec3f {
   return f0 * (a * -1.04 + r.z) + vec3f(a * 1.04 + r.w);
 }
 // How much of the sky this dot sees, or how much of it the thin ribbons cover. In a picture with marks it stands elsewhere (with_marks).
-fn sky_at(at: vec2f) -> f32 {
+fn sky_at(at: vec2f, n: vec3f) -> f32 {
   if (THIN) { return textureSampleLevel(sky_seen, soft_, at * frame.size.zw, 0.0).r; }
   if (CLEAR || frame.room_mid.w > 0.5) { return 1.0; }
-  return as_far(sky_seen, at * frame.size.zw).r;
+  return as_far(sky_seen, at * frame.size.zw, n).r;
 }
 // The light that the room gives back: from the walls to paint, and what is mirrored, seen in the picture itself where it is there.
 fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   let own = frame.room_mid.w > 0.5;
   var given: vec3f;
   if (own || frame.work.y < 0.5) { given = room_shade(place, s.normal); } else {
-    given = as_far(bounced, m.at * frame.size.zw).rgb;
-    // the relief sees a little more of one side than of the other
-    given *= clamp(1.0 + 0.55 * (dot(s.normal, normalize(m.even + vec3f(0.0, 0.35, 0.0))) - dot(m.even, normalize(m.even + vec3f(0.0, 0.35, 0.0)))), 0.5, 1.4);
+    given = as_far(bounced, m.at * frame.size.zw, m.side).rgb;
+    // the relief, and an edge that is drawn round, see a little more of one side than of the other
+    let open_ = normalize(m.side + vec3f(0.0, 0.35, 0.0));
+    given *= clamp(1.0 + 0.55 * (dot(s.normal, open_) - dot(m.side, open_)), 0.5, 1.4);
   }
   let ao = vec3f(s.occlusion);
   let many = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
@@ -4649,7 +4657,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   s.normal = n;
   // only snow lets light wander in it (one_light, and direct_light of package sun)
   s.soft = select(0.0, 1.0, kind == SNOW);
-  let there = sky_at(p.at.xy);
+  let there = sky_at(p.at.xy, normalize(p.normal));
   let seen = select(there, 1.0, THIN || CLEAR || frame.room_mid.w > 0.5);
   // how much of the pixel is covered by what this lies in front of, itself included
   let cover = select(1.0, there, THIN);
@@ -4702,7 +4710,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     s.roughness = sqrt(sqrt(saturate(r2 * r2 + min(0.5 * uneven * relief * relief, 0.18))));
     whole = made_whole(s, view);
   }
-  let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole);
+  let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole, normalize(p.normal));
   // Glass is lit twice, as paint and as a mirror alone, all else once. `lit` stands in one place only, in a loop: a card's compiler copies a function to
   // each place that calls it, and this one is most of the shader. Three places took it twice as long.
   let pane = p.surface.y < 0.0;
