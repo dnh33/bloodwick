@@ -2121,6 +2121,39 @@ fn any_below(at: vec2i) -> bool { return at.x < 0 || at.y < 0; }
 fn sky_at(uv: vec2f) -> f32 { return select(1.0, textureSampleLevel(sky, soft_, uv, 0.0).r, frame.up.w > 0.5 || frame.right.w > 0.0); }
 "#
 
+pub const ON_BODY_WGSL: str = r#"// The marks of one body, looked through by each of its pixels, few as they are: for a figure (wounds.wgsl) and for a thing (worn.wgsl). Behind stain.wgsl.
+// `body_marks` is where they lie: whoever takes this in says which buffer that is. After a change: node kit/plain/make-shader.mjs
+
+struct OnBody { color: vec4f, more: vec2f }
+
+// All marks of one body at this place of it, the later ones on top: colour and how much is covered, how rough and how high, each already as much
+// as it covers. `rest`: the place on the body as it was made, metres; `out_there`: which way is out; `spot`: metres that a pixel covers.
+fn marks_on(first: u32, many: u32, rest: vec3f, out_there: vec3f, spot: f32) -> OnBody {
+  var all = OnBody(vec4f(0.0), vec2f(0.0));
+  for (var i = 0u; i < many; i++) {
+    let at = first + i * 5u;
+    let mid = body_marks[at];
+    let right = body_marks[at + 1u];
+    let up = body_marks[at + 2u];
+    let how = body_marks[at + 3u];
+    let to = rest - mid.xyz;
+    let out_ = cross(right.xyz, up.xyz);
+    let p = vec2f(dot(to, right.xyz), dot(to, up.xyz));
+    let off = abs(dot(to, out_)) / how.x;
+    if (abs(p.x) >= right.w || abs(p.y) >= up.w || off >= 1.0) { continue; }
+    let faces = smoothstep(0.10, 0.40, dot(out_there, out_)) * (1.0 - smoothstep(0.75, 1.0, off));
+    if (faces <= 0.0) { continue; }
+    let paint = body_marks[at + 4u];
+    let which = u32(mid.w);
+    // it ran while the body stood as it did when it was hit, and stays so
+    let lies = stained(which, p, vec2f(right.w, up.w), vec2f(0.0, -1.0), 1.0, spot, how.y, select(0.0, how.z, which == BLOOD), 1.0 - fract(mid.w) / 0.9, paint.rgb, u32(paint.w) * 97u);
+    let cover = lies.cover * faces * how.w;
+    all = OnBody(all.color * (1.0 - cover) + vec4f(lies.color * cover, cover), all.more * (1.0 - cover) + vec2f(lies.rough, lies.high) * cover);
+  }
+  return all;
+}
+"#
+
 pub const OWN_WGSL: str = r#"// What a game's own surface is told and what it may change (kit.Game's `surface`). Only in the shaders of a game that has one, right before the
 // game's own text (with_own in plain.blood). After a change: node kit/plain/make-shader.mjs
 
@@ -4424,12 +4457,29 @@ fn toned(c: vec3f, vivid: f32) -> vec3f {
 }
 "#
 
-pub const WOUNDS_WGSL: str = r#"// Marks on a figure (kit.Mark with `on`): they lie on the body as it was made, at rest, so they go along with the skin wherever its joints carry it,
-// bend where it bends, and never fall on what an arm passes by. Each corner says where it is at rest, and each pixel looks through the marks of its
-// own body, few as they are. Only in the shader that lights figures while one of them has marks (wounded_text in wounds.blood). Behind stain.wgsl.
-// After a change: node kit/plain/make-shader.mjs
+pub const WORN_WGSL: str = r#"// Marks that a thing wears (kit.Worn): they lie on it as it was made, before its joints and poses move it, and `within` says that place to every pixel.
+// Only in the shaders that light things with such marks (with_worn in worn.blood). Behind on_body.wgsl. After a change: node kit/plain/make-shader.mjs
 
-struct OnBody { color: vec4f, more: vec2f }
+// First for each thing, in the order of their buffer, where its marks begin, 16 times, and how many there are; behind that the marks.
+@group(0) @binding(2) var<storage, read> body_marks: array<vec4f>;
+
+fn worn_by(thing: u32) -> f32 { return body_marks[thing >> 2u][thing & 3u]; }
+// What it wears here, on top of the marks of the room: `mark` and `on_marks` as they were read from their picture.
+fn worn_at(own: f32, within: vec3f, place: vec3f, out_: vec3f) -> OnBody {
+  let which = u32(own + 0.5);
+  let x = dpdx(within);
+  let y = dpdy(within);
+  // the way out as it was made, out of the triangle itself: joints and poses have turned the normal, and nothing says how much
+  let flat_ = cross(x, y);
+  let side = sign(dot(cross(dpdx(place), dpdy(place)), out_));
+  return marks_on(which >> 4u, which & 15u, within, flat_ * side / max(length(flat_), 1e-20), max(length(x), length(y)));
+}
+"#
+
+pub const WOUNDS_WGSL: str = r#"// Marks on a figure (kit.BodyMark): they lie on the body as it was made, at rest, so they go along with the skin wherever its joints carry it,
+// bend where it bends, and never fall on what an arm passes by. Each corner says where it is at rest, and each pixel looks through the marks of its
+// own body, few as they are. Only in the shader that lights figures while one of them has marks (wounded_text in wounds.blood). Behind on_body.wgsl.
+// After a change: node kit/plain/make-shader.mjs
 
 // Where a corner is on the resting body, metres, and which way is out there. `first`: where the resting joints of this part begin, in rows.
 fn at_rest(first: u32, joints: vec4u, weights: vec4f, corner: vec3f, normal: vec3f, size: f32) -> mat2x3f {
@@ -4442,32 +4492,9 @@ fn at_rest(first: u32, joints: vec4u, weights: vec4f, corner: vec3f, normal: vec
   }
   return mat2x3f(figure_place(r, corner) * size, figure_normal(r, normal));
 }
-// All marks of one body at this place of it, the later ones on top: colour and how much is covered, how rough and how high, each already as much
-// as it covers. `rest.w`: which figure it is. `spot`: metres that a pixel covers.
+// The marks of one figure at this place of it. `rest.w`: which figure it is.
 fn wounds_at(rest: vec4f, out_there: vec3f, spot: f32) -> OnBody {
-  var all = OnBody(vec4f(0.0), vec2f(0.0));
   let own = figure_looks[u32(rest.w + 0.5) * 3u + 2u];
-  let first = u32(own.x);
-  for (var i = 0u; i < u32(own.y); i++) {
-    let at = first + i * 5u;
-    let mid = figure_looks[at];
-    let right = figure_looks[at + 1u];
-    let up = figure_looks[at + 2u];
-    let how = figure_looks[at + 3u];
-    let to = rest.xyz - mid.xyz;
-    let out_ = cross(right.xyz, up.xyz);
-    let p = vec2f(dot(to, right.xyz), dot(to, up.xyz));
-    let off = abs(dot(to, out_)) / how.x;
-    if (abs(p.x) >= right.w || abs(p.y) >= up.w || off >= 1.0) { continue; }
-    let faces = smoothstep(0.10, 0.40, dot(out_there, out_)) * (1.0 - smoothstep(0.75, 1.0, off));
-    if (faces <= 0.0) { continue; }
-    let paint = figure_looks[at + 4u];
-    let which = u32(mid.w);
-    // it ran while the body stood as it did when it was hit, and stays so
-    let lies = stained(which, p, vec2f(right.w, up.w), vec2f(0.0, -1.0), 1.0, spot, how.y, select(0.0, how.z, which == BLOOD), 1.0 - fract(mid.w) / 0.9, paint.rgb, u32(paint.w) * 97u);
-    let cover = lies.cover * faces * how.w;
-    all = OnBody(all.color * (1.0 - cover) + vec4f(lies.color * cover, cover), all.more * (1.0 - cover) + vec2f(lies.rough, lies.high) * cover);
-  }
-  return all;
+  return marks_on(u32(own.x), u32(own.y), rest.xyz, out_there, spot);
 }
 "#

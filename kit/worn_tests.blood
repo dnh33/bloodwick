@@ -1,0 +1,39 @@
+namespace kit
+
+priv fn same_spot(a: Vec3, b: Vec3) -> bool { a.far_from(b) < 0.0001 }
+
+test "a blow in the world lies on the thing as it was made, whatever its joint, its turn and its size are" {
+    let t = Thing { shape: .Model(0), at: vec3(3.0, 1.0, -2.0), turn: turn_about(UP, 0.7), size: vec3(2.0, 2.0, 2.0) }
+    let b = Bone { rest: vec3(0.0, 1.0, 0.0), at: vec3(0.1, 1.2, 0.0), turn: turn_about(RIGHT, 1.1) }
+    // a place on its skin as it was made, in the model's own metres, and where the joint and the thing bring it
+    let (made, out) = (vec3(0.05, 0.8, 0.02), vec3(1.0, 0.0, 0.0))
+    let there = t.at.plus(t.turn.apply(b.at.plus(b.turn.apply(made.minus(b.rest))).times(2.0)))
+    let way = t.turn.apply(b.turn.apply(out))
+    let w = Worn {}
+    w.hit(t, .Some(b), Mark { at: there, turn: facing(way), grown: 0.5 }, 0.0, 0.0)
+    assert same_spot(w.marks[0].mark.at, made.times(2.0)) && same_spot(w.marks[0].mark.turn.apply(vec3(0.0, 0.0, 1.0)), out) && w.marks[0].mark.grown == 0.5
+    // and one without joints
+    w.hit(t, .None, Mark { at: t.at.plus(t.turn.apply(made)), turn: facing(t.turn.apply(out)) }, 0.0, 0.0)
+    assert same_spot(w.marks[1].mark.at, made) && same_spot(w.marks[1].mark.turn.apply(vec3(0.0, 0.0, 1.0)), out)
+}
+test "what a thing wears spreads and dries by steps, and the ninth takes the place of the oldest" {
+    let w = Worn {}
+    for i in 0..10u32 { w.mark(Mark { at: Vec3 {}, seed: i }, 1.0, 2.0) }
+    assert [m.mark.seed for m in w.marks] == [2, 3, 4, 5, 6, 7, 8, 9]
+    for _ in 0..30 { w.step() }
+    assert (w.marks[0].mark.grown - 0.5).abs() < 0.001 && (w.marks[0].mark.wet - 0.75).abs() < 0.001
+}
+test "marks stay with their thing when a broken one before it is left out, and less gore takes blood off things too" {
+    let w = Worn {}
+    w.mark(Mark { at: Vec3 {} }, 0.0, 0.0)
+    w.mark(Mark { at: Vec3 {}, stain: .Soot }, 0.0, 0.0)
+    w.mark(Mark { at: vec3(0.0 / 0.0, 0.0, 0.0), stain: .Soot }, 0.0, 0.0)
+    let p = Picture.new()
+    p.add(Thing { shape: .Box, at: vec3(0.0 / 0.0, 0.0, 0.0) })
+    p.add_worn(Thing { shape: .Ball, at: Vec3 {} }, w)
+    p.add_worn(Thing { shape: .Ball, at: Vec3 {} }, Worn {})
+    p.less_gore = true
+    let why = p.mend(Camera { at: Vec3 {} })
+    assert why.contains("Thing 0") && p.things.len() == 2 && p.worn.len() == 1 && p.worn[0].thing == 0 && p.things[0].shape == .Ball
+    assert p.worn[0].marks.len() == 1 && p.worn[0].marks[0].stain == .Soot
+}

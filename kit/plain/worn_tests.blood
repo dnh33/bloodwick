@@ -1,0 +1,73 @@
+/// Marks that things wear (worn.blood): who pays for them, what is made when, and that each thing finds its own.
+namespace plain
+
+fn is_worn(id: u32) -> bool { id >= WORN_LAYOUT && id < WORN_SHADERS + 5 }
+fn hurt_by(n: u64) -> kit.Worn { let w = kit.Worn {} ; for i in 0..n { w.mark(kit.Mark { at: kit.vec3(0.0, 0.1 * i.to_f32(), 0.0), wide: 0.2, high: 0.2, seed: i.to_u32() }, 0.0, 0.0) } ; w }
+/// The first `n` of its balls wear marks, one more each.
+fn worn_picture(n: u64) -> kit.Picture {
+    let q = a_picture()
+    for i in 0..4u64 { q.add_worn(kit.Thing { shape: .Ball, at: kit.vec3(i.to_f32() - 1.5, 1.0, 1.0) }, hurt_by(if i < n { i + 1 } else { 0 })) }
+    q
+}
+fn worn_written(all: [Command]) -> Vec<f32> { for c in all { if c.code == 3 && c.words[0] == WORN { return [std.f32.from_bits(w) for w in c.words[3..]] } } ; [] }
+
+test "things without marks give the card the same commands as if there were none, also after some" {
+    for level in 0..3u32 {
+        let (never, once) = (Painter.new(level), Painter.new(level))
+        never.prepare([])
+        once.prepare([])
+        for round in 0..2 {
+            let a = painted(mut never, worn_picture(0), 640, 360)
+            assert all_same(a, painted(mut once, worn_picture(0), 640, 360))
+            for c in a { if one_of(c.code, [1u32, 3, 8, 9, 10, 11, 13]) { assert !is_worn(c.words[0]) } }
+            if round > 0 { break }
+            painted(mut never, worn_picture(0), 640, 360)
+            painted(mut once, worn_picture(2), 640, 360)
+        }
+        assert never.wrong.is_empty() && once.wrong.is_empty()
+    }
+}
+test "each thing finds its own marks by its number in the painter's buffer" {
+    let p = ready([])
+    let all = worn_written(painted(mut p, worn_picture(3), 640, 360))
+    // two boxes and five balls: seven things, so two rows of numbers. The first ball wears nothing
+    let ids = [x.to_u32() for x in all[..8] if x > 0.0]
+    assert [n % 16 for n in ids] == [1, 2, 3] && [n / 16 for n in ids] == [2, 7, 17]
+    assert all.len() == 8 + 6 * 20
+    // the last mark of the last one is 0.2 above its middle, and 0.1 to each side
+    let last = all[8 + 5 * 20..].to_vec()
+    assert (last[1] - 0.2).abs() < 0.0001 && last[7] == 0.1 && last[11] == 0.1 && last[19] == 2.0
+}
+test "the first worn mark may come at any time, on whatever thing: all is made before the passes, once" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        let made = Set.new<u32>()
+        for n in 0..14u64 {
+            let q = worn_picture(n % 5)
+            let more = kit.Thing { shape: .Ball, at: kit.vec3(0.0, 1.0, 1.0) }
+            if n == 4 { q.add_worn(kit.Thing { coat: 1.0, ..more }, hurt_by(8)) }
+            if n == 6 { q.add_worn(kit.Thing { frost: 0.5, ..more }, hurt_by(8)) }
+            if n == 8 { q.mark(a_mark(1)) }
+            if n == 10 { for _ in 0..300 { q.add_worn(more, hurt_by(8)) } }
+            let all = painted(mut p, q, if n < 12 { 640 } else { 360 }, 480)
+            made_outside_passes(all)
+            for c in all {
+                if one_of(c.code, [1u32, 8, 9, 10, 11]) && is_worn(c.words[0]) { assert made.insert(c.words[0]) }
+                if c.code == OP_FREE && is_worn(c.words[0]) { assert made.remove(c.words[0]) }
+            }
+        }
+        assert p.wrong.is_empty()
+    }
+}
+test "the opening has ready what the first worn marks need, and the shader has all its pieces" {
+    let p = Painter.new(1)
+    p.prepare([])
+    p.expects(worn_picture(1))
+    let all = painted(mut p, worn_picture(1), 640, 360)
+    for c in all { if one_of(c.code, [8u32, 11]) { assert !is_worn(c.words[0]) } }
+    for bare in [thing_text(), coated_text(), with_frost(coated_text()), with_face(coated_text())] {
+        let text = with_worn(bare)
+        for piece in ["let worn = worn_at(p.half_, ", "var on_marks = ", "@builtin(instance_index) which_thing", "out.half_ = worn_by(which_thing);", "fn marks_on(", "fn stained("] { assert text.split(piece).len() == 2 }
+    }
+}

@@ -401,6 +401,8 @@ pub struct Picture {
     pub signs: Vec<Sign> = []
     /// Marks on what is solid (mark.blood), the later ones on top.
     pub marks: Vec<Mark> = []
+    /// Marks that go along with a thing: `add_worn` (worn.blood).
+    pub worn: Vec<WornBy> = []
     /// For players who want to see less of it: leaves out all blood and cuts, on figures too. Soot, scratches and writing in them stay.
     pub less_gore: bool = false
     pub words: Words
