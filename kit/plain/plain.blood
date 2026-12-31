@@ -1657,13 +1657,18 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.layer(CALM_WIDE, BOUNCED, [FRAME_GROUP, CALM_LAST], black)
     }
 
+    let owned = draws.find_index({ d => d.owned && !d.coated && !d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_)
+    let coated = draws.find_index({ d => d.coated && !d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_)
+    let frosted = draws.find_index({ d => d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_)
+    // a pipeline can't be made inside a pass
+    let lights = [p.lit_by(PIPELINES + THING, marks), if owned { p.lit_by(OWN_LIGHT, marks) } else { 0 }, if coated { p.lit_by(PIPELINES + COAT_LIGHT, marks) } else { 0 }, if frosted { p.lit_by(FROST_LIGHT, marks) } else { 0 }]
     if marks > 0 { p.paint_marks(marks) }
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_group(1, p.light.group())
     let bare = turn + if darkens { SEEN_GROUPS } else if below.is_some() { BARE_GROUPS } else { OPEN_GROUPS }
     if !draws.is_empty() {
-        p.out.use_pipeline(p.lit_by(PIPELINES + THING, marks))
+        p.out.use_pipeline(lights[0])
         p.out.use_group(3, if marks > 0 { MARKED_GROUPS + turn } else { bare })
         p.out.vertices(1, THINGS, 0)
     }
@@ -1674,16 +1679,16 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         for d in draws { if d.screen { p.draw_seen(d, d.count, balls, eye, true) } }
         if marks > 0 { p.out.use_group(3, MARKED_GROUPS + turn) }
     }
-    if draws.find_index({ d => d.owned && !d.coated && !d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
-        p.out.use_pipeline(p.lit_by(OWN_LIGHT, marks))
+    if owned {
+        p.out.use_pipeline(lights[1])
         for d in draws { if !p.thin[d.mesh.to_u64()] && d.owned && !d.coated && !d.frosted { p.draw_seen(d, d.count, balls, eye, true) } }
     }
-    if draws.find_index({ d => d.coated && !d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
-        p.out.use_pipeline(p.lit_by(PIPELINES + COAT_LIGHT, marks))
+    if coated {
+        p.out.use_pipeline(lights[2])
         for d in draws { if !p.thin[d.mesh.to_u64()] && d.coated && !d.frosted { p.draw_seen(d, d.count, balls, eye, true) } }
     }
-    if draws.find_index({ d => d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
-        p.out.use_pipeline(p.lit_by(FROST_LIGHT, marks))
+    if frosted {
+        p.out.use_pipeline(lights[3])
         for d in draws { if !p.thin[d.mesh.to_u64()] && d.frosted { p.draw_seen(d, d.count, balls, eye, true) } }
     }
     others.light(mut p)

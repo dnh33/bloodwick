@@ -74,8 +74,18 @@ test('blood lies on wall and cloth, on every level, and changes nothing beside i
       for (let i = 0; i < air.length; i++) most = Math.max(most, Math.abs(air[i] - bare.pixels[i]));
       assert.ok(most <= 6, `${level}: a mark that lies on nothing changed a dot by ${most} of 255`);
     }
-    const own = marked(...blood).replace('.of(.Stone)', '.of(.Stone) ; p.things[0].own = .Some(0)').replace('    fn meshes', '    fn surface() -> str { "fn surface(o: Own) -> Own { return o; }" }\n    fn meshes');
+    const own = marked(...blood).replace('.of(.Stone)', '.of(.Stone) ; p.things[0].own = .Some(0)').replace('    fn meshes', '    fn surface() -> str { "fn surface(o: Own) -> Own { var c = o; c.color = vec3f(0.6, 0.6, 0.5); return c; }" }\n    fn meshes');
     assert.ok(green(see(own, 'high'), ...wall) < 60, 'the mark is not on a surface of the game\'s own');
+    // the first mark comes in the middle of a game. A place with nothing but one that isn't seen has what it needs ready before
+    const later = GAME.replace('// MARKS', 'if _g.steps >= 6 { p.mark(kit.Mark { at: kit.vec3(-0.75, 1.0, 0.0), wide: 0.8, high: 0.8, seed: 4 }) }');
+    const named = later.replace('kit.about("Marks")', 'kit.about("Marks").place("blow")').replace('    fn state', '    fn draw_place(_g: Self, _name: str, mut p: kit.Picture) { p.mark(kit.Mark { at: kit.vec3(0.0, 1.0, 0.0), much: 0.0 }) }\n    fn state');
+    for (const [text, ready] of [[later, false], [named, true]]) {
+      fs.writeFileSync(path.join(to, 'game/game.blood'), text);
+      const seen = JSON.parse(orc(to, 'see', '--at', '0.2s', '--size', '320x200', '--no-words', '--json', '--out', 'seen.png', ...(ready ? ['--late'] : [])).stdout);
+      assert.equal(seen.verdict, 'pass', JSON.stringify(seen.problems));
+      assert.ok(green(dots(path.join(to, 'seen.png')), ...wall) < 80, 'the late mark is not there');
+      if (ready) assert.deepEqual(seen.late, []);
+    }
     fs.copyFileSync(path.join(REPO, 'docs/examples/marks.blood'), path.join(to, 'game/game.blood'));
     const play = '# Two throws more, then all gone.\nseed 1\nwait 10\ntap throw\nwait 5\ntap throw\nwait 2\nexpect marks = 7\ntap clean\nwait 2\nexpect marks = 0\n';
     fs.writeFileSync(path.join(to, 'plays/throw.play'), play);

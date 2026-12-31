@@ -21,7 +21,7 @@ pub struct Mark {
     /// Its middle, on the surface.
     pub at: Vec3
     pub turn: Turn = Turn {}
-    /// How large it is, metres. All of it lies within, its drops and runs too.
+    /// How large it is, metres. All of it lies within, its drops and runs too. Only what runs out of written blood may reach below it: `runs: 0.0` keeps it in.
     pub wide: f32 = 0.4
     pub high: f32 = 0.4
     /// So far before and behind the surface it still takes, metres: more on folds and round things, less where somebody may stand close to it.

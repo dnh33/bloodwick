@@ -5,6 +5,7 @@ priv const OP_MAKE_SHADER: u32 = 8
 priv const OP_MAKE_PIPELINE: u32 = 11
 priv const OP_USE_GROUP: u32 = 14
 priv const OP_DRAW: u32 = 17
+priv const OP_END: u32 = 19
 
 fn a_mark(n: u64) -> kit.Mark { kit.Mark { at: kit.vec3((n % 20).to_f32() * 0.1 - 1.0, 1.0, 1.5), wide: 0.2, high: 0.2, seed: n.to_u32() } }
 fn marked_picture(n: u64) -> kit.Picture { let q = a_picture() ; for i in 0..n { q.mark(a_mark(i)) } ; q }
@@ -83,6 +84,34 @@ test "the picture of the marks has two halves, beside one another where it stand
         assert t[1] == a * wide && t[2] == b * high
     }
 }
+/// The game stops if anything is made while a pass is open.
+fn made_outside_passes(all: [Command]) {
+    let open = false
+    for c in all {
+        if c.code == OP_PASS { assert !open ; open = true } else if c.code == OP_END { assert open ; open = false } else if open { assert c.code > OP_PASS && c.code < OP_END }
+    }
+    assert !open
+}
+test "the first mark may come at any time, and so may the first coated, frosted or own thing among marks" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.skin = "fn surface(o: Own) -> Own { return o; }"
+        p.prepare([])
+        p.expects(a_picture())
+        made_outside_passes(painted(mut p, a_picture(), 640, 360))
+        let q = marked_picture(1)
+        made_outside_passes(painted(mut p, q, 640, 360))
+        for t in [kit.Thing { shape: .Cylinder, at: kit.vec3(0.0, 1.0, 0.0), own: .Some(0) }, kit.Thing { shape: .Cylinder, at: kit.vec3(1.0, 1.0, 0.0), coat: 1.0 }, kit.Thing { shape: .Cylinder, at: kit.vec3(-1.0, 1.0, 0.0), frost: 0.5 }] {
+            q.add(t)
+            made_outside_passes(painted(mut p, q, 640, 360))
+        }
+        assert p.wrong.is_empty() && p.mark_room.lights[1] && p.mark_room.lights[3]
+    }
+}
+test "a picture too large for two halves has no marks" {
+    let p = ready([])
+    assert boxes_drawn(painted(mut p, marked_picture(1), 7680, 4320)).is_empty() && p.wrong.is_empty()
+}
 test "the opening has ready what the first marks need" {
     for level in 0..3u32 {
         let q = marked_picture(1)
@@ -103,6 +132,9 @@ test "the shaders of things know of marks only in a picture with some" {
         assert !bare.contains("marks_beside") && on.contains("fn marks_beside(") && !on.contains("// MARKS")
         // both the sky, which stands beside the marks now, and the marks themselves
         assert !on.contains("textureSampleLevel(sky_seen") && on.contains("let there = on_marks.b;") && on.contains("let mark = textureLoad(sky_seen")
+        // blood lies on what the game's own surface looks like, not below it
+        let own = with_own(on, "fn surface(o: Own) -> Own { return o; }", 2)
+        assert (own.find("s.albedo = clamp(o.color") ?? 999999) < (own.find("s.albedo = s.albedo * bare + mark.rgb") ?? 0)
     }
 }
 test "each letter is a box of its own, all within the mark, and no letter is none" {
@@ -114,7 +146,12 @@ test "each letter is a box of its own, all within the mark, and no letter is non
         let (wide, high) = (float(b.view_of(), i * 24 + 4), float(b.view_of(), i * 24 + 9))
         assert x.abs() + wide <= 0.5 && y.abs() + high <= 0.25 && float(b.view_of(), i * 24 + 2) == -2.0
     }
-    assert mark_boxes(mut b, kit.Mark { text: "  ", ..m }, kit.Vec3 {}, 100) == 0
+    assert mark_boxes(mut b, kit.Mark { text: "  ", ..m.clone() }, kit.Vec3 {}, 100) == 0
+    // any seed will do: a step counter, or a number as large as there is
+    for seed in [1619u32, 4294967295] {
+        assert mark_boxes(mut b, kit.Mark { seed: seed, ..m.clone() }, kit.Vec3 {}, 100) == 4
+        assert mark_boxes(mut b, kit.Mark { seed: seed, text: "", ..m.clone() }, kit.Vec3 {}, 100) == 1
+    }
 }
 test "too many marks, and one that is no place at all, are told of" {
     let p = ready([])
