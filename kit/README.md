@@ -261,7 +261,7 @@ match g.imp.step(seats, g.level) {
 - `speed`, `arc` (how high the curve rises, as a share of its length) and `radius` are its own. Up to a wall, a ceiling or a roof it is the same curve: it leaves outwards and comes from outside.
 - A solid that runs into it takes it along. It doesn't walk or crawl, and it doesn't feel other jumpers.
 
-`docs/examples/jumpers.blood` has four of them in a yard with a car, a man and his hat.
+`docs/examples/jumpers.blood` has four of them in a yard with a car, a man and his hat. In `docs/examples/grey-hunt.blood` they are shot out of the air with a `kit.Gun`, also by touch.
 
 ## A bag with a grid
 
