@@ -1,0 +1,111 @@
+// The settings on the page of every game: F1, a gamepad's Back, or the game's own menu opens them. Keys are changed here, by keyboard, mouse or pad.
+// The game stands still behind it and hears nothing.
+import { isPad } from './keys.js';
+
+const STYLE = `
+#settings { box-sizing: border-box; width: min(560px, 100vw); max-width: none; max-height: 100dvh; margin: auto; padding: 0; border: 1px solid #ffffff2e; border-radius: 12px; background: #0b0e14f5; color: #f2f3f6; font: 600 17px/1.3 Own, Letters, system-ui, sans-serif; overflow: auto; overscroll-behavior: contain; }
+#settings::backdrop { background: #000a; }
+#settings h1 { margin: 0; padding: 18px 22px 8px; font: inherit; font-size: 24px; }
+#settings .rows { padding: 0 10px; }
+#settings button { box-sizing: border-box; min-height: 46px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+#settings .rows button { display: flex; justify-content: space-between; align-items: center; gap: 20px; width: 100%; padding: 6px 12px; text-align: left; }
+#settings .rows span + span { color: #b9bdc9; text-align: right; }
+#settings .foot { position: sticky; bottom: 0; padding: 8px 22px 16px; background: #0b0e14; }
+#settings .foot p { min-height: 2.6em; margin: 0 0 6px; color: #ffd48a; }
+#settings .foot div { display: flex; gap: 10px; }
+#settings .foot button { flex: 1; border: 1px solid #ffffff59; }
+#settings button:hover { background: #ffffff14; }
+#settings button:focus { outline: 2px solid #fff; outline-offset: -2px; background: #ffffff1f; }
+`;
+const make = (tag, name = '', text = '') => { const e = document.createElement(tag); if (name) e.className = name; e.textContent = text; if (tag === 'button') e.type = 'button'; return e; };
+const nice = (name) => name[0].toUpperCase() + name.slice(1).replace(/[_-]/g, ' ');
+const AGAIN = [24, 7];      // pictures until a way that is held goes on to the next row, and to the one after
+
+export class Settings {
+  open = false;
+  waits = null;       // somebody chooses a key: the next one that is pressed goes there and does nothing else
+  /** `pads`: pad.js. `turns(on)`: it was opened or closed. `used(pad)`: what was pressed last, a key or the mouse, or a pad. */
+  constructor(keys, pads, { turns = () => {}, used = () => {} } = {}) {
+    Object.assign(this, { keys, pads, turns, used });
+    addEventListener('keydown', (e) => {
+      const takes = () => { e.preventDefault(); e.stopPropagation(); }, way = { ArrowUp: -1, ArrowDown: 1 }[e.code];
+      if (!e.repeat) used(false);
+      if (!e.repeat && this.caught(e.code)) return takes();
+      if (e.code === 'F1' && (this.open || keys.opens)) { takes(); if (!e.repeat) this.shows(!this.open); return; }
+      if (!this.open) return;
+      if (way) { takes(); return this.moves(way); }
+      e.stopPropagation();      // Tab, Enter and Escape are the browser's own here
+      if (e.repeat && e.code !== 'Tab') e.preventDefault();
+    }, { capture: true });
+    addEventListener('pointerdown', (e) => {
+      used(false);
+      // Who clicks another button has changed his mind.
+      if (e.pointerType !== 'mouse' || e.target.closest?.('button, a, input, select, [role=button]')) this.caught('Escape'); else if (this.caught(`Mouse${e.button}`)) { e.preventDefault(); e.stopPropagation(); }
+    }, { capture: true });
+  }
+  /** The key or button that is pressed next, null for Escape. */
+  next() { this.waits?.(null); return new Promise((done) => { this.waits = done; }); }
+  caught(code) { const done = this.waits; if (!done) return false; this.waits = null; done(code === 'Escape' ? null : code); return true; }
+
+  /** What a pad has newly pressed. Gives back what is left of it for the game. */
+  pad(pressed) {
+    if (pressed.length && this.caught(pressed[0])) return [];
+    const { keys, open } = this;
+    if (pressed.some((c) => keys.doors.includes(c)) || (open && pressed.some((c) => c === 'PadB' || c === 'PadBack'))) { this.shows(!open); return []; }
+    if (!open) return pressed;
+    const { down } = this.pads, has = (...ways) => ways.some((way) => down.has(`Pad${way}`) || down.has(`PadStick${way}`)), way = has('Down', 'Right') - has('Up', 'Left');
+    this.held = way && way === this.way ? this.held + 1 : 0;
+    if (way && (!this.held || (this.held >= AGAIN[0] && (this.held - AGAIN[0]) % AGAIN[1] === 0))) this.moves(way);
+    this.way = way;
+    if (pressed.includes('PadA')) document.activeElement?.closest('#settings button')?.click();
+    return [];
+  }
+  moves(by) {
+    const all = [...this.box.querySelectorAll('button')], next = all[(all.indexOf(document.activeElement) + by + all.length) % all.length];
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: 'center' });
+  }
+
+  shows(on) {
+    if (on === this.open) return;
+    this.open = on;
+    this.caught('Escape');
+    if (on) this.builds(); else { this.box.remove(); this.box = null; }
+    this.turns(on);
+  }
+  builds() {
+    this.style ??= document.head.appendChild(make('style', '', STYLE));
+    const box = this.box = document.body.appendChild(make('dialog')), foot = make('div', 'foot'), ends = make('div'), back = make('button', '', 'As they were'), done = make('button', '', 'Done');
+    box.id = 'settings';
+    box.setAttribute('aria-label', 'Settings');
+    box.addEventListener('close', () => { if (this.box === box) this.shows(false); });      // Escape, or a phone's own way back
+    this.says = make('p');
+    this.says.setAttribute('role', 'status');
+    back.onclick = () => { this.keys.reset(); this.says.textContent = ''; this.writes(); };
+    done.onclick = () => this.shows(false);
+    ends.append(done, back);
+    foot.append(this.says, ends);
+    this.rows = this.keys.list().filter((a) => a.first.length || a.keys.length).map(({ name }) => { const b = make('button'); b.onclick = () => this.changes(name, b); return [name, b]; });      // what has none only the page can hold
+    const rows = make('div', 'rows');
+    rows.append(...this.rows.map(([, b]) => b));
+    box.append(make('h1', '', 'Settings'), rows, foot);
+    this.writes();
+    box.showModal();
+    box.querySelector('button').focus();
+  }
+  row(b, name, value) { b.replaceChildren(make('span', '', name), make('span', '', value)); b.setAttribute('aria-label', `${name}: ${value}`); }
+  writes() {
+    const list = this.keys.list();
+    // A pad's buttons only for who has one: to all others they are riddles.
+    for (const [name, b] of this.rows) { const a = list.find((x) => x.name === name); this.row(b, nice(name), a.called.filter((_, i) => this.pads.there || !isPad(a.keys[i])).join(' or ') || 'no key'); }
+  }
+  async changes(name, b) {
+    this.says.textContent = `Press the key${this.pads.there ? ' or button' : ''} for ${nice(name)}. Escape leaves it as it is.`;
+    this.row(b, nice(name), '...');
+    const { box } = this, code = await this.next();
+    if (this.box !== box) return;
+    const why = code && this.keys.change(name, code), also = code && !why ? this.keys.shared(name, code).map(nice) : [];
+    this.says.textContent = why ? `That one can't be taken: ${why}.` : also.length ? `${also.join(' and ')} ${also.length > 1 ? 'have' : 'has'} the same one.` : '';
+    this.writes();
+  }
+}

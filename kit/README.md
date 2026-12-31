@@ -33,6 +33,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `liquid.blood` | A surface that ripples and gives way: a basin, a dark wall | `g.pool.push(x, z, 0.1, 1.2)`, `g.pool.step()`, `p.liquid(g.pool, thing)` |
 | `scene.blood` | A short scene told in shots, like a film: cuts, lenses, a pulled focus, a camera held by hand, cues on time, and a skip | `g.scene.step(i.pressed(SKIP))`, `p.camera = g.scene.seen(shots, p.camera, p.between)`, `p.cut = g.scene.cut(shots, p.between)` |
 | `lessons.blood` | A quick tutorial: each thing done once, in the game itself, with progress, skipping and help for whoever is stuck | `g.lessons.step(done, i.pressed(SKIP))`, `g.lessons.show(mut p.words, "Jump the gap", "Space", "Enter skips")` |
+| `lean.blood` | A stick that is pushed only partly: slow walking | `i.axis(LEFT, RIGHT)`, `i.much(GAS)` |
 | `hands.blood` | Where the actions lie under two thumbs on a phone, and what somebody plays with, for the words | `.thumb("go", .Main, "Boost")`, `p.words.hands == .Touch` |
 | `values.blood` | What a page around the game may set while it runs: sliders, choices, colours | `.number("door_width", 0.6, 1.8, 0.78)` in `about`, `g.door = v.number(DOOR)` in `set_from` |
 | `sound.blood`, `tone.blood` | What is heard: once, or for as long as a step says it | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
@@ -142,10 +143,28 @@ One is drawn a picture, the others keep what they showed; before the first time 
 - **A lamp at the lens, night:** `p.through = .Some(kit.Through { view: 0, camera, lamp: 1.0, night: true })`. `night` is grey with the dark lifted.
 - **Snow, lines, a dead channel:** give the screen thing a surface of the game's own (`own`). There `o.screen` is the light of its picture, black on a thing without one, and `o.glow` begins as that: `out.glow = o.screen * (0.8 + 0.2 * sin(o.within.y * 900.0 + o.time * 20.0));`. Mix in noise of your own where a channel opens.
 
+## Keys, gamepads and settings
+`.action("jump", ["Space"])` is all a game needs. A gamepad works by itself: W A S D are the left stick and the D-pad, Space is A, E is X, the left mouse button is the right trigger, and the right stick looks around. A game that wants it another way names the buttons beside the keys, and then for every action that is to have one: `.action("jump", ["Space", "PadB"])`. The names stand in `cli/CONTRACT.md` of the engine, "Actions".
+
+- **Walk by `i.axis`,** not by `i.holds`: `kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), yaw)`. Then a stick that is pushed halfway walks slowly, by itself. `i.much(GAS)` is the same for one action, 0 to 1. In a play: `hold ahead 2s lean 0.4`. In a game for two a stick is as good as a key, no more.
+- **Never write a key into a text.** F1, or Back on a pad, opens the settings, and there the player changes every key. `p.words.text(.., "Press {key jump}")` says what it is now, of the keyboard or of the pad, whichever was used last, and `{key settings}` what opens the settings. It works in all words on the screen, not in signs in the world, and `p.words.width` doesn't know how wide it comes out.
+- Give actions names that a player understands: `use_lamp` is shown as "Use lamp". One without any key is for the game's own page: it gets no button and isn't shown.
+- **From your own menu:** the game says in one step that it wants the settings, the page opens them, and the game stands still until they are closed.
+
+```blood
+fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+    g.options = g.in_menu && g.chosen == OPTIONS && i.pressed(ENTER)      // `options: bool` in the struct
+    ..
+}
+fn opens_settings(g: Self) -> bool { g.options }
+```
+
+A game with a page of its own opens them from there, or draws its own: `settings.open()` and `keys` in `live` (`cli/CONTRACT.md`, "A page of the game's own").
+
 ## On a phone
 Every game can be played by touch, on a phone held sideways, without a line for it. Actions on W A S D or the arrows are a stick under the left thumb, the one on `Mouse0`, `Space` or `Enter` is the large button under the right one, the others are smaller buttons beside it, `restart` lies behind the pause sign, and a tap on the title begins. Three things are left to the game:
 
-- **The words.** `p.words.hands` is `.Touch` on a phone, `.Keys` elsewhere and later `.Pad`: `if p.words.hands == .Touch { "Tap to begin" } else { "Space to begin" }`. Ask for it in `draw` alone. No rule can see it, so the same presses still give the same game.
+- **The words.** `p.words.hands` is `.Touch` on a phone, `.Pad` once a gamepad was used, else `.Keys`: `if p.words.hands == .Touch { "Tap to begin" } else { "Space to begin" }`. Ask for it in `draw` alone. No rule can see it, so the same presses still give the same game.
 - **A better place or word** than the page's guess, in `about`: `.thumb("go", .Main, "Boost")`, `.thumb("map", .Menu, "")`, `.thumb("cheat", .Nowhere, "")`. An empty text means the action's name. Six letters fit well.
 - **Room.** Corners move inwards past the thumbs by themselves. A wide box at the lower edge doesn't: keep it below 110 wide, or higher up.
 
@@ -306,7 +325,7 @@ if g.tracks.seen_by(g.eyes, g.guard, g.guard_yaw, g.level) is .Some(print) { g.m
 Draw `g.tracks.marks()`, the oldest first. `strength` fades with age and with the coat. `clear()` wipes all.
 
 ## Not in it
-Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad.
+Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright).
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
