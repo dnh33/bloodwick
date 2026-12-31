@@ -1630,6 +1630,8 @@ test "frost has shaders of its own, made when the first of it comes and used by 
 }
 test "the frost stands only in the shaders for frost" {
     // what has none, drawn together with something that has, doesn't work it out
+    // ink, frost and contact shade: once, not twice, and not where their picture is empty
+    assert thing_text().contains("i < select(1, 2, pane && !ink); i++") && thing_text().contains("ice) < 0.004) { return vec4f(0.0); }")
     assert with_frost(thing_text()).contains("if (cold > 0.0) { frost = frost_on(")
     assert with_frost(thing_text()).contains("fn frost_on(") && !with_frost(thing_text()).contains("// FROST") && !thing_text().contains("frost_on(")
 }

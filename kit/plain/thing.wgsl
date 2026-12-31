@@ -781,20 +781,27 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     // a room's bright walls would lie over the whole iris; under the sky the eye keeps what it mirrors
     if (p.kind.y == EYE && frame.room_low.w > 0.5) { whole = vec3f(1.0 - 0.8 * strand.x); }
   }
-  let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole, normalize(p.normal));
+  var into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole, normalize(p.normal));
   // Glass is lit twice, as paint and as a mirror alone, all else once. `lit` stands in one place only, in a loop: a card's compiler copies a function to
   // each place that calls it, and this one is most of the shader. Three places took it twice as long.
   let pane = p.surface.y < 0.0;
+  // A pane as rough as can be is no glass but ink, frost or shadow in the air: it mirrors nothing, however near the lamp. So it is lit once, without what
+  // it would mirror, and not at all where its picture is empty.
+  let ink = pane && rough * more.g >= 0.98;
   if (pane) {
     s.metallic = 0.0;
     s.occlusion = 1.0;
+    if (ink) {
+      if (max(-p.surface.y * paint.a, ice) < 0.004) { return vec4f(0.0); }
+      into.whole = vec3f(0.0);
+    }
   }
   // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
   let sunny = select(shade * mix(1.0, s.occlusion, 0.35), shade, pane);
   var c = vec3f(0.0);
   var mirror = vec3f(0.0);
   var painted_so = s;
-  for (var i = 0; i < select(1, 2, pane); i++) {
+  for (var i = 0; i < select(1, 2, pane && !ink); i++) {
     let got = lit(painted_so, into, even, view, p.place, sunny);
     if (i == 0) { c = got; } else { mirror = got; }
     painted_so.albedo = vec3f(0.0);
@@ -803,7 +810,6 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
     let tint = max(clamp(-p.surface.y * paint.a, 0.0, 1.0), ice * 0.94);
-    // a pane as rough as can be is no glass but ink or shadow in the air: it mirrors nothing, however near the lamp
     let glassy = 1.0 - smoothstep(0.90, 0.98, rough * more.g);
     let bare = mirror * glassy;
     let flat_on = (0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0)) * glassy;
