@@ -96,7 +96,7 @@ export class Timekeeper {
     if (old) this.refuses(old, 'you play somewhere else now');
     const k = this.seatFor(who);
     if (k === null) return this.refuses(guest, 'all seats are taken');
-    this.seats[k] = { who: who || null, guest, came: this.now, left: 0 };
+    this.seats[k] = { who: who || null, guest, came: who && this.seats[k].who === who ? this.seats[k].came : this.now, left: 0 };
     guest.seat = k; guest.since = this.now; guest.heard = this.now; guest.newest = this.now - 1;
     this.welcomes(guest);
     return undefined;

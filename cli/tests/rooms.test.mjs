@@ -59,10 +59,10 @@ before(async () => {
   server = await runs({ SITES: `${SITE} https://other.example.com`, MOST_ROOMS: '12' });
   base = server.base;
   // goes on by itself beside the others: a game that is old enough to have been saved
-  long = { server: await runs({ SITES: SITE }) };
-  const r = await fetch(`${long.server.base}/open`, { method: 'POST', headers: { origin: SITE }, body: '{"many":3}' });
+  long = { server: await runs({ SITES: SITE, SEATS: '8' }) };
+  const r = await fetch(`${long.server.base}/open`, { method: 'POST', headers: { origin: SITE }, body: '{}' });
   long.code = (await r.json()).code;
-  long.players = ['a', 'b'].map((who) => player(long.code, who, 'toy', long.server.base));
+  long.players = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((who) => player(long.code, who, 'toy', long.server.base));
 });
 after(() => { server?.stop(); long?.server.stop(); throwAway(at); });
 
@@ -230,14 +230,17 @@ test('who doesn\'t close their line can\'t keep a room open, and who floods it e
   assert.equal(await Promise.race([loud.cut, wait(8000)]), true);
   await opens();      // the hall goes on
 });
-test('whoever comes later begins with the whole game that the others gave', { skip }, async () => {
+test('eight play in one room, and whoever comes later begins with the whole game that the others gave', { skip }, async () => {
   const [a] = long.players;
   await until(() => a.many.sure > 1980, 'half a minute', 40);
   const late = player(long.code, 'late', 'toy', long.server.base);
   await until(() => late.said.length, 'in');
   assert.ok(late.from >= 1800 && late.from % 1800 === 0, `from step ${late.from}`);
   await wait(2500);
-  for (const p of [...long.players, late]) { assert.deepEqual(p.said, [['ready', p.seat]]); p.leaves(); }
+  const all = [...long.players, late];
+  assert.deepEqual(all.map((p) => p.seat).sort(), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(await player(long.code, 'ninth', 'toy', long.server.base).l.over, 'all seats are taken');
+  for (const p of all) { assert.deepEqual(p.said, [['ready', p.seat]]); p.leaves(); }
 });
 test('a house full of friends comes in at once, an empty room lets others in, and only who plays keeps one open', { skip }, async () => {
   const { code } = await opens({ many: 4 }), house = somebody(), lines = Array.from({ length: 4 }, () => line(code, { who: house }));
