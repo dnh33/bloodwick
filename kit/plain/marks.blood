@@ -13,13 +13,13 @@ const MARKED: u32 = 665
 const MARKED_GROUPS: u32 = 666
 /// What lights things in a picture with marks, one for each of the painter's own: `lit_by`. Their shaders stand behind them.
 priv const MARKED_LIGHTS: u32 = 668
-priv const MARKED_SHADERS: u32 = 672
+priv const MARKED_SHADERS: u32 = 673
 
 priv const MARK_BYTES: u32 = 96
 /// More than this many in one picture are too many: the painter says so, and the game stops. A letter counts as one.
 priv const MOST_MARKS: u32 = 4000
 
-struct MarkRoom { ready: bool = false, lights: [bool; 4] = [false, false, false, false], room: u32 = 0, has_groups: bool = false, letters: bool = false }
+struct MarkRoom { ready: bool = false, lights: [bool; 5] = [false, false, false, false, false], room: u32 = 0, has_groups: bool = false, letters: bool = false }
 
 /// Everything that marks need whatever there is in the picture.
 priv fn Painter.make_mark_room(mut p: Painter, letters: bool) {
@@ -56,11 +56,12 @@ fn Painter.let_marks_go(mut p: Painter) {
 /// What lights the same things as this pipeline of the painter's, with marks on them. Without marks it is that one.
 fn Painter.lit_by(mut p: Painter, plain: u32, marks: u32) -> u32 {
     if marks == 0 { return plain }
-    let k: u32 = if plain == OWN_LIGHT { 1 } else if plain == PIPELINES + COAT_LIGHT { 2 } else if plain == FROST_LIGHT { 3 } else { 0 }
+    let k: u32 = if plain == OWN_LIGHT { 1 } else if plain == PIPELINES + COAT_LIGHT { 2 } else if plain == FROST_LIGHT { 3 } else if plain == FACE_LIGHT { 4 } else { 0 }
     if !p.mark_room.lights[k.to_u64()] {
         p.mark_room.lights[k.to_u64()] = true
-        let bare = if k == 2 || (k == 3 && p.level > 0) { coated_text() } else { thing_text() }
+        let bare = if k == 2 || (k >= 3 && p.level > 0) { coated_text() } else { thing_text() }
         if k == 3 { bare = with_frost(bare) }
+        if k == 4 { bare = with_face(bare) }
         if k > 0 { bare = p.own_text(bare) }
         p.out.shader(MARKED_SHADERS + k, p.lamps_in(for_level(with_marks(bare), p.level)))
         let before = p.seen.is_some()
@@ -75,6 +76,7 @@ fn Painter.expects_marks(mut p: Painter, first: kit.Picture, coated: bool) {
     if !p.skin.is_empty() || !p.coverings.is_empty() { let _ = p.lit_by(OWN_LIGHT, 1) }
     if coated { let _ = p.lit_by(PIPELINES + COAT_LIGHT, 1) }
     if p.frost_ready { let _ = p.lit_by(FROST_LIGHT, 1) }
+    if p.face_ready { let _ = p.lit_by(FACE_LIGHT, 1) }
 }
 /// What a mark does to the surface below it. `mark`: its colour and how much it covers; `on_marks`: how rough and how high.
 const MARK_ON_IT: str = r#"let bare = 1.0 - mark.a;

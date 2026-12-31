@@ -86,6 +86,7 @@ Compared with the original as of its commit [3916e9b](https://github.com/TheOrcD
 | `kit.spring` | A head, a hand or a camera follows its goal with weight, and never jumps |
 | Clear in motion | Figures, changing faces and swaying cloth keep their edges while they move, where they smeared before |
 | `skin`, `wax`, `hair` | In a material's name: light goes into skin and wax, and runs along strands of hair. Ribbons as thin as hair don't shimmer |
+| `creases`, `flush`, `kit.face` | Skin that folds where a face moves, blushes and goes pale. One side can come a little late, and a smile can stay too long |
 | `eyeball`, `kit.gaze` | An eye with depth, a wet film and the shade of its lids, that holds and jumps as a living one does |
 
 The original's own [figure package](figure/README.md) can turn joints and change faces too, for a game that brings its own drawing. Here the kit does it, with its light and shadows.

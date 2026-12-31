@@ -1,0 +1,39 @@
+/// Easing curves and shortest-arc turn interpolation.
+namespace kit
+
+test "ease: curves hit endpoints, stay monotone, clamp and shape kit mixes" {
+    for e in [Ease.Linear, .Smooth, .In, .Out, .InOut] {
+        assert near(e.at(-1.0), 0.0) && near(e.at(0.0), 0.0) && near(e.at(1.0), 1.0) && near(e.at(2.0), 1.0)
+        assert !e.at(std.f32.NAN).is_finite()
+        let prev: f32 = 0.0
+        for i in 1..=20u32 {
+            let v = e.at(i.to_f32() / 20.0)
+            assert v >= prev - 0.0001
+            prev = v
+        }
+    }
+    // Distinct shapes at 0.25 and 0.5: In lags, Out leads, Smooth and InOut are symmetric at 0.5.
+    assert near(Ease.In.at(0.5), 0.125) && near(Ease.Out.at(0.5), 0.875)
+    assert near(Ease.Smooth.at(0.5), 0.5) && near(Ease.InOut.at(0.5), 0.5)
+    assert Ease.InOut.at(0.25) < Ease.Smooth.at(0.25) && Ease.Smooth.at(0.25) < 0.25
+
+    // Span (forward, reverse, equal, NaN) and direct use with Vec3.mix, Camera.mix and Color.mix.
+    assert near(Ease.Smooth.span(10.0, 20.0, 15.0), 0.5) && near(Ease.Smooth.span(20.0, 10.0, 15.0), 0.5)
+    assert near(Ease.Linear.span(5.0, 5.0, 5.0), 1.0) && near(Ease.Linear.span(5.0, 5.0, 4.0), 0.0)
+    assert !Ease.Linear.span(0.0, 1.0, std.f32.NAN).is_finite()
+    assert near(Ease.Linear.span(-3.0e38, 3.0e38, 1.5e38), 0.75)
+    assert near3(Vec3 {}.mix(vec3(8.0, 0.0, 0.0), Ease.Out.at(0.5)), vec3(7.0, 0.0, 0.0))
+    let a = camera(vec3(0.0, 2.0, 6.0), Vec3 {}, 50.0)
+    let b = camera(vec3(4.0, 2.0, 6.0), Vec3 {}, 70.0)
+    let mid = a.mix(b, Ease.Smooth.at(0.5))
+    assert near3(mid.at, vec3(2.0, 2.0, 6.0)) && near(mid.lens, degrees(60.0))
+    assert rgb(0x000000).mix(rgb(0xFFFFFF), Ease.Linear.at(0.5)).r == 128
+
+    // Turn.mix takes the shortest arc even across opposite signs of the same quaternion, and preserves NaN.
+    let t0 = turn_about(UP, 0.0)
+    let t1 = turn_about(UP, std.f32.HALF_PI)
+    assert near3(t0.mix(t1, 0.5).apply(AHEAD), way_of(std.f32.HALF_PI * 0.5, 0.0))
+    let neg_t1 = Turn { x: -t1.x, y: -t1.y, z: -t1.z, w: -t1.w }
+    assert near3(t0.mix(neg_t1, 0.5).apply(AHEAD), way_of(std.f32.HALF_PI * 0.5, 0.0))
+    assert !t0.mix(t1, std.f32.NAN).w.is_finite()
+}
