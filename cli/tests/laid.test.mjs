@@ -13,6 +13,15 @@ import { glb } from './glb.mjs';
 const root = path.join(import.meta.dirname, '../..'), judged = (bytes) => { const g = readGlb(bytes); return finish(g, flatten(g)); };
 const box = (name, stuff) => { const points = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i & 1, i >> 1 & 1, i >> 2].map((x) => x - 0.5)); return { name, stuff, points, triangles: [[0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5]] }; };
 
+test('no model of a starter is lazy: they are the first that a new game copies', () => {
+  let many = 0;
+  for (const starter of fs.readdirSync(path.join(root, 'starters'))) {
+    const folder = path.join(root, 'starters', starter, 'assets');
+    for (const f of fs.existsSync(folder) ? fs.readdirSync(folder).filter((n) => n.endsWith('.glb')) : []) { many += 1; assert.deepEqual(judged(fs.readFileSync(path.join(folder, f))).problems, [], `${starter}/${f}`); }
+  }
+  assert.ok(many > 40, `${many} models`);
+});
+
 test('every surface goes on over its edges, and its colour, roughness and relief are numbers a file can hold', () => {
   for (const [name, s] of Object.entries(SURFACES)) {
     for (let k = 0; k < 40; k++) {
