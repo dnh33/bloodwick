@@ -52,6 +52,8 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `cues.blood` | What happens when, counted in steps: once or going round | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
+| `door.blood` | Doors on a hinge, moved by a hand, a push or a kick, held shut, locked | `kit.hinge_door(jamb, 0.95, 2.05, 0.05, 0.0)`, `g.door.drag(way)`, `g.door.push(at, 1.5)`, `g.door.hold(1.0)`, `g.door.toggle(feet)`, `g.door.force_open(feet, 6.0, 5.0)`, `g.door.step_among(bodies)`, `g.door.solid()`: see "Doors and drawers" |
+| `drawer.blood` | Drawers, and what else slides | `kit.pull_drawer(front, way, 5.0)`, `g.desk.drag(way)`, `g.desk.pull(1.0)`, `g.desk.step(bodies)`, `g.desk.solid()` |
 | `lock.blood` | A keypad, the dial of a safe, a lockpick | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "cellar door", 0.5, 3)`, `g.pad.step(..)`, `g.pad.draw(mut p.words)` |
 | `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
 | `jumper.blood` | Small fast creatures that jump onto walls, cars, people and the camera, hold on, and can be hit in the air | `kit.jumper(at)`, `imp.jump(kit.perch(seats, h.which, h.at, h.normal), seats)`, `imp.step(seats, level)`, `imp.lands()`, `imp.hit(push)` |
@@ -394,6 +396,34 @@ let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
 - `dial.closeness` says how far the next number is, for a click or a tremble that lets a player feel it. The drawing shows neither that nor where the lockpick would open the lock. `pin.picks_left` is 0 when all are broken.
 - Only digits count in a code: "O451" with a letter is 451. A code without digits and a dial without numbers open at the first try.
 - **Boxes of your own:** `kit.over(i.now, x, y, w, h)` says whether the arrow or the finger is on a box that stands at `.Middle` with the same numbers, `kit.over_at` does it for `.Top` and `.Bottom`, too. Both need `.even()`.
+
+## Doors and drawers
+A door that a hand moves can be opened by a finger's breadth to look through, slammed in somebody's face, and held shut against him:
+
+```blood
+// in `start`: the bottom of the jamb with the hinges, wide, high, thick, and how the shut door is turned. At 0 it runs along +x
+door: kit.hinge_door(kit.vec3(-0.5, 0.0, 0.0), 0.95, 2.05, 0.05, 0.0).framed(-1.9)
+
+// every step: what is done to it, then the door, then who walks
+if holding { g.door.drag(i.now.hand(g.me.eyes.yaw)) }     // the look moves the hand: mouse up pushes, mouse down pulls
+g.door.step_among([g.me.hero.body()])     // who may stand in its way
+g.level[DOOR] = g.door.solid()     // for walking, seeing and rays
+// in `draw`
+p.solid(g.door.seen_at(p.between), wood)
+```
+
+- **`framed(-1.9)`** gives it a frame to fall shut in, and lets it open so far to one side, radians: to the left above 0, to the right below, seen from above. Without it the door swings through, as a saloon's does.
+- **`drag`** wants how far the hand goes in this step, in the world, whether it comes from the look (`i.now.hand(yaw)`), from the keys or from walking on with the handle in the hand. Say it in every step in which somebody holds the door, also with `kit.Vec3 {}`: then the hand holds it still. Let go in a swing it swings on, let go at rest it stays. While the look moves the door, the eyes should not turn: give the player an input without it, `kit.Input { now: kit.Moves { look_x: 0.0, look_y: 0.0, ..i.now }, ..i }`, and take the camera from `g.me.eyes.seen(p.between, p.calm)`.
+- **Strength 1 is a grown person who leans on it at the latch.** `push(from, 1.0)` presses it away from where he stands, below 0 he pulls; near the hinge it does little, and all who push add up. A hand on the latch holds against 1.5, also against the own shoulder: whoever leans on it as well moves the hand along. And `hold(2.0)` is a chair under the handle for this step.
+- **It pushes nobody.** It stops at whoever is in `step_among`, `met` says at whom, and it goes on when the way is free. Leave out the wall it hangs in and the floor, or it never moves.
+- **By a key:** `toggle(feet)` opens it away from whoever stands there and shuts it again. `force_open(feet, 6.0, 5.0)` is a kick with a speed and what it does to a lock.
+- **Locks:** `locked: true` holds it shut until `unlock()`, or until kicks have used up `lock_hp`; without `lock_hp` no kick helps. `breached` says that it was kicked in. `rattled` is true once each time somebody begins to pull at it.
+- **For the sounds,** which the game chooses: `speed()` is how fast the edge goes, metres a second, for a creak; `hard` how fast it was when the frame, a stop or somebody stopped it, `slammed` that this was loud, `went_shut` that the latch fell in.
+- **A drawer** has the same `drag`, `step`, `met`, `hard`, `went_shut` and `solid`. `pull(1.0)` opens it all the way by itself, `pull(-1.0)` shuts it, `drop()` leaves it where it is. A heavy one is slow to start. A walker's `body()` is a ball 0.8 m high: for a drawer higher up give a `kit.cylinder` as high as he is.
+- **In a save:** `g.door.save(mut s, "cellar")`, and `g.door.load(s, "cellar")` in the game's `load`; the same for a drawer.
+- **On a map of ways** a door is one of the solids. A door that creatures can open stays out of it: `g.ways.remove_solid(DOOR)`. Locked or standing open it is in it: `g.ways.replace_solid(DOOR, g.door.solid())`, `shut_solid()` for where it is when shut. Tell the map when something has changed, not in each step of a swing.
+
+A whole one, with somebody behind it: [The Door](https://github.com/dnh33/bloodwick/blob/main/docs/examples/door.blood).
 
 ## Small creatures that jump
 

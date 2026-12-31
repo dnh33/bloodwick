@@ -1,0 +1,76 @@
+namespace kit
+
+fn desk_front() -> Solid { block(UP.times(0.4), vec3(1.0, 0.8, 0.1)) }
+fn desk_drawer(kg: f32) -> Drawer { pull_drawer(desk_front(), AHEAD, kg) ?? Drawer { shut: desk_front(), travel: AHEAD, kg: 1.0 } }
+
+test "a heavy drawer starts slowly, comes out all the way, and falls shut once" {
+    let (light, heavy) = (desk_drawer(5.0), desk_drawer(30.0))
+    assert light.pull(1.0) && heavy.pull(1.0) && !heavy.pull(1.0)
+    for _ in 0..12u32 { light.step([]) ; heavy.step([]) }
+    assert light.open() > heavy.open() && heavy.open() > 0.0 && heavy.moves > 0.0
+    assert heavy.seen_at(1.0) == heavy.solid() && heavy.seen_at(0.0).middle.z > heavy.solid().middle.z
+    for _ in 0..600u32 { light.step([]) }
+    assert light.open() == 1.0 && light.moves == 0.0
+    let shut = 0u32
+    assert light.pull(-1.0)
+    for _ in 0..600u32 { light.step([]) ; if light.went_shut { shut += 1 ; assert light.hard > 0.0 } }
+    assert shut == 1 && light.solid() == desk_front()
+}
+
+test "a drawer stops at whoever stands before it, stays there, and goes back freely" {
+    let d = desk_drawer(5.0)
+    let body = walker(AHEAD).body()
+    assert d.pull(1.0)
+    let met = 0u32
+    for _ in 0..240u32 { d.step([body]) ; if d.met == .Some(0) { met += 1 } }
+    let left = d.open()
+    assert met == 1 && left > 0.4 && left < 0.56 && !d.solid().touches(body)
+    for _ in 0..60u32 { d.step([]) }
+    assert d.open() == left
+    assert d.pull(-0.1)
+    d.step([body])
+    assert d.met.is_none() && d.open() < left
+}
+
+test "a hand pulls a drawer by what goes its way, half way it arrives, and dropped it stays" {
+    for (kg, steps) in [(30.0f32, 480u32), (1000.0, 4800)] {
+        let d = desk_drawer(kg)
+        // aslant: half a metre of it goes the drawer's way
+        assert d.drag(vec3(0.7, 0.3, -0.5)) && !d.drag(RIGHT)
+        for _ in 0..steps { d.step([]) }
+        assert d.open() == 0.5
+        assert d.pull(0.5)
+        for _ in 0..30u32 { d.step([]) }
+        d.drop()
+        let at = d.open()
+        for _ in 0..30u32 { d.step([]) }
+        assert d.open() == at && at > 0.5 && at < 1.0
+    }
+}
+
+test "a drawer that can't be isn't made, and a locked one stays shut" {
+    assert pull_drawer(desk_front(), Vec3 {}, 1.0).is_none() && pull_drawer(desk_front(), AHEAD, 0.0).is_none()
+    assert pull_drawer(desk_front(), vec3(std.f32.NAN, 0.0, 1.0), 1.0).is_none() && pull_drawer(desk_front(), AHEAD, std.f32.NAN).is_none()
+    let d = desk_drawer(5.0)
+    assert !d.pull(std.f32.NAN)
+    d.locked = true
+    assert !d.pull(1.0) && !d.drag(AHEAD)
+    d.step([])
+    assert d.open() == 0.0
+}
+
+test "a drawer is saved, and a save that can't be leaves it alone" {
+    let d = desk_drawer(5.0)
+    let _ = d.pull(0.5)
+    for _ in 0..400u32 { d.step([]) }
+    d.locked = true
+    let out = Save.new(1)
+    d.save(mut out, "desk")
+    let text = out.whole()
+    let .Some(r) = read_save(std.bytes.of_str(text), 1) else { assert false ; return }
+    let e = desk_drawer(5.0)
+    assert !e.load(r, "chest") && !e.load(r, "") && e == desk_drawer(5.0)
+    assert e.load(r, "desk") && e.locked && e.open() == d.open()
+    e.step([])
+    assert e.open() == d.open()
+}

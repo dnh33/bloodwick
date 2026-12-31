@@ -1,0 +1,124 @@
+/// A drawer that a hand pulls: heavy ones are slow to start, it runs on to where the hand wants it, catches when shut, and stops at
+/// whoever stands before it. For lids and sliding doors, too: whatever goes straight.
+///
+///     // in `start`: how it lies shut, how far and where to it comes out, metres, and its weight in kg
+///     drawer: kit.pull_drawer(front, kit.vec3(0.0, 0.0, 0.4), 5.0)          // an Option: .None if that can't be
+///     // every step, with a hand on it by the look, as `kit.HingeDoor` has it, or `g.drawer.pull(1.0)` to open it all the way:
+///     if holding { g.drawer.drag(i.now.hand(g.me.eyes.yaw)) }
+///     g.drawer.step([g.me.hero.body()])
+///     g.level[DRAWER] = g.drawer.solid()
+namespace kit
+
+@derive(Copy, Eq, Show, bind.Pack)
+pub struct Drawer {
+    priv shut: Solid
+    priv travel: Vec3
+    priv kg: f32
+    /// Nobody pulls it open. What is open can still be shut.
+    pub locked: bool = false
+    /// What the last step did: metres a second outwards, how fast it was when it came to an end or to somebody, whether it fell shut, and which
+    /// one of the bodies stopped it.
+    pub moves: f32 = 0.0
+    pub hard: f32 = 0.0
+    pub went_shut: bool = false
+    pub met: Option<u64> = .None
+    /// Shares of its way: where it is, where the hand wants it, and how fast it goes in a second.
+    priv value: f32 = 0.0
+    priv goal: f32 = 0.0
+    priv speed: f32 = 0.0
+}
+
+/// Shut, and how far it comes out: 1 cm to 4 m, up to 1000 kg. For what moves along with something else make it anew there.
+pub fn pull_drawer(shut: Solid, travel: Vec3, kg: f32) -> Option<Drawer> {
+    let far = travel.length()
+    if !(far >= 0.01 && far <= 4.0 && kg > 0.0 && kg <= 1000.0) || !shut.middle.plus(travel).is_finite() { return .None }
+    if !(28.0 / (kg * far)).is_finite() { return .None }
+    .Some(Drawer { shut, travel, kg })
+}
+
+/// How far it is open, 0 to 1.
+pub fn Drawer.open(d: Drawer) -> f32 { d.value }
+priv fn Drawer.place(d: Drawer, at: f32) -> Solid { d.shut.moved_to(d.shut.middle.plus(d.travel.times(at))) }
+pub fn Drawer.solid(d: Drawer) -> Solid { d.place(d.value) }
+/// For the picture, between the last step and this one.
+pub fn Drawer.seen_at(d: Drawer, between: f32) -> Solid { d.place(d.value - d.moves * STEP * (1.0 - between) / d.travel.length()) }
+
+/// So much further, a share of its whole way: 1 opens it, -1 shuts it. False if nothing changed.
+pub fn Drawer.pull(mut d: Drawer, much: f32) -> bool {
+    if !much.is_finite() || (d.locked && d.value == 0.0) { return false }
+    let goal = (d.goal + much).clamp(0.0, 1.0)
+    if goal == d.goal { return false }
+    d.goal = goal
+    true
+}
+/// The hand on it wants to go so far in this step, metres in the world; only what goes its way counts.
+pub fn Drawer.drag(mut d: Drawer, hand: Vec3) -> bool { d.pull(hand.dot(d.travel) / d.travel.dot(d.travel)) }
+/// It stays where it is.
+pub fn Drawer.drop(mut d: Drawer) {
+    d.speed = 0.0
+    d.goal = d.value
+}
+
+/// One step, among those who may stand in its way, as `HingeDoor.step_among`. It pushes nobody: stopped, it stays there until it is pulled
+/// again. Not what it is built into: it touches that anyway.
+pub fn Drawer.step(mut d: Drawer, bodies: [Solid]) {
+    d.hard = 0.0
+    d.went_shut = false
+    d.met = .None
+    let (from, far) = (d.value, d.travel.length())
+    // a pull of 42 N, less 14 N for the runners, which help to stop it
+    let (drive, brake) = (28.0 / (d.kg * far), 22.0 / (d.kg * far))
+    let inertia = 2.1 / drive
+    let dt = STEP * 0.25
+    for _ in 0..4u32 {
+        let left = d.goal - d.value
+        if left == 0.0 && d.speed == 0.0 { break }
+        // part way, too, it arrives with a little speed, or a heavy one would creep for ever
+        let land = (if d.goal == 0.0 { 0.18f32 } else if d.goal == 1.0 { 0.1 } else { 0.02 }) / far
+        // eases off early by as much as its weight will carry it
+        let free = (left.abs() - d.speed.abs() * inertia).max(0.0)
+        let speed = (land * land + 2.0 * brake * free).sqrt().min(2.1)
+        let change = ((if left < 0.0 { -speed } else { speed }) - d.speed) * (1.0 - (-dt / inertia).exp())
+        let limit = dt * (if change * d.speed < 0.0 { brake } else { drive })
+        d.speed += change.clamp(-limit, limit)
+        let next = (d.value + d.speed * dt).clamp(0.0, 1.0)
+        let there = (next - d.goal).abs() < 0.0001 || (left != 0.0 && (next - d.goal) * left >= 0.0)
+        if there { next = d.goal }
+        if d.stopped_by(next, bodies) is .Some(who) {
+            d.met = .Some(who)
+            d.hard = d.speed.abs() * far
+            d.drop()
+            break
+        }
+        d.value = next
+        if there {
+            if d.goal == 0.0 || d.goal == 1.0 { d.hard = d.speed.abs() * far }
+            d.drop()
+        }
+    }
+    d.went_shut = d.value == 0.0 && from > 0.0
+    d.moves = (d.value - from) * far / STEP
+}
+/// Only who is on the side it goes to.
+priv fn Drawer.stopped_by(d: Drawer, next: f32, bodies: [Solid]) -> Option<u64> {
+    let there = d.place(next)
+    for i in 0..bodies.len() {
+        if bodies[i].middle.minus(there.middle).dot(d.travel) * (next - d.value) > 0.0 && there.touches(bodies[i]) { return .Some(i) }
+    }
+    .None
+}
+
+/// What a game's `save` keeps of it, as `HingeDoor.save` does.
+pub fn Drawer.save(d: Drawer, mut out: Save, prefix: str) {
+    if prefix.is_empty() || prefix.len() > 52 { out.flag("", false) ; return }
+    out.number("${prefix}.open", d.value)
+    out.flag("${prefix}.locked", d.locked)
+}
+/// In `load`, on the drawer as `start` made it. False: something is missing or can't be, and it stays as it was.
+pub fn Drawer.load(mut d: Drawer, saved: Saved, prefix: str) -> bool {
+    if prefix.is_empty() || prefix.len() > 52 { return false }
+    let .Some(value) = saved.number("${prefix}.open", 0.0, 1.0) else { return false }
+    let .Some(locked) = saved.flag("${prefix}.locked") else { return false }
+    d = Drawer { shut: d.shut, travel: d.travel, kg: d.kg, locked, value, goal: value }
+    true
+}
