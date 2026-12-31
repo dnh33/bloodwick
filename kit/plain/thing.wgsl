@@ -240,8 +240,9 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
 
 // What kind of light goes into it, its normal without any relief, the way its strands run, and where in the picture it is.
 // `lids`: only for an eye, how much of the light its lids and lashes let through to here.
-// `coat`: how much of a clear layer lies on it, and how rough that is. `whole`: what light that goes to and fro in rough metal adds.
-struct Into { kind: u32, even: vec3f, along: vec3f, at: vec2f, unshaded: bool, lids: f32, coat: vec2f, whole: vec3f }
+// `coat`: how much of a clear layer lies on it, and how rough that is. `whole`: what light that goes to and fro in rough metal adds. `side`: the way its side looks, also where its edge is
+// drawn round.
+struct Into { kind: u32, even: vec3f, along: vec3f, at: vec2f, unshaded: bool, lids: f32, coat: vec2f, whole: vec3f, side: vec3f }
 
 // Eyes. The picture is laid over the ball from the front: its middle is the pupil, `CORNEA` the edge of the iris.
 const CORNEA = 0.155;
@@ -373,19 +374,20 @@ fn mirror_share(f0: vec3f, rough: f32, nv: f32) -> vec3f {
   return f0 * (a * -1.04 + r.z) + vec3f(a * 1.04 + r.w);
 }
 // How much of the sky this dot sees, or how much of it the thin ribbons cover. In a picture with marks it stands elsewhere (with_marks).
-fn sky_at(at: vec2f) -> f32 {
+fn sky_at(at: vec2f, n: vec3f) -> f32 {
   if (THIN) { return textureSampleLevel(sky_seen, soft_, at * frame.size.zw, 0.0).r; }
   if (CLEAR || frame.room_mid.w > 0.5) { return 1.0; }
-  return as_far(sky_seen, at * frame.size.zw).r;
+  return as_far(sky_seen, at * frame.size.zw, n).r;
 }
 // The light that the room gives back: from the walls to paint, and what is mirrored, seen in the picture itself where it is there.
 fn from_room(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   let own = frame.room_mid.w > 0.5;
   var given: vec3f;
   if (own || frame.work.y < 0.5) { given = room_shade(place, s.normal); } else {
-    given = as_far(bounced, m.at * frame.size.zw).rgb;
-    // the relief sees a little more of one side than of the other
-    given *= clamp(1.0 + 0.55 * (dot(s.normal, normalize(m.even + vec3f(0.0, 0.35, 0.0))) - dot(m.even, normalize(m.even + vec3f(0.0, 0.35, 0.0)))), 0.5, 1.4);
+    given = as_far(bounced, m.at * frame.size.zw, m.side).rgb;
+    // the relief, and an edge that is drawn round, see a little more of one side than of the other
+    let open_ = normalize(m.side + vec3f(0.0, 0.35, 0.0));
+    given *= clamp(1.0 + 0.55 * (dot(s.normal, open_) - dot(m.side, open_)), 0.5, 1.4);
   }
   let ao = vec3f(s.occlusion);
   let many = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
@@ -678,7 +680,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   s.normal = n;
   // only snow lets light wander in it (one_light, and direct_light of package sun)
   s.soft = select(0.0, 1.0, kind == SNOW);
-  let there = sky_at(p.at.xy);
+  let there = sky_at(p.at.xy, normalize(p.normal));
   let seen = select(there, 1.0, THIN || CLEAR || frame.room_mid.w > 0.5);
   // how much of the pixel is covered by what this lies in front of, itself included
   let cover = select(1.0, there, THIN);
@@ -731,7 +733,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     s.roughness = sqrt(sqrt(saturate(r2 * r2 + min(0.5 * uneven * relief * relief, 0.18))));
     whole = made_whole(s, view);
   }
-  let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole);
+  let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole, normalize(p.normal));
   // Glass is lit twice, as paint and as a mirror alone, all else once. `lit` stands in one place only, in a loop: a card's compiler copies a function to
   // each place that calls it, and this one is most of the shader. Three places took it twice as long.
   let pane = p.surface.y < 0.0;

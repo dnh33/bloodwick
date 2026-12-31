@@ -146,4 +146,4 @@ fn runs_of(p: vec2f, letter: vec4f, long: f32, seed: u32) -> f32 {
 }
 fn any_below(at: vec2i) -> bool { return at.x < 0 || at.y < 0; }
 // Without a film the lowest level has no such picture.
-fn sky_at(uv: vec2f) -> f32 { return select(1.0, as_far(sky, uv).r, frame.up.w > 0.5 || frame.right.w > 0.0); }
+fn sky_at(uv: vec2f) -> f32 { return select(1.0, as_far(sky, uv, unpack_normal(textureLoad(normals, vec2i(uv * vec2f(textureDimensions(normals))), 0).zw)).r, frame.up.w > 0.5 || frame.right.w > 0.0); }

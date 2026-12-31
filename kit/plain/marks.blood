@@ -103,7 +103,7 @@ const MARK_ON_IT: str = r#"let bare = 1.0 - mark.a;
 /// The shader of things for a picture with marks: it reads them where it read the sky, which stands beside them.
 fn with_marks(wgsl: str) -> str {
     let call = "let mark = textureLoad(sky_seen, vec2i(p.at.xy), 0);\n  $MARK_ON_IT"
-    let sky = "let there = sky_at(p.at.xy);"
+    let sky = "let there = sky_at(p.at.xy, normalize(p.normal));"
     "${wgsl.replace(sky, "let on_marks = textureLoad(sky_seen, marks_beside(p.at.xy), 0);\n  let there = on_marks.b;").replace("// MARKS", call)}\n$MARKED_WGSL"
 }
 
