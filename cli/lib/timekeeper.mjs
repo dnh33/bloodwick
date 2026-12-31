@@ -11,7 +11,8 @@ const SAT = 600;
 /** Who has pressed nothing for so many steps has gone, until something comes again. */
 const SILENT = 180;
 /** So many steps ahead of time somebody may press, and so many messages one may send in a second. */
-const AHEAD = 240, MOST_MESSAGES = 200;
+const AHEAD = 240;
+export const MOST_MESSAGES = 200;
 /** So many steps the machines have to say what game they have. */
 const PATIENCE = 300;
 /** So many steps those who are asked for the whole game have to give it. */
@@ -26,11 +27,11 @@ const MOST_LIST = 24e6;
 export class Timekeeper {
   /** `build`: a text that says which game it is; who has another one isn't let in. Without it the first one who comes says it. `each`: so many steps go in one message, a part of 60 without a rest. `most`: when the list has more
    *  bytes than this, nobody comes in any more. `keeps`: for so many steps a seat that was left is only for whoever comes with the same secret, when they
-   *  sat there for a while and others still play. */
-  constructor({ seed, many, build, each = 3, most = MOST_LIST, keeps = 0 }) {
+   *  sat there for a while and others still play. `bars(guest, who)`: asked before somebody gets a seat; a text that it gives is why they get none. */
+  constructor({ seed, many, build, each = 3, most = MOST_LIST, keeps = 0, bars = () => null }) {
     if (!(Number.isInteger(many) && many >= 1 && many <= MOST_SEATS)) throw new RangeError(`a game has 1 to ${MOST_SEATS} seats, and not ${many}`);
     if (!(Number.isInteger(each) && each >= 1 && MARK % each === 0)) throw new RangeError(`${MARK} steps can't be sent ${each} at a time`);
-    Object.assign(this, { seed: BigInt.asUintN(64, BigInt(seed)), many, build, each, most, keeps });
+    Object.assign(this, { seed: BigInt.asUintN(64, BigInt(seed)), many, build, each, most, keeps, bars });
     this.seats = Array.from({ length: many }, () => ({ who: null, guest: null, came: 0, left: 0 }));
     this.guests = new Set();
     this.now = 0; this.clock = 0; this.last = nobody(many);
@@ -91,6 +92,8 @@ export class Timekeeper {
     this.build ??= build;
     if (build !== this.build) return this.refuses(guest, 'another version of the game');
     if (this.long > this.most) return this.refuses(guest, 'the game has gone on for too long for anybody to come in');
+    const why = this.bars(guest, who);
+    if (why) return this.refuses(guest, why);
     // the same one again: the old connection may not know yet that it is dead
     const old = who && this.seats.find((s) => s.guest && s.who === who)?.guest;
     if (old) this.refuses(old, 'you play somewhere else now');

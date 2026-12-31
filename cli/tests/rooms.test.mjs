@@ -1,5 +1,5 @@
 // Rooms in the internet (cli/rooms), in workerd, the program that Cloudflare itself runs Workers with: on this computer alone, without an account.
-// The five calls, a game over real connections, and what somebody could try who means no good.
+// The six calls, a game over real connections, and what somebody could try who means no good.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -19,15 +19,15 @@ const PIN = { url: 'https://registry.npmjs.org/@cloudflare/workerd-linux-64/-/wo
 const PART = { name: 'workerd 1.20261229.1', folder: 'workerd-1.20261229.1', programs: ['bin/workerd'], size: '51 MB', wanted: (f) => f.slice(f.indexOf('/') + 1) || null };
 const skip = systemName === 'linux-x64' ? false : 'workerd is pinned here for Linux on x86-64 only';
 const SITE = 'https://game.example.com', at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-rooms-'));
-let server, base, long;
+let server, base, long, old;
 /** What wrangler.json says, as workerd wants it. The limits of `rooms.mjs` that are waited for are shorter here; everything else is the file as it is. */
-function config(port, vars, disk) {
+function config(port, vars, disk, more) {
   const how = JSON.parse(read('cli/rooms/wrangler.json')), q = JSON.stringify;
   const files = { 'cli/rooms/rooms.mjs': read('cli/rooms/rooms.mjs'), 'cli/lib/timekeeper.mjs': read('cli/lib/timekeeper.mjs'), 'cli/web/turns.js': read('cli/web/turns.js') };
   const at = 'cli/lib/timekeeper.mjs', sat = 'const SAT = 600;';
   assert.ok(files[at].includes(sat));
   files[at] = files[at].replace(sat, 'const SAT = 60;');
-  for (const [is, becomes] of [['const LOADS = 2 * MINUTE;', 'const LOADS = 4 * SECOND;'], ['const EMPTY = MINUTE;', 'const EMPTY = 2 * SECOND;'], ['HELLO_IN = 10 * SECOND, DEAD = 30 * SECOND, AWAY = 5 * MINUTE;', 'HELLO_IN = 2 * SECOND, DEAD = 3 * SECOND, AWAY = 5 * SECOND;']]) {
+  for (const [is, becomes] of [['const LOADS = 2 * MINUTE;', 'const LOADS = 4 * SECOND;'], ['const EMPTY = MINUTE;', 'const EMPTY = 2 * SECOND;'], ['HELLO_IN = 10 * SECOND, DEAD = 30 * SECOND, AWAY = 5 * MINUTE;', 'HELLO_IN = 2 * SECOND, DEAD = 3 * SECOND, AWAY = 5 * SECOND;'], ['const FLOODED = MINUTE,', 'const FLOODED = 3 * SECOND,'], ...more]) {
     assert.ok(files['cli/rooms/rooms.mjs'].includes(is), is);
     files['cli/rooms/rooms.mjs'] = files['cli/rooms/rooms.mjs'].replace(is, becomes);
   }
@@ -42,11 +42,11 @@ const rooms :Workerd.Worker = (compatibilityDate = "${how.compatibility_date}", 
   bindings = [${[...how.durable_objects.bindings.map((b) => `(name = "${b.name}", durableObjectNamespace = "${b.class_name}")`), ...how.ratelimits.map((l) => `(name = "${l.name}", service = (name = "limits", entrypoint = "${l.name}"))`), ...Object.entries({ ...how.vars, ...vars }).map(([k, v]) => `(name = "${k}", text = ${q(v)})`)].join(', ')}]);
 `;
 }
-async function runs(vars) {
+async function runs(vars, more = []) {
   const port = await new Promise((done) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => done(p)); }); }), file = path.join(at, `${port}.capnp`);
   const disk = path.join(at, `disk-${port}`);
   fs.mkdirSync(disk);
-  fs.writeFileSync(file, config(port, vars, disk));
+  fs.writeFileSync(file, config(port, vars, disk, more));
   const c = spawn(path.join(HOME, PART.folder, PART.programs[0]), ['serve', file], { stdio: ['ignore', 'inherit', 'inherit'] });
   for (let k = 0; ; k++) { try { await fetch(`http://127.0.0.1:${port}/`); break; } catch (e) { if (k > 100 || c.exitCode !== null) throw e; await wait(100); } }
   return { base: `http://127.0.0.1:${port}`, stop: () => c.kill('SIGKILL') };
@@ -60,11 +60,16 @@ before(async () => {
   base = server.base;
   // goes on by itself beside the others: a game that is old enough to have been saved
   long = { server: await runs({ SITES: SITE, SEATS: '8' }) };
-  const r = await fetch(`${long.server.base}/open`, { method: 'POST', headers: { origin: SITE }, body: '{}' });
-  long.code = (await r.json()).code;
+  const code = async () => (await (await fetch(`${long.server.base}/open`, { method: 'POST', headers: { origin: SITE }, body: '{}' })).json()).code;
+  long.code = await code();
   long.players = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((who) => player(long.code, who, 'toy', long.server.base));
+  // and a line that will not close, in a room beside
+  const beside = await code();
+  old = await stubborn(beside, { to: long.server.base, who: 'old' });
+  Object.assign(old, { since: Date.now(), friend: player(beside, 'friend', 'toy', long.server.base) });
+  old.clock = setInterval(() => old.s.write(old.frame(Buffer.from(writePress(new Writer(PRESSES).u32(0).u8(1), [0, 0, 0]).done()))), 500);
 });
-after(() => { server?.stop(); long?.server.stop(); throwAway(at); });
+after(() => { clearInterval(old?.clock); old?.s.destroy(); server?.stop(); long?.server.stop(); throwAway(at); });
 
 let people = 0;
 const somebody = () => `192.0.2.${++people}`;
@@ -83,8 +88,8 @@ function line(code, { who = somebody(), origin = SITE, to = base } = {}) {
   return l;
 }
 /** A player with a small game, in which every press changes all that comes after it. */
-function player(code, who, build = 'toy', to = base) {
-  const l = line(code, { to }), kept = new Map(), p = { l, said: [], sure: new Map() }, mix = (h, x) => Math.imul(h ^ (x | 0), 0x01000193) >>> 0;
+function player(code, who, build = 'toy', to = base, from) {
+  const l = line(code, { to, who: from }), kept = new Map(), p = { l, said: [], sure: new Map() }, mix = (h, x) => Math.imul(h ^ (x | 0), 0x01000193) >>> 0;
   let state = 0, next = 1, step = 0;
   const game = { begin: ({ seed, seat }) => { p.seed = seed; p.seat = seat; state = Number(seed & 0xffffffn); }, keep: () => { kept.set(next, state); return next++; }, back: (n) => { state = kept.get(n); }, drop: (n) => kept.delete(n), mark: (n) => kept.get(n), whole: () => new Uint8Array(Uint32Array.of(state).buffer), from: (b, k) => { p.from = k; [state] = new Uint32Array(b.slice().buffer); return true; },
     step({ seats }) { for (const s of seats) state = s ? mix(mix(state, s[0] + 1), s[1] * 1e6) : mix(state, 7); } };
@@ -145,7 +150,7 @@ test('friends open a room, come in by its code and play one game; whoever comes 
 test('only the sites that are named get in', { skip }, async () => {
   const { code } = await opens();
   for (const origin of ['https://bad.example.com', 'http://game.example.com', 'https://game.example.com.example.org', 'null']) {
-    for (const [way, how] of [['/open', { body: {} }], ['/list', {}], [`/lets?code=${code}`, { body: {} }], ['/open', { method: 'OPTIONS' }]]) { const r = await asks(way, { ...how, origin }); assert.equal(r.status, 403, `${origin} ${way}`); assert.equal(r.head.get('access-control-allow-origin'), null); }
+    for (const [way, how] of [['/open', { body: {} }], ['/list', {}], [`/lets?code=${code}`, { body: {} }], [`/away?code=${code}`, { body: {} }], ['/open', { method: 'OPTIONS' }]]) { const r = await asks(way, { ...how, origin }); assert.equal(r.status, 403, `${origin} ${way}`); assert.equal(r.head.get('access-control-allow-origin'), null); }
     assert.equal(await line(code, { origin }).open, false);
   }
   assert.equal((await asks('/open', { body: {}, origin: null })).status, 403);
@@ -200,35 +205,120 @@ test('who sends rubbish, too much or nothing at all is sent away, and the others
   const door = (l) => l.filter((why) => why === 'too many are at the door').length;
   const [mine, theirs] = await Promise.all([ends(own), ends(others)]);
   assert.ok(door(mine) >= 2, `${mine}`); assert.equal(door([...mine, ...theirs]), 4);
+  // too much at once may be a network that hung: only the second time keeps somebody out
+  const fast = somebody(), fresh = (await opens()).code, bursts = async () => { const l = line(fresh, { who: fast }); await l.open; for (let k = 0; k < 300; k++) if (l.ws.readyState === 1) l.ws.send(k ? new Uint8Array([PRESSES, 0, 0, 0, 0, 0]) : hello()); return l.over; };
+  assert.deepEqual([await bursts(), await bursts(), await bursts()], ['too many messages', 'too many messages', TOO_MUCH]);
   assert.deepEqual(good.said, [['ready', good.seat]]);
   assert.ok(good.many.now - good.many.sure < 30);
   good.leaves();
 });
-/** A line that never closes, whatever it is asked. */
-async function stubborn(code) {
-  const s = net.connect(new URL(base).port, '127.0.0.1'), frame = (body) => Buffer.concat([Buffer.from([0x82, 0x80 | body.length, 0, 0, 0, 0]), body]);
+/** A line that never closes, whatever it is asked. It says who it is with `who`, or else nonsense, and is sent away for that. */
+async function stubborn(code, { to = base, from = somebody(), who } = {}) {
+  const s = net.connect(new URL(to).port, '127.0.0.1'), frame = (body) => Buffer.concat([Buffer.from([0x82, 0x80 | body.length, 0, 0, 0, 0]), body]);
+  const l = { s, frame, from, heard: '', cut: new Promise((done) => { s.on('close', () => done(true)); }) };
   s.on('error', () => {});
-  let heard = '';
-  s.on('data', (d) => { heard += d.toString('latin1'); });
-  s.write(`GET /in?code=${code} HTTP/1.1\r\nhost: 127.0.0.1\r\norigin: ${SITE}\r\ncf-connecting-ip: ${somebody()}\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
-  await until(() => heard.includes('101'), 'a line');
-  s.write(frame(Buffer.from([99])));
-  await until(() => heard.includes('nobody can read'), 'sent away');
-  return { s, frame, cut: new Promise((done) => { s.on('close', () => done(true)); }) };
+  s.on('data', (d) => { l.heard += d.toString('latin1'); });
+  s.write(`GET /in?code=${code} HTTP/1.1\r\nhost: 127.0.0.1\r\norigin: ${SITE}\r\ncf-connecting-ip: ${from}\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
+  await until(() => l.heard.includes('101'), 'a line');
+  s.write(frame(who === undefined ? Buffer.from([99]) : Buffer.from(new Writer(HELLO).u8(VERSION).text('toy').text(who).done())));
+  if (who === undefined) await until(() => l.heard.includes('nobody can read'), 'sent away');
+  return l;
 }
-test('who doesn\'t close their line can\'t keep a room open, and who floods it ends it', { skip }, async () => {
-  const [first, second] = await Promise.all([opens(), opens()]), good = player(first.code, 'good'), other = player(second.code, 'other');
+/** Sends as fast as it goes, until the line is cut or so many messages are out. */
+async function floods({ s, frame }, most = 400000) {
+  const many = Buffer.concat(Array(1000).fill(frame(Buffer.from([99]))));
+  let n = 0;
+  for (; n < most && !s.destroyed; await wait(2)) if (s.writableLength < 1e6) { s.write(many); n += 1000; }
+  return n;
+}
+const soon = (what, seconds = 8) => Promise.race([what, wait(seconds * 1000)]);
+const TOO_MUCH = 'too much came from you, try again in a minute', GONE = 'whoever opened this room has sent you away';
+test('who doesn\'t close their line can\'t keep a room open, and who floods it is cut off alone', { skip }, async () => {
+  const [first, second] = await Promise.all([opens({ many: 3 }), opens({ many: 3 })]), good = player(first.code, 'good'), other = player(second.code, 'other');
   await until(() => good.said.length && other.said.length, 'in');
-  const [quiet, loud] = await Promise.all([stubborn(first.code), stubborn(second.code)]);
+  const quiet = await stubborn(first.code);
   await wait(500);
   assert.equal(good.said.length, 1);
   good.leaves();
-  assert.equal(await Promise.race([quiet.cut, wait(8000)]), true);
-  const many = Buffer.concat(Array(1000).fill(loud.frame(Buffer.from([99]))));
-  for (let k = 0; k < 60 && !loud.s.destroyed; k++) { loud.s.write(many); await wait(5); }
-  assert.equal(await Promise.race([other.l.over, wait(8000)]), 'somebody floods this room, and it is over');
-  assert.equal(await Promise.race([loud.cut, wait(8000)]), true);
-  await opens();      // the hall goes on
+  assert.equal(await soon(quiet.cut), true);
+  // from many addresses, more in all than a room bears on lines that can't be cut; and one of them has a seat
+  const from = other.many.sure, t = Date.now(), loud = [];
+  let behind = 0;
+  const looks = setInterval(() => { behind = Math.max(behind, other.many.now - other.many.sure); }, 10);
+  for (let k = 0; k < 5; k++) { const l = await stubborn(second.code, k ? {} : { who: 'loud' }); loud.push(l); await floods(l); assert.equal(await soon(l.cut), true, `line ${k} is cut`); }
+  clearInterval(looks);
+  const speed = (other.many.sure - from) / (Date.now() - t) * 1000;
+  assert.ok(speed > 50 && speed < 70, `${speed} steps a second`);
+  assert.ok(behind < 60, `${behind} steps behind`);
+  assert.deepEqual(other.said, [['ready', other.seat]]);
+  // they stay out for a while, by address and by who they are, and nobody else does
+  assert.equal(await line(second.code, { who: loud[1].from }).over, TOO_MUCH);
+  assert.equal(await player(second.code, 'loud').l.over, TOO_MUCH);
+  const friend = player(second.code, 'friend'); await until(() => friend.said.length, 'a friend');
+  assert.equal(friend.said[0][0], 'ready');
+  await wait(3500);
+  const again = player(second.code, 'loud'); await until(() => again.said.length, 'after a while');
+  assert.equal(again.said[0][0], 'ready');
+  for (const p of [other, friend, again]) p.leaves();
+});
+test('where a line can\'t be cut alone, a flood ends the room and not the bill', { skip }, async () => {
+  // it isn't exported, or it doesn't work where the room runs
+  await Promise.all([['export class Line', 'class Line'], ['    return this.env.ROOM.get(this.ctx.id)', '    throw new Error(\'not here\');\n    return this.env.ROOM.get(this.ctx.id)']].map(async (change) => {
+    const one = await runs({ SITES: SITE }, [change]);
+    try {
+      const { code } = await (await fetch(`${one.base}/open`, { method: 'POST', headers: { origin: SITE }, body: '{}' })).json(), good = player(code, 'good', 'toy', one.base);
+      await until(() => good.said.length, 'in');
+      const loud = await stubborn(code, { to: one.base });
+      await floods(loud);
+      assert.equal(await soon(good.l.over), 'somebody floods this room, and it is over');
+      assert.equal(await soon(loud.cut), true);
+    } finally { one.stop(); }
+  }));
+});
+test('where another class lets people in by itself, a room that is over still leaves nothing awake', { skip }, async () => {
+  const more = `\nclass Mine extends Room { comes(ws, who) { if (this.n = (this.n ?? 0) + 1, this.n === 1) return super.comes(ws, who); if (this.n === 2) throw new Error('not you'); ws.send('no'); return undefined; } }\nexport { Mine as Room };`;
+  const one = await runs({ SITES: SITE }, [['export class Room extends', 'class Room extends'], ['export default {', `${more}\nexport default {`]]);
+  try {
+    const { code } = await (await fetch(`${one.base}/open`, { method: 'POST', headers: { origin: SITE }, body: '{}' })).json(), good = player(code, 'good', 'toy', one.base);
+    await until(() => good.said.length, 'in');
+    assert.equal(await line(code, { to: one.base }).open, false);
+    const other = await stubborn(code, { to: one.base, who: 'other' });
+    good.leaves();
+    assert.equal(await soon(other.cut), true);
+  } finally { one.stop(); }
+});
+test('a line can still be cut when it has been open for longer than Cloudflare keeps an idle part', { skip }, async () => {
+  await wait(Math.max(0, 15000 - (Date.now() - old.since)));
+  clearInterval(old.clock);
+  assert.deepEqual([old.s.destroyed, old.heard.includes('nothing was heard')], [false, false]);
+  await floods(old);
+  assert.equal(await soon(old.cut), true);
+  await wait(500);
+  assert.deepEqual([old.friend.said, old.friend.l.no, old.friend.l.ws.readyState], [[['ready', old.friend.seat]], null, 1]);      // the room goes on: only that line was cut
+  old.friend.leaves();
+});
+test('whoever opened a room sends somebody away with its key, and they stay out', { skip }, async () => {
+  const { code, key } = await opens({ many: 3 }), house = somebody(), a = player(code, 'a', 'toy', base, house), b = player(code, 'b', 'toy', base, house), c = player(code, 'c');
+  await until(() => [a, b, c].every((p) => p.said.length), 'in');
+  const away = (body) => asks(`/away?code=${code}`, { body });
+  assert.equal((await away({ key: '0'.repeat(32), seat: b.seat })).status, 403);
+  assert.equal((await away({ seat: b.seat })).status, 400);
+  for (const seat of [undefined, -1, 16, 1.5, '1']) assert.equal((await away({ key, seat })).status, 400);
+  assert.deepEqual((await away({ key, seat: 9 })).says, { no: 'nobody sits there' });
+  assert.equal(b.said.length, 1);
+  assert.deepEqual((await away({ key, seat: b.seat })).says, { seat: b.seat });
+  assert.equal(await b.l.over, GONE);
+  assert.equal((await away({ key, seat: b.seat })).status, 409);
+  // not as the same one, not as another from the same address; but whoever sat there before loads the page again as before
+  assert.equal(await player(code, 'b').l.over, GONE);
+  assert.equal(await player(code, 'new', 'toy', base, house).l.over, GONE);
+  a.leaves(); await a.l.over;
+  const back = player(code, 'a', 'toy', base, house); await until(() => back.said.length, 'back');
+  assert.deepEqual(back.said, [['ready', a.seat]]);
+  const d = player(code, 'd'); await until(() => d.said.length, 'the seat is free');
+  assert.deepEqual(d.said, [['ready', b.seat]]);
+  assert.deepEqual(c.said, [['ready', c.seat]]);
+  for (const p of [back, c, d]) p.leaves();
 });
 test('eight play in one room, and whoever comes later begins with the whole game that the others gave', { skip }, async () => {
   const [a] = long.players;

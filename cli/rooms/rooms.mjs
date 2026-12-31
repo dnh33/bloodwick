@@ -3,12 +3,13 @@
 // stands in docs/many-players.md, "Rooms in the internet"; its settings are in wrangler.json.
 //   POST /open {many, build, everybody}     makes a room: {code, key}. All three may be left out
 //   POST /lets?code= {key, everybody}       whoever opened it says whether strangers see it: {everybody}
+//   POST /away?code= {key, seat}            whoever opened it sends away who sits there: {seat}
 //   GET /list                               the rooms that everybody may see: [{code, here, many}]
 //   WebSocket /in?code=                     the timekeeper of that room
 // What is refused answers {no: why}, and on a WebSocket with the timekeeper's own NO, so that the page can show it.
 import { DurableObject } from 'cloudflare:workers';
-import { Timekeeper } from '../lib/timekeeper.mjs';
-import { MOST_SEATS, MOST_TEXT, NO, WELCOME, Writer } from '../web/turns.js';
+import { MOST_MESSAGES, Timekeeper } from '../lib/timekeeper.mjs';
+import { MOST_SEATS, MOST_TEXT, MOST_WHOLE, NO, WELCOME, Writer } from '../web/turns.js';
 
 const SECOND = 1000, MINUTE = 60 * SECOND;
 /** A room that nobody is in ends after so long: time to load the page again. */
@@ -24,9 +25,11 @@ const LONGEST = 1 << 16;
 const DOOR = 8, OWN_DOOR = 1, COME = 60, OWN_COME = 20, CLOSES = 10 * SECOND;
 /** So many bytes may be on their way to those who come in: they wait in memory for whoever doesn't read. And so long may the list be that they get. */
 const WELCOMES = 60e6, LIST = 8e6;
-/** A line can only be asked to close. When so much was sent on such lines, or so many stay open, the room ends: nothing less would stop it, and each message
- *  costs. */
-const DEAF = 4e6, EACH = 100, HELD = 100;
+/** A line can only be asked to close. Who sends more than `ONE` on it after that is cut off: a whole game that was on its way when they were sent away is
+ *  less. When so much still comes on lines that were cut, or so many stay open, the room ends: nothing less would stop it, and each message costs. */
+const ONE = MOST_WHOLE + 1e5, DEAF = 4e6, EACH = 100, HELD = 100;
+/** So long whoever floods a room stays out of it, and whoever was sent away by the one who opened it. */
+const FLOODED = MINUTE, SENT = 10 * MINUTE;
 /** So often a machine that reckons another game gets the right one again, once a minute at most. */
 const MENDS = 20;
 /** A seat that was left is kept for so many steps for whoever sat there. */
@@ -70,9 +73,15 @@ export class Hall extends DurableObject {
     this.sweeps();
     if (this.sql.exec('SELECT count(*) AS n FROM rooms').one().n) await this.ctx.storage.setAlarm(Date.now() + FORGETS);
   }
-  lets({ code, key, everybody }) {
+  /** Why this key doesn't open this room, or null. */
+  bars({ code, key }) {
     const [room] = this.sql.exec('SELECT key FROM rooms WHERE code = ?', code), bytes = (t) => new TextEncoder().encode(t);
     if (!room || room.key.length !== key.length || bytes(key).length !== key.length || !crypto.subtle.timingSafeEqual(bytes(room.key), bytes(key))) return { no: 'that key belongs to no such room' };
+    return null;
+  }
+  lets({ code, key, everybody }) {
+    const no = this.bars({ code, key });
+    if (no) return no;
     this.sql.exec('UPDATE rooms SET everybody = ? WHERE code = ?', everybody ? 1 : 0, code);
     return { everybody };
   }
@@ -86,8 +95,8 @@ export class Hall extends DurableObject {
 export class Room extends DurableObject {
   begins({ code, many, build }) {
     if (this.keeper) throw new Error(`the room ${code} is there already`);
-    Object.assign(this, { code, hours: number(this.env, 'HOURS', 1, 24), born: Date.now(), lines: new Map(), open: new Set(), came: [], told: 0, tells: Date.now(), empty: Date.now(), after: 0 });
-    this.keeper = new Timekeeper({ seed: crypto.getRandomValues(new BigUint64Array(1))[0], many, build, most: LIST, keeps: KEEPS });
+    Object.assign(this, { code, hours: number(this.env, 'HOURS', 1, 24), born: Date.now(), lines: new Map(), open: new Set(), waits: new Map(), parts: new Map(), out: [], fast: [], came: [], told: 0, tells: Date.now(), empty: Date.now(), after: 0 });
+    this.keeper = new Timekeeper({ seed: crypto.getRandomValues(new BigUint64Array(1))[0], many, build, most: LIST, keeps: KEEPS, bars: (guest, who) => this.bars(guest, who) });
     this.watch = setInterval(() => this.looks(), SECOND);      // from the first moment to the last, whoever comes and goes
   }
   wakes() {
@@ -101,32 +110,98 @@ export class Room extends DurableObject {
     this.keeper = null;
     if (why) for (const guest of [...keeper.guests]) keeper.refuses(guest, why);
     this.hall((h) => h.ends(this.code));
-    // Whoever doesn't close their line would keep the room in memory, and so on the bill. This cuts it, once the hall knows and the others have read why.
-    setTimeout(() => { if (this.open.size) this.ctx.abort('the room is over'); }, 2 * SECOND);
+    // Whoever doesn't close their line would keep the room in memory, and so on the bill. They are cut off once the hall knows and the others have read why.
+    setTimeout(() => { for (const part of [...this.parts.keys()]) this.drops(part); }, 2 * SECOND);
+    setTimeout(() => { if (this.open.size) this.ctx.abort('the room is over'); }, 3 * SECOND);
   }
   says(here) { this.told = here; this.tells = Date.now(); this.hall((h) => h.hears(this.code, here)); }
   /** The hall may be away for a moment, and a game goes on without it. */
   hall(says) { this.ctx.waitUntil(says(hall(this.env)).catch((e) => console.error(`the hall can't be told of a room: ${e}`))); }
 
   /** A page comes in, or hears in plain words why not: whoever is refused before gets no line to this object, for it couldn't sleep then. */
-  fetch(request) {
+  async fetch(request) {
+    const back = this.waits?.get(request.headers.get(BACK));
+    if (back) return back.takes();
     const who = request.headers.get(WHO), why = this.keeper ? this.full(who) : NONE_SUCH;
     if (why) return Response.json({ no: why }, { status: 409 });
-    const { 0: page, 1: ws } = new WebSocketPair();
-    ws.binaryType = 'arraybuffer';
-    ws.accept();
-    this.comes(ws, who);
-    return new Response(null, { status: 101, webSocket: page });
+    const takes = (part) => {
+      if (!this.keeper) return Response.json({ no: NONE_SUCH }, { status: 409 });
+      const { 0: page, 1: ws } = new WebSocketPair();
+      ws.binaryType = 'arraybuffer';
+      ws.accept();
+      if (part) {
+        this.parts.set(part, ws);
+        // here and not in `comes`, so that it also happens when a class that extends this one lets somebody in by itself, or not
+        for (const e of ['close', 'error']) ws.addEventListener(e, () => setTimeout(() => { if (this.parts.get(part) === ws) this.drops(part); }, SECOND));
+      }
+      try { this.comes(ws, who); } catch (e) { if (part) this.parts.set(part, null); throw e; }
+      return new Response(null, { status: 101, webSocket: page });
+    };
+    // The line goes through a part of this room that can be ended alone: see Line. Its names are used again, for each leaves something on the disk.
+    const Line = this.ctx.exports?.Line, secret = crypto.randomUUID();
+    if (!Line || !this.ctx.facets) { console.error('Line isn\'t exported beside Room, so who floods a room ends it for all'); return takes(); }
+    let k = 0;
+    while (this.parts.has(`line ${k}`)) k++;
+    const part = `line ${k}`, asks = new Request(request);
+    asks.headers.set(BACK, secret);
+    this.parts.set(part, null);
+    this.waits.set(secret, { who, takes: () => { this.waits.delete(secret); return takes(part); } });
+    try { return await this.ctx.facets.get(part, () => ({ class: Line })).fetch(asks); } catch (e) {
+      if (!this.waits.has(secret)) throw e;
+      console.error(`${part} doesn't work, so who floods a room ends it for all: ${e}`);
+      return takes();
+    } finally {
+      this.waits.delete(secret);
+      if (!this.parts.get(part)) this.drops(part);      // it got no line
+    }
+  }
+  drops(part) {
+    try { this.ctx.facets.delete(part); this.parts.delete(part); } catch (e) { console.error(`${part} can't be ended: ${e}`); }
+  }
+  /** Ends one line whatever the one at its end does. The others notice nothing. */
+  cuts(line) {
+    if (line.cut) return;
+    line.cut = true;
+    for (const [part, ws] of this.parts) if (ws === line.ws) this.drops(part);
+  }
+  /** Too many messages at once also come from a player whose network hung for a while. So only the second time keeps them out. */
+  tooFast(line) {
+    const now = Date.now();
+    this.fast = this.fast.filter((b) => now - b.at < SENT);
+    if (this.fast.some((b) => b.from === line.who)) this.keepsOut(line, FLOODS, FLOODED);
+    this.fast.push({ from: line.who, at: now });
+  }
+  /** They stay out for so long, by their secret and by their address. */
+  keepsOut(line, why, long) {
+    const now = Date.now(), seat = this.keeper.seats[line.guest.seat];
+    this.out = this.out.filter((o) => now < o.until);
+    this.out.push({ from: line.who, secret: line.secret, why, until: now + long });
+    if (seat && !seat.guest && seat.who === line.secret) seat.who = null;      // and the seat isn't kept for them
+  }
+  /** Why somebody who says who they are gets no seat. Friends in one house have one address, so whoever sat here before comes back all the same. */
+  bars(guest, secret) {
+    const line = this.lines.get(guest), now = Date.now(), known = secret && this.keeper.seats.some((s) => s.who === secret);
+    line.secret = secret || null;
+    return this.out.find((o) => now < o.until && ((secret && o.secret === secret) || (o.from === line.who && !known)))?.why ?? null;
+  }
+  /** Whoever opened the room sends away who sits there. */
+  away(seat) {
+    const guest = this.keeper?.seats[seat]?.guest, line = this.lines?.get(guest);
+    if (!line) return { no: this.keeper ? 'nobody sits there' : NONE_SUCH };
+    this.keeper.refuses(guest, GONE);
+    this.keepsOut(line, GONE, SENT);
+    return { seat };
   }
   get here() { return this.keeper.seats.filter((s) => s.guest).length; }
   /** Why nobody can come in just now. */
   full(who) {
-    const now = Date.now(), open = [...this.open], own = (l) => l.who === who;
+    const now = Date.now(), open = [...this.open], own = (l) => l.who === who, waits = [...this.waits.values()];
+    if (this.out.some((o) => o.why === FLOODS && o.from === who && now < o.until)) return FLOODS;
     // without a seat, or sent away and still not closed
-    const door = open.filter((l) => (l.guest.over ? now - l.over < CLOSES : l.guest.seat === null)), { many } = this.keeper;
+    const door = [...waits, ...open.filter((l) => (l.guest.over ? now - l.over < CLOSES : l.guest.seat === null))], { many } = this.keeper;
     if (door.length >= many + DOOR || door.filter(own).length >= many + OWN_DOOR) return 'too many are at the door';
     this.came = this.came.filter((c) => now - c.at < MINUTE);
-    const coming = open.filter((l) => l.guest.over || now - l.came < MINUTE).reduce((n, l) => n + l.bytes, this.welcome());
+    const coming = open.filter((l) => l.guest.over || now - l.came < MINUTE).reduce((n, l) => n + l.bytes, this.welcome() * (1 + waits.length));
     if (this.came.length >= COME || this.came.filter(own).length >= OWN_COME || coming > WELCOMES) return 'too many came at once, try again in a minute';
     this.came.push({ at: now, who });
     return null;
@@ -134,7 +209,7 @@ export class Room extends DurableObject {
   /** So many bytes whoever comes in now gets. */
   welcome() { return this.keeper.long + (this.keeper.whole?.length ?? 0); }
   comes(ws, who) {
-    const line = { who, came: Date.now(), heard: Date.now(), bytes: this.welcome(), welcomes: 0, says: 0, over: 0 };
+    const line = { ws, who, secret: null, after: 0, cut: false, came: Date.now(), heard: Date.now(), bytes: this.welcome(), welcomes: 0, says: 0, over: 0 };
     if (!this.lines.size) this.wakes();
     const guest = this.keeper.comes({
       send(bytes) {
@@ -154,13 +229,17 @@ export class Room extends DurableObject {
     };
     ws.addEventListener('message', ({ data }) => {
       if (guest.over) {
-        this.after += EACH + (data.length ?? data.byteLength);
-        if (this.after > DEAF && this.keeper) this.ends(FLOOD);
+        const n = EACH + (data.length ?? data.byteLength);
+        if (!this.keeper) return;
+        if (line.cut) { this.after += n; if (this.after > DEAF) this.ends(FLOOD); return; }
+        line.after += n;
+        if (line.after > ONE) { this.keepsOut(line, FLOODS, FLOODED); this.cuts(line); }
         return;
       }
       if (typeof data === 'string' || data.byteLength > LONGEST) { this.keeper.refuses(guest, 'a message that nobody can read'); return; }
       line.heard = Date.now(); line.says++;
       guest.receive(new Uint8Array(data));
+      if (guest.messages > MOST_MESSAGES) this.tooFast(line);
     });
     for (const e of ['close', 'error']) ws.addEventListener(e, () => { this.open.delete(line); leaves(); shuts(ws, 1000); });
   }
@@ -169,7 +248,9 @@ export class Room extends DurableObject {
     const { keeper } = this, now = Date.now();
     if (now - this.born > this.hours * 60 * MINUTE || keeper.list.length * TURN + keeper.long > HEAVY) { this.ends('the room has been open for too long and is over'); return; }
     if (!this.here && now - this.empty > EMPTY) { this.ends(NONE_SUCH); return; }
-    if ([...this.open].filter((l) => l.guest.over && now - l.over > CLOSES).length > HELD) { this.ends(FLOOD); return; }
+    const shut = (long) => [...this.open].filter((l) => l.guest.over && now - l.over > long);
+    for (const line of shut(CLOSES)) this.cuts(line);
+    if (shut(2 * CLOSES).length > HELD) { this.ends(FLOOD); return; }
     for (const [guest, line] of [...this.lines]) {
       if (guest.seat === null ? now - line.came > HELLO_IN : now - line.heard > (line.says > 1 ? DEAD : LOADS)) keeper.refuses(guest, 'nothing was heard from you');
       else if (guest.seat !== null && (keeper.now - guest.heard) / 60 * SECOND > AWAY) keeper.refuses(guest, 'you were away for too long');
@@ -179,8 +260,17 @@ export class Room extends DurableObject {
     if (here !== this.told || now - this.tells >= TELLS) this.says(here);
   }
 }
-/** Where the Worker tells a room who asks. Whatever a page writes there is written over. */
-const WHO = 'orc-who', NONE_SUCH = 'there is no such room, or it has ended', FLOOD = 'somebody floods this room, and it is over';
+/** A part of a room (a facet, as Cloudflare calls it) through which one line goes. A line can only be asked to close, and whoever doesn't answer could go on
+ *  sending. Ending this part cuts that one line, and the room goes on. The messages themselves go by without waking it. */
+export class Line extends DurableObject {
+  fetch(request) {
+    this.awake ??= setInterval(() => {}, 5 * SECOND);      // without it this part is let go after ten seconds, and then nothing cuts the line
+    return this.env.ROOM.get(this.ctx.id).fetch(request);
+  }
+}
+/** Where the Worker tells a room who asks. Whatever a page writes there is written over. And where a Line says which one it is: a secret of that moment. */
+const WHO = 'orc-who', BACK = 'orc-back', NONE_SUCH = 'there is no such room, or it has ended', FLOOD = 'somebody floods this room, and it is over';
+const FLOODS = 'too much came from you, try again in a minute', GONE = 'whoever opened this room has sent you away';
 const hall = (env) => env.HALL.getByName('hall');
 const shuts = (ws, code) => { try { ws.close(code); } catch { /* it is shut already */ } };
 const refuses = (ws, why) => { ws.send(new Writer(NO).text(why).done()); shuts(ws, 1000); };
@@ -212,7 +302,7 @@ export default {
 async function answers(request, env, { from, sites, head }) {
   const url = new URL(request.url), who = whoAsks(request.headers.get('cf-connecting-ip'));
   const says = (what, status = 200) => Response.json(what, { status, headers: head }), no = (why, status) => says({ no: why }, status);
-  const ways = { '/open': 'POST', '/lets': 'POST', '/list': 'GET', '/in': 'GET' }, way = Object.hasOwn(ways, url.pathname) ? ways[url.pathname] : null;
+  const ways = { '/open': 'POST', '/lets': 'POST', '/away': 'POST', '/list': 'GET', '/in': 'GET' }, way = Object.hasOwn(ways, url.pathname) ? ways[url.pathname] : null;
   if (!way) return no('there is nothing here', 404);
   if (!sites.length) return no('SITES in wrangler.json names no site yet, so nobody gets in', 503);
   // A browser always says which site a page is from, except when it only reads from its own.
@@ -244,10 +334,15 @@ async function answers(request, env, { from, sites, head }) {
 
   const asks = await reads(request);
   if (!asks) return no('that is no small JSON object', 400);
-  const { everybody = false, key, build } = asks;
+  const { everybody = false, key, build, seat } = asks;
   if (typeof everybody !== 'boolean') return no('everybody has to be true or false', 400);
-  if (url.pathname === '/lets') {
+  if (url.pathname === '/lets' || url.pathname === '/away') {
     if (typeof key !== 'string') return no('the key is missing', 400);
+    if (url.pathname === '/away') {
+      if (!Number.isInteger(seat) || seat < 0 || seat >= MOST_SEATS) return no(`seat has to be a whole number from 0 to ${MOST_SEATS - 1}`, 400);
+      const wrong = await hall(env).bars({ code, key }), done = wrong ?? await env.ROOM.getByName(code).away(seat);
+      return says(done, wrong ? 403 : done.no ? 409 : 200);
+    }
     const answer = await hall(env).lets({ code, key, everybody });
     return says(answer, answer.no ? 403 : 200);
   }

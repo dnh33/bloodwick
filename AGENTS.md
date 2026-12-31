@@ -50,7 +50,7 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 | A starter, or what games build on | `orc new` into a folder outside this repo, there `orc check` and `orc see`, and **look at the picture** |
 | `cli/maker/`, `docs/models.md` | `node --test cli/tests/make.test.mjs` (three minutes; it makes the guide's own examples), then `orc make` one of them without `--draft` and look at the sheet |
 | `cli/bench/`, `cli/lib/bench.mjs` | `node --test cli/tests/modelbench.test.mjs` (a made-up Claude answers there), then `orc bench` in a game, and look |
-| `cli/rooms/`, `cli/lib/timekeeper.mjs` | `node --test cli/tests/rooms.test.mjs` (half a minute, Linux on x86-64 only: it brings Cloudflare's own runtime, and needs no account) |
+| `cli/rooms/`, `cli/lib/timekeeper.mjs` | `node --test cli/tests/rooms.test.mjs` (a minute, Linux on x86-64 only: it brings Cloudflare's own runtime, and needs no account) |
 | `docs/blood.md` | `node docs/check-snippets.mjs` |
 | `tools/guard.mjs` | `node tools/guard-test.mjs` |
 | `tools/release.mjs` | `node tools/release-test.mjs` |
