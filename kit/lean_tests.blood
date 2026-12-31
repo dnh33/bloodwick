@@ -1,0 +1,56 @@
+namespace kit
+
+priv struct Goes { at: Vec3, asks: bool }
+impl Game for Goes {
+    fn about() -> About { about("Goes").action("back", ["KeyS"]).action("ahead", ["KeyW"]) }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Goes { at: Vec3 {}, asks: false } }
+    fn step(mut g: Self, i: Input, mut s: Sound) { g.at = g.at.plus(wish(0.0, i.axis(0, 1), 0.0)) ; g.asks = i.pressed(0) }
+    fn draw(g: Self, mut p: Picture) {}
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+    fn opens_settings(g: Self) -> bool { g.asks }
+}
+
+test "a stick that is pushed halfway goes half as far, in that step alone, and a key as far as ever" {
+    let r = run<Goes>(1, 1)
+    r.step(Moves { held: 2 })
+    assert r.game.at.z == -1.0
+    r.lean(1, 0.25)
+    r.step(Moves {})
+    assert r.game.at.z == -1.25
+    // pushed far enough that it counts as held, too: still only so far
+    r.lean(1, 0.75)
+    r.step(Moves { held: 2 })
+    assert r.game.at.z == -2.0
+    r.step(Moves {})
+    assert r.game.at.z == -2.0
+    r.lean(0, 0.5)
+    r.step(Moves {})
+    assert r.game.at.z == -1.5
+}
+
+test "what a stick can't say changes nothing" {
+    let r = run<Goes>(1, 1)
+    for bad in [std.f32.NAN, std.f32.INFINITY, -3.0] { r.lean(1, bad) }
+    r.lean(24, 1.0)
+    r.lean(4000000000, 1.0)
+    r.step(Moves {})
+    assert r.game.at.z == 0.0
+    r.lean(1, 7.0)
+    r.step(Moves {})
+    assert r.game.at.z == -1.0
+    let i = Input { now: Moves { held: 1 << 30 } }
+    assert i.much(30) == 1.0 && i.much(40) == 0.0
+}
+
+test "a game asks for the settings in the step in which it wants them" {
+    let r = run<Goes>(1, 1)
+    r.step(Moves {})
+    assert !r.game.opens_settings()
+    r.step(Moves { held: 1 })
+    assert r.game.opens_settings()
+    r.step(Moves { held: 1 })
+    assert !r.game.opens_settings()
+}
