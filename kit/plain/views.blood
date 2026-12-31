@@ -172,7 +172,17 @@ fn Painter.through_view<O: Others>(mut p: Painter, mut others: O, picture: kit.P
                     let s = picture.things[i]
                     let (mid, r) = p.balls[m]
                     let big = s.size.x.abs().max(s.size.y.abs()).max(s.size.z.abs())
-                    if !eye.sees(Ball { at: s.at.minus(c.at).plus(s.turn.apply(mid.stretched(s.size))), r: r * big + tidy(s.sways).abs() * 2.0 + 0.002, casts: false, mark: 0 }) { continue }
+                    let ball = Ball { at: s.at.minus(c.at).plus(s.turn.apply(mid.stretched(s.size))), r: r * big + tidy(s.sways).abs() * 2.0 + 0.002, casts: false, mark: 0 }
+                    // joints may have taken it anywhere, as in the main picture
+                    if s.bones is .Some(n) && n.to_u64() < std.num.min(picture.bones.len(), MOST_BONES) {
+                        let spare = std.bytes.Bytes.with_capacity(THING_BYTES.to_u64())
+                        if thing_bytes_with(mut spare, s, c.at, cover) is .Some(rows) {
+                            let boxes: Vec<Box3> = []
+                            for q in p.patches[m] { boxes.push(box_of_patch(q, s, rows, picture.bones)) }
+                            if round_boxes(boxes) is .Some((at, r)) { ball.at = at ; ball.r = r }
+                        }
+                    }
+                    if !eye.sees(ball) { continue }
                     // the poses of a liquid and a ground, as in the main picture
                     let b = s.bends
                     if s.shape is .Liquid(_) { b = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }

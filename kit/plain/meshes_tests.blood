@@ -156,3 +156,42 @@ test "of a large shape half out of view only what can be seen is drawn, and in v
     for n in some { most = std.num.max(most, n) }
     assert most == whole
 }
+/// How many corners all passes together draw of a figure of 2 metres that stands at `at` and whose joints are `along` metres beside their rest, seen and lit closely at one place.
+fn drawn_of_carried(level: u32, at: kit.Vec3, along: f32) -> u32 {
+    let p = Painter.new(level)
+    p.prepare([])
+    p.model(0, a_guest())
+    let there = kit.vec3(5.0, 1.0, 0.0)
+    let q = kit.Picture.new()
+    for rest in [kit.Vec3 {}, kit.vec3(0.0, 100.0, 0.0), kit.vec3(-50.0, 100.0, 0.0)] { q.bones.push(kit.Bone { rest, at: rest.plus(kit.vec3(along * 100.0, 0.0, 0.0)), turn: kit.Turn {} }) }
+    q.add(kit.Thing { shape: .Model(0), at, size: kit.vec3(0.01, 0.01, 0.01), bones: .Some(0) })
+    q.lamps.push(kit.Lamp { at: kit.vec3(5.0, 1.0, 2.0), color: kit.rgb(0xFFFFFF), reach: 3.0, casts: true })
+    q.camera = kit.camera(there.plus(kit.vec3(0.0, 0.0, 6.0)), there, 12.0)
+    let sum = 0u32
+    for c in painted(mut p, q, 640, 360) { if c.code == OP_DRAW_INDEXED && c.words[0] == 9 { sum += c.words[0] * c.words[1] } }
+    sum
+}
+/// The eyes of a figure that bends down are far from where they are at rest.
+test "a thing is looked for where its joints have taken it, not where it lies at rest" {
+    for level in 0..3u32 {
+        let stands = drawn_of_carried(level, kit.vec3(5.0, 0.0, 0.0), 0.0)
+        assert stands > drawn_of_carried(level, kit.Vec3 {}, 0.0)
+        // its hat is held by no joint and lies at its middle, so its ball is larger and more may be drawn than of one that stands there
+        assert drawn_of_carried(level, kit.Vec3 {}, 5.0) >= stands
+    }
+}
+test "a second camera, too, finds a thing where its joints have taken it" {
+    let count: Vec<u64> = []
+    for (at, along) in [(5.0f32, 0.0f32), (0.0, 5.0), (0.0, 0.0)] {
+        let p = Painter.new(1)
+        p.asks_views(kit.Small { many: 1, wide: 64, high: 64 })
+        p.prepare([])
+        p.model(0, a_guest())
+        let q = kit.Picture.new()
+        for rest in [kit.Vec3 {}, kit.vec3(0.0, 100.0, 0.0), kit.vec3(-50.0, 100.0, 0.0)] { q.bones.push(kit.Bone { rest, at: rest.plus(kit.vec3(along * 100.0, 0.0, 0.0)), turn: kit.Turn {} }) }
+        q.add(kit.Thing { shape: .Model(0), at: kit.vec3(at, 0.0, 0.0), size: kit.vec3(0.01, 0.01, 0.01), bones: .Some(0), only: .Views })
+        q.look_through(0, kit.camera(kit.vec3(5.0, 1.0, 6.0), kit.vec3(5.0, 1.0, 0.0), 12.0))
+        count.push(of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED).filter({ d => d[0] == 9 }).len())
+    }
+    assert count[0] > 0 && count[1] == count[0] && count[2] == 0
+}
