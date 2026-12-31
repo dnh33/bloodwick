@@ -8,7 +8,7 @@ export const STEPS = 60;      // steps in a second of game time
 /** Where an action may lie on a phone (touch.js). */
 const PLACES = ['main', 'side', 'menu', 'left', 'right', 'ahead', 'back', 'nowhere'];
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set', 'orc_hands'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_set', 'orc_hands', 'orc_lean', 'orc_asks'];
 const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
@@ -225,11 +225,17 @@ export class Game {
     }
     return bits;
   }
-  step({ held, look, point, wheel } = NOTHING) {
+  /** `leans`: [action's number, how far a stick pushes it] for each that isn't pushed all the way. */
+  step({ held, look, point, wheel, leans } = NOTHING) {
+    if (leans && this.leans) for (const [k, far] of leans) this.i.call('orc_lean', this.h, k, far);
     this.i.call('orc_step', this.h, held, look[0], look[1], point[0], point[1], wheel);
     this.steps += 1;
     if (this.i.has('orc_heard')) this.listen();
   }
+  /** Whether it can be told that a stick is pushed only partly. */
+  get leans() { return this.i.has('orc_lean'); }
+  /** Whether the last step wants the page to open its settings. */
+  get asks() { return this.i.has('orc_asks') && this.i.call('orc_asks', this.h) === 1; }
   /** Sets a value between two steps, as the number that `judge` made of it. */
   put(name, number) {
     if (!(this.i.call('orc_set', this.h, this.values.findIndex((v) => v.name === name), number) >>> 0)) throw new GameError(`the game does not take ${number} for ${name}, though its \`about\` says that it can be that`, 'Take game/web.blood from a game that `orc new` just made. In a game for two nobody sets anything.');
