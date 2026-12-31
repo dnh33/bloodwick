@@ -38,6 +38,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `smoke.blood` | Smoke that curls and fog that lies, lit by flames | `p.smoke(g.seed, "wick", wick, kit.Smoke { age })`, `p.fog(g.seed, "floor", at, size, kit.Fog {})` |
 | `ease.blood` | Curves for a movement, and the short way from one turn to another | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `breath.blood` | Running until one is out of breath, and getting it back | `kit.breath(10.0)`, `g.breath.step(wants_to_run)`, `g.breath.share()` |
+| `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -106,6 +107,19 @@ Every game can be played by touch, on a phone held sideways, without a line for 
 - **Room.** Corners move inwards past the thumbs by themselves. A wide box at the lower edge doesn't: keep it below 110 wide, or higher up.
 
 Look at it with `orc see --phone`. How the page guesses in full stands in `cli/CONTRACT.md` of the engine, "Touch"; there is also how a game with a page of its own keeps, replaces or refuses the controls.
+## A map, and where a blow came from
+
+`rotate: false` keeps north at the top, `round: false` makes the map square. What `project` gives counts right and down, in the hundredths of `p.words`; from `.TopRight` the first number counts left. Beyond the range `clamped` is set, also when you pass `false` and it isn't held at the edge.
+
+```blood
+let radar = kit.Radar { origin: at, yaw, range: 50.0, radius: 10.0 }
+let b = radar.project(goal, true)
+if b.valid { p.words.box(.TopRight, 13.5 - b.dx, 13.5 + b.dy, 1.0, 1.0, 0.5, ink) }
+let (x, y) = kit.damage_offset(at, yaw, attacker, 15.0)
+p.words.box(.Middle, x, y, 2.0, 2.0, 1.0, ink)
+```
+
+`kit.damage_angle` is the same direction in radians, positive to the right of ahead.
 
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad.
