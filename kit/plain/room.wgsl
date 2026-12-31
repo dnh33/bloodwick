@@ -6,21 +6,55 @@ fn fold(way: vec3f) -> vec2f {
   if (way.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
   return q * 0.5 + 0.5;
 }
-// The way from the mirror's middle to where a ray from here meets the wall.
-fn in_room(place: vec3f, way: vec3f) -> vec3f {
+// Where a ray from here meets the wall, seen from the mirror's middle; w: how much further that is from here than from there.
+fn in_room(place: vec3f, way: vec3f) -> vec4f {
   let p = clamp(place, frame.room_low.xyz + 0.02, frame.room_high.xyz - 0.02);
   let w = select(way, vec3f(1e-5), abs(way) < vec3f(1e-5));
   let t = max((frame.room_low.xyz - p) / w, (frame.room_high.xyz - p) / w);
-  return normalize(p + way * min(t.x, min(t.y, t.z)) - frame.room_mid.xyz);
+  let far = min(t.x, min(t.y, t.z));
+  let there = p + way * far - frame.room_mid.xyz;
+  let from_mid = max(length(there), 0.01);
+  return vec4f(there / from_mid, far / from_mid);
 }
-fn around_at(way: vec3f, rough: f32) -> vec3f {
+// The dot that lies beyond an edge of the folded picture: each half of an edge meets the other half of the same one.
+fn fold_over(q: vec2i, size: i32) -> vec2i {
+  var o = q;
+  if (o.x < 0 || o.x >= size) { o = vec2i(select(2 * size - 1 - o.x, -1 - o.x, o.x < 0), size - 1 - o.y); }
+  if (o.y < 0 || o.y >= size) { o = vec2i(size - 1 - o.x, select(2 * size - 1 - o.y, -1 - o.y, o.y < 0)); }
+  return o;
+}
+// `level`: how far down the sizes. Within half a dot of an edge the card mixes with nothing, and one would see a line where the edges
+// meet, all the way down from the horizon: in every shine and in the light on a flat wall. There the four dots are mixed here.
+fn around_in(way: vec3f, level: f32) -> vec3f {
+  let uv = fold(way);
+  let last = i32(textureNumLevels(around)) - 1;
+  let low = clamp(i32(floor(level)), 0, last);
+  let high = min(low + 1, last);
+  let full = i32(textureDimensions(around).x);
+  let from_edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+  if (from_edge * f32(full >> u32(high)) >= 0.5) { return textureSampleLevel(around, soft_, uv, level).rgb; }
+  var both = array<vec3f, 2>(vec3f(0.0), vec3f(0.0));
+  for (var l = 0; l < 2; l++) {
+    let from_ = select(low, high, l == 1);
+    let size = full >> u32(from_);
+    let p = uv * f32(size) - 0.5;
+    let c = vec2i(floor(p));
+    let k = p - floor(p);
+    for (var i = 0; i < 4; i++) {
+      let o = vec2i(i & 1, i >> 1);
+      let w = mix(1.0 - k, k, vec2f(o));
+      both[l] += textureLoad(around, fold_over(c + o, size), from_).rgb * w.x * w.y;
+    }
+  }
+  return mix(both[0], both[1], clamp(level - f32(low), 0.0, 1.0));
+}
+fn room_light(place: vec3f, way: vec3f, rough: f32) -> vec3f {
+  let to = in_room(place, way);
   let last = f32(textureNumLevels(around)) - 1.0;
-  let level = min(sqrt(rough) * last, last);
-  // half a dot from the edge, where the folded picture has no neighbour
-  let edge = 0.5 * exp2(floor(level)) / f32(textureDimensions(around).x);
-  return textureSampleLevel(around, soft_, clamp(fold(way), vec2f(edge), vec2f(1.0 - edge)), level).rgb;
+  // what is blurred here is blurred over more of the wall the further away that is. From the far end of a hall the relief of a door would else
+  // draw a lamp's spot as thin bright worms
+  return around_in(to.xyz, min(sqrt(rough) * last + clamp(log2(max(to.w, 0.01)), 0.0, 2.0), last));
 }
-fn room_light(place: vec3f, way: vec3f, rough: f32) -> vec3f { return around_at(in_room(place, way), rough); }
 // All of it on a white surface that looks this way.
 fn room_shade(place: vec3f, n: vec3f) -> vec3f {
   return room_light(place, n, 1.0) * 0.6 + room_light(place, normalize(n + vec3f(0.7, 0.2, 0.1)), 0.75) * 0.2 + room_light(place, normalize(n - vec3f(0.6, 0.1, 0.4)), 0.75) * 0.2;
