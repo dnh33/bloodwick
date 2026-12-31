@@ -77,6 +77,8 @@ priv fn fix_of(e: model.LoadError) -> str {
 
 /// A joint by its name in the file.
 pub fn Body.joint(b: Body, name: str) -> Joint { Joint { node: b.model.find_node(name) ?? NOWHERE } }
+/// Its name in the file, or nothing for one that isn't there.
+pub fn Body.name_of(b: Body, j: Joint) -> str { if j.node < b.model.nodes.len() { b.model.nodes[j.node].name.clone() } else { "" } }
 /// Which of these joints aren't there: for one clear message at the start.
 pub fn Body.missing(b: Body, names: [str]) -> Vec<str> { [n.clone() for n in names if b.model.find_node(n).is_none()] }
 /// The names of all nodes, parents before their children: for a message when a name isn't there.

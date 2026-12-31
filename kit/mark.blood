@@ -15,7 +15,10 @@ pub enum Stain {
     Soot
     /// Some grooves side by side, along the mark's height, as a hand or a claw leaves them.
     Scratches
+    /// One open cut in skin along the mark's height, red and swollen beside it. Lay a splash of blood before or after it.
+    Cut
 }
+fn Stain.is_gore(s: Stain) -> bool { s == .Blood || s == .Cut }
 /// At rest (`Turn {}`) it lies on what faces `+z`, with right along `+x` and up along `+y`, as a `Sign` does. `kit.facing(out)` turns it to any surface.
 pub struct Mark {
     /// Its middle, on the surface.
@@ -35,6 +38,8 @@ pub struct Mark {
     pub runs: f32 = 0.5
     /// 0 none of it, 1 all.
     pub much: f32 = 1.0
+    /// How far it has spread, 0 nothing yet to 1 all of it, for a wound that opens and then begins to run. Size and pattern stay as they are.
+    pub grown: f32 = 1.0
     /// Another number gives another splash. Keep it for as long as the mark is there.
     pub seed: u32 = 0
     /// Words in place of a splash: written with a finger in blood, with coal in soot, cut in by scratches. The letters of `Sign`.
@@ -42,6 +47,28 @@ pub struct Mark {
 }
 /// Lays a mark on what is there. The later one lies on top.
 pub fn Picture.mark(mut p: Picture, m: Mark) { p.marks.push(m.clone()) }
+
+/// A mark on a figure. It goes along with the skin, bends with it, and falls on nothing else: `Actor.mark`.
+pub struct BodyMark {
+    pub joint: str
+    /// `at` in metres from the joint, `at` and `turn` by the axes of `p.held`. What runs, runs towards its own bottom, and stays so however the body turns.
+    pub mark: Mark
+    /// Seconds until it is `grown`, and until it is dry. 0: it stays as it is.
+    pub grows: f32 = 0.0
+    pub dries: f32 = 0.0
+}
+/// So many marks one figure shows. Each costs a look for every pixel of the body.
+pub const MOST_ON_BODY: u64 = 8
+/// Lays a mark on this figure, for as long as the figure is there. The ninth takes the place of the oldest. Package `bones` lays one where a blow met it.
+pub fn Actor.mark(mut a: Actor, m: BodyMark) {
+    note(mut a.joints, m.joint)
+    if a.marks.len() >= MOST_ON_BODY { a.marks = a.marks[a.marks.len() + 1 - MOST_ON_BODY..].to_vec() }
+    a.marks.push(m.clone())
+}
+fn BodyMark.step(mut m: BodyMark) {
+    if m.grows > 0.0 { m.mark.grown = (m.mark.grown + STEP / m.grows).clamp(0.0, 1.0) }
+    if m.dries > 0.0 { m.mark.wet = (m.mark.wet - STEP / m.dries).clamp(0.0, 1.0) }
+}
 
 /// The turn of a mark or a sign on a surface that looks this way: a wall, a floor, a slope. Up stays up; on a floor its top points ahead (-z).
 pub fn facing(out: Vec3) -> Turn {
