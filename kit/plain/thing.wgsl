@@ -206,7 +206,8 @@ fn from_everywhere(s: Surface, m: Into, view: vec3f, place: vec3f) -> vec3f {
   return max(ambient_light(s, view) * cool + (better + more) * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
-// What kind of light goes into it, its normal without any relief, the way its strands run, and where in the picture it is.
+// What kind of light goes into it, its normal without any relief, the way its strands run (for skin and eyes: 1 when they are looked
+// at from a hand's breadth away, else 0), and where in the picture it is.
 // `lids`: only for an eye, how much of the light its lids and lashes let through to here.
 // `coat`: how much of a clear layer lies on it, and how rough that is. `whole`: what light that goes to and fro in rough metal adds.
 struct Into { kind: u32, even: vec3f, along: vec3f, at: vec2f, unshaded: bool, lids: f32, coat: vec2f, whole: vec3f }
@@ -291,10 +292,12 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       f0 = vec3f(0.028);
       // red wanders furthest: pores stay in the blue and are gone in the red, and past the edge of the shade it glows
       // where the light stands high nothing is lost to that, or skin turns grey: only the edge of the shade gets more
-      let wander = vec3f(0.18, 0.075, 0.04);
+      // from a hand's breadth away the shade is wide, and all of it would glow red: there the three go nearly together
+      let near = m.along.x;
+      let wander = mix(vec3f(0.18, 0.075, 0.04), vec3f(0.11, 0.070, 0.050), near);
       let turned = vec3f(mix(flat_, raw, 0.35), mix(flat_, raw, 0.75), raw);
       let soft = 0.5 * (turned + sqrt(turned * turned + 4.0 * wander * wander)) * saturate(1.0 + turned * 1.6);
-      let shade = pow(vec3f(open), vec3f(0.74, 0.94, 1.03));
+      let shade = pow(vec3f(open), mix(vec3f(0.74, 0.94, 1.03), vec3f(0.84, 0.92, 0.98), near));
       let through = glows * exp(-deep / vec3f(0.0040, 0.0019, 0.0013)) * saturate(0.32 - flat_) * 0.26;
       let shine = mirrored(s.normal, view, l, s.roughness, f0, wide) * 0.72 + mirrored(s.normal, view, l, min(s.roughness * 1.7, 1.0), f0, wide) * 0.38;
       // what the skin mirrors doesn't go into it
@@ -334,9 +337,14 @@ fn one_light(s: Surface, m: Into, view: vec3f, l: vec3f, light: vec3f, open: f32
       // film of tears mirrors the flame like glass; its small bright spot is what makes an eye look back
       let turned = 0.5 * (flat_ + sqrt(flat_ * flat_ + 0.09));
       let soft = turned * saturate(1.0 + flat_ * 1.6) * mix(0.35, 1.0, m.lids);
-      let shade = mix(vec3f(open), pow(vec3f(open), vec3f(0.6, 0.72, 0.8)), 0.8);
+      // from very near the edge of a lid's shade is no line either: the light seeps along under the white
+      let near = m.along.x;
+      let seeps = mix(open, 1.0, 0.30 * near);
+      let shade = mix(vec3f(seeps), pow(vec3f(seeps), mix(vec3f(0.6, 0.72, 0.8), vec3f(0.70, 0.74, 0.78), near)), 0.8);
       // all of the flame's light comes back, however wide the spot: `wide` would take some off
-      let film = mirrored(s.normal, view, l, sqrt(min(s.roughness * s.roughness + wide * 0.5, 1.0)), vec3f(0.025), 0.0) * 1.8;
+      let film = mirrored(s.normal, view, l, sqrt(min(s.roughness * s.roughness + wide * 0.5, 1.0)), vec3f(0.025), 0.0) * 1.8
+        // and a candle across the room would stand in the pupil as a speck, where one looks for something else
+        * mix(1.0, smoothstep(0.010, 0.030, wide), near);
       return (paint * soft * shade + film * open * smoothstep(0.0, 0.4, m.lids)) * light;
     }
     default: {
@@ -716,6 +724,10 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
     let r2 = s.roughness * s.roughness;
     s.roughness = sqrt(sqrt(saturate(r2 * r2 + min(0.5 * uneven * relief * relief, 0.18))));
     whole = made_whole(s, view);
+  }
+  if (p.kind.y == EYE || p.kind.y == SKIN) {
+    strand = vec3f(1.0 - smoothstep(0.38, 0.52, length(p.place - frame.eye.xyz)));
+    if (p.kind.y == EYE) { whole = vec3f(1.0 - 0.8 * strand.x); }
   }
   let into = Into(p.kind.y, select(even.xyz, behind, p.kind.y == EYE), strand, p.at.xy, (p.kind.w & 1u) != 0u, lids, coat, whole);
   // Glass is lit twice, as paint and as a mirror alone, all else once. `lit` stands in one place only, in a loop: a card's compiler copies a function to
