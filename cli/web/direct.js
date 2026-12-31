@@ -66,7 +66,7 @@ export class Follower {
 
 export class Direct {
   constructor({ lines, begins, say = () => {} }) {
-    Object.assign(this, { lines, begins, say, me: lines.me, peers: new Map(), dials: new Map(), known: new Set(), away: new Set(), heirs: new Set(), asks: new Map(), sat: new Set(), fooled: new Map(), split: new Map(), led: new Set(), calls: new Map() });
+    Object.assign(this, { lines, begins, say, me: lines.me, peers: new Map(), dials: new Map(), known: new Set(), away: new Set(), heirs: new Set(), asks: new Map(), sat: new Set(), fooled: new Map(), split: new Map(), led: new Set(), byes: new Set(), calls: new Map() });
     this.time = 0; this.refused = null; this.slept = this.alone = -Infinity; this.went = 0;
     this.keeper = null; this.host = null; this.heir = null; this.before = null; this.waited = null; this.roster = []; this.told = '';
     this.losing = null; this.follower = null; this.votes = new Map(); this.over = false;
@@ -110,7 +110,7 @@ export class Direct {
     if (old) { this.peers.delete(print); old.guest?.leaves(); old.line.close(); }
     const peer = { print, line, guest: null, silent: 0, messages: 0, bytes: 0, told: '', bye: false, moved: -REST, passes: 0, hosts: -REST, claims: 0, grows: -COMES };
     this.peers.set(print, peer);
-    this.known.add(print);
+    this.known.add(print); this.byes.delete(print);
     this.dials.delete(print);
     line.hears = (b) => this.gets(peer, b);
     line.stirs = (more) => { peer.silent = 0; if (more) peer.grows = this.time; };
@@ -214,7 +214,8 @@ export class Direct {
       if (this.keeper) this.hearsOfMove(peer, to); else if (peer.print === this.host && to !== this.me) this.goesTo(to, peer.print);
     }
     else if (what === BYE) {
-      peer.bye = true;
+      // the line may be gone before the next look at it, and with it this peer
+      peer.bye = true; this.byes.add(peer.print);
       // nobody has to keep a seat for whoever says goodbye
       if (peer.guest) { const seat = this.keeper?.seats[peer.guest.seat]; peer.guest.leaves(); if (seat) seat.who = null; }
       if (peer.print !== this.host) peer.line.close();
@@ -353,7 +354,7 @@ export class Direct {
   }
   takesOver() {
     const { seed, many, each, from, list, whole, held, last } = this.follower, sat = Array(many).fill(null);
-    for (const { print, seat } of this.roster) if (!this.peers.get(print)?.bye) sat[seat] = print;
+    for (const { print, seat } of this.roster) if (!this.byes.has(print)) sat[seat] = print;
     sat.length = many;                                // whatever numbers the last host has told
     this.keeper = new Timekeeper({ seed, many, each, keeps: KEEPS, most: LIST, messages: MESSAGES * HEAP, after: { from, list, whole, held, last, sat } });
     Object.assign(this, { before: this.host, host: this.me, heir: null, losing: null, follower: null, welcome: false, hosted: -1, waited: null, refused: null, told: '' });
@@ -370,7 +371,7 @@ export class Direct {
     }
     Object.assign(this, { keeper: null, own: null, before: null, waited: null, host: print, heir: through, losing: null, refused: null, went: this.time });
     for (const p of this.peers.values()) p.guest = null;
-    this.votes.clear(); this.known.add(print);
+    this.votes.clear(); this.known.add(print); this.byes.delete(print);
     const peer = this.peers.get(print);
     if (peer) { peer.line.most = LONGEST; peer.silent = 0; peer.bye = false; }
     this.greets();

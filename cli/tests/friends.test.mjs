@@ -13,6 +13,10 @@ import { joined } from '../lib/onefile.mjs';
 
 const WEB = path.join(import.meta.dirname, '../web'), HERE = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address ?? '127.0.0.1';
 
+/** Every way that was opened, and every helper: a test that fails closes nothing, and an open one would keep this program from ending. */
+const sockets = new Set();
+const socket = () => { const s = dgram.createSocket('udp4'); sockets.add(s); s.on('close', () => sockets.delete(s)); return s; };
+const shuts = (s) => { if (sockets.delete(s)) s.close(); };
 /** What every packet goes through: each window is told another port for each of the others, and this is behind it. */
 class Net {
   constructor({ lag = 0, varies = 0, loses = 0, routers = false } = {}) { Object.assign(this, { lag, varies, loses, routers, ways: new Map(), owner: new Map(), all: [], asked: new Map() }); }
@@ -20,10 +24,10 @@ class Net {
   async way(from, port) {
     const key = `${from} ${port}`;
     if (this.ways.has(key)) return this.ways.get(key);
-    const front = dgram.createSocket('udp4'), way = { from, port, front, backs: new Map(), dead: false };
+    const front = socket(), way = { from, port, front, backs: new Map(), dead: false };
     front.on('message', (b, a) => {
       let back = way.backs.get(a.port);
-      if (!back) { back = dgram.createSocket('udp4'); way.backs.set(a.port, back); back.on('message', (m) => this.passes(way, this.owner.get(port), from, m, () => front.send(m, a.port, a.address))); back.bind(0); }
+      if (!back) { back = socket(); way.backs.set(a.port, back); back.on('message', (m) => this.passes(way, this.owner.get(port), from, m, () => front.send(m, a.port, a.address))); back.bind(0); }
       this.passes(way, from, this.owner.get(port), b, () => back.send(b, port, HERE));
     });
     await new Promise((done) => { front.bind(0, done); });
@@ -40,7 +44,7 @@ class Net {
   }
   /** The lines that two have now are dead for good. New ones work. */
   breaks(a, b) { for (const w of this.all) if ([w.from, this.owner.get(w.port)].sort().join() === [a, b].sort().join()) w.dead = true; }
-  close() { for (const w of this.all) { w.front.close(); for (const b of w.backs.values()) b.close(); } }
+  close() { for (const w of this.all) { shuts(w.front); for (const b of w.backs.values()) shuts(b); } }
 }
 /** What runs in the window. */
 async function page({ seats }) {
@@ -65,6 +69,8 @@ function ports(address) {
   P.setRemoteDescription = async function ({ type, sdp }) { const lines = []; for (const l of sdp.split('\r\n')) lines.push(l.startsWith('a=candidate') ? await other(l) : l); return set.call(this, { type, sdp: lines.join('\r\n') }); };
   P.addIceCandidate = async function (c) { return add.call(this, { ...c, candidate: await other(c.candidate) }); };
 }
+/** Every test has an end, which names it: a page that stands still answers nothing, and whoever asks it waits. */
+const how = { timeout: 180000 };
 let browser, server, url;
 before(async () => {
   server = http.createServer((ask, answer) => { const f = path.join(WEB, path.basename(ask.url)), there = /\.js$/.test(ask.url) && fs.existsSync(f); answer.writeHead(200, { 'content-type': there ? 'text/javascript' : 'text/html' }); answer.end(there ? fs.readFileSync(f) : '<!doctype html><title>friends</title>'); });
@@ -72,7 +78,7 @@ before(async () => {
   url = `http://127.0.0.1:${server.address().port}/`;
   browser = await launch();
 });
-after(async () => { await browser?.close(); server?.close(); });
+after(async () => { await browser?.close(); server?.close(); server?.closeAllConnections(); for (const s of [...sockets]) shuts(s); });
 
 async function world(how, seats = 4) {
   const net = new Net(how), wrong = [], w = { net, wrong,
@@ -111,7 +117,7 @@ async function together(pages, ms = 15000) {
   return took;
 }
 
-test('four windows play one game after one copied text, over a slow line that loses packets; the host goes, and the others play on and invite somebody new', async (t) => {
+test('four windows play one game after one copied text, over a slow line that loses packets; the host goes, and the others play on and invite somebody new', how, async (t) => {
   const w = await world({ lag: 30, varies: 20, loses: 0.02 }), host = await w.hosts(), [ann, ben, cem] = await w.invites(host, ['Ann', 'Ben', 'Cem']);
   t.diagnostic(`all are in after ${await together([host, ann, ben, cem])} ms`);
   await wait(4000);
@@ -119,10 +125,12 @@ test('four windows play one game after one copied text, over a slow line that lo
   const { late, bad } = await host.evaluate(() => now()), seats = await Promise.all([ann, ben, cem].map((p) => p.evaluate(() => now().seat)));
   assert.equal(bad, 0);
   t.diagnostic(`presses that came late: ${late}`);
-  await host.close({ runBeforeUnload: true });
+  // As when its window is closed. A busy computer may end a page before its goodbye is out: then the others wait some seconds, and keep the seat for a minute.
   const from = Date.now();
+  await host.evaluate(() => { dispatchEvent(new Event('pagehide')); });
   await until(async () => (await Promise.all([ann, ben, cem].map((p) => p.evaluate(() => now().hosting)))).filter(Boolean).length === 1, 10000, () => said([ann, ben, cem]));
   t.diagnostic(`somebody else hosts after ${Date.now() - from} ms`);
+  await host.close();
   await together([ann, ben, cem]);
   assert.deepEqual(await Promise.all([ann, ben, cem].map((p) => p.evaluate(() => now().seat))), seats);
   const all = [ann, ben, cem], next = all[(await Promise.all(all.map((p) => p.evaluate(() => now().hosting)))).indexOf(true)], [dee] = await w.invites(next, ['Dee']);
@@ -134,8 +142,8 @@ for (const routers of [true, false]) test(`${routers ? 'behind routers that let 
   t.diagnostic(`in after ${await together([host, ann])} ms`);
   await w.close(host, ann);
 });
-test('a helper from outside is asked how the address looks there, and that is in the text', async () => {
-  const helper = dgram.createSocket('udp4');
+test('a helper from outside is asked how the address looks there, and that is in the text', how, async () => {
+  const helper = socket();
   helper.on('message', (m, a) => {
     if (m.readUInt16BE(0) !== 1) return;                // asks for its address, gets 203.0.113.7:4711 (RFC 5389)
     const b = Buffer.concat([Buffer.from([1, 1, 0, 12]), m.subarray(4, 20), Buffer.from([0, 32, 0, 8, 0, 1]), Buffer.alloc(6)]), magic = 0x2112a442;
@@ -149,9 +157,9 @@ test('a helper from outside is asked how the address looks there, and that is in
     const [places, took] = await p.evaluate(async (stun) => { const { Lines } = await import('/lines.js'), l = await Lines.make({ stun }), was = performance.now(), one = await l.calls(); one.drop(); return [one.known.places, performance.now() - was]; }, `stun:${HERE}:${helper.address().port}`);
     assert.deepEqual(places[0], ['203.0.113.7', 4711, true]);
     assert.ok(places.length > 1 && took < 3500, `${took} ms`);
-  } finally { helper.close(); await p.context().close(); }
+  } finally { shuts(helper); await p.context().close(); }
 });
-test('a line that breaks is made anew through the others, and nobody has to copy anything', async (t) => {
+test('a line that breaks is made anew through the others, and nobody has to copy anything', how, async (t) => {
   const w = await world({ lag: 20 }), host = await w.hosts(), [ann, ben] = await w.invites(host, ['Ann', 'Ben']);
   await together([host, ann, ben]);
   await wait(1500);
@@ -162,7 +170,7 @@ test('a line that breaks is made anew through the others, and nobody has to copy
   assert.equal(await host.evaluate(() => f.hosting), true);
   await w.close(host, ann, ben);
 });
-test('a host without a network for a while finds the others where they play on', async () => {
+test('a host without a network for a while finds the others where they play on', how, async () => {
   const w = await world({ lag: 20 }), host = await w.hosts(), [ann, ben] = await w.invites(host, ['Ann', 'Ben']);
   await together([host, ann, ben]);
   await wait(1500);
@@ -174,8 +182,8 @@ test('a host without a network for a while finds the others where they play on',
   await together([host, ann, ben]);
   await w.close(host, ann, ben);
 });
-test('a helper that never answers holds up nobody who looks for a new line in the middle of a game', async () => {
-  const helper = dgram.createSocket('udp4'), p = await (await browser.newContext()).newPage();
+test('a helper that never answers holds up nobody who looks for a new line in the middle of a game', how, async () => {
+  const helper = socket(), p = await (await browser.newContext()).newPage();
   await new Promise((done) => { helper.bind(0, done); });
   await p.goto(url);
   const took = await p.evaluate(async (stun) => {
@@ -184,17 +192,17 @@ test('a helper that never answers holds up nobody who looks for a new line in th
     const slow = performance.now() - from, then = performance.now(), one = await a.calls(b.me), two = await b.answers(one.known, true);
     await one.answered(two.known); await one.open;
     return [slow, performance.now() - then];
-  }, `stun:${HERE}:${helper.address().port}`).finally(() => { helper.close(); return p.context().close(); });
+  }, `stun:${HERE}:${helper.address().port}`).finally(() => { shuts(helper); return p.context().close(); });
   assert.ok(took[0] > 3000 && took[1] < 2500, `${took}`);
 });
-test('the host hears of somebody whose answer came and whose line didn\'t', async () => {
+test('the host hears of somebody whose answer came and whose line didn\'t', how, async () => {
   const w = await world(), host = await w.hosts(), text = await host.evaluate(() => { f.reaches = 1000; return f.invites(['Ann', 'Ben']); }), ann = await w.window('Ann'), answer = await ann.evaluate((t) => f.joins(t, 0), text);
   await ann.context().close();
   await host.evaluate((a) => f.takes(a), answer);
   await until(() => host.evaluate(() => now().said.some((s) => s[0] === 'unreached' && s[1] === 'Ann')), 8000, () => said([host]));
   await w.close(host);
 });
-test('put together for a page in one file it hosts and is joined all the same', async () => {
+test('put together for a page in one file it hosts and is joined all the same', how, async () => {
   const code = `const files = {};\n${joined('friends.js', (f) => fs.readFileSync(path.join(WEB, f), 'utf8'))}`, w = await world();
   const all = await Promise.all(['host', 'Ann'].map(async (n) => { const p = await w.window(n); await p.evaluate((c) => { const { Friends } = new Function(`${c}; return files['friends.js'];`)(); const { many, beats, say } = f; f = new Friends({ many, beats, say, stun: null }); }, code); return p; }));
   await all[0].evaluate(() => f.hosts());
@@ -203,7 +211,7 @@ test('put together for a page in one file it hosts and is joined all the same', 
   await together(all);
   await w.close(...all);
 });
-test('eight windows play one game', async (t) => {
+test('eight windows play one game', how, async (t) => {
   const w = await world({}, 8), host = await w.hosts(), all = [host, ...await w.invites(host, ['A', 'B', 'C', 'D', 'E', 'F', 'G'])];
   t.diagnostic(`all are in after ${await together(all, 30000)} ms`);
   await wait(3000);
