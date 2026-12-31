@@ -39,14 +39,14 @@ fn covering_of(t: kit.Thing, many: u64) -> u32 { if t.covering is .Some(n) { if 
 /// These things in the order in which they are drawn, gone through once: four rows for each covering, from none (0) on. First those that throw
 /// a shadow, so that they are one draw as well, then the others, and last what nobody sees, so that no other draw reaches it: what stands
 /// before the flames of `shades`, then what the sun meets.
-/// Behind the coverings come the `screens`: what shows one of the small pictures, four rows for each as well.
-fn in_rows(things: [kit.Thing], these: [u64], many: u64, screens: u64) -> Vec<Vec<u64>> {
+/// Behind the coverings come the `screens`: what shows one of the small pictures, four rows for each as well, and last, with `clear`, what one looks through.
+fn in_rows(things: [kit.Thing], these: [u64], many: u64, screens: u64, clear: bool = false) -> Vec<Vec<u64>> {
     let out: Vec<Vec<u64>> = []
-    for _ in 0..4 * (many + screens + 1) { out.push([]) }
+    for _ in 0..4 * (many + screens + if clear { 2 } else { 1 }) { out.push([]) }
     for i in these {
         let t = things[i]
         let kind: u64 = if t.unseen { if t.stops_sun { 3 } else { 2 } } else if t.casts { 0 } else { 1 }
-        let shown: u64 = if t.screen is .Some(n) { if n.to_u64() < screens { many + 1 + n.to_u64() } else { covering_of(t, many).to_u64() } } else { covering_of(t, many).to_u64() }
+        let shown: u64 = if clear && t.clear && t.own.is_some() { many + screens + 1 } else if t.screen is .Some(n) { if n.to_u64() < screens { many + 1 + n.to_u64() } else { covering_of(t, many).to_u64() } } else { covering_of(t, many).to_u64() }
         out[4 * shown + kind].push(i)
     }
     out

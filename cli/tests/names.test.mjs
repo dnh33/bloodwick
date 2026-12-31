@@ -17,6 +17,7 @@ test('a plain name in a call is found', () => {
   assert.deepEqual(names('p.sprite_on(g.man, "hand.R", flash) ; p.line_on(g.man, "gun", kit.Vec3 {}, g.hit, 0.02, red, 4.0)\np.lamp_held(g.man, "hand.L", lamp)\np.tether(kit.at_joint(g.man, "belt", kit.Vec3 {}), kit.End { at: g.pod }, 0.03, blue, 2.0)'),
     ['joint hand.R 1', 'joint gun 1', 'joint hand.L 2', 'joint belt 3']);
   assert.deepEqual(names('bones: fox_bones().limb("hip", "knee", 0.1).limb("knee", "foot", 0.08)\nlet h = g.bones.joint(g.fox, "hand.R").at'), ['joint hip 1', 'joint knee 1', 'joint knee 1', 'joint foot 1', 'joint hand.R 2']);
+  assert.deepEqual(names('bones: fox_bones().ball("head", kit.vec3(0.0, 0.1, 0.0), 0.1)\nif g.bones.has(g.fox, "hand.R") { }'), ['joint head 1', 'joint hand.R 2']);
 });
 
 test('whatever isn\'t surely a name is passed over', () => {

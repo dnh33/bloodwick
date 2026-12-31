@@ -26,15 +26,20 @@ fn hud(mut w: kit.Words, g: Play) {
             w.text(.Left, 14.0, 24.0, 7.0, kit.rgb(CALL).faded(0.94 + 0.06 * (t * 3.2).sin()), "Tap to begin")
             return
         }
-        key(mut w, 21.0, 6.0, 6.5, "W")
-        for (n, c) in [(0u32, "A"), (1u32, "S"), (2u32, "D")] { key(mut w, 14.0 + n.to_f32() * 7.0, 13.0, 6.5, c) }
-        w.text(.Left, 36.5, 13.0, 4.7, pearl, "Run")
-        key(mut w, 51.0, 13.0, 18.0, "Space")
-        w.text(.Left, 71.0, 13.0, 4.7, pearl, "Jump")
+        if w.hands == .Pad {
+            // `{key jump}` is the button that jumps now
+            w.text(.Left, 14.0, 5.0, 5.2, pearl, "Left stick: run")
+            w.text(.Left, 14.0, 12.5, 5.2, pearl, "{key jump}: jump")
+            w.text(.Left, 14.0, 24.0, 7.0, kit.rgb(CALL).faded(0.94 + 0.06 * (t * 3.2).sin()), "Press {key jump} to begin")
+            return
+        }
+        // the player may have changed them, so they are words and no drawn keys
+        w.text(.Left, 14.0, 5.0, 5.2, pearl, "{key ahead} {key left} {key back} {key right}: run")
+        w.text(.Left, 14.0, 12.5, 5.2, pearl, "{key jump}: jump")
         w.text(.Left, 14.0, 25.0, 5.2, kit.rgb(CALL).faded(0.94 + 0.06 * (t * 3.2).sin()), "Press any of these keys to begin")
         // the page mutes by itself; the words and their place are the same in Slipstream
-        w.box(.BottomLeft, 7.0, 2.6, 37.0, 6.8, 1.6, ink.faded(0.55))
-        w.text(.BottomLeft, 10.0, 4.0, 4.0, pearl.faded(0.85), "M: sound on or off")
+        w.box(.BottomLeft, 7.0, 2.6, 60.0, 6.8, 1.6, ink.faded(0.55))
+        w.text(.BottomLeft, 10.0, 4.0, 4.0, pearl.faded(0.85), "M: sound on or off     {key settings}: settings")
         return
     }
     let since = g.show.since(g.show.ended)
@@ -45,7 +50,7 @@ fn hud(mut w: kit.Words, g: Play) {
         w.text(.BottomLeft, 12.0, 28.6, 7.9, gold.faded(k), "THE COURT IS ALIGHT")
         w.text(.BottomLeft, 12.0, 21.6, 5.0, pearl.faded(k), if g.falls == 0 { "${time_of(g.total)} seconds, without a fall" } else if g.falls == 1 { "${time_of(g.total)} seconds, one fall" } else { "${time_of(g.total)} seconds, ${g.falls} falls" })
         w.text(.BottomLeft, 12.0, 15.6, 4.2, pearl.faded(k * 0.8), if g.best == g.total { "Your best so far" } else { "Your best: ${time_of(g.best)} seconds" })
-        w.text(.BottomLeft, 12.0, 9.4, 5.2, kit.rgb(CALL).faded(k * (0.94 + 0.06 * (t * 3.2).sin())), if w.hands == .Touch { "Tap to play again" } else { "Space to play again" })
+        w.text(.BottomLeft, 12.0, 9.4, 5.2, kit.rgb(CALL).faded(k * (0.94 + 0.06 * (t * 3.2).sin())), if w.hands == .Touch { "Tap to play again" } else { "{key jump} to play again" })
         return
     }
     // the round and its four pads
@@ -70,7 +75,7 @@ fn hud(mut w: kit.Words, g: Play) {
         w.box(.Bottom, 0.0, 9.0, 108.0, 25.0, 3.0, ink.faded(0.76 * k))
         w.text(.Bottom, 0.0, 21.0, 9.0, kit.rgb(0xFF9A78).faded(k), if g.struck { "THE BEAM GOT YOU" } else { "TOO LATE" })
         let round = if g.round == 0 { "morning" } else if g.round == 1 { "afternoon" } else if g.round == 2 { "dusk" } else { "night" }
-        w.text(.Bottom, 0.0, 13.0, 4.8, kit.rgb(CALL).faded(k * (0.94 + 0.06 * (t * 3.2).sin())), if w.hands == .Touch { "Tap to try the $round again" } else { "Space to try the $round again, R for a new game" })
+        w.text(.Bottom, 0.0, 13.0, 4.8, kit.rgb(CALL).faded(k * (0.94 + 0.06 * (t * 3.2).sin())), if w.hands == .Touch { "Tap to try the $round again" } else { "{key jump} to try the $round again, {key restart} for a new game" })
         return
     }
     if g.rest > 0 {
@@ -81,12 +86,6 @@ fn hud(mut w: kit.Words, g: Play) {
     } else if g.round == 0 && g.score < 2 && g.ticks < 200 {
         let k = 1.0 - soft(160.0, 200.0, g.ticks.to_f32())
         w.box(.Bottom, 0.0, 3.5, 96.0, 10.0, 2.0, ink.faded(0.70 * k))
-        w.text(.Bottom, 0.0, 6.2, 4.6, pearl.faded(k), if w.hands == .Touch { "Run to the amber light. Your right thumb jumps." } else { "Run to the amber light. Space jumps the beam." })
+        w.text(.Bottom, 0.0, 6.2, 4.6, pearl.faded(k), if w.hands == .Touch { "Run to the amber light. Your right thumb jumps." } else { "Run to the amber light. {key jump} jumps the beam." })
     }
-}
-/// A key as it looks on the keyboard, `x` from the left edge.
-fn key(mut w: kit.Words, x: f32, y: f32, wide: f32, name: str) {
-    w.box(.Left, x, y + 0.5, wide, 6.4, 1.2, kit.rgb(0x8A6A34))
-    w.box(.Left, x, y, wide, 6.0, 1.2, kit.rgb(0xF4E3BC))
-    w.text(.Left, x + wide * 0.5 - name.len().to_f32() * 0.98 - 0.35, y, 4.4, kit.rgb(INK), name)
 }

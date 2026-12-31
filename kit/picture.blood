@@ -103,6 +103,10 @@ pub struct Thing {
     pub frost: f32 = 0.0
     /// Which of the game's own surfaces it has (`fn surface` of the game): that comes on top of its `stuff`, `color` and pictures. 0 to 14.
     pub own: Option<u32> = .None
+    /// One looks through it: water, ice. Only with `own`, whose text says how: it is told what lies behind (`o.through`, `behind(o, normal, 1.33)`).
+    /// It is drawn after all that is solid. `coat`, `frost`, `covering`, marks and `screen` don't show on it. It throws a shadow like any other thing:
+    /// `casts: false` for water. In mirrors, polished floors and small pictures it is solid.
+    pub clear: bool = false
     /// Which of the game's own surface pictures lies on it (`.covering` in `about`), in place of its `stuff`. On a model it lies on the parts
     /// that have no pictures themselves. Not on glass, on ribbons as thin as hair, or on figures.
     pub covering: Option<u32> = .None
@@ -388,6 +392,8 @@ pub struct Picture {
     pub things: Vec<Thing>
     /// Figures, what they hold, and the light that they carry.
     pub actors: Vec<Actor>
+    /// What came off them: `p.piece`.
+    pub pieces: Vec<Piece> = []
     pub held: Vec<Held>
     pub borne: Vec<Borne>
     /// Sprites and lines that go with figures' joints. Only the picture knows where a joint is.
@@ -405,6 +411,9 @@ pub struct Picture {
     pub worn: Vec<WornBy> = []
     /// For players who want to see less of it: leaves out all blood and cuts, on figures too. Soot, scratches and writing in them stay.
     pub less_gore: bool = false
+    /// The player wants less motion, by the settings or by the system's own wish. Leave out here what shakes, sways or jerks, and keep what one needs to
+    /// play. Only `draw` knows of it, so the same presses still give the same game.
+    pub calm: bool = false
     pub words: Words
     /// With a room the picture is painted for indoors: see `Room`.
     pub room: Option<Room> = .None

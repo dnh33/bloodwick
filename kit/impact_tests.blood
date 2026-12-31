@@ -105,3 +105,17 @@ test "the shake is a small turn that dies away, the same part of the picture thr
         assert most > 0.005 && most < 0.012
     }
 }
+
+test "whoever wants less motion gets the stop without the shake" {
+    let h = Impact.new()
+    h.lands(1.0)
+    let _ = h.step(Input {})
+    let eye = Camera { at: Vec3 {} }
+    let (p, calm) = (Picture.new(), Picture.new())
+    p.between = 0.5
+    calm.between = 0.5
+    calm.calm = true
+    assert h.seen(eye, mut p) != eye
+    assert h.seen(eye, mut calm) == eye
+    assert calm.between == 1.0
+}
