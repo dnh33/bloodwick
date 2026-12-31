@@ -11,6 +11,8 @@ import { throwAway } from '../lib/cache.mjs';
 import { feel, homemade, judged } from '../lib/feel.mjs';
 import { build } from '../lib/project.mjs';
 import { Stage } from '../lib/stage.mjs';
+import { withPad } from '../web/keys.js';
+import { Once } from '../web/once.js';
 import { readPlay } from '../web/play.js';
 
 const ORC = path.join(import.meta.dirname, '../orc.mjs'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-eyes-')), walk = path.join(at, 'walk');
@@ -23,6 +25,36 @@ before(async () => {
   good = bytes;
 });
 after(() => throwAway(at));
+
+const NAMES = ['ahead', 'back', 'left', 'right', 'jump', 'crouch', 'run', 'lean_left', 'lean_right', 'fire', 'restart'];
+test('one press does what holding does, and what can\'t be at once ends each other', () => {
+  const bit = (...names) => names.reduce((all, n) => all | 1 << NAMES.indexOf(n), 0), names = (held) => NAMES.filter((_, k) => held >> k & 1).join(' ');
+  const wants = new Set(['crouch', 'run', 'lean']), o = new Once(NAMES.map((name) => ({ name })), (kind) => wants.has(kind));
+  const hold = (...n) => names(o.held(bit(...n)));
+  assert.deepEqual(o.has, ['crouch', 'run', 'lean']);
+  assert.deepEqual([hold('crouch'), hold('crouch'), hold(), hold('fire'), hold('crouch'), hold()], ['crouch', 'crouch', 'crouch', 'crouch fire', '', '']);
+  // a jump and a run end crouching; running ends when he stops, and waits for him when he stands
+  assert.deepEqual([hold('crouch'), hold('jump'), hold()], ['crouch', 'jump', '']);
+  assert.deepEqual([hold('run'), hold(), hold('ahead'), hold('ahead'), hold(), hold('ahead')], ['run', 'run', 'ahead run', 'ahead run', '', 'ahead']);
+  assert.deepEqual([hold('crouch'), hold('ahead', 'run'), hold('ahead', 'crouch'), hold('crouch'), hold(), hold('crouch')], ['crouch', 'ahead run', 'ahead crouch', 'crouch', 'crouch', '']);
+  // to the other side at once, and back up with the same key
+  assert.deepEqual([hold('lean_left'), hold(), hold('lean_right'), hold(), hold('lean_right'), hold()], ['lean_left', 'lean_left', 'lean_right', 'lean_right', '', '']);
+  // a new game begins standing, but not when the key that shoots is also the one for it
+  assert.deepEqual([hold('crouch'), hold('fire', 'restart'), hold(), hold('restart'), hold()], ['crouch', 'crouch fire restart', 'crouch', 'restart', '']);
+  // a stick that is pushed a little walks, too
+  assert.deepEqual([names(o.held(bit('run'), true)), names(o.held(0, true)), names(o.held(0))], ['run', 'run', '']);
+  // whoever goes back to holding stands up, and nothing is changed for a game without any of it
+  hold('crouch'); wants.clear();
+  assert.deepEqual([hold(), hold('crouch', 'run'), hold()], ['', 'crouch run', '']);
+  const none = new Once([{ name: 'steer' }, { name: 'fire' }], () => true);
+  assert.deepEqual([none.has, none.held(3), none.held(0)], [[], 3, 0]);
+});
+test('leaning lies on both shoulder buttons of a gamepad, and running then on the left stick', () => {
+  const pads = (...all) => withPad(all.map(([name, key]) => ({ name, keys: [key] }))).map((keys) => keys[1]);
+  const first = [['jump', 'Space'], ['crouch', 'KeyC'], ['run', 'ShiftLeft']];
+  assert.deepEqual(pads(...first, ['lean_left', 'KeyQ'], ['lean_right', 'KeyE'], ['use', 'KeyF']), ['PadA', 'PadB', 'PadL3', 'PadL1', 'PadR1', 'PadY']);
+  assert.deepEqual(pads(...first, ['use', 'KeyE']), ['PadA', 'PadB', 'PadR1', 'PadX']);
+});
 
 /** The starter on its page. The test holds the page's clock, `pass(n, part)` takes n pictures that come `part` of a step after each other, and nothing
  *  is drawn: this is about the way from the hand to the camera. */
@@ -116,6 +148,28 @@ test('the mouse: up looks up, before the next step, and only the player turns th
   near(went.up, -20 * COUNT * 1.5, 'upside down as chosen, and half as fast again');
   near(went.right, 20 * COUNT * 1.5, 'right stays right');
   assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('orc comfort'))), { mouse: 1.5, mouse_over: true });
+}));
+
+test('crouching by one press, as the player chose it in the settings', () => played({}, async (p) => {
+  const { page } = p, high = () => page.evaluate(() => window.theGame.numbers()['me.eyes'] ?? window.theGame.numbers());
+  await page.keyboard.press('Enter');
+  await p.pass(10);
+  const press = async () => { await page.keyboard.down('KeyC'); await p.pass(3); await page.keyboard.up('KeyC'); await p.pass(40); return high(); };
+  const stands = await high();
+  assert.ok(Math.abs(await press() - stands) < 0.01, 'he gets up again when the key goes up');
+  await page.keyboard.press('F1');
+  assert.equal(await p.row(/^Lean by/).count(), 0, 'no row for what this game has not');
+  await p.row(/^Crouch by: Holding/).click();
+  assert.equal(await p.row(/^Crouch by: Pressing once/).count(), 1);
+  if (process.env.ORC_KEEP) await page.screenshot({ path: `${process.env.ORC_KEEP}-once.png` });
+  await page.keyboard.press('F1');
+  await p.pass(2);
+  assert.ok(await press() < stands - 0.5, 'he stays down');
+  // a look into the settings leaves him where he is
+  await page.keyboard.press('F1'); await p.pass(3); await page.keyboard.press('F1'); await p.pass(10);
+  assert.ok(await high() < stands - 0.5);
+  assert.ok(Math.abs(await press() - stands) < 0.01, 'and up with the next press');
+  assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('orc comfort'))), { crouch_once: true });
 }));
 
 test('a gamepad: the right stick up looks up, and has a speed of its own', () => played({}, async (p) => {

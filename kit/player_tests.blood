@@ -131,3 +131,53 @@ test "player: his keys come first, and the game's own after them" {
     assert names[OWN.to_u64()] == "use"
     assert a.mouse == .Look
 }
+fn leaner(at: Vec3, solids: [Solid]) -> Player { player(at, 0.0, solids).leans() }
+test "player: he leans to the side, a little lower, looks and aims from there, and his feet stay" {
+    let level = plane()
+    for (key, side) in [(OWN, -1.0f32), (OWN + 1, 1.0)] {
+        let m = leaner(Vec3 {}, level)
+        for k in 0..60u64 { m.step(with([key], 0.0, 0.0, 1 + k), level) }
+        let from = m.eyes.ray().from
+        assert (from.x - side * 0.38).abs() < 0.001 && (from.y - 1.585).abs() < 0.001
+        assert m.hero.at == (Vec3 {})
+        // the head tips to the side he leans to
+        let p = Picture.new()
+        p.between = 1.0
+        assert (m.seen(p).at.x - side * 0.38).abs() < 0.02
+        assert (m.seen(p).up.x - side * 0.115).abs() < 0.002
+        p.turned = .Some((0.0, 0.0))
+        p.steps = 60
+        assert (m.seen(p).up.x - side * 0.115).abs() < 0.002
+        // for who wants less motion the picture stays upright, and the rules are the same
+        p.calm = true
+        assert m.seen(p).up.x.abs() < 0.0001 && (m.seen(p).at.x - side * 0.38).abs() < 0.001
+        for k in 0..90u64 { m.step(with([], 0.0, 0.0, 61 + k), level) }
+        assert m.eyes.ray().from.x == 0.0
+    }
+}
+test "player: leaning stops before a wall, and under a low ceiling it still goes" {
+    let level = plane()
+    level.push(block(vec3(0.9, 1.5, 0.0), vec3(1.0, 3.0, 4.0)))       // its face is at x = 0.4
+    let m = leaner(Vec3 { x: -0.001, y: 0.0, z: 0.0 }, level)
+    for k in 0..60u64 { m.step(with([OWN + 1], 0.0, 0.0, 1 + k), level) ; assert m.eyes.ray().from.x <= 0.4 - 0.189 }
+    assert m.eyes.ray().from.x > 0.19
+    // he turns while he leans, and never gets into it
+    for k in 0..200u64 { m.step(with([OWN + 1], 0.05, 0.0, 61 + k), level) ; assert m.eyes.ray().from.x <= 0.4 - 0.18 }
+    let low = plane()
+    low.push(block(vec3(0.0, 1.6, 0.0), vec3(4.0, 1.0, 4.0)))         // 1.1 m of room
+    let n = leaner(Vec3 {}, low)
+    for k in 0..60u64 { n.step(with([OWN], 0.0, 0.0, 1 + k), low) }
+    assert n.crouch.down && (n.eyes.ray().from.x + 0.38).abs() < 0.001
+}
+test "player: leaning walks slower, and running or a jump ends it" {
+    let level = plane()
+    let m = leaner(Vec3 {}, level)
+    for k in 0..60u64 { m.step(with([0, OWN], 0.0, 0.0, 1 + k), level) }
+    assert (m.speed() - 1.7 * 0.62).abs() < 0.002
+    for k in 0..60u64 { m.step(with([0, 6, OWN], 0.0, 0.0, 61 + k), level) }
+    assert (m.speed() - 2.9).abs() < 0.002 && m.eyes.leans == 0.0
+    // who doesn't ask for it has his own actions there
+    let other = player(Vec3 {}, 0.0, level)
+    for k in 0..30u64 { other.step(with([OWN, OWN], 0.0, 0.0, 1 + k), level) }
+    assert other.eyes.ray().from.x == 0.0
+}

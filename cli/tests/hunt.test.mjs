@@ -52,8 +52,7 @@ test('its own player wins and gets most of them in the air, and nobody wins by w
   const checked = JSON.parse(orc(to, 'check', '--json').stdout);
   assert.equal(checked.verdict, 'pass', JSON.stringify(checked.problems));
   // thumps, a heart and drops of water are meant to lie as low or as high as they do; no other hint may be there
-  // but that it still turns the view by itself, which goes with the change to kit.Player
-  assert.deepEqual((checked.hints ?? []).filter((h) => !/hardly play it|thin and sharp|by code of its own/.test(h.what)), [], JSON.stringify(checked.hints));
+  assert.deepEqual((checked.hints ?? []).filter((h) => !/hardly play it|thin and sharp/.test(h.what)), [], JSON.stringify(checked.hints));
 });
 
 test('on a phone one thumb aims and the other shoots a creature out of the air', async () => {

@@ -5,6 +5,7 @@ import { Host } from './host.js';
 import { Bench } from './bench.js';
 import { Comfort } from './comfort.js';
 import { Keys } from './keys.js';
+import { Once } from './once.js';
 import { Pads, TURN } from './pad.js';
 import { LEVELS, Player } from './play.js';
 import { Pair } from './pair.js';
@@ -373,7 +374,8 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     },
   };
   const has = CHANNELS.filter((c) => game.sounds.some((s) => !s.echo && (s.channel ?? 'effects') === c)), louder = () => sound?.chosen(comfort.loudIn(has));
-  const settings = new Settings(keys, pads, comfort, { progress, kinds: has, sounds: louder, calms: game.i.has('orc_calm'), looks: mouse === 'look', own: !!own?.turned, fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
+  const once = new Once(actions, (kind) => comfort.once(kind));
+  const settings = new Settings(keys, pads, comfort, { progress, once: once.has, kinds: has, sounds: louder, calms: game.i.has('orc_calm'), looks: mouse === 'look', own: !!own?.turned, fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
   const halted = () => !!(own?.paused || settings.open);
   /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
   const padded = () => {
@@ -565,9 +567,10 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
       if (far) leans.push([k, far]);
       if (mine.some((c) => pressed.has(c) || taps.has(c))) held |= 1 << k;
     });
+    held = once.held(held, leans.some(([k]) => once.ways >> k & 1));
     if (!deaf) sticks(1);
     if (!deaf && mouse === 'point') pads.look.forEach((x, i) => { const end = even && !i ? innerWidth / innerHeight : 1; if (x) point[i] = Math.max(-end, Math.min(end, point[i] + x * 1.5 / STEPS)); });
-    const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] }, now = { held, ...bound, wheel, leans };
+    const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] }, now = { held, ...bound, wheel, leans: leans.filter(([k]) => !(once.all >> k & 1)) };
     taps.clear();
     look.fill(0);
     wheel = 0;
