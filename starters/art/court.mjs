@@ -81,7 +81,7 @@ make('terrace', (m) => {
   };
   divide(rect(0, 0, 11.16, 11.16), 2);
   // weeds where the joints are open
-  for (const [x, z] of joints) for (let i = 0; i < 7; i++) { const a = r.of(0, tau), l = r.of(0.03, 0.085), p = [x + r.of(-0.04, 0.04), -0.015, z + r.of(-0.04, 0.04)], w = [cos(a) * 0.006, 0, sin(a) * 0.006], t = add(p, [sin(a) * l * 0.6, l, cos(a) * l * 0.6]), c = blend(hex(0x4f6b2c), hex(0xa8a04c), r()); for (const s of [1, -1]) weed.tri(add(p, mul(w, s)), add(p, mul(w, -s)), t, mul(c, 0.5), mul(c, 0.5), c, [0, 1, 0]); }
+  for (const [x, z] of joints) for (let i = 0; i < 7; i++) { const a = r.of(0, tau), l = r.of(0.03, 0.085), p = [x + r.of(-0.04, 0.04), -0.015, z + r.of(-0.04, 0.04)], w = [cos(a) * 0.006, 0, sin(a) * 0.006], t = add(p, [sin(a) * l * 0.6, l, cos(a) * l * 0.6]), c = blend(hex(0x4f6b2c), hex(0xa8a04c), r()); for (const s of [1, -1]) lit(weed, add(p, mul(w, s)), add(p, mul(w, -s)), t, mul(c, 0.5), mul(c, 0.5), c, [0, 1, 0]); }
   // the border: eight-pointed stars between strips of brass
   for (let side = 0; side < 4; side++) {
     const move = (p) => turned(p, [0, side * PI / 2, 0]), at = { move, lean: true, edge: 0.007, high: 0.04, inner: 0.6 };
@@ -282,10 +282,12 @@ make('isle', (m) => {
   sand.sheet((u, v) => { const [x, y, z] = land(u, 1); return [x * v, y, z * v]; }, 44, 1, () => [0.3, 0.3, 0.3], () => [0, 9, 0]);
   return { far: 0.8, dark: 0.7 };
 });
+/** A triangle lit as `n` says, but only on the side that looks that way: its back is lit as it lies. */
+function lit(mat, a, b, c, ca, cb, cc, n) { mat.tri(a, b, c, ca, cb, cc, dot(unit(cross(sub(b, a), sub(c, a))), unit(n)) > 0.05 ? n : undefined); }
 /** A blade of grass, seen from both sides. */
 function blade(mat, r, p, a, long, wide, c, lean = 0.5) {
   const d = [cos(a), 0, sin(a)], w = [-sin(a) * wide, 0, cos(a) * wide], mid = add(p, [d[0] * long * lean * 0.35, long * 0.62, d[2] * long * lean * 0.35]), tip = add(p, [d[0] * long * lean, long * 0.95, d[2] * long * lean]), n = unit([d[0] * 0.4, 1, d[2] * 0.4]), low = mul(c, 0.45);
-  for (const s of [1, -1]) { const [a1, b1, a2, b2] = [add(p, mul(w, s)), add(p, mul(w, -s)), add(mid, mul(w, s * 0.8)), add(mid, mul(w, -s * 0.8))]; mat.tri(a1, b1, b2, low, low, c, n); mat.tri(a1, b2, a2, low, c, c, n); mat.tri(a2, b2, tip, c, c, mul(c, 1.25).map((v) => min(v, 1)), n); }
+  for (const s of [1, -1]) { const [a1, b1, a2, b2] = [add(p, mul(w, s)), add(p, mul(w, -s)), add(mid, mul(w, s * 0.8)), add(mid, mul(w, -s * 0.8))]; lit(mat, a1, b1, b2, low, low, c, n); lit(mat, a1, b2, a2, low, c, c, n); lit(mat, a2, b2, tip, c, c, mul(c, 1.25).map((v) => min(v, 1)), n); }
 }
 make('trunk', (m) => {
   const bark = m.stuff('palm_stem', { surface: ringed }), nut = m.stuff('nuts', { rough: 0.45 });

@@ -1,6 +1,6 @@
 // Surfaces that repeat, for models whose shapes come from formulas: brass, glaze, rock, sand, bark, planks, sailcloth, paint.
 // Each is one small square of colour, relief and roughness, worked out here and laid on every side of a model. So a large
-// shape costs some forty kilobytes instead of a baked picture of its own. The colour in the corners stays and is multiplied.
+// shape costs 16 to 87 kilobytes instead of a baked picture of its own. The colour in the corners stays and is multiplied.
 //   m.stuff('brass', { surface: brass })                         in a script with sculpt.mjs
 //   node surfaces.mjs FILE.glb MATERIAL=brass MATERIAL=hull      on a model that is there already
 import fs from 'node:fs';
@@ -128,13 +128,21 @@ export function sides(pos, idx, each) {
 /** The same .glb with surfaces on some of its materials, by their names: { hull_0: hull }. */
 export function lay(glb, laid) {
   const long = glb.readUInt32LE(12), doc = JSON.parse(glb.subarray(20, 20 + long)), old = glb.subarray(28 + long), chunks = [], views = []; let size = 0;
-  for (const name of Object.keys(laid)) if (!doc.materials.some((m) => m.name === name)) throw Error(`no material is called ${name}: there are ${doc.materials.map((m) => m.name).join(', ')}`);
+  const wide = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, kinds = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }; doc.materials ??= [];
+  for (const name of Object.keys(laid)) if (!doc.materials.some((m) => m.name === name)) throw Error(`no material is called ${name}: there are ${doc.materials.map((m) => m.name ?? 'one without a name').join(', ') || 'none in this file'}`);
+  // whatever isn't carried over would be broken in silence, so it is refused before anything is written
+  const parts = (doc.meshes ?? []).flatMap((m) => m.primitives), all = doc.accessors ?? [], no = (what) => { throw Error(`no surface can be laid on this file: ${what}`); };
+  if (doc.skins?.length || doc.animations?.length || parts.some((p) => p.targets)) no('it has bones, clips or shapes, which would be lost. Lay it on before the file gets them');
+  if (doc.extensionsRequired?.length) no(`it needs ${doc.extensionsRequired.join(', ')}. Save it without`);
+  if (parts.some((p) => (p.mode ?? 4) !== 4 || p.indices === undefined)) no('its triangles have to be a plain list with indices, no strips, fans, lines or points');
+  if (all.some((a) => a.sparse || a.bufferView === undefined || a.normalized || !wide[a.type] || !kinds[a.componentType])) no('its corners have to be whole numbers or floats, not sparse and not packed');
+  if ((doc.images ?? []).some((i) => i.bufferView === undefined) || doc.buffers?.length !== 1 || doc.buffers[0].uri) no('its pictures and numbers have to lie inside the file');
+  for (const m of doc.materials) if (laid[m.name] && (m.normalTexture || m.pbrMetallicRoughness?.baseColorTexture || m.pbrMetallicRoughness?.metallicRoughnessTexture)) no(`${m.name} has pictures already. Start from the file as it was without them`);
   const bin = (b, more = {}) => { const pad = -b.length & 3; views.push({ buffer: 0, byteOffset: size, byteLength: b.length, ...more }); chunks.push(b, Buffer.alloc(pad)); size += b.length + pad; return views.length - 1; };
-  const wide = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, kinds = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
   const read = (a) => { const { bufferView, byteOffset = 0, count, type, componentType } = doc.accessors[a], v = doc.bufferViews[bufferView], T = kinds[componentType], n = wide[type], step = v.byteStride ?? n * T.BYTES_PER_ELEMENT, out = new T(count * n); for (let i = 0; i < count; i++) { const o = (v.byteOffset ?? 0) + byteOffset + i * step; out.set(new T(Uint8Array.from(old.subarray(o, o + n * T.BYTES_PER_ELEMENT)).buffer), i * n); } return out; };
   const accessors = [], write = (data, like, target) => { const a = { ...like, bufferView: bin(Buffer.from(data.buffer, data.byteOffset, data.byteLength), { target }), byteOffset: 0, count: data.length / wide[like.type] }; delete a.min; delete a.max; if (like.type === 'VEC3' && like.min) { a.min = [0, 1, 2].map((k) => data.reduce((m, v, i) => (i % 3 === k ? min(m, v) : m), Infinity)); a.max = [0, 1, 2].map((k) => data.reduce((m, v, i) => (i % 3 === k ? max(m, v) : m), -Infinity)); } accessors.push(a); return accessors.length - 1; };
   const used = new Map();
-  for (const p of doc.meshes.flatMap((m) => m.primitives)) {
+  for (const p of parts) {
     const s = laid[doc.materials[p.material]?.name], idx = read(p.indices), pos = read(p.attributes.POSITION), g = s && sides(pos, idx, s.each);
     if (g) delete p.attributes.TANGENT;
     p.attributes = Object.fromEntries(Object.entries(p.attributes).filter(([k]) => !g || !k.startsWith('TEXCOORD')).map(([k, a]) => { const data = read(a), n = wide[doc.accessors[a].type]; return [k, write(g ? data.constructor.from({ length: g.from.length * n }, (_, i) => data[g.from[floor(i / n)] * n + i % n]) : data, doc.accessors[a], 34962)]; }));
@@ -151,11 +159,13 @@ export function lay(glb, laid) {
 /** Gives a material of a file the pictures of a surface. Two that share one share its pictures. */
 export function dress(doc, material, s, bin, used) {
   if (!used.has(s)) {
-    const made = pictures(s), texture = (bytes) => { (doc.images ??= []).push({ mimeType: 'image/jpeg', bufferView: bin(bytes) }); (doc.samplers ??= []).length || doc.samplers.push({ wrapS: 10497, wrapT: 10497, magFilter: 9729, minFilter: 9987 }); (doc.textures ??= []).push({ source: doc.images.length - 1, sampler: doc.samplers.length - 1 }); return { index: doc.textures.length - 1 }; };
+    // a sampler that repeats, whatever the file's other pictures do
+    let again = (doc.samplers ??= []).findIndex((x) => (x.wrapS ?? 10497) === 10497 && (x.wrapT ?? 10497) === 10497); if (again < 0) again = doc.samplers.push({ wrapS: 10497, wrapT: 10497, magFilter: 9729, minFilter: 9987 }) - 1;
+    const made = pictures(s), texture = (bytes) => { (doc.images ??= []).push({ mimeType: 'image/jpeg', bufferView: bin(bytes) }); (doc.textures ??= []).push({ source: doc.images.length - 1, sampler: again }); return { index: doc.textures.length - 1 }; };
     used.set(s, { color: texture(made.color), surface: texture(made.surface), normal: texture(made.normal) });
   }
   const t = used.get(s);
-  Object.assign(material.pbrMetallicRoughness, { baseColorTexture: t.color, metallicRoughnessTexture: t.surface, roughnessFactor: 1, metallicFactor: 1 }); material.normalTexture = t.normal; material.occlusionTexture = t.surface;
+  Object.assign(material.pbrMetallicRoughness ??= {}, { baseColorTexture: t.color, metallicRoughnessTexture: t.surface, roughnessFactor: 1, metallicFactor: 1 }); material.normalTexture = t.normal; material.occlusionTexture = t.surface;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

@@ -121,13 +121,13 @@ export class Model {
   /** A material whose colour stands in the corners. `surface`: one of surfaces.mjs, laid over it without a seam. Without one the
    *  kit goes by its name: `limestone` and `leaves` get pictures of the kit's own, the others only a worked-out pattern. */
   stuff(name, { color = 0xffffff, rough = 0.6, metal = 0, glow = 0, surface = null } = {}) {
-    const s = { name, color: linear(hex(color)), rough, metal, glow, surface, pos: [], nor: [], col: [], idx: [] };
+    const s = { name, color: linear(hex(color)), rough, metal, glow, surface, pos: [], nor: [], col: [], idx: [], given: new Set() };
     this.stuffs.push(s);
     const me = {
       s,
       corner(p, n, c) { s.pos.push(...p); s.nor.push(...n); s.col.push(...linear(c)); return s.pos.length / 3 - 1; },
-      /** One flat triangle. */
-      tri(a, b, c, ca, cb = ca, cc = ca, n = unit(cross(sub(b, a), sub(c, a)))) { const i = me.corner(a, n, ca); me.corner(b, n, cb); me.corner(c, n, cc); s.idx.push(i, i + 1, i + 2); },
+      /** One flat triangle. `n`: the way it is lit, for leaves and such that shouldn't look flat; it is kept as it is. */
+      tri(a, b, c, ca, cb = ca, cc = ca, n) { const own = n; n ??= unit(cross(sub(b, a), sub(c, a))); const i = me.corner(a, n, ca); if (own && hypot(...own) > 0.5) for (const k of [i, i + 1, i + 2]) s.given.add(k); me.corner(b, n, cb); me.corner(c, n, cc); s.idx.push(i, i + 1, i + 2); },
       quad(a, b, c, d, col, n) { me.tri(a, b, c, col, col, col, n); me.tri(a, c, d, col, col, col, n); },
       /** A surface over u and v, 0 to 1. `out`: a place inside, or a function that says which way is out. */
       sheet(at, nu, nv, paint = () => [1, 1, 1], out = at.middle) {
@@ -229,7 +229,7 @@ function straight(s) {
   for (let i = 0; i < s.idx.length; i += 3) {
     const t = s.idx.slice(i, i + 3), [a, b, c] = t.map((k) => at(s.pos, k)), face = cross(sub(b, a), sub(c, a)), n = unit(face);
     if (hypot(...face) < 1e-10) continue;
-    if (t.every((k) => dot(at(s.nor, k), n) > 0.05)) idx.push(...t);
+    if (t.every((k) => s.given.has(k) || dot(at(s.nor, k), n) > 0.05)) idx.push(...t);
     else for (const k of t) { idx.push(s.pos.length / 3); s.pos.push(...at(s.pos, k)); s.nor.push(...n); s.col.push(...at(s.col, k)); }
   }
   const kept = [...new Set(idx)], now = new Map(kept.map((k, i) => [k, i]));

@@ -71,7 +71,7 @@ The folder began as a whole game: code, models, plays that passed. If yours is a
 - Before you make a model, bring a photo of a real one: `models/NAME.photo.jpg`. When it passes `orc model`, run `orc judge NAME --ask`, mend the three weakest things that a second Claude names, and judge it again until nothing is open. `orc publish` stops when a model of yours has no such verdict. `engine/docs/models.md`, "Beside the real thing", says how.
 - When it fails, make the model better: `sculpt` every solid part, give each material wear, dirt and `fine` relief. Never answer with noise in a picture, and never with a reason that only lets it through.
 - Is a thing truly smooth and plain, such as new enamel or a ball of light plastic? Then write down why, in the model itself: `PLAIN = 'why'` in `models/NAME.py`, or `orc model FILE.glb --plain "why"`. Everybody who judges the model gets to read it.
-- The starter's models have surfaces and pass for laziness. They are still only a start: what your game shows close up, make for your game. A few of them (the arena's courier, its palm leaves and lights) are open or lit softly on purpose, and `orc model` says so.
+- The starter's models have surfaces and pass for laziness. They are still only a start: what your game shows close up, make for your game. A few of them (the arena's courier, its palm leaves and lights, the foot of its court) are open where nobody looks or lit softly on purpose, and `orc model` says so.
 
 Before anybody else sees the game, read `engine/docs/looks.md` and work by it:
 
