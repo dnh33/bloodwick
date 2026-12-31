@@ -92,9 +92,10 @@ export async function make(argv) {
   // its own turn in the line: it draws with the viewer
   const answer = await model([target], { trial: !!named.draft });
   return { ...answer, file: `assets/${name}.glb`, floating: made.floating, open: made.open, ...(made.joints && { joints: made.joints, clips: made.clips }), ...(said.length && { said }), lines: [...lines, ...(answer.lines ?? [])],
-    // a thing made out of one's head looks like it: the photo comes before the script
-    hints: [...(PHOTOS.some((e) => fs.existsSync(path.join(game, 'models', `${name}.photo${e}`))) ? [] : [{ where, what: 'no photo of a real one lies beside it', fix: `Bring one before you go on, and build what it shows: models/${name}.photo.jpg. orc judge ${name} sets it beside the model.` }]), ...(made.floating.length ? [{ where, what: `touching nothing: ${names(made.floating)}`, fix: 'Move it to what holds it.' }] : []),
-      ...(made.triangles > made.asked * 1.1 ? [{ where, what: `${made.triangles} triangles, and ${made.asked} were asked for`, fix: 'Every part keeps a few, and glass and leaves are never thinned: make fewer or simpler ones.' }] : []), ...(answer.hints ?? [])] };
+    hints: [...(made.floating.length ? [{ where, what: `touching nothing: ${names(made.floating)}`, fix: 'Move it to what holds it.' }] : []),
+      ...(made.triangles > made.asked * 1.1 ? [{ where, what: `${made.triangles} triangles, and ${made.asked} were asked for`, fix: 'Every part keeps a few, and glass and leaves are never thinned: make fewer or simpler ones.' }] : []), ...(answer.hints ?? []),
+      // last, because what is wrong with this very model comes first: a thing made out of one's head looks like it, so the photo comes before the script
+      ...(PHOTOS.some((e) => fs.existsSync(path.join(game, 'models', `${name}.photo${e}`))) ? [] : [{ where, what: 'no photo of a real one lies beside it', fix: `Bring one before you go on, and build what it shows: models/${name}.photo.jpg. orc judge ${name} sets it beside the model.` }])] };
 }
 
 /** Writes the three pictures of a surface, looks at a wall of it, and says what one has to know to use it. */
