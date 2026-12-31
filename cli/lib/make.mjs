@@ -62,7 +62,7 @@ export async function make(argv) {
   if (!there.includes(name)) throw stopped(`there is no models/${name}.py`, there.length ? `models/ has: ${there.join(', ')}.` : 'Write it first. engine/docs/models.md shows how.');
   const whole = (k, from, to, other) => { const n = named[k] === undefined ? other : Number(named[k]); if (!Number.isInteger(n) || n < from || n > to) throw stopped(`--${k} is a whole number from ${from} to ${to}`, `For example: --${k} ${other || 9000}`); return n; };
   const triangles = named.triangles === undefined ? 0 : whole('triangles', 400, 50000, 9000), where = `models/${name}.py`, code = fs.readFileSync(path.join(game, where), 'utf8');
-  const repeats = /^def surface\b/m.test(code), size = whole('size', 256, 2048, named.draft ? 512 : repeats ? 2048 : 1024);
+  const repeats = /^def surface\s*\(\s*\)/m.test(code) && !/^(def\s+)?build\b/m.test(code), size = whole('size', 256, 2048, named.draft ? 512 : repeats ? 2048 : 1024);
   if (repeats && triangles) throw stopped('a surface has no triangles', 'Leave --triangles out.');
   if (repeats && Math.log2(size) % 1) throw stopped('--size of a surface is 256, 512, 1024 or 2048', 'For example: --size 1024');
 
@@ -76,7 +76,8 @@ export async function make(argv) {
     return { verdict: 'fail', lines: heard, ...(said.length && { said }), problems };
   }
   own();      // once more, for making it took a while
-  if (repeats !== !!made.sheet) throw stopped('the script has a surface() that orc make doesn\'t see at its beginning of a line', 'Write def surface(): with nothing before it.', where);
+  if (repeats && !made.sheet) throw stopped('the script makes parts, and has a surface(), too', 'For a thing, put its parts into def build():. For a surface that repeats, take them out.', where);
+  if (!repeats && made.sheet) throw stopped('the script has a surface() that orc make doesn\'t see at its beginning of a line', 'Write def surface(): with nothing before it.', where);
   if (repeats) return surface(game, name, made, { size, where, heard, said, from });
   const target = write(game, `assets/${name}.glb`, made.bytes);
   tell(`made assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
@@ -91,13 +92,16 @@ export async function make(argv) {
 }
 
 /** Writes the three pictures of a surface, looks at a wall of it, and says what one has to know to use it. */
-async function surface(game, name, { sheet: { metres, seams, jumps }, pictures }, { size, where, heard, said, from }) {
+async function surface(game, name, { sheet, pictures }, { size, where, heard, said, from }) {
+  // the script could have put something else in their place: only what is known goes on from here
+  const { metres } = sheet, seams = ['left and right', 'top and bottom'].filter((s) => Array.isArray(sheet.seams) && sheet.seams.includes(s)), jumps = ['much', 'x', 'y'].every((k) => Number.isFinite(sheet.jumps?.[k])) ? sheet.jumps : null;
+  if (!Number.isFinite(metres) || metres < 0.05 || metres > 20) throw stopped('the sheet doesn\'t say how many metres it is wide', 'Leave its metres as sheet(..) or concrete(..) set them.', where);
   const files = Object.entries(PICTURES).map(([k, end]) => { const file = `assets/${name}${end}.jpg`; write(game, file, signed(pictures[k])); return file; }), dot = metres / size * 1000, whole = (x) => (Number.isInteger(x) ? `${x}.0` : String(+x.toFixed(4)));
   tell(`made ${files.join(', ')} in ${((performance.now() - from) / 1000).toFixed(1)}s`);
   const covering = `.covering(kit.Covering { color: "${name}.jpg", relief: "${name}_relief.jpg", surface: "${name}_surface.jpg", metres: ${whole(metres)} })`;
-  const sheet = `.orc/see/model-${name}.png`, problems = await lookAtSurface(pictures, metres, path.join(game, sheet));
-  const lines = [...heard, `${metres} m each way in ${size} points, ${dot.toFixed(1)} mm each, ${Math.round(Object.values(pictures).reduce((n, b) => n + b.length, 0) / 1000)} kB`, `in about(): ${covering}`, ...(problems.length ? [] : [`sheet: ${sheet}`])];
+  const look = `.orc/see/model-${name}.png`, problems = await lookAtSurface(pictures, metres, path.join(game, look));
+  const lines = [...heard, `${metres} m each way in ${size} points, ${dot.toFixed(1)} mm each, ${Math.round(Object.values(pictures).reduce((n, b) => n + b.length, 0) / 1000)} kB`, `in about(): ${covering}`, ...(problems.length ? [] : [`sheet: ${look}`])];
   if (seams.length) problems.push({ where, what: `it has a seam: ${seams.join(', and ')} don't go on into each other`, fix: 'Something laid on it by hand ends at the edge. The words of a sheet, such as s.clouds and s.pits, go round it by themselves.' });
   const hints = jumps ? [{ where, what: `one spot comes back in every repeat: ${Math.abs(jumps.much * 100).toFixed(0)}% ${jumps.much > 0 ? 'lighter' : 'darker'} than the rest, ${(jumps.x * metres).toFixed(2)} m from the left and ${(jumps.y * metres).toFixed(2)} m up`, fix: 'Another seed, end with s.calm(), or make more such spots so that none is the only one.' }] : [];
-  return { verdict: problems.length ? 'fail' : 'pass', files, covering, ...(!problems.length && { sheet }), metres, size, ...(said.length && { said }), lines, problems, hints, unchecked: ['whether it looks like what you wanted: look at the sheet'] };
+  return { verdict: problems.length ? 'fail' : 'pass', files, covering, ...(!problems.length && { sheet: look }), metres, size, ...(said.length && { said }), lines, problems, hints, unchecked: ['whether it looks like what you wanted: look at the sheet'] };
 }

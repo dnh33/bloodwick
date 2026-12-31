@@ -576,10 +576,10 @@ def _run(code, side=0):
     said = io.StringIO()      # what the run that counts has printed: a script with a mistake runs twice
     def made(program, space):
         said.seek(0); said.truncate(); SIDE[0] = side or SIDE[0]; exec(program, space); f, tris = space.get('build'), space.get('TRIS') or 0
-        if callable(space.get('surface')):
+        repeats = space.get('surface')
+        if not callable(f) and not PARTS and callable(repeats) and not getattr(getattr(repeats, '__code__', None), 'co_argcount', 1):      # in a script that makes a thing it is only a helper's name
             if not side: raise ValueError('surface() is for orc make. Here a script makes a thing: give it a build()')
-            if callable(f) or PARTS: raise ValueError('a script makes a thing, with build(), or a surface that repeats, with surface(), and not both')
-            return dict(sheet=_surface(space['surface']()))
+            return dict(sheet=_surface(repeats()))
         if callable(f): f(*(['high'] if f.__code__.co_argcount else []))
         r = _collect(); r['tris'] = int(tris.get('game', 0) if isinstance(tris, dict) else tris); return r
     try:

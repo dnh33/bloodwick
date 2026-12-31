@@ -14,7 +14,7 @@ class Sheet:
     """`metres` wide and high. high: metres that each point stands out. rgb: as one sees it. rough, metal: 0 to 1. shut: 0 to 1, darker in there than its shape alone says"""
     def __init__(self, metres=2.4, color='#8C8A84', rough=.8, metal=0., seed=0):
         if not .05 <= float(metres) <= 20: raise ValueError(f'a sheet is .05 to 20 metres wide, not {metres}')
-        n = self.n = SIDE[0]; self.metres, self.seed, self.dot = float(metres), int(seed), float(metres)/n; self._k = 0
+        n = self.n = SIDE[0]; self.metres, self.seed, self.dot = float(metres), int(seed), float(metres)/n; self._k = 0; self._cuts = ({0}, {0})
         full = lambda v: np.full((n, n), v, 'f')
         self.high, self.rough, self.metal, self.shut = full(0), full(rough), full(metal), full(0)
         self.rgb = np.empty((n, n, 3), 'f'); self.rgb[:] = _seen(color)
@@ -112,9 +112,12 @@ class Sheet:
 
     def move(self, right, up):
         """shows another part first: so many metres on"""
+        self._cuts = tuple({0} | {(p+by) % self.n for p in c} for c, by in zip(self._cuts, self._shift(right, up))); return self      # a seam goes along, and is looked for there
+
+    def _shift(self, right, up):
         by = (-round(up/self.dot), round(right/self.dot))
         for k in ('high', 'rgb', 'rough', 'metal', 'shut'): setattr(self, k, np.roll(getattr(self, k), by, (0, 1)))
-        return self
+        return by
 
     def calm(self, wide=.5, much=.6):
         """takes back what is broader than `wide` metres: a large light or dark patch is what tells that a wall repeats"""
@@ -169,7 +172,7 @@ def concrete(metres=2.4, color='#99968E', panels=(1.2, .6), ties=True, boards=No
         lime = s.blur(step(s.clouds(.02, 2, (2, 1)), .7, 1.)*step(s.clouds(.25, 3), .1, .6)*np.exp(-rim/.006)+crack*.05, .001, .12); lime /= max(float(lime.max()), 1e-6); s.lay(lime*.6*age, '#C9C6BC', .9)
         dirt = step(s.hollows(.012), .0002, .0016); s.lay(dirt*.35*age, '#4A453B')
     warm = s.clouds(.45, 5); s.rgb *= 1+warm[..., None]*np.array([.022, .004, -.03], 'f'); s.tint(np.clip(lit, -.75, .5)); s.rough += fine*.05
-    return s.calm(.32, .75).move(.31, .043)
+    s.calm(.32, .75)._shift(.31, .043); return s
 
 
 def stone(metres=2.4, color='#8D877A', wide=.60, tall=.30, joint=.008, mortar='#6F695E', tooled=.5, age=.5, moss=0., seed=0):
@@ -192,7 +195,7 @@ def stone(metres=2.4, color='#8D877A', wide=.60, tall=.30, joint=.008, mortar='#
     s.tint(np.clip(lit, -.75, .5)); near = np.exp(-np.maximum(d, 0)/(.010+.02*age)); s.lay(near*step(tear+fine*.5, -.5, .7)*.45*age, '#3F392F'); s.lay(step(s.hollows(.012), .0004, .0022)*.4*age, '#3A352C')
     wet = s.clouds(.24, 7, fade=.68); s.lay(step(wet, .24, .32)*.20*age, '#4A463C', .74)
     if moss: g = step(near*1.1+s.clouds(.16, 6, fade=.7)*.8, 1.15-.8*moss, 1.40-.8*moss); s.high += g*(.0018+.0012*grit); s.lay(g*(.80+.2*fine), '#4B5426', .96); s.tint(g*(grit*.25+tear*.12))
-    return s.calm(.8, .5).move(.17, .11)
+    s.calm(.8, .5)._shift(.17, .11); return s
 
 
 def metal(metres=2., color='#8A8D8E', paint=None, plates=(1., .5), rivets=.10, brushed=.5, worn=.4, rust=.3, seed=0):
@@ -217,7 +220,7 @@ def metal(metres=2., color='#8A8D8E', paint=None, plates=(1., .5), rivets=.10, b
         pour = s.blur(r*np.maximum(near, .12)*step(s.clouds(.012, 2), .1, .8), .0012, .11); pour = s.bend(pour, s.clouds(.10, 2)*.002, 0); pour /= max(float(pour.max()), 1e-6); s.lay(pour*1.1*min(1, rust*1.8)*(1-r), '#7E4826', .72, .2 if not paint else 0.)
     film = s.blur(step(s.clouds(.02, 3), .1, .9)*(.06+near), .002, .16); s.lay(film*3*(.3+worn)*(1-heads), '#2A2723', .68, .1 if not paint else 0.)      # what water left as it ran down
     s.lay(near*step(mid+fine*.4, -.6, .6)*.45*(1-heads), '#1F1C1A', .75, 0.)
-    return s.calm(.6, .6).move(.23, .19)
+    s.calm(.6, .6)._shift(.23, .19); return s
 
 
 def sheet(metres=2.4, color='#8C8A84', rough=.8, metal=0., seed=0): return Sheet(metres, color, rough, metal, seed)
@@ -229,17 +232,30 @@ def _surface(s):
     for k in ('high', 'rgb', 'rough', 'metal', 'shut'):
         a = np.asarray(getattr(s, k), 'f'); want = (s.n, s.n, 3) if k == 'rgb' else (s.n, s.n); setattr(s, k, np.broadcast_to(a, want).copy() if a.ndim == 0 else a)
         if getattr(s, k).shape != want or not np.isfinite(a).all(): raise ValueError(f'the sheet\'s {k} has to be {want} numbers, and it is {a.shape}{"" if np.isfinite(a).all() else " with some that are none"}')
-    p = _pictures(s); return dict(metres=s.metres, seams=_seams(s), jumps=_jumps(p['color']), pictures={k: v.tobytes() for k, v in p.items()})
+    if not isinstance(s.metres, (int, float)) or not .05 <= s.metres <= 20: raise ValueError(f'a sheet is .05 to 20 metres wide, not {s.metres!r}')
+    p = _pictures(s); return dict(metres=float(s.metres), seams=_seams(s), jumps=_jumps(p['color']), pictures={k: v.tobytes() for k, v in p.items()})
 
 
 def _seams(s):
-    """which sides of it don't go on: there it changes far more from the last point to the first than anywhere inside"""
+    """which sides of it don't go on: there it changes far more from the last point to the first than anywhere inside, or it is another one all along"""
     out = []
     for name, axis in (('left and right', 1), ('top and bottom', 0)):
-        for a in (s.rgb.mean(-1), s.high/max(float(np.ptp(s.high)), 1e-9), s.rough, s.metal):
-            d = np.abs(a-np.roll(a, 1, axis)).mean(1-axis)
-            if d[0] > 1.3*d[1:].max()+.002: out.append(name); break
+        cuts = sorted(s._cuts[axis])
+        if any(_sharp(a, axis, cuts) for a in (s.rgb.mean(-1), s.high/max(float(np.ptp(s.high)), 1e-9), s.rough, s.metal)) or any(_soft(a, axis, cuts) for a in (*np.moveaxis(s.rgb, -1, 0), s.rough)): out.append(name)
     return out
+
+
+def _sharp(a, axis, cuts):
+    d = np.abs(a-np.roll(a, 1, axis)).mean(1-axis); return d[cuts].max() > 1.3*np.delete(d, cuts).max()+.002
+
+
+def _soft(a, axis, cuts):
+    """a small step that goes the same way along the whole edge. A joint is no such: beside it all is as before, and grain goes both ways"""
+    a = a if axis == 0 else a.T; n = len(a); d = np.median((a-np.roll(a, 1, 0)).reshape(n, 16, -1).mean(-1), 1); level = a.mean(1); at = lambda f, p, *k: f[(p+np.r_[k]) % n]
+    for p in cuts:
+        step_ = d[p]-np.median(at(d, p, -2, -1, 1, 2)); stays = np.median(at(level, p, slice(1, 13)))-np.median(at(level, p, slice(-14, -2)))
+        if step_*stays > 0 and min(abs(step_), abs(stays)) > .008+2*np.median(np.abs(at(d, p, slice(-8, -1), slice(2, 9)))): return True
+    return False
 
 
 def _jumps(rgb):

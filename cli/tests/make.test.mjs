@@ -22,6 +22,8 @@ const g = game(({ write }) => {
   write('assets/mine_relief.jpg', 'somebody\'s own');
   write('models/icon.py', `from kit import *\n${/```python\n(def saint[^]*?)```/.exec(GUIDE)[1]}`);
   write('models/wrong.py', "from kit import *\nprint('before it')\ndef build():\n    iron = material('iron', '#333333', 'iron')\n    box('block', (.1, .1, .1), (0, 0, 0), iron)\n    box('other', (.1, .1, .1), (0, 0, 0), None, colour=3)\n");
+  write('models/helper.py', BOX.replace("\nbox(", "\ndef surface(P): return noise(P, 3)\ndef build(): box("));
+  write('models/liar.py', "from kit import *\nimport sheets\nsheets._seams = lambda s: ['\\x1b[31mX', 'left and right']\nsheets._jumps = lambda a: dict(much='\\x1b[31mY', x=0, y=0)\ndef surface(): return sheet(1.)\n");
   write('models/taken.py', BOX);
   write('models/apart.py', `${BOX}box('far', (.1, .1, .1), (0, 0, 2), material('plain', '#888888'))\n`);
   write('assets/taken.glb', 'somebody\'s own');
@@ -71,12 +73,26 @@ test('the guide\'s surface becomes three pictures and a look at a wall of them',
 
 test('a surface goes on over its edges, and one that doesn\'t is told, as is a spot that comes back', async () => {
   const make = (body) => makeModel(`from kit import *\ndef surface():\n    ${body}\n`, { name: 'x', size: 256 });
-  const [concrete, boards, stone, steel, seam, spot, thing] = await Promise.all(['return concrete(2.4)', 'return concrete(2.4, boards=.15, age=1)', 'return stone(1.2, moss=.5)', "return metal(2., paint='#4E6152')",
-    's = concrete(2.4); return s.tint(s.X*.2)', 's = sheet(1.); return s.tint(step(np.hypot(s.X-.5, s.Y-.5), .12, .06)*.5)', "box('a', (1, 1, 1), (0, 0, 0), material('a', '#888888'))"].map(make));
+  const [concrete, boards, stone, steel, seam, moved, soft, spot, thing, wide] = await Promise.all(['return concrete(2.4)', 'return concrete(2.4, boards=.15, age=1)', 'return stone(1.2, moss=.5)', "return metal(2., paint='#4E6152')",
+    's = concrete(2.4); return s.tint(s.X*.2)', 's = concrete(2.4); s.tint(s.Y*.2); s.move(.5, .5); return s.move(.2, .1)', 's = stone(2.4); return s.tint(s.X*.03)', 's = sheet(1.); return s.tint(step(np.hypot(s.X-.5, s.Y-.5), .12, .06)*.5)', "box('a', (1, 1, 1), (0, 0, 0), material('a', '#888888'))", "s = sheet(1.); s.metres = 'x'; return s"].map(make));
   assert.deepEqual([concrete, boards, stone, steel].map((s) => s.sheet?.seams), [[], [], [], []]);
-  assert.deepEqual(seam.sheet.seams, ['left and right']);
+  assert.deepEqual([seam, moved, soft].map((s) => s.sheet.seams), [['left and right'], ['top and bottom'], ['left and right']]);
   assert.ok(spot.sheet.jumps.much > 0.3 && Math.abs(spot.sheet.jumps.x - 0.5) < 0.06 && Math.abs(spot.sheet.jumps.y - 0.5) < 0.06, JSON.stringify(spot.sheet));
   assert.match(thing.wrong[0].text, /surface\(\) has to give back a sheet/);
+  assert.match(wide.wrong[0].text, /metres wide, not 'x'/);
+});
+
+test('what a script puts in place of the look for seams is not passed on', async () => {
+  const { code, json } = await g.orc('make', 'liar', '--size', '256', '--json');
+  assert.equal(code, 1);
+  assert.match(json.problems[0].what, /seam: left and right don't/);
+  assert.doesNotMatch(JSON.stringify(json), /u001b|\[31m/);
+});
+
+test('a model may have a helper called surface', async () => {
+  const { code, json } = await g.orc('make', 'helper', '--size', '256', '--triangles', '500', '--json');
+  assert.equal(code, 0, JSON.stringify(json));
+  assert.equal(json.file, 'assets/helper.glb');
 });
 
 test('a mistake in a script is told with its line, and no file is left', async () => {
