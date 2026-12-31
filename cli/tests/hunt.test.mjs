@@ -50,7 +50,8 @@ test('its own player wins and gets most of them in the air, and nobody wins by w
   assert.ok(Number(/in_air (\d+)/.exec(won.stdout)[1]) >= 6, won.stdout);
   const checked = JSON.parse(orc(to, 'check', '--json').stdout);
   assert.equal(checked.verdict, 'pass', JSON.stringify(checked.problems));
-  assert.equal(checked.hints, undefined, JSON.stringify(checked.hints));
+  // it still turns the view by itself; that hint goes with the change to kit.Player
+  assert.deepEqual((checked.hints ?? []).filter((h) => !/turns the view by code of its own/.test(h.what)), []);
 });
 
 test('on a phone one thumb aims and the other shoots a creature out of the air', async () => {

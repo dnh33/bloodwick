@@ -8,6 +8,7 @@ import { asideState, setAside, unjudged } from './aside.mjs';
 import { outdated } from './bones.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
+import { feel, homemade } from './feel.mjs';
 import { engineFor } from './new.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
 import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
@@ -25,6 +26,7 @@ export const help = `orc check [--quick | --tests] [--save-shots] [--json]
   types, the rules of a game's folder, files, shaders, sounds, the game's own unit tests, and every play that passed once.
   A LOOK for shader maths that an iPhone or a Mac may work out differently: a smoothstep with its edges the wrong way round, pow or
   sqrt of what can fall below 0. In a game with figures also a LOOK for a clip or joint that none of them has, where its name stands plainly in a call.
+  For a game that looks by the mouse, measured in the running game: whether mouse up looks up, the keys go where one looks, and who lets go stands.
   Kept plays may include \`see [LABEL]\` or \`see at TIME [LABEL]\` lines to render and check those replay moments in WebGPU.
   --quick       only types, rules and those names, in a second or two. The rest is then named as not checked.
   --tests       only types, rules, those names and the game's own unit tests: for tuning numbers. The rest is named, too.
@@ -238,6 +240,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   const names = strangers(game), { hints } = names, odd = hints.length;
   if (fit?.hint) hints.unshift(fit.hint);
   if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips and joints, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);
+  hints.push(...homemade(game));
   let made = null;
   const asked = new Set();      // the files that a play or the first pictures wanted
   const answer = (unchecked, more = {}) => ({ made, asked, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(hints.length && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], ...more, lines } });
@@ -263,7 +266,8 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   problems.push(...made.problems);
   add('build', made.problems, 'the browser\'s module and what it exports');
   if (!made.module) return answer(rest('the game doesn\'t build yet'));
-  try { readAbout(new Instance(made.module)); } catch (e) {
+  let about;
+  try { about = readAbout(new Instance(made.module)); } catch (e) {
     if (!isGameError(e)) throw e;
     problems.push({ where: 'orc_about', what: e.message, fix: e.fix });
     add('about', problems.slice(-1), 'its name, mouse and actions');
@@ -312,6 +316,12 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
     for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
   });
+  if (about.mouse === 'look') {
+    const f = await feel(game, made.module, p.good.filter((_, i) => ran[i].verdict === 'pass'));
+    problems.push(...f.problems);
+    hints.push(...f.hints);
+    if (f.what) add('controls', f.problems, f.what); else notes.push(f.note);
+  }
   const later = !seen.stop && seen.checkpoints > 0
     ? `shaders and errors outside the first second and the ${seen.checkpoints} checked replay ${seen.checkpoints === 1 ? 'checkpoint' : 'checkpoints'}`
     : 'shaders and errors that show only later in the game than the first second';
