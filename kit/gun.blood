@@ -1,0 +1,242 @@
+/// A gun that answers at once: many pellets, a kick that never moves the aim, shells, and loading that can be broken off.
+///
+///     gun: kit.Gun,                                                     // in the struct `Play`
+///
+///     let gun = kit.gun(6)                                              // in `start`: six go in, and all else is said field by field
+///     gun.pellets = 9 ; gun.spread = 3.0 ; gun.every = 48 ; gun.ejects = 20 ; gun.load = 32 ; gun.one_by_one = true
+///
+///     let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))              // once in every `step`, after walking and looking
+///     if did.shot {                                                     // in the very step of the press
+///         for way in g.gun.pellets(g.seed, look) {                      // the first goes exactly where one looks
+///             if kit.ray(eye, way).first(level, 40.0) is .Some(hit) { .. }      // each has a hit of its own
+///         }
+///     }
+///     if i.pressed(LOAD) { g.gun.load() }                               // a shot breaks it off, and so does g.gun.stop_loading()
+///     if did.ejected { g.gun.throws(g.seed, port, right, level) }       // the empty shell: from where, which way
+///
+///     let grip = g.gun.grip(eye, kit.vec3(0.16, -0.15, -0.4), p.between)        // in `draw`; `eye` is the camera, before `seen`
+///     p.add(kit.Thing { shape: .Model(0), at: grip.at, turn: grip.turn })
+///     p.flash(g.gun, grip.put(kit.vec3(0.0, 0.03, -0.5)), look, p.between)
+///     p.shells(g.gun, kit.Thing { shape: .Cylinder, at: kit.Vec3 {}, size: kit.vec3(0.02, 0.06, 0.02) }, p.between)
+///     p.camera = g.gun.seen(eye, p.between)
+///
+/// A pellet against a body: `kit.first_limb(limbs, eye, end, 0.0)` names the limb, with `end` where the pellet met a wall or its reach ends.
+/// For the short stop on a hit see impact.blood.
+namespace kit
+
+pub struct Gun {
+    /// How many leave the barrel at once, and how far they spread: degrees from the middle to the edge.
+    pub pellets: u32 = 1
+    pub spread: f32 = 0.0
+    /// Steps from one shot to the next, and whether it goes on by itself while the trigger is held.
+    pub every: u32 = 12
+    pub goes_on: bool = false
+    /// So many shots go in.
+    pub holds: u32
+    /// How many are in it, and how many one still carries.
+    pub left: u32
+    pub spare: u32 = 9999
+    /// Steps that loading takes: for all of it at once or, `one_by_one`, for each. What went in by then stays in.
+    pub load: u32 = 90
+    pub one_by_one: bool = false
+    /// So many steps after a shot the empty shell flies out: 0 at once, more for a pump or a bolt.
+    pub ejects: u32 = 0
+    /// How hard it kicks in the picture: 1 a shotgun, 0.3 a small pistol. No rule knows of it.
+    pub kick: f32 = 1.0
+    /// A press that comes so many steps before it is ready still counts.
+    pub early: u32 = 8
+    /// How many shots it has fired.
+    pub shots: u32 = 0
+    /// Steps since the last one.
+    priv since: u32 = 0
+    /// Steps until what is being loaded is in. 0: it isn't loading.
+    priv loads: u32 = 0
+    /// Steps for which an early press still counts.
+    priv wants: u32 = 0
+    /// How far it is lowered for loading, in the step before and now.
+    priv low_was: Spring = Spring {}
+    priv low: Spring = Spring {}
+    priv thrown: Vec<Shell> = []
+}
+/// Full, with room for so many shots. The rest is said field by field, as in the example above.
+pub fn gun(holds: u32) -> Gun { Gun { holds, left: holds } }
+
+/// What happened in this step.
+@derive(Copy, Eq, Show)
+pub struct Did {
+    pub shot: bool = false
+    /// The trigger was pulled and nothing is in it.
+    pub clicked: bool = false
+    /// The empty shell flies out now.
+    pub ejected: bool = false
+    /// Something was put in, and whether loading is done with it.
+    pub went_in: bool = false
+    pub loaded: bool = false
+}
+
+/// Longer ago than this is all the same.
+priv const AGES_AGO: u32 = 100000
+
+/// Once in every step. `pressed`: only in the first step of a press.
+pub fn Gun.step(mut g: Gun, pressed: bool, held: bool) -> Did {
+    let did = Did {}
+    g.since = std.num.min(g.since + 1, AGES_AGO)
+    for k in 0..g.thrown.len() { g.thrown[k].age = std.num.min(g.thrown[k].age + 1, AGES_AGO) }
+    if pressed { g.wants = std.num.min(g.early, AGES_AGO) + 1 }
+    let every = std.num.max(g.every, 1)
+    let ready = g.shots == 0 || g.since >= every
+    if ready && g.left > 0 && (g.wants > 0 || g.goes_on && held) {
+        did.shot = true
+        g.left -= 1
+        g.shots += 1
+        g.since = 0
+        g.wants = 0
+        g.loads = 0
+        // up at once: the flash has to be where one aims
+        g.low = Spring {}
+    } else {
+        if pressed && g.left == 0 && g.loads == 0 { did.clicked = true ; g.wants = 0 }
+        if g.wants > 0 { g.wants -= 1 }
+        if g.loads > 0 {
+            g.loads -= 1
+            if g.loads == 0 { g.goes_in(mut did) }
+        }
+    }
+    g.low_was = g.low
+    g.low.follow(if g.loads > 0 { 1.0 } else { 0.0 }, 0.07)
+    // before the next shot at the latest, or its shell would be lost
+    did.ejected = g.shots > 0 && g.since == std.num.min(g.ejects, every - 1)
+    did
+}
+priv fn Gun.goes_in(mut g: Gun, mut did: Did) {
+    let room = std.num.min(g.holds - std.num.min(g.left, g.holds), g.spare)
+    let many = if g.one_by_one { std.num.min(room, 1) } else { room }
+    g.left += many
+    g.spare -= many
+    did.went_in = many > 0
+    if room > many { g.loads = std.num.max(g.load, 1) } else { did.loaded = true }
+}
+/// Begins to load. Not when it is full, when it loads already or when nothing is left to put in: then it gives false.
+pub fn Gun.load(mut g: Gun) -> bool {
+    if g.loads > 0 || g.left >= g.holds || g.spare == 0 { return false }
+    g.loads = std.num.max(g.load, 1)
+    true
+}
+/// For whatever comes between: running, a blow, another weapon. A shot does it by itself as long as something is in it.
+pub fn Gun.stop_loading(mut g: Gun) { g.loads = 0 }
+pub fn Gun.is_loading(g: Gun) -> bool { g.loads > 0 }
+
+/// The ways of the last shot's pellets, each one metre long. The first goes exactly along `way`; the others lie evenly round it, never in clumps, and
+/// otherwise for each shot.
+pub fn Gun.pellets(g: Gun, seed: u64, way: Vec3) -> Vec<Vec3> {
+    let ahead = way.unit_or(AHEAD)
+    let out: Vec<Vec3> = [ahead]
+    let many = std.num.min(g.pellets, 200)
+    let edge = degrees(if g.spread > 0.0 { g.spread.min(60.0) } else { 0.0 }).tan()
+    let right = ahead.cross(UP).unit_or(RIGHT)
+    let up = right.cross(ahead)
+    let r = dice(seed ^ std.rand.splitmix_mix(g.shots.to_u64()), "pellets")
+    let first = r.range_f32(0.0, std.f32.TAU)
+    for k in 1..many {
+        // the golden angle, and equal rings of equal size
+        let turn = first + k.to_f32() * 2.3999632 + r.range_f32(-0.3, 0.3)
+        let far = edge * ((k.to_f32() - r.unit_f32()) / (many - 1).to_f32()).sqrt()
+        out.push(ahead.plus(right.times(turn.cos() * far)).plus(up.times(turn.sin() * far)).unit())
+    }
+    out
+}
+
+// Pictures. A shot is there in the first picture after its step, whatever `between` is, and so at the same moment on slow and on quick screens.
+/// Steps until the hands have caught the kick.
+priv const CAUGHT: f32 = 16.0
+/// Steps for which the barrel flashes: also a screen with 20 pictures a second shows it once.
+priv const FLASHES: f32 = 3.0
+
+/// How far the last shot still throws it back: 1 in the first moment, 0 at rest.
+pub fn Gun.thrown_back(g: Gun, between: f32) -> f32 {
+    if g.shots == 0 { return 0.0 }
+    let k = (1.0 - (g.since.to_f32() + between) / CAUGHT).max(0.0)
+    k * k
+}
+/// How far a pump or a bolt is back, 0 to 1, for a gun with `ejects`: all the way when the shell flies out.
+pub fn Gun.pumped(g: Gun, between: f32) -> f32 {
+    if g.shots == 0 || g.ejects == 0 { return 0.0 }
+    let off = g.since.to_f32() + between - std.num.min(g.ejects, AGES_AGO).to_f32()
+    (1.0 - off.abs() / 7.0).max(0.0)
+}
+/// The camera with the kick: it leans over and sees wider for a moment. What stands in the middle stays exactly there, so the next shot goes where it
+/// would have gone without. Rules go by the camera without it.
+pub fn Gun.seen(g: Gun, camera: Camera, between: f32) -> Camera {
+    let k = g.thrown_back(between) * g.kick
+    if k == 0.0 { return camera }
+    Camera { lens: camera.lens * (1.0 + 0.05 * k), ..camera.tipped(if g.shots % 2 == 0 { -0.014 * k } else { 0.014 * k }) }
+}
+
+/// Where the gun is held in the picture.
+@derive(Copy, Eq, Show)
+pub struct Grip { pub at: Vec3, pub turn: Turn }
+/// Where a part of it is that lies here from the grip: right, up, and ahead is -z.
+pub fn Grip.put(h: Grip, part: Vec3) -> Vec3 { h.at.plus(h.turn.apply(part)) }
+/// The gun in one's own hands, `place` metres from the eye by the view's axes. It is thrown back by a shot and goes down while it is loaded.
+pub fn Gun.grip(g: Gun, camera: Camera, place: Vec3, between: f32) -> Grip {
+    let back = g.thrown_back(between) * g.kick
+    let part = if g.loads == 0 { 0.0 } else { ((g.load.to_f32() - g.loads.to_f32() + between) / std.num.max(g.load, 1).to_f32()).clamp(0.0, 1.0) }
+    // it stays down until all is in, and gives a little for each that goes in
+    let down = g.low_was.mix(g.low, between).at * (0.85 + 0.15 * (part * std.f32.PI).sin())
+    let own = turn_about(RIGHT, 0.14 * back - 0.3 * down).then(turn_about(AHEAD, -0.5 * down))
+    let view = turn_about(RIGHT, std.f32.atan2(camera.ahead.y, camera.ahead.level().length())).then(turn_about(UP, yaw_of(camera.ahead)))
+    let there = place.plus(vec3(-0.03 * down, 0.012 * back - 0.07 * down, 0.075 * back))
+    Grip { at: camera.at.plus(view.apply(there)), turn: own.then(view) }
+}
+/// Fire at the barrel's end and its light on what is near, for the last shot.
+pub fn Picture.flash(mut p: Picture, g: Gun, muzzle: Vec3, way: Vec3, between: f32) {
+    let k = 1.0 - (g.since.to_f32() + between) / FLASHES
+    if g.shots == 0 || !(k > 0.0) { return }
+    let (ahead, hot) = (way.unit_or(AHEAD), rgb(0xFFC070))
+    p.sprite(Sprite { look: .Spark, at: muzzle.plus(ahead.times(0.16 + 0.22 * k)), tail: muzzle, size: 0.07 + 0.07 * k, color: hot, bright: 10.0, fade: k })
+    p.sprite(Sprite { look: .Dust, at: muzzle, tail: muzzle, size: 0.18 + 0.14 * k, color: hot, bright: 6.0, fade: k })
+    p.lamp(muzzle.plus(ahead.times(0.3)), hot, 12.0, 5.0 * k)
+}
+
+/// One empty shell. Its whole way is known when it is thrown, so nothing has to be worked out in a step.
+priv struct Shell { at: Vec3, go: Vec3, up: f32, floor: f32, wall: f32, yaw: f32, spin: f32, age: u32 }
+/// So many lie there before the oldest goes.
+priv const LIE: u64 = 16
+priv const FALLS: f32 = 9.8
+
+/// Throws the empty shell out: from `at`, towards `way`. It falls onto what is below the place it gets to, hops once and stays, and a wall stops it. It
+/// is only seen: nothing meets it.
+pub fn Gun.throws(mut g: Gun, seed: u64, at: Vec3, way: Vec3, solids: [Solid]) {
+    let r = dice(seed ^ std.rand.splitmix_mix(g.shots.to_u64()), "shells")
+    let s = Shell { at, go: way.level().unit_or(RIGHT).turned(r.range_f32(-0.35, 0.35)).times(r.range_f32(1.1, 1.8)), up: r.range_f32(1.3, 2.0), floor: at.y - 30.0, wall: 1000.0, yaw: r.range_f32(0.0, std.f32.TAU), spin: r.range_f32(9.0, 16.0), age: 0 }
+    if ray(at, s.go).first(solids, 30.0) is .Some(h) { s.wall = (h.far - 0.03).max(0.0) }
+    // the floor below its end hangs on how long it falls, and that on the floor: twice is near enough
+    for _ in 0..2u32 {
+        let end = s.place(100.0).0
+        if ray(vec3(end.x, at.y, end.z), UP.times(-1.0)).first(solids, 30.0) is .Some(h) { s.floor = h.at.y }
+    }
+    if g.thrown.len() >= LIE { g.thrown = g.thrown[1..].to_vec() }
+    g.thrown.push(s)
+}
+/// Where it is after so many seconds, and how it is turned: at last it lies on its side.
+priv fn Shell.place(s: Shell, t: f32) -> (Vec3, Turn) {
+    let high = (s.at.y - s.floor).max(0.0)
+    let lands = (s.up + (s.up * s.up + 2.0 * FALLS * high).sqrt()) / FALLS
+    // the hop keeps a third of the speed up and half of that along the floor
+    let hop = (FALLS * lands - s.up) * 0.33
+    let rests = lands + 2.0 * hop / FALLS
+    let t = t.min(rests)
+    let after = (t - lands).max(0.0)
+    let y = if t < lands { s.at.y + s.up * t - 0.5 * FALLS * t * t } else { s.floor + hop * after - 0.5 * FALLS * after * after }
+    let along = (s.go.length() * (t.min(lands) + 0.5 * after)).min(s.wall)
+    let at = s.at.plus(s.go.unit().times(along))
+    (vec3(at.x, y.max(s.floor), at.z), turn_about(RIGHT, std.f32.PI * 0.5 + s.spin * (rests - t)).then(turn_about(UP, s.yaw)))
+}
+/// Every shell that was thrown and still lies there. `like` says how one looks, standing upright; its place and turn are the shell's.
+pub fn Picture.shells(mut p: Picture, g: Gun, like: Thing, between: f32) {
+    let half = like.size.x.min(like.size.z) * 0.5
+    for s in g.thrown {
+        let (at, turn) = s.place((s.age.to_f32() + between) * STEP)
+        p.add(Thing { at: at.plus(UP.times(half)), turn, ..like })
+    }
+}

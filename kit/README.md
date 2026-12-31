@@ -22,6 +22,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `limb.blood` | The parts of a body that can be hit, and which of them a blow meets first, and where along it | `kit.first_limb(arm, was, now, 0.01)` |
+| `gun.blood` | A gun: many pellets, a kick that never moves the aim, shells, loading that can be broken off | `g.gun.step(i.pressed(FIRE), i.holds(FIRE)).shot`, `g.gun.pellets(g.seed, look)`, `g.gun.seen(eye, p.between)` |
 | `impact.blood` | A hit that is felt: what was hit stands still for a moment, and the picture can shake | `g.hit.lands(0.5)`, `g.hit.step(i)`, `g.hit.between(p)` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
 | `gaze.blood` | Eyes that hold and jump as living eyes do | `g.gaze.follow(friend.minus(eyes).unit())`, `g.gaze.jump(way)` |
@@ -69,6 +70,34 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **Letters of your own**: `.font("NAME.ttf")` in `about`, one .ttf below `assets/`, for all of `p.words`. The kit's stand in for signs that it hasn't. `p.words.width` gives `.None` then, so give your boxes a width by hand. It needs its line in CREDITS.md, and many licences of fonts, the Open Font License too, want their whole text to go along: put it into CREDITS.md, which every published game shows. If its figures aren't equally wide, numbers that count jump. A file that is missing or broken is told by `orc see` and `orc check`, and the words are then in the kit's letters.
 - `haze` is how far one sees, in metres; 0 is for ever.
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
+
+## A gun
+`let gun = kit.gun(6)` in `start` holds six shots, and its fields say the rest: a shotgun is `gun.pellets = 9`, `gun.spread = 3.0` (degrees from the middle to the edge), `gun.every = 48` (steps between two shots), `gun.ejects = 20` (the pump), `gun.load = 32` with `gun.one_by_one = true`. A rifle that goes on while it is held: `gun.every = 6`, `gun.goes_on = true`, `gun.kick = 0.4`. Several weapons are several of them.
+```blood
+// in `step`, after walking and looking; `eye` is the camera without its kick, `level` all that can be hit
+let did = g.gun.step(i.pressed(FIRE), i.holds(FIRE))
+if did.shot {
+    s.play(.Own(SHOT), kit.How {})
+    for way in g.gun.pellets(g.seed, eye.ahead) {
+        if kit.ray(eye.at, way).first(level, 40.0) is .Some(hit) { g.struck(hit) }
+    }
+}
+if did.ejected { g.gun.throws(g.seed, port, eye.right(), level) }      // the empty shell: it falls, hops and stays
+if did.clicked || i.pressed(LOAD) { let _ = g.gun.load() }
+
+// in `draw`
+let grip = g.gun.grip(eye, kit.vec3(0.15, -0.18, -0.46), p.between)    // where one's own hands hold it, thrown back by a shot, down while loading
+p.add(kit.Thing { shape: .Model(0), at: grip.at, turn: grip.turn })
+p.flash(g.gun, grip.put(kit.vec3(0.0, 0.02, -0.57)), eye.ahead, p.between)
+p.shells(g.gun, kit.Thing { shape: .Cylinder, at: kit.Vec3 {}, size: kit.vec3(0.024, 0.065, 0.024), color: kit.rgb(0xB03A2E) }, p.between)
+p.camera = g.gun.seen(eye, p.between)
+```
+- **At once.** The shot falls in the step of the press, and its flash and kick are in the first picture after it, on slow screens too. A press up to `gun.early` steps before the gun is ready still counts.
+- **The first pellet goes exactly where one looks,** the others lie evenly round it. The kick only leans the picture over and widens it for a moment, about its middle: whatever stands in the middle stays there, and no rule knows of it. Give the rules and `grip` the camera without it.
+- **Which limb:** `kit.first_limb(limbs, eye.at, end, 0.0)` for each pellet, with `end` where it met a wall or its reach ends; with a figure's own joints `g.bones.first(g.fox, eye.at, end, 0.0)`.
+- **Loading** gives what went in by then, and a shot, `g.gun.stop_loading()` or an empty pocket (`gun.spare`) ends it. An empty gun can't fire until something is in.
+- **The short stop on a hit** is `kit.Impact`: `g.hit.lands(0.3)` in the step of the hit is three steps, 1.0 is six. Through somebody's eyes only the world waits, for a view that sticks feels broken: `if g.hit.step(i).is_some() { move the ones that were hit }`, and draw them with `g.hit.between(p)`. Seen from outside everything waits: `let .Some(i) = g.hit.step(i) else { return }` first in `step`, which keeps what is pressed meanwhile, and `p.camera = g.hit.seen(eye, mut p)` in `draw`, which shakes, too.
+- Not in it: smoke from the barrel, bullets that take time to fly (`first_ball` does those), and shadows from the flash. A shell sees only the floor where it lands and the wall in its way.
 
 ## Two players
 
