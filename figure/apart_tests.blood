@@ -124,3 +124,22 @@ test "what hangs only on a joint beyond the cut goes with it, though it reaches 
     assert long.apart(rest, [at_mast(1.53, false)], [true, false]).parts[2].whole[1] == 0
     assert long.apart(rest, [at_mast(1.53, true)], [true, false]).parts[2].whole[1] == 3
 }
+test "a plane through two skins of one limb closes both, as a palm and its thumb" {
+    let b = sleeved()?
+    let m = b.model.clone()
+    // the trunk beside it hangs on the mast now, from where the arm does
+    let first = m.meshes[0].primitives[2].first_vertex
+    for k in 0..m.meshes[0].verts.len() / 8 - first { let from = k * 12 ; for i in 0..12u64 { m.meshes[0].skin[(first + k) * 12 + i] = m.meshes[0].skin[from + i] } }
+    let two = of(move m)?
+    for far in [false, true] {
+        let a = two.apart(two.lies(), [at_mast(1.53, far)], [true, false])
+        assert a.parts[0].flesh[1] > 0 && a.parts[2].flesh[1] > 0 && open_edges(two, a, 0) == 0 && open_edges(two, a, 2) == 0
+    }
+}
+test "a joint goes with one above it that lies beyond the cut, wherever it hangs itself" {
+    let b = sleeved()?
+    let stands = Figure.new(b)
+    // the boom at 2 lies beyond 1.8, and its claw goes along although nobody asks where that is; the mast stays, and so does all of it below 2.7
+    assert b.loses(stands, at_mast(1.8, false), j(2)) && b.loses(stands, at_mast(1.8, false), j(3)) && !b.loses(stands, at_mast(1.8, false), j(1)) && !b.loses(stands, at_mast(1.8, false), j(0))
+    assert !b.loses(stands, at_mast(2.2, false), j(2)) && !b.loses(stands, at_mast(2.2, false), j(3)) && b.loses(stands, at_mast(2.2, false), j(4))
+}

@@ -19,9 +19,15 @@ pub struct Split {
     pub out: model.Vec3
     /// The end that came off is what is left, not the body.
     pub far: bool = false
-    /// How many bones one sees in it.
-    pub bones: u32 = 1
+    /// What one sees in it.
+    pub place: Place = Place.Arm
+    /// Where the body looks.
+    pub front: model.Vec3 = model.Vec3 { z: 1.0 }
 }
+/// Which part of a body is cut through.
+@derive(Copy, Eq)
+pub enum Place { Arm, Forearm, Hand, Finger, Thigh, Shin, Neck, Trunk }
+priv fn Place.bones(p: Place) -> u32 { match p { .Forearm => 2, .Shin => 2, .Hand => 4, _ => 1 } }
 /// What a triangle of new corners is.
 @derive(Copy, Eq)
 pub enum Tissue { Skin, Flesh, Bone, Stain }
@@ -80,6 +86,18 @@ pub fn Body.hangs(b: Body, joint: Joint, on: Joint) -> bool {
     while at != on.node { let .Some(above) = b.model.nodes[at].parent else { return false } ; at = above }
     true
 }
+/// Whether a joint comes off with this cut: it hangs on the cut one, and it or a joint between them lies beyond the plane. So a hand goes with its
+/// shoulder although it hangs far below a waist that is cut through, and the legs stay. `stands`: the body at rest.
+pub fn Body.loses(b: Body, stands: Figure, s: Split, joint: Joint) -> bool {
+    if !b.hangs(joint, s.joint) { return false }
+    let at = joint.node
+    while at != s.joint.node {
+        if spot_of(stands.places[at]).minus(s.at).dot(s.out) > 0.0 { return true }
+        let .Some(above) = b.model.nodes[at].parent else { return false }
+        at = above
+    }
+    false
+}
 /// Every corner as the body stands at rest, in the crew's order.
 pub fn Body.lies(b: Body) -> Vec<model.Vec3> { b.corners_at_rest() }
 
@@ -95,7 +113,7 @@ pub fn Body.apart(b: Body, rest: [model.Vec3], splits: [Split], skins: [bool]) -
     for s in splits {
         let on = b.model.branch(s.joint.node)
         // what hangs only on a joint beyond the cut goes with it, wherever it lies: long hair, a chin over the neck
-        limbs.push([if !on[n] { 0.0 } else if spot_of(stands.places[n]).minus(s.at).dot(s.out) > 0.0 { 2.0f32 } else { 1.0 } for n in 0..on.len()])
+        limbs.push([if !on[n] { 0.0 } else if b.loses(stands, s, Joint { node: n }) { 2.0f32 } else { 1.0 } for n in 0..on.len()])
     }
     let pieces = b.pieces()
     // below 0 for what stays
@@ -153,7 +171,7 @@ pub fn Body.apart(b: Body, rest: [model.Vec3], splits: [Split], skins: [bool]) -
         for t in soup { clip(t, splits[s], limbs[s], pieces[of_part[t.part].0], tall, mut left, mut edges) }
         let rings = rings_of(edges, splits[s], tall)
         for i in 0..rings.len() { if of_part[rings[i].part].1 is .Some(m) { rings[i].skin = m < skins.len() && skins[m] } }
-        if closes(rings) is .Some(k) {
+        for k in closes(rings, splits[s]) {
             let e = end_of(rings[k], splits[s])
             flesh_on(rings[k], e, pieces[of_part[rings[k].part].0], mut left)
             ends.push((e, s))
@@ -215,7 +233,7 @@ priv fn side(s: Split, limb: [f32], p: Piece, c: Fresh, tall: f32) -> f32 {
     let (hangs, beyond): (f32, f32) = (0.0, 0.0)
     for i in 0..4u64 { let on = limb[p.nodes[c.joints[i]]] ; if on > 0.0 { hangs += c.shares[i] } ; if on > 1.0 { beyond += c.shares[i] } }
     let far = c.rest.minus(s.at).dot(s.out)
-    if far < 0.0 && beyond > GOES { far = std.f32.min(far + (beyond - GOES) * tall, tall * 0.01) }
+    if far < 0.0 && beyond > GOES { far = std.f32.min(far + (beyond - GOES) / (1.0 - GOES) * tall, tall * 0.01) }
     let f = std.f32.min(far, (hangs - HANGS) * tall * 0.25)
     if s.far { -f } else { f }
 }
@@ -295,16 +313,10 @@ priv fn rings_of(edges: [Edge], s: Split, tall: f32) -> Vec<Ring> {
         let closed = r.points.len() > 3 && apart2(r.points[0], r.points[r.points.len() - 1]) <= near
         if closed { r.points.truncate(r.points.len() - 1) }
         if r.points.len() < 3 { continue }
-        let (x, y) = across(s.out)
         let sum: f32 = 0.0
-        let n = r.points.len()
-        for i in 0..n {
-            let (p, q) = (r.points[i].rest.minus(s.at), r.points[(i + 1) % n].rest.minus(s.at))
-            let (px, py, qx, qy) = (p.dot(x), p.dot(y), q.dot(x), q.dot(y))
-            sum += (px * px + py * py).sqrt()
-            if (py > 0.0) != (qy > 0.0) && px + (qx - px) * (py / (py - qy)) > 0.0 { r.holds = !r.holds }
-        }
-        r.wide = sum / n.to_f32()
+        for p in r.points { let d = p.rest.minus(s.at) ; sum += d.minus(s.out.times(d.dot(s.out))).length() }
+        r.wide = sum / r.points.len().to_f32()
+        r.holds = r.round(s.at, s)
         out.push(move r)
     }
     out
@@ -314,15 +326,28 @@ priv fn across(out: model.Vec3) -> (model.Vec3, model.Vec3) {
     let x = out.cross(if out.y.abs() < 0.8 { model.Vec3 { y: 1.0 } } else { model.Vec3 { z: 1.0 } }).normalized()
     (x, out.cross(x))
 }
-/// Which ring the flesh closes: of those round the bone the widest of skin, or without skin the narrowest. When none goes round it, the largest.
-priv fn closes(rings: [Ring]) -> Option<u64> {
-    if rings.is_empty() { return .None }
+/// Which rings the flesh closes: all of skin that lie in no other, for a palm and its thumb, or two fingers, are cut at once. In a file without skin only
+/// one: the narrowest round the bone, or when none goes round it, the largest.
+priv fn closes(rings: [Ring], s: Split) -> Vec<u64> {
+    let skins = [i for i in 0..rings.len() if rings[i].skin]
+    if !skins.is_empty() { return [i for i in skins if skins.view_of().find_index({ o => o != i && rings[o].round(rings[i].points[0].rest, s) }).is_none()] }
+    if rings.is_empty() { return [] }
     let best = 0u64
     for i in 1..rings.len() {
-        let better = if rings[i].holds != rings[best].holds { rings[i].holds } else if rings[i].skin != rings[best].skin { rings[i].skin } else if rings[i].skin || !rings[i].holds { rings[i].wide > rings[best].wide } else { rings[i].wide < rings[best].wide }
+        let better = if rings[i].holds != rings[best].holds { rings[i].holds } else if !rings[i].holds { rings[i].wide > rings[best].wide } else { rings[i].wide < rings[best].wide }
         if better { best = i }
     }
-    .Some(best)
+    [best]
+}
+/// Whether it goes round this place, seen along the bone.
+priv fn Ring.round(r: Ring, at: model.Vec3, s: Split) -> bool {
+    let ((x, y), n, inside) = (across(s.out), r.points.len(), false)
+    for i in 0..n {
+        let (p, q) = (r.points[i].rest.minus(at), r.points[(i + 1) % n].rest.minus(at))
+        let (px, py, qx, qy) = (p.dot(x), p.dot(y), q.dot(x), q.dot(y))
+        if (py > 0.0) != (qy > 0.0) && px + (qx - px) * (py / (py - qy)) > 0.0 { inside = !inside }
+    }
+    inside
 }
 /// Its middle, its width, and across it first the way in which it is widest: there the two bones of a lower arm lie side by side.
 priv fn end_of(r: Ring, s: Split) -> End {
@@ -368,8 +393,8 @@ priv fn flesh_on(r: Ring, e: End, p: Piece, mut soup: Vec<Tri>) {
         let k = rows.len() - 1
         soup.push(Tri { part: r.part, c: if turns > 0.0 { [rows[k][i], rows[k][j], last] } else { [rows[k][j], rows[k][i], last] } })
     }
-    for k in 0..e.split.bones {
-        let many = e.split.bones.to_f32()
+    for k in 0..e.split.place.bones() {
+        let many = e.split.place.bones().to_f32()
         let thick = e.wide * (if many < 2.0 { 0.27 } else { 0.38 / many })
         let off = e.x.times(((k.to_f32() + 0.5) * 2.0 / many - 1.0) * 0.72 * e.wide)
         // what stays on the body sticks out, and the other end is broken off short

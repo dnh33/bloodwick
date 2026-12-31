@@ -208,7 +208,7 @@ impl kit.Game for Play {
     fn start(_seed: u64, _level: u32) -> Self {
         let man = kit.actor("strider.glb", 1.8, kit.Vec3 {})
         man.color = kit.rgb(0x20E020)
-        Play { man, steps: 0, pieces: [], bones: strider_bones().limb("elbow.R", "hand.R", 0.06).comes_off(2) }
+        Play { man, steps: 0, pieces: [], bones: strider_bones().limb("elbow.R", "hand.R", 0.06).comes_off(.Forearm) }
     }
     fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {
         g.steps += 1

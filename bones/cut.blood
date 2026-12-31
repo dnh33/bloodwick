@@ -10,39 +10,50 @@ priv const APART: f32 = 0.055
 ///
 ///     if g.bones.first(g.man, was, tip, 0.01) is .Some(met) { if g.bones.cut(mut g.man, met, blow) is .Some(piece) { g.pieces.push(piece) } }
 pub fn Bones.cut(mut b: Bones, mut who: kit.Actor, met: kit.Met, blow: kit.Vec3) -> Option<kit.Piece> {
-    if met.limb >= b.pairs.len() || b.pairs[met.limb].off == 0 { return .None }
+    if met.limb >= b.pairs.len() { return .None }
     let p = b.pairs[met.limb]
+    let .Some(through) = p.off else { return .None }
     b.pose(who)
     let rest = figure.Figure.new(b.body)
     let (start, size) = (spot(rest, b.body, p.from, who.front), b.figure.size)
     let bone = place(rest, p.to).minus(start.at)
     let long = bone.length() * size
     if !(long > 0.0001) { return .None }
-    let first = b.pairs.view_of().find_index({ o => o.off > 0 && o.to == p.from }).is_none()
-    let left = b.cut_on(who, met.limb) ?? 1.0
+    let first = b.pairs.view_of().find_index({ o => o.off.is_some() && o.to == p.from }).is_none()
+    let left = b.shares(who)[met.limb]
     let many = std.num.max((long / APART + 0.5).to_u32(), 1)
-    let share: Option<f32> = .None
+    let (share, last): (Option<f32>, Option<f32>) = (.None, .None)
     for k in 0..many {
         let s = (k.to_f32() + 0.5) / many.to_f32()
-        // never into what the first limb of an arm or a leg hangs on
-        if s > left - 0.5 / many.to_f32() || first && many > 1 && s * long < p.thick * 1.2 { continue }
+        if s > left - 0.5 / many.to_f32() { continue }
+        last = .Some(s)
+        // not into what the first limb of an arm or a leg hangs on
+        if first && s * long < p.thick * 1.2 { continue }
         if share is .Some(o) { if (o - met.along).abs() <= (s - met.along).abs() { continue } }
         share = .Some(s)
     }
-    let .Some(s) = share else { return .None }
-    let name = b.body.name_of(p.from)
+    // a neck may be so short that every place is too near: then it is the one farthest out
+    let s = if share is .Some(k) { k } else if last is .Some(k) { k } else { return .None }
     let back = start.turn.back()
-    let on = kit.Cut { joint: name.clone(), at: back.apply(bone.times(s * size)), out: back.apply(bone.unit()), bones: p.off }
+    let on = kit.Cut { joint: b.body.name_of(p.from), at: back.apply(bone.times(s * size)), out: back.apply(bone.unit()), flesh: through }
+    let .Some(here) = split_of(b.body, rest, size, who.front, on) else { return .None }
     let whole = b.limbs(who)
     let limbs: Vec<kit.Limb> = []
+    for i in 0..b.pairs.len() {
+        let q = b.pairs[i]
+        if !whole[i].from.is_finite() { continue }
+        if b.body.loses(rest, here, q.from) { limbs.push(whole[i]) ; continue }
+        let k = b.meets(rest, here, q)
+        if k < 1.0 { limbs.push(kit.limb(whole[i].from.mix(whole[i].to, (k / b.shares(who)[i]).min(1.0)), whole[i].to, q.thick)) }
+    }
     let far = who.clone()
     far.cuts.clear()
-    for i in 0..b.pairs.len() {
-        if i == met.limb { limbs.push(kit.limb(whole[i].from.mix(whole[i].to, s / left), whole[i].to, p.thick)) }
-        else if b.body.hangs(b.pairs[i].from, p.from) && b.pairs[i].from != p.from && whole[i].from.is_finite() { limbs.push(whole[i]) }
-    }
     let stays: Vec<kit.Cut> = []
-    for c in who.cuts { let j = b.body.joint(c.joint) ; if j.is_there() && b.body.hangs(j, p.from) { far.cuts.push(c.clone()) } else { stays.push(c.clone()) } }
+    for c in who.cuts {
+        // an older cut goes with the end that it is on
+        let there = if split_of(b.body, rest, size, who.front, c) is .Some(o) { b.body.loses(rest, here, o.joint) || o.joint == here.joint && o.at.minus(here.at).dot(here.out) > 0.0 } else { false }
+        if there { far.cuts.push(c.clone()) } else { stays.push(c.clone()) }
+    }
     stays.push(on.clone())
     far.cuts.push(kit.Cut { far: true, ..on.clone() })
     let .Some(q) = kit.piece(far, limbs) else { return .None }
@@ -50,33 +61,42 @@ pub fn Bones.cut(mut b: Bones, mut who: kit.Actor, met: kit.Met, blow: kit.Vec3)
     q.push(met.at, blow)
     .Some(q)
 }
-/// Whether this joint is still on it, for what a hand holds. A joint right at a cut is.
-pub fn Bones.has(b: Bones, who: kit.Actor, name: str) -> bool { !gone(b.body, who, b.named(name)) }
-/// The same for whoever paints.
-pub fn gone(b: figure.Body, who: kit.Actor, joint: figure.Joint) -> bool {
-    for c in who.cuts {
-        let on = b.joint(c.joint)
-        if !c.far && on.is_there() && joint != on && b.hangs(joint, on) { return true }
-    }
+/// Whether this joint is still on it, for what a hand holds.
+pub fn Bones.has(b: Bones, who: kit.Actor, name: str) -> bool { !gone(b.body, b.size_of(who), who, b.named(name)) }
+/// The same for whoever paints. `size`: how much larger it stands than its file has it.
+pub fn gone(b: figure.Body, size: f32, who: kit.Actor, joint: figure.Joint) -> bool {
+    if who.cuts.is_empty() { return false }
+    let rest = figure.Figure.new(b)
+    for c in who.cuts { if split_of(b, rest, size, who.front, c) is .Some(s) { if b.loses(rest, s, joint) != c.far { return true } } }
     false
 }
-/// Which part of a limb is left, 0 to 1, if it was cut through.
-fn Bones.cut_on(b: Bones, who: kit.Actor, limb: u64) -> Option<f32> {
-    let p = b.pairs[limb]
-    let share: Option<f32> = .None
-    for c in who.cuts {
-        if c.far || b.body.joint(c.joint) != p.from { continue }
-        let rest = figure.Figure.new(b.body)
-        let long = place(rest, p.to).minus(place(rest, p.from)).length() * (if who.seen(1.0).tall > 0.0 && b.tall > 0.000001 { who.seen(1.0).tall / b.tall } else { 1.0 })
-        let s = (c.at.length() / long.max(0.000001)).min(1.0)
-        if share is .Some(o) { s = s.min(o) }
-        share = .Some(s)
-    }
-    share
+/// A cut as package figure takes it: in the file's units, on the body at rest. None when the file has no such joint.
+pub fn split_of(b: figure.Body, rest: figure.Figure, size: f32, front: kit.Vec3, c: kit.Cut) -> Option<figure.Split> {
+    let joint = b.joint(c.joint)
+    if !joint.is_there() || !(size > 0.0) { return .None }
+    let on = spot(rest, b, joint, front)
+    .Some(figure.Split { joint, at: m3(on.at.plus(on.turn.apply(c.at).times(1.0 / size))), out: m3(on.turn.apply(c.out).unit()), far: c.far, place: place_of(c.flesh), front: m3(front.level().unit_or(kit.vec3(0.0, 0.0, 1.0))) })
 }
-fn Bones.left(b: Bones, who: kit.Actor, limb: u64, l: kit.Limb) -> kit.Limb {
-    if gone(b.body, who, b.pairs[limb].from) { let none = std.f32.NAN ; return kit.Limb { from: kit.vec3(none, none, none), to: kit.vec3(none, none, none), thick: 0.0 } }
-    if b.cut_on(who, limb) is .Some(k) { kit.Limb { to: l.from.mix(l.to, k), ..l } } else { l }
+priv fn place_of(t: kit.Flesh) -> figure.Place {
+    match t { .Arm => .Arm, .Forearm => .Forearm, .Hand => .Hand, .Finger => .Finger, .Thigh => .Thigh, .Shin => .Shin, .Neck => .Neck, .Trunk => .Trunk }
+}
+priv fn Bones.size_of(b: Bones, who: kit.Actor) -> f32 { let tall = who.seen(1.0).tall ; if tall > 0.0 && b.tall > 0.000001 { tall / b.tall } else { 1.0 } }
+/// How far along a limb a cut goes through it: 0 for one that is gone, 1 for one that it doesn't touch.
+priv fn Bones.meets(b: Bones, rest: figure.Figure, s: figure.Split, p: Pair) -> f32 {
+    if b.body.loses(rest, s, p.from) { return 0.0 }
+    if p.from == p.to || !b.body.loses(rest, s, p.to) { return 1.0 }
+    let (from, way) = (place(rest, p.from), place(rest, p.to).minus(place(rest, p.from)))
+    let (at, out) = (kit.vec3(s.at.x, s.at.y, s.at.z), kit.vec3(s.out.x, s.out.y, s.out.z))
+    let along = way.dot(out)
+    if along > 0.000001 { (at.minus(from).dot(out) / along).clamp(0.0, 1.0) } else { 1.0 }
+}
+/// How much of each limb is left, from its beginning on.
+fn Bones.shares(b: Bones, who: kit.Actor) -> Vec<f32> {
+    let out: Vec<f32> = [1.0f32 for _ in b.pairs]
+    if who.cuts.is_empty() { return out }
+    let (rest, size) = (figure.Figure.new(b.body), b.size_of(who))
+    for c in who.cuts { if split_of(b.body, rest, size, who.front, c) is .Some(s) { if !c.far { for i in 0..out.len() { out[i] = out[i].min(b.meets(rest, s, b.pairs[i])) } } } }
+    out
 }
 /// Moves a figure that is posed as one stiff piece: what was at `from` is at `to`, turned.
 pub fn carry(mut f: figure.Figure, from: kit.Vec3, to: kit.Vec3, turn: kit.Turn) {
