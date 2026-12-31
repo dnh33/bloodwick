@@ -16,10 +16,10 @@ const again = ({ name, keys }) => name === 'restart' && keys.includes('KeyR');
 export function withPad(actions) {
   const own = actions.map((a) => [...a.keys]);
   if (own.some((keys) => keys.some(isPad))) return own;
-  const taken = new Set();
-  const more = own.map((keys, i) => { const k = again(actions[i]) ? '' : keys.find((c) => USUAL.get(c)?.every((b) => !taken.has(b))), found = USUAL.get(k) ?? []; for (const b of found) taken.add(b); return found; });
+  const taken = new Map();      // each button with the key that it stands for: two actions on one key are on one button, too
+  const more = own.map((keys, i) => { const k = again(actions[i]) ? '' : keys.find((c) => USUAL.get(c)?.every((b) => (taken.get(b) ?? c) === c)), found = USUAL.get(k) ?? []; for (const b of found) taken.set(b, k); return found; });
   // What is left takes the next free button. An action without any key is the page's own, and stays so.
-  own.forEach((keys, i) => { if (!keys.length || more[i].length) return; const b = (again(actions[i]) ? AGAIN : FREE).find((f) => !taken.has(f)); if (b) { taken.add(b); more[i] = [b]; } });
+  own.forEach((keys, i) => { if (!keys.length || more[i].length) return; const b = [...taken].find(([, k]) => keys.includes(k))?.[0] ?? (again(actions[i]) ? AGAIN : FREE).find((f) => !taken.has(f)); if (b) { if (!taken.has(b)) taken.set(b, keys[0]); more[i] = [b]; } });
   return own.map((keys, i) => [...keys, ...more[i]]);
 }
 
@@ -37,6 +37,8 @@ export function called(code, { layout = null, sony = false } = {}) {
 
 /** These stay the browser's and the page's. A game that names one has it for itself. */
 const KEPT = { Escape: 'Escape gives the mouse back', F1: 'F1 opens these settings', F5: 'F5 loads the page again', F9: 'F9 measures the speed', F11: 'F11 fills the screen', F12: 'F12 is the browser\'s own', MetaLeft: 'that key is the system\'s own', MetaRight: 'that key is the system\'s own' };
+for (const c of ['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight']) KEPT[c] = 'with another key it is the browser\'s own, and Ctrl and W closes the page';
+for (const c of ['Mouse3', 'Mouse4']) KEPT[c] = 'that button leaves the page';
 const PAGES = { KeyM: 'M turns the sound off', KeyP: 'P shows the speed', PadBack: 'that button opens these settings' };
 const good = (codes) => Array.isArray(codes) && codes.length <= 8 && codes.every((c) => typeof c === 'string' && /^[A-Z][A-Za-z0-9]{0,24}$/.test(c));
 

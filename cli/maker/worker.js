@@ -13,14 +13,14 @@ async function open() {
   say('Loading Python');
   const js = { setTimeout: setTimeout.bind(self), clearTimeout: clearTimeout.bind(self), Object, Array, Uint8Array };
   const lock = { info: { abi_version: '2026_0', arch: 'wasm32', platform: 'emscripten_5_0_3', python: '3.14.2' }, packages: {} };
-  const [p, numpy, kit, m] = await Promise.all([
+  const [p, numpy, kit, sheets, m] = await Promise.all([
     loadPyodide({ indexURL: at('../py/'), stdLibURL: at('../py/python_stdlib.wasm'), lockFileContents: JSON.stringify(lock), jsglobals: js, stdout: (t) => postMessage({ print: t }), stderr: () => {} }),
-    bytes('../py/numpy.wasm'), bytes('../py/kit.txt'), Manifold({ locateFile: () => at('../lib/manifold.wasm') }),
+    bytes('../py/numpy.wasm'), bytes('../py/kit.txt'), bytes('../py/sheets.txt'), Manifold({ locateFile: () => at('../lib/manifold.wasm') }),
   ]);
   py = p; solid = m; solid.setup();
   say('Loading the modelling kit');
   py.unpackArchive(numpy, 'zip', { extractDir: '/lib/python3.14/site-packages' });
-  py.FS.writeFile('/lib/python3.14/site-packages/kit.py', kit);
+  py.FS.writeFile('/lib/python3.14/site-packages/kit.py', kit); py.FS.writeFile('/lib/python3.14/site-packages/sheets.py', sheets);
   py.runPython('import kit');
   const k = py.pyimport('kit');
   k._js_extrude = extrude; k._js_bool = bool; k._js_refine = refine;
@@ -69,16 +69,17 @@ function bool(op, P, F, P2, F2) {
 
 const ready = open().then(() => postMessage({ ready: true }), (e) => postMessage({ dead: String(e.message ?? e) }));
 
-onmessage = async ({ data: { id, code } }) => {
+onmessage = async ({ data: { id, code, side } }) => {
   await ready;
   const from = performance.now();
   let out;
   try {
-    out = py.pyimport('kit')._run(code);
+    out = py.pyimport('kit')._run(code, side ?? 0);
     const r = out.toJs({ dict_converter: Object.fromEntries });
     out.destroy(); if (r.wrong) return postMessage({ id, wrong: r.wrong, all: r.all });
     const send = [];
     const own = (u8, T) => { const c = u8.slice().buffer; send.push(c); return new T(c); };
+    if (r.sheet) { for (const k of Object.keys(r.sheet.pictures)) r.sheet.pictures[k] = own(r.sheet.pictures[k], Uint8Array); return postMessage({ id, model: r, ms: performance.now() - from }, send); }
     r.parts = r.parts.map((p) => ({ name: p.name, mat: p.mat, joint: p.joint ?? null, closed: p.closed, pos: own(p.pos, Float32Array), nor: own(p.nor, Float32Array), loc: own(p.loc, Float32Array), idx: own(p.idx, Uint32Array), aux: own(p.aux, Float32Array), mask: own(p.mask, Float32Array), ...(p.pic && { pic: own(p.pic, Float32Array) }) }));
     for (const m of Object.values(r.materials)) if (m.pic) m.pic = { ...m.pic, rgba: own(m.pic.rgba, Uint8Array), more: own(m.pic.more, Uint8Array) };
     postMessage({ id, model: r, ms: performance.now() - from }, send);
