@@ -134,6 +134,48 @@ Paint large shapes first, then shade with soft strokes at half `alpha`, then the
 | `noise(P, freq, octaves, seed)`, `cells(P, freq, seed)`, `flakes(P, freq, seed)` | Clouds from about -1 to 1; 0 at points strewn about; broken faces from about -.5 to .5 |
 | `step(x, a, b)` | 0 to 1, softly |
 
+## Surfaces that repeat
+
+A wall, a floor or a ceiling is no model: it is a plain box with a surface on it that goes on without a seam, however large it is. The script then has `surface()` instead of `build()` and gives a sheet back. `models/bunker.py`:
+
+```python surface
+# Cast concrete in panels, 2.4 m that repeat.
+from kit import *
+
+def surface():
+    s = concrete(2.4, '#99968E', panels=(1.2, .6), age=.4, seed=3)
+    # soot, higher up in thin patches
+    s.lay(step(s.clouds(.10, 6, fade=.7), .25, .7)*.35, '#26221E', rough=.95)
+    return s.calm()
+```
+
+`orc make bunker` writes `assets/bunker.jpg`, `bunker_relief.jpg` and `bunker_surface.jpg` and says the line for `about`. A thing with that `covering` wears it, in its true size: `kit/README.md`, "Pictures of your own". Its sheet shows a wall of three by three by a lamp from the side and in even light, and two places from half a metre, one of them where four meet. It says so when something doesn't go on over the edge, and when one spot is so light or dark that the eye finds it again in every repeat.
+
+| | |
+|---|---|
+| `concrete(metres, color, panels=(1.2, .6), ties=True, boards=None, age=.5, pits=1)` | Cast in smooth panels, with the holes where they were held; `boards=.15` for a form of boards so wide, which leave their grain and thin lines |
+| `stone(metres, color, wide=.6, tall=.3, joint=.008, mortar=, tooled=.5, age=.5, moss=0)` | Cut stone in rows. `wide` and `tall` alike are paving |
+| `metal(metres, color, paint=None, plates=(1, .5), rivets=.1, brushed=.5, worn=.4, rust=.3)` | Sheet steel, bare or painted. `plates=None` for one without an end |
+
+All take `seed=`. **How large:** a sheet has 2048 points each way on the high level, half as many on medium and a quarter on low. From half a metre one sees 1 mm: 2 to 2.4 m is right for a large wall, 1.2 m for what one stands right before. The smaller it is, the sooner one sees it repeat.
+
+Your own, or more on top of one of these: `s = sheet(metres, color, rough=.8, metal=0)`. Everything goes out on one side and comes in on the other. Fields are one number for each point, and numpy works with them.
+
+| | |
+|---|---|
+| `s.clouds(wide, octaves, stretch, fade)` | Patches about so wide, from about -1 to 1. `stretch=(20, 1)` for grain that lies, `fade` .7 for torn ones |
+| `s.sand()` | The finest there is, a number for each point. A surface without it looks soft from near |
+| `s.pits(many, (small, large), where)` | Hollows, so many a square metre: how deep, in metres |
+| `s.lines(many, (short, long), wide, wander)` | Scratches, and cracks with `wander=1`: 0 to 1 |
+| `s.blocks(wide, tall, shift, uneven)` | Laid in rows: metres to the nearest edge, and four numbers from 0 to 1 that are each block's own |
+| `s.blur(f, metres, down=)`, `s.bend(f, dx, dy)` | Softer, and drawn down as water does; pushed about |
+| `s.high += ..`, `s.rough += ..` | Metres that it stands out, and how rough it is |
+| `s.lay(much, color, rough, metal)`, `s.tint(f)` | Another stuff where `much` says so; lighter and darker, .1 is a tenth |
+| `s.hollows(wide)` | How much lower a point lies than what is around it: where dirt stays |
+| `s.calm(wide, much)`, `s.move(right, up)` | Takes broad light and dark patches back, last of all; shows another part first |
+
+What makes it real is the same as with models: large, middle and finest detail, each of them, and a cause for each stain: water runs down out of joints, edges break first, dirt stays in hollows. What is worked out from `s.X` and `s.Y` by hand has to come round again after `s.metres`.
+
 ## With joints
 
 A model with joints becomes a figure that the kit poses: one skin over a skeleton, all in one file. The first joint hangs on nothing, every other one says `up=`. The skin goes with the joints it is nearest to, softly where two meet; `hold(o, 'head')` keeps a whole part stiff with one, such as a helmet.
