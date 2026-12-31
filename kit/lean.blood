@@ -1,0 +1,26 @@
+/// A stick that is pushed halfway. `Input.axis` gives what lies between 0 and 1 by itself, so whoever walks by it walks slowly, and by keys
+/// everything is as it always was. Only for one player: in a game for two a stick counts as keys do.
+namespace kit
+
+/// How many actions a game may have.
+priv const ACTIONS: u64 = 24
+
+/// How far each action is pushed by a stick, 0 to 1. 0: it isn't, and then only `held` counts.
+@derive(Copy, Eq, Show)
+pub struct Leans { priv far: [f32; 24] = [0.0; 24] }
+/// This action pushed so far. A number that is none, or no such action, changes nothing.
+pub fn Leans.with(move l: Leans, action: u32, far: f32) -> Leans {
+    if far.is_finite() && action.to_u64() < ACTIONS { l.far[action.to_u64()] = far.clamp(0.0, 1.0) }
+    l
+}
+
+/// How far an action is pressed: 1 by a key or a button, less by a stick that is pushed only partly, 0 not at all.
+pub fn Input.much(i: Input, action: u32) -> f32 {
+    let far = if action.to_u64() < ACTIONS { i.now.leans.far[action.to_u64()] } else { 0.0 }
+    if far > 0.0 { far } else if i.holds(action) { 1.0 } else { 0.0 }
+}
+/// -1 to 1: `i.axis(LEFT, RIGHT)`. By keys only -1, 0 and 1; a stick gives what lies between, too.
+pub fn Input.axis(i: Input, minus: u32, plus: u32) -> f32 { i.much(plus) - i.much(minus) }
+
+/// For the host: this action is pushed so far in the next step, and in that one alone (cli/CONTRACT.md, `orc_lean`).
+pub fn Run.lean<G: Game>(mut r: Run<G>, action: u32, far: f32) { r.leans = r.leans.with(action, far) }
