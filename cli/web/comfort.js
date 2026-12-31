@@ -22,6 +22,8 @@ export class Comfort {
   get calm() { return this.chosen.calm ?? !!this.system?.matches; }
   /** How loud a kind of sound is, 0 to 1. */
   loud(kind) { return this.chosen.loud?.[kind] ?? 1; }
+  /** The same for a game that has these kinds. One that has no row in the settings doesn't count: it can't be what makes a game silent. */
+  loudIn(kinds) { return (kind) => (kind === 'all' || kinds.length > 1 ? this.loud(kind) : 1); }
   makes(kind, loud) { this.set('loud', { ...this.chosen.loud, [kind]: loud }); }
   set(what, much) { this.chosen[what] = much; this.keep(); }
   reset() { this.chosen = {}; this.keep(); }

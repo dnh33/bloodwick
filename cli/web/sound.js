@@ -160,7 +160,7 @@ export class Sounds {
       if (this.user?.hasBeenActive === false) return;
       if (!this.ctx && this.Context) {
         const ctx = new this.Context({ latencyHint: 'interactive' }), end = ctx.createDynamicsCompressor(), out = ctx.createGain();
-        out.gain.value = this.off ? 0 : 0.9 * (this.volume ?? 1);
+        out.gain.value = this.off ? 0 : this.whole;
         // Quiet things stay as they are, and many loud ones together don't clip.
         for (const [k, v] of Object.entries({ threshold: -9, knee: 6, ratio: 12, attack: 0.003, release: 0.18 })) end[k].value = v;
         out.connect(end);
@@ -242,7 +242,7 @@ export class Sounds {
     this.off = off;
     if (this.ctx) this.aloud();
     this.safe(() => this.store?.setItem('orc sound', off ? 'off' : 'on'));
-    this.safe(() => this.out?.gain.setTargetAtTime(off ? 0 : 0.9 * (this.volume ?? 1), this.ctx.currentTime, SOFT));
+    this.safe(() => this.out?.gain.setTargetAtTime(off ? 0 : this.whole, this.ctx.currentTime, SOFT));
     return off;
   }
   /** What all sounds of a channel go through, made when the first one needs it. */
@@ -259,8 +259,12 @@ export class Sounds {
   }
   /** Everything else steps back at once for this one and comes softly back: as far as it is loud here. */
   hush([left, back], level) {
-    const now = this.ctx.currentTime, low = 1 - (1 - left) * Math.min(1, level);
+    const now = this.ctx.currentTime;
     if (level < SPOKEN || !this.rest_) return;
+    // Several that come together, as the layers of one shot or a second shot far away: the one that asks for the most counts, also of how slowly.
+    const more = this.hushed && now < this.hushed.until ? this.hushed : { low: 1, back: 0 }, low = Math.min(more.low, 1 - (1 - left) * Math.min(1, level));
+    back = Math.max(back, more.back);
+    this.hushed = { low, back, until: now + STAYS };
     for (const g of Object.values(this.rest_)) if (g) { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(low, now, HUSHED / 3); g.gain.setTargetAtTime(1, now + STAYS, back / 3); }
   }
   /** Whether somebody speaks now, loud enough to be heard from here. A voice is over when its samples are. */
@@ -269,7 +273,7 @@ export class Sounds {
   wants(channel) {
     channel = channel.replace('!', '');
     const of = (x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 1), sinks = this.speaks ? of(this.list.find((s) => s.channel === channel && s.under !== undefined)?.under) : 1;
-    return of(this.mixes.get(channel)) * of(this.wishes.get(channel)) * sinks;
+    return of(this.mixes.get(channel)) * of(this.wishes.get(channel)) * of(this.player?.(channel)) * sinks;
   }
   /** After every step, and when the player sets something: brings the channels there, softly. */
   balance() {
@@ -284,8 +288,15 @@ export class Sounds {
   /** How loud everything is, 0 to 1, for a page with a setting for it; or only one channel: `loud(0.5, 'music')`. */
   loud(volume, channel) {
     if (channel) { this.wishes.set(channel, volume); this.safe(() => this.ctx && this.balance()); return; }
-    this.volume = volume; if (!this.off) this.safe(() => this.out?.gain.setTargetAtTime(0.9 * volume, this.ctx.currentTime, SOFT));
+    this.volume = volume;
+    this.sets();
   }
+  /** What the player chose in the settings: `of(kind)` gives 0 to 1 for `all` and for each channel. It counts beside what the game's own page says, and
+   *  neither ever overwrites the other. */
+  chosen(of) { this.player = of; this.sets(); this.safe(() => this.ctx && this.balance()); }
+  /** How loud it all is, when it isn't muted. */
+  get whole() { return 0.9 * (this.volume ?? 1) * (this.player?.('all') ?? 1); }
+  sets() { if (!this.off) this.safe(() => this.out?.gain.setTargetAtTime(this.whole, this.ctx.currentTime, SOFT)); }
   buffer(name) {
     const had = this.buffers.get(name), made = this.ready.get(name);
     if (had || !made) return had;
@@ -356,6 +367,7 @@ export class Sounds {
     for (const [name, o] of this.opening) if (this.clock() - o.since >= LATE) { this.opening.delete(name); this.drop(name, 'locked', o.step); }
     const running = this.runs, { known } = this, still = new Set(), once = new Map();
     if (running) this.safe(() => this.enter(asked.room));
+    this.mixes = asked.mix;      // first, so that a sound begins as loud as its channel is
     for (const a of asked) {
       if (a.hold) {
         still.add(a.key);
@@ -387,7 +399,6 @@ export class Sounds {
       if (this.safe(() => this.strike(a, step * 64 + n++, step)) === undefined) this.drop(a.name, 'failed', step);
     }
     if (running) for (const [key, v] of this.held) if (!still.has(key)) { this.held.delete(key); this.end(v); }
-    this.mixes = asked.mix;
     if (running) this.safe(() => this.balance());
   }
   go(a) {

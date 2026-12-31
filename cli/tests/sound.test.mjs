@@ -150,6 +150,11 @@ test('channels: music sinks under speech and comes back, a step and a setting ma
   s.ctx.currentTime += 1.9; s.hear(on, 61, () => cam); assert.equal(loud('music'), 0.4, 'nothing says 0.5 any more, and somebody still speaks');
   s.ctx.currentTime += 0.2; s.hear(on, 62, () => cam); assert.deepEqual([loud('music'), loud('ambient')], [1, 1]);
   s.loud(0.25, 'music'); assert.equal(loud('music'), 0.25); s.loud(1, 'music');
+  // the page of the game and the player each say how loud, and neither forgets what the other said
+  const all_ = () => s.out.gain.to ?? s.out.gain.value, near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} and ${b}`);
+  s.loud(0.5); s.loud(0.5, 'music'); s.chosen((kind) => ({ all: 0.8, music: 0.4 })[kind] ?? 1);
+  near(all_(), 0.9 * 0.4); near(loud('music'), 0.2);
+  s.chosen(() => 1); near(all_(), 0.45); near(loud('music'), 0.5); s.loud(1); s.loud(1, 'music');
   // one that is spoken far away is no reason
   s.hear(`${on}play word 1 1 0 0 -600 25\n`, 63, () => cam); assert.equal(loud('music'), 1);
 });

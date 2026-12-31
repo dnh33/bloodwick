@@ -32,6 +32,9 @@ test('how loud each kind of sound is, is kept, and nothing that can\'t be is rea
   c.makes('music', 0.4); c.makes('all', 0);
   const again = new Comfort(kept);
   assert.deepEqual(['all', 'music', 'speech'].map((k) => again.loud(k)), [0, 0.4, 1]);
+  again.makes('effects', 0);
+  assert.deepEqual([['effects'], ['effects', 'music']].map((has) => again.loudIn(has)('effects')), [1, 0], 'a game of one kind has no row for it');
+  assert.equal(again.loudIn(['effects'])('all'), 0);
   again.reset();
   assert.equal(new Comfort(kept).loud('all'), 1);
   const o = new Comfort(box(new Map([['orc comfort', '{"loud":{"music":7,"speech":"no","effects":0.5,"else":0}}']])));

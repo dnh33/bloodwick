@@ -339,7 +339,7 @@ function live({ game, host, module, keeper, build, letters, words }, cover) {
   /** Whether a pad was used last: the words say so then, and what lay there for fingers goes. */
   const used = (pad) => { if (keys.pad === pad) return; keys.pad = pad; if (pad) touch?.use(false); game.hands(pad ? 2 : touch?.on ? 1 : 0); };
   let locked = false;      // the mouse was held when the settings came
-  const has = CHANNELS.filter((c) => game.sounds.some((s) => !s.echo && (s.channel ?? 'effects') === c)), louder = () => { sound?.loud(comfort.loud('all')); for (const c of has) sound?.loud(comfort.loud(c), c); };
+  const has = CHANNELS.filter((c) => game.sounds.some((s) => !s.echo && (s.channel ?? 'effects') === c)), louder = () => sound?.chosen(comfort.loudIn(has));
   const settings = new Settings(keys, pads, comfort, { kinds: has, sounds: louder, calms: game.i.has('orc_calm'), fingers: () => !!touch?.on, used, turns(on) { none(); look.fill(0); if (on) { locked = document.pointerLockElement === canvas; if (locked) document.exitPointerLock(); } else if (locked && !own) take().catch(() => {}); } });
   const halted = () => !!(own?.paused || settings.open);
   /** What the gamepads do now, as if it were keys. A window in the background hears nothing of them. */
