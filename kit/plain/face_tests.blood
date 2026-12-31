@@ -99,3 +99,29 @@ test "a shape that the model takes out folds nothing, and a broken left side spo
     let .Some(l) = left else { assert false ; return }
     assert l[0] == 0.0 && l[1] == 0.5
 }
+test "blood that lies on a living face lies over its flush, in a shader of its own, made before the light" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        p.model(0, a_skin(true))
+        let living = kit.Thing { shape: .Model(0), at: kit.vec3(0.0, 0.0, -2.0), creases: 1.0, flush: 0.5 }
+        let bare = painted(mut p, with_thing(living), 640, 360)
+        assert !p.mark_room.lights[4]
+        let q = with_thing(living)
+        q.mark(kit.Mark { at: kit.vec3(0.3, 0.3, -2.0), wide: 0.2, high: 0.2 })
+        let bloody = painted(mut p, q, 640, 360)
+        made_outside_passes(bloody)
+        let marked = p.lit_by(FACE_LIGHT, 1)
+        assert p.mark_room.lights[4] && marked != FACE_LIGHT && one_of(marked, pipelines_of(bloody)) && p.wrong.is_empty()
+        // it is what draws the face now, and the one without marks no longer
+        let used: fn([Command]) -> Vec<u32> = { all => [w[0] for w in of(all, OP_USE)] }
+        assert one_of(FACE_LIGHT, used(bare)) && one_of(marked, used(bloody)) && !one_of(FACE_LIGHT, used(bloody))
+        // a face and a mark in the first picture are both ready behind the loading page
+        let early = Painter.new(level)
+        early.prepare([])
+        early.expects(q)
+        assert early.mark_room.lights[4]
+    }
+    let all = with_marks(with_face(coated_text()))
+    assert (all.find("s.albedo = with_blood(") ?? 999999) < (all.find("s.albedo = s.albedo * bare + mark.rgb") ?? 0)
+}

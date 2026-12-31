@@ -1,5 +1,5 @@
 // Faces that crease and flush (docs/examples/changing-face.blood): the example draws, creases come only where a shape presses the skin together, blood
-// makes it redder, a side of its own moves alone, and a face that asks for nothing keeps its skin when it gets the picture.
+// makes it redder, a mark of blood lies over them, a side of its own moves alone, and a face that asks for nothing keeps its skin when it gets the picture.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -41,10 +41,11 @@ impl kit.Game for Play {
         let smile: [f32; 8] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         let snarl: [f32; 8] = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         let face = kit.Thing { shape: .Model(0), at: kit.Vec3 {} }
+        if g.seed == 12 { p.mark(kit.Mark { at: kit.vec3(0.0, 0.05, 0.08), wide: 0.10, high: 0.06, deep: 0.08, runs: 0.0, seed: 3 }) }
         p.add(match g.seed {
             1 => kit.Thing { bends: snarl, ..face },
             2 => kit.Thing { bends: snarl, shape: .Model(1), ..face },
-            3 => kit.Thing { bends: snarl, creases: 1.0, ..face },
+            3 | 12 => kit.Thing { bends: snarl, creases: 1.0, ..face },
             4 => face,
             5 => kit.Thing { creases: 1.0, ..face },
             6 => kit.Thing { flush: 1.0, ..face },
@@ -101,6 +102,10 @@ test('a face creases where it is pressed together, flushes, and moves on one sid
       assert.ok(apart(snarl, bare).all < 0.3, `${level}: a picture of creases that nobody asks for changes the face by ${apart(snarl, bare).all}`);
       assert.ok(apart(creased, snarl, BROW).all > 2, `${level}: no creases on the brow, ${apart(creased, snarl, BROW).all}`);
       assert.ok(apart(creased, snarl, CHIN).all < 1, `${level}: creases where nothing moves, ${apart(creased, snarl, CHIN).all}`);
+      // blood that was laid on it, above its creases
+      const bloody = await looks(12, level), over = apart(bloody, creased, BROW).all;
+      assert.ok(over > 10, `${level}: no blood on a face with creases, ${over}`);
+      assert.ok(apart(bloody, creased, CHIN).all < 0.5, `${level}: blood on the brow changes the chin by ${apart(bloody, creased, CHIN).all}`);
       if (level === 'high') continue;
       const still = await looks(5, level);
       assert.ok(apart(still, rest).all < 0.2, `${level}: a face at rest has creases, ${apart(still, rest).all}`);

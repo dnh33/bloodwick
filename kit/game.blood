@@ -498,7 +498,7 @@ pub fn Run.place<G: Game>(mut r: Run<G>, name: str) -> Picture {
     if r.game.seen_by(r.seat) is .Some(g) { g.draw_place(name, mut p) } else { r.game.draw_place(name, mut p) }
     r.note(p.mend(r.camera))
     if !G.figures().is_empty() { r.note(p.mend_figures()) }
-    if p.things.is_empty() && p.actors.is_empty() && p.held.is_empty() && p.sprites.is_empty() && p.signs.is_empty() && p.liquids.is_empty() && p.grounds.is_empty() && p.sea.is_none() { r.note("`about` names the place \"$name\", and `draw_place` draws nothing for it.") }
+    if p.things.is_empty() && p.actors.is_empty() && p.held.is_empty() && p.sprites.is_empty() && p.signs.is_empty() && p.marks.is_empty() && p.liquids.is_empty() && p.grounds.is_empty() && p.sea.is_none() { r.note("`about` names the place \"$name\", and `draw_place` draws nothing for it.") }
     p
 }
 /// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.

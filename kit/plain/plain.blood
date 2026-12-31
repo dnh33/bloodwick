@@ -7,7 +7,7 @@ namespace plain
 // Our objects by number. 0 is the screen.
 const FRAME_LAYOUT: u32 = 1
 priv const FRAME: u32 = 2
-priv const FRAME_GROUP: u32 = 3
+const FRAME_GROUP: u32 = 3
 const SMOOTH: u32 = 4
 /// A picture and how it is read.
 priv const ONE_LAYOUT: u32 = 5
@@ -24,13 +24,13 @@ const NO_PICTURES: u32 = 92
 priv const SHADERS: u32 = 10
 const PIPELINES: u32 = 30
 // These are made anew for another size of the picture.
-priv const DEPTH: u32 = 50
+const DEPTH: u32 = 50
 priv const LIGHT: u32 = 51
 priv const COLORS: u32 = 53
 priv const COLORS_GROUP: u32 = 54
 priv const GLOW: u32 = 55
 priv const DEPTH_GROUP: u32 = 57
-priv const NORMALS: u32 = 58
+const NORMALS: u32 = 58
 /// One for each size of the glow.
 priv const GLOW_VIEWS: u32 = 60
 priv const GLOW_GROUPS: u32 = 70
@@ -60,7 +60,7 @@ fn side_size(level: u32) -> u32 { 64 << level }
 priv const PICTURES: u32 = 100000
 
 // Shaders and pipelines, counted from SHADERS and PIPELINES.
-priv const THING: u32 = 0
+const THING: u32 = 0
 const SKY: u32 = 1
 priv const BRIGHT: u32 = 2
 priv const SHRINK: u32 = 3
@@ -81,7 +81,7 @@ const FIRE: u32 = 17
 /// The glow's way back up for a film (grow.wgsl).
 priv const GROW_LESS: u32 = 18
 /// Things with a clear layer, made when the first of them comes (`coat`).
-priv const COAT_LIGHT: u32 = 19
+const COAT_LIGHT: u32 = 19
 
 // --- What the indoor painter adds. Numbers 120 to 420 are its own.
 priv const POSES: u32 = 121
@@ -126,10 +126,10 @@ priv const LAYERS: u32 = 29
 /// And surface pictures of the game's own (`kit.Covering`): so many the frame has room for.
 pub const MOST_COVERINGS: u64 = 16
 priv const OWN_SHADER: u32 = 680
-priv const OWN_LIGHT: u32 = 681
+const OWN_LIGHT: u32 = 681
 priv const MOST_OWN: u32 = 15
 /// Things with frost, and glass with it. The first has the clear layer as well.
-priv const FROST_LIGHT: u32 = 682
+const FROST_LIGHT: u32 = 682
 priv const FROST_GLASS: u32 = 683
 /// Their shaders have numbers two higher.
 priv const FROST_SHADERS: u32 = 2
@@ -148,13 +148,13 @@ priv const KEPT: u32 = 224
 priv const DUSTS: u32 = 226
 priv const LENSED: u32 = 227
 /// What a polished floor mirrors, in several sizes, and its depth.
-priv const POLISHED: u32 = 228
+const POLISHED: u32 = 228
 priv const POLISHED_DEPTH: u32 = 229
 priv const POLISHED_SIZES: u32 = 6
 /// How much of each pixel the thin ribbons cover. A dot until there are some.
 priv const COVERED: u32 = 230
 /// Two of each, for the picture before is now in the one and now in the other.
-priv const SEEN_GROUPS: u32 = 240
+const SEEN_GROUPS: u32 = 240
 const OPEN_GROUPS: u32 = 242
 priv const BOUNCE_GROUPS: u32 = 244
 priv const CALM_GROUPS: u32 = 246
@@ -243,6 +243,7 @@ struct Painter {
     /// What each model shines by itself.
     shines: Vec<Vec<Shine>>
     sign_room: SignRoom = SignRoom {}
+    mark_room: MarkRoom = MarkRoom {}
     /// For each mesh the materials' pictures, by their place in `sets`.
     sets_of: Vec<Option<u64>>
     /// And whether one looks through it.
@@ -728,6 +729,7 @@ fn Painter.expects(mut p: Painter, first: kit.Picture) {
     if first.polish.is_some() { p.prepare_polish() }
     if first.sprites.find_index({ s => s.look == .Fire }) is .Some(_) { p.prepare_fire() }
     if !first.signs.is_empty() && !p.sign_room.has_room { p.make_sign_room() }
+    if !first.marks.is_empty() { p.expects_marks(first, p.level > 0 && coated) }
 }
 /// What lights things with a clear layer: the shader of all things, with it. A shader of its own, for its second mirror makes the one for
 /// all things slower even where nothing has such a layer.
@@ -974,6 +976,7 @@ priv fn Painter.let_groups_go(mut p: Painter) {
         for id in [BARE_GROUPS, BARE_GROUPS + 1, POLISHED_DEPTH_GROUP] { p.out.free(id) }
         for n in 0..POLISHED_SIZES { p.out.free(POLISHED_GROUPS + n) }
     }
+    p.let_marks_go()
     for id in [DEPTH_GROUP, COLORS_GROUP] { p.out.free(id) }
     if p.uses.thin { for n in 0..2u32 { p.out.free(THIN_GROUPS + n) } }
     if p.uses.bounce { for id in [BOUNCE_GROUPS, BOUNCE_GROUPS + 1, CALM_GROUPS, CALM_GROUPS + 1, CALM_LAST] { p.out.free(id) } }
@@ -1113,22 +1116,23 @@ priv fn Painter.make_groups(mut p: Painter) {
     p.out.group(COLORS_GROUP, ONE_LAYOUT, [(.Texture, COLORS), (.Sampler, SMOOTH)])
 }
 
-/// What each point sees of the sky, what a mirror sees, the pictures of the stuffs, and what the room gives back.
+/// What each point sees of the sky, what a mirror sees, the pictures of the stuffs, and what the room gives back. `n`: which of the two kept pictures is now.
+fn Painter.seen_by(p: Painter, shade: u32, floor: u32, n: u32) -> Vec<(render.Binding, u32)> {
+    // the picture before is in the other one
+    p.with_list([(.Texture, shade), (.Sampler, SMOOTH), (.Texture, AROUND), (.Texture, BOUNCED), (.DepthArray, CUBES), (.CompareSampler, NEARER), (.Texture, KEPT + 1 - n), (.DepthTexture, DEPTH),
+        (.TextureArray, p.laid.colors), (.TextureArray, p.laid.reliefs), (.Sampler, REPEAT), (.Texture, floor), (.DepthArray, SMALL_CUBES)])
+}
 fn Painter.seen_groups(mut p: Painter) {
+    p.mark_groups()
     let sky: u32 = if p.seen is .Some(o) { o.picture() } else { WHITE }
     let floor = if p.uses.polish { POLISHED } else { WHITE }
     for n in 0..2u32 { for (id, shade, floor) in [(SEEN_GROUPS, sky, floor), (OPEN_GROUPS, WHITE, WHITE), (BARE_GROUPS, WHITE, floor)] {
         if id == BARE_GROUPS && !p.uses.polish { continue }
-        // the picture before is in the other one
-        p.out.group(id + n, SEEN_LAYOUT, p.with_list([(.Texture, shade), (.Sampler, SMOOTH), (.Texture, AROUND), (.Texture, BOUNCED), (.DepthArray, CUBES), (.CompareSampler, NEARER), (.Texture, KEPT + 1 - n), (.DepthTexture, DEPTH),
-            (.TextureArray, p.laid.colors), (.TextureArray, p.laid.reliefs), (.Sampler, REPEAT), (.Texture, floor), (.DepthArray, SMALL_CUBES)]))
+        p.out.group(id + n, SEEN_LAYOUT, p.seen_by(shade, floor, n))
     } }
-    if p.uses.thin { for n in 0..2u32 {
-        p.out.group(THIN_GROUPS + n, SEEN_LAYOUT, p.with_list([(.Texture, COVERED), (.Sampler, SMOOTH), (.Texture, AROUND), (.Texture, BOUNCED), (.DepthArray, CUBES), (.CompareSampler, NEARER), (.Texture, KEPT + 1 - n), (.DepthTexture, DEPTH),
-            (.TextureArray, p.laid.colors), (.TextureArray, p.laid.reliefs), (.Sampler, REPEAT), (.Texture, floor), (.DepthArray, SMALL_CUBES)]))
-    } }
+    if p.uses.thin { for n in 0..2u32 { p.out.group(THIN_GROUPS + n, SEEN_LAYOUT, p.seen_by(COVERED, floor, n)) } }
 }
-fn Painter.free_seen_groups(mut p: Painter) { for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS] { p.out.free(id + n) } ; if p.uses.polish { p.out.free(BARE_GROUPS + n) } ; if p.uses.thin { p.out.free(THIN_GROUPS + n) } } }
+fn Painter.free_seen_groups(mut p: Painter) { p.let_marks_go() ; for n in 0..2u32 { for id in [SEEN_GROUPS, OPEN_GROUPS] { p.out.free(id + n) } ; if p.uses.polish { p.out.free(BARE_GROUPS + n) } ; if p.uses.thin { p.out.free(THIN_GROUPS + n) } } }
 
 /// Which meshes a shape is. Nothing: there is no such shape, or its file hasn't come yet.
 fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
@@ -1532,6 +1536,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let edge = (c.lens * 0.5).tan()
     let eye = Look { at: kit.Vec3 {}, ahead: c.ahead, up: c.up, right: c.right(), wide: edge * aspect * 1.02, high: edge * 1.02, reach: 1.0e6 }
     let sign_quads = p.build_signs(picture, eye)
+    let marks = p.build_marks(picture, eye)
     // the sides of the room's mirror that this picture draws: all of them at first, then side by side
     let mirrors: Vec<(u32, Look)> = []
     if picture.room is .Some(room) {
@@ -1670,33 +1675,43 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.layer(CALM_WIDE, BOUNCED, [FRAME_GROUP, CALM_LAST], black)
     }
 
+    let owned = draws.find_index({ d => d.owned && !d.coated && !d.frosted && !d.living && !p.thin[d.mesh.to_u64()] }) is .Some(_)
+    let coated = draws.find_index({ d => d.coated && !d.frosted && !d.living && !p.thin[d.mesh.to_u64()] }) is .Some(_)
+    let frosted = draws.find_index({ d => d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_)
+    let living = draws.find_index({ d => d.living }) is .Some(_)
+    // a pipeline can't be made inside a pass
+    let lights = [p.lit_by(PIPELINES + THING, marks), if owned { p.lit_by(OWN_LIGHT, marks) } else { 0 }, if coated { p.lit_by(PIPELINES + COAT_LIGHT, marks) } else { 0 }, if frosted { p.lit_by(FROST_LIGHT, marks) } else { 0 }, if living { p.lit_by(FACE_LIGHT, marks) } else { 0 }]
+    if marks > 0 { p.paint_marks(marks) }
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, read_only: true }))
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_group(1, p.light.group())
+    let bare = turn + if darkens { SEEN_GROUPS } else if below.is_some() { BARE_GROUPS } else { OPEN_GROUPS }
     if !draws.is_empty() {
-        p.out.use_pipeline(PIPELINES + THING)
-        p.out.use_group(3, if darkens { SEEN_GROUPS + turn } else if below.is_some() { BARE_GROUPS + turn } else { OPEN_GROUPS + turn })
+        p.out.use_pipeline(lights[0])
+        p.out.use_group(3, if marks > 0 { MARKED_GROUPS + turn } else { bare })
         p.out.vertices(1, THINGS, 0)
     }
     for d in draws { if !p.thin[d.mesh.to_u64()] && !d.coated && !d.owned && !d.frosted && !d.living && !d.screen { p.draw_seen(d, d.count, balls, eye, true) } }
     if draws.find_index({ d => d.screen }) is .Some(_) {
         p.out.use_pipeline(SCREEN_LIGHT)
+        if marks > 0 { p.out.use_group(3, bare) }
         for d in draws { if d.screen { p.draw_seen(d, d.count, balls, eye, true) } }
+        if marks > 0 { p.out.use_group(3, MARKED_GROUPS + turn) }
     }
-    if draws.find_index({ d => d.owned && !d.coated && !d.frosted && !d.living && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
-        p.out.use_pipeline(OWN_LIGHT)
+    if owned {
+        p.out.use_pipeline(lights[1])
         for d in draws { if !p.thin[d.mesh.to_u64()] && d.owned && !d.coated && !d.frosted && !d.living { p.draw_seen(d, d.count, balls, eye, true) } }
     }
-    if draws.find_index({ d => d.coated && !d.frosted && !d.living && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
-        p.out.use_pipeline(PIPELINES + COAT_LIGHT)
+    if coated {
+        p.out.use_pipeline(lights[2])
         for d in draws { if !p.thin[d.mesh.to_u64()] && d.coated && !d.frosted && !d.living { p.draw_seen(d, d.count, balls, eye, true) } }
     }
-    if draws.find_index({ d => d.frosted && !p.thin[d.mesh.to_u64()] }) is .Some(_) {
-        p.out.use_pipeline(FROST_LIGHT)
+    if frosted {
+        p.out.use_pipeline(lights[3])
         for d in draws { if !p.thin[d.mesh.to_u64()] && d.frosted { p.draw_seen(d, d.count, balls, eye, true) } }
     }
-    if draws.find_index({ d => d.living }) is .Some(_) {
-        p.out.use_pipeline(FACE_LIGHT)
+    if living {
+        p.out.use_pipeline(lights[4])
         for d in draws { if d.living { p.draw_seen(d, d.count, balls, eye, true) } }
     }
     others.light(mut p)

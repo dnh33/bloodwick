@@ -397,6 +397,8 @@ pub struct Picture {
     pub sprites: Vec<Sprite>
     /// Depth-tested 3D text panels in the world.
     pub signs: Vec<Sign> = []
+    /// Marks on what is solid (mark.blood), the later ones on top.
+    pub marks: Vec<Mark> = []
     pub words: Words
     /// With a room the picture is painted for indoors: see `Room`.
     pub room: Option<Room> = .None
