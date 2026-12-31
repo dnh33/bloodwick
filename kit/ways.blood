@@ -61,7 +61,7 @@ priv const SIDE: u32 = 16
 /// Fields across and deep at most: 2 km of a world with cells of half a metre.
 priv const MOST_WAY_FIELDS: u32 = 256
 /// Heights one above the other in one cell: floors, bridges, roofs.
-priv const MOST_FLOORS: u64 = 4
+priv const MOST_FLOORS: u64 = 32
 /// As tall as somebody who stands, metres: what `kit.Crouch` gives a walker.
 const TALL: f32 = 1.75
 priv const BESIDE: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)]
@@ -177,7 +177,7 @@ priv fn Ways.begin_change(mut w: Ways) {
     }
 }
 
-/// Reuse the original index, even for a door previously removed.
+/// Reuse the original index, even for a door previously removed. One that has gone beyond the edge of the map is in nobody's way any more.
 pub fn Ways.replace_solid(mut w: Ways, index: u64, solid: Solid) -> bool {
     let (a, b) = solid.bounds()
     // a map laid of nothing has no edges, so nothing can stand in it
@@ -217,29 +217,52 @@ pub fn Ways.add_solid(mut w: Ways, solid: Solid) -> Option<u64> {
     .Some(index)
 }
 
-/// How much room a body standing there has, from its middle to what is nearest within a radius and a cell, and which way leads away from that. Low things that one steps over
-/// don't count.
+/// How much room a body standing there has, from its middle to what is nearest within a radius and a cell, and which way leads away from that. What it
+/// stands on, and low things that it steps over, don't count.
 priv fn Ways.room(w: Ways, feet: Vec3, near: [u32]) -> (f32, Vec3) {
-    let (least, way, reach) = (1.0e9f32, UP, w.radius + w.cell)
-    let top = (w.tall - w.radius).max(w.radius)
-    let low = top.min(w.radius * 1.5)
-    // Keep the probes overlapping, also for a narrow walker under a beam.
-    let rise = top - low
-    let steps = std.num.max((rise / low - 0.00001).ceil().to_u32(), 1)
-    for i in 0..=steps {
-        let high = low + rise * i.to_f32() / steps.to_f32()
-        let middle = feet.plus(UP.times(high))
+    let (least, way) = (1.0e9f32, UP)
+    let middle = feet.plus(UP.times(w.radius))
+    // The lowest ball doesn't touch the ground right under its middle on a slope or beside a step: it is held up a little by them, as the walker is.
+    for _ in 0..6u32 {
+        least = 1.0e9
+        way = UP
+        let lift = 0.0f32
         for k in near {
-            // further away than anybody asks
-            let (a, b) = w.boxes[k.to_u64()]
-            if a.x > middle.x + reach || b.x < middle.x - reach || a.z > middle.z + reach || b.z < middle.z - reach || a.y > middle.y + reach || b.y < middle.y - reach { continue }
-            let n = w.solids[k.to_u64()].nearest(middle)
+            if !w.close(k, middle) { continue }
+            let s = w.solids[k.to_u64()]
+            let n = s.nearest(middle)
+            let below = middle.y - n.at.y
+            if n.far >= w.radius - 0.0005 {
+                if n.normal.y > 0.0 && below >= w.radius - w.step_high() { continue }
+            } else if below >= w.radius - w.step_high() - 0.0005 && is_ground(s, n.at, n.normal) {
+                let off = n.at.minus(middle).level()
+                lift = lift.max((w.radius * w.radius - off.dot(off)).max(0.0).sqrt() - below)
+                continue
+            }
+            if n.far < least { least = n.far ; way = n.normal }
+        }
+        if lift < 0.0005 { break }
+        middle = middle.plus(UP.times(lift))
+    }
+    // and from there up to the head, so close together that nothing fits between
+    let rise = (w.tall - w.radius * 2.0).max(0.0)
+    let steps = (rise / w.radius - 0.00001).ceil().max(0.0).to_u32()
+    for i in 1..=steps {
+        let at = middle.plus(UP.times(rise * i.to_f32() / steps.to_f32()))
+        for k in near {
+            if !w.close(k, at) { continue }
+            let n = w.solids[k.to_u64()].nearest(at)
             // The floor itself mustn't hide room on either side. A ramp can still stop us from the side.
-            if n.normal.y > GROUND_NORMAL && n.far >= w.radius - 0.0005 && n.at.y <= feet.y + w.step_high() { continue }
+            if n.normal.y > 0.0 && middle.y - n.at.y >= w.radius - w.step_high() { continue }
             if n.far < least { least = n.far ; way = n.normal }
         }
     }
     (least, way)
+}
+/// Whether a solid may be so near to a place that anybody asks.
+priv fn Ways.close(w: Ways, k: u32, at: Vec3) -> bool {
+    let ((a, b), reach) = (w.boxes[k.to_u64()], w.radius + w.cell)
+    a.x <= at.x + reach && b.x >= at.x - reach && a.z <= at.z + reach && b.z >= at.z - reach && a.y <= at.y + reach && b.y >= at.y - reach
 }
 /// All heights at which something carries there, the lowest first.
 priv fn Ways.grounds(w: Ways, x: f32, z: f32, near: [u32]) -> Vec<f32> {
@@ -265,21 +288,6 @@ priv fn Ways.too_high(w: Ways, x: f32, z: f32, y: f32, near: [u32]) -> bool {
     for g in w.grounds(x, z, near) { if g > y + w.step_high() && g < y + w.tall { return true } }
     false
 }
-/// The same anywhere round a spot, as far as its cell reaches. The side of a ramp or of stairs is low at one end and a wall at the other.
-priv fn Ways.edge_round(w: Ways, at: Vec3, near: [u32]) -> bool {
-    let far = w.cell * 0.71
-    let raised = false
-    for k in near {
-        let (a, b) = w.boxes[k.to_u64()]
-        if b.y > at.y + w.step_high() && a.y < at.y + w.tall && a.x < at.x + far && b.x > at.x - far && a.z < at.z + far && b.z > at.z - far { raised = true }
-    }
-    if !raised { return false }
-    for (dx, dz) in BESIDE {
-        let k = if dx != 0 && dz != 0 { far * 0.71 } else { far }
-        if w.too_high(at.x + dx.to_f32() * k, at.z + dz.to_f32() * k, at.y, near) { return true }
-    }
-    false
-}
 /// The steepest edge a walker goes up, as it has it itself.
 priv fn Ways.step_high(w: Ways) -> f32 { w.radius * (1.0 - EDGE_NORMAL) }
 
@@ -291,7 +299,7 @@ priv fn Ways.stands(w: Ways, middle: Vec3, near: [u32]) -> Option<Spot> {
     for _ in 0..6u32 {
         let (room, way) = w.room(at, near)
         if room >= w.radius - FITS {
-            return .Some(Spot { at, open: !pushed && room > w.radius + w.cell * 0.71 && !w.edge_round(at, near), far: NO_SPOT, next: NO_SPOT, to: [UNASKED, UNASKED, UNASKED, UNASKED, UNASKED, UNASKED, UNASKED, UNASKED] })
+            return .Some(Spot { at, open: !pushed && room > w.radius + w.cell * 0.71, far: NO_SPOT, next: NO_SPOT, to: [UNASKED, UNASKED, UNASKED, UNASKED, UNASKED, UNASKED, UNASKED, UNASKED] })
         }
         let flat = way.level()
         if flat.length() < 0.3 { return .None }
@@ -385,11 +393,22 @@ priv fn Ways.under(w: Ways, p: Vec3, only_counted: bool) -> Option<u32> {
                 if off < least { least = off ; best = .Some(n) }
             }
         } }
-        if best.is_some() { break }
+        let .Some(n) = best else { continue }
+        // Close to the edge of an upper floor the own cell may only have a place on the floor below. Who is still held up there isn't down.
+        if ring > 0 || (p.y - w.spots[n.to_u64()].at.y).abs() <= w.step_high() + 0.3 || !w.held(p) { break }
     }
     // Never switch floors or reach over the limit just because the nearer spot has no way.
     if only_counted && best is .Some(n) && w.spots[n.to_u64()].far == NO_SPOT { return .None }
     best
+}
+/// Whether something carries a body there, under its middle or beside it: who stands on an edge has his middle beyond it.
+priv fn Ways.held(w: Ways, p: Vec3) -> bool {
+    let .Some((x, z)) = w.cell_of(p) else { return false }
+    let .Some((f, _)) = w.place_of(x, z) else { return false }
+    let near = w.fields[f.to_u64()].solids
+    let off = w.radius * GROUND_NORMAL
+    for (dx, dz) in [(0.0f32, 0.0f32), (off, 0.0), (-off, 0.0), (0.0, off), (0.0, -off)] { if w.ground_by(p.x + dx, p.z + dz, p.y, near).is_some() { return true } }
+    false
 }
 /// Whether one can walk straight from one spot to the one beside it: no step too high, nothing in between.
 priv fn Ways.joined(w: Ways, a: Spot, b: Spot, near: [u32]) -> bool {
@@ -412,9 +431,12 @@ priv fn Ways.joined(w: Ways, a: Spot, b: Spot, near: [u32]) -> bool {
         if k == parts { break }
         let at = vec3(p.x, y, p.z)
         let (room, way) = w.room(at, near)
-        // Round a corner whoever walks slips past, a few centimetres beside the line. Between two walls that is no help.
-        if room < w.radius - 0.03 { return false }
-        if room < w.radius - FITS && w.room(at.plus(way.level().unit().times(w.radius - room)), near).0 < w.radius - FITS { return false }
+        // Round a corner whoever walks slips past, beside the line: into a door from aside. Between two walls that is no help.
+        if room >= w.radius - FITS { continue }
+        if room < w.radius * 0.4 { return false }
+        let beside = at.plus(way.level().unit().times(w.radius - room))
+        let .Some(h) = w.ground_by(beside.x, beside.z, y, near) else { return false }
+        if w.room(vec3(beside.x, h, beside.z), near).0 < w.radius - FITS { return false }
     }
     true
 }
