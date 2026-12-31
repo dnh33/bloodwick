@@ -103,6 +103,6 @@ test('in a room no lamp darkens a flat corner, boxes that meet show no line, shi
     const row = (x) => see.bar(x, 60, 4, 120);
     let bar = 0;
     for (let x = 60; x < 300; x += 2) bar = Math.max(bar, 1 - 2 * row(x) / (row(x - 30) + row(x + 30)));
-    assert.ok(bar > 0.088, `the shadow of a thin bar takes only ${bar} (0.065, 0.111) of the light`);
+    assert.ok(bar > 0.125, `the shadow of a thin bar takes only ${bar} (0.065, then 0.110, 0.145) of the light`);
   } finally { throwAway(at); }
 });
