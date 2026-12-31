@@ -1,0 +1,129 @@
+namespace plain
+
+priv const OP_TEXTURE: u32 = 4
+priv const OP_MAKE_SHADER: u32 = 8
+priv const OP_MAKE_PIPELINE: u32 = 11
+priv const OP_USE_GROUP: u32 = 14
+priv const OP_DRAW: u32 = 17
+
+fn a_mark(n: u64) -> kit.Mark { kit.Mark { at: kit.vec3((n % 20).to_f32() * 0.1 - 1.0, 1.0, 1.5), wide: 0.2, high: 0.2, seed: n.to_u32() } }
+fn marked_picture(n: u64) -> kit.Picture { let q = a_picture() ; for i in 0..n { q.mark(a_mark(i)) } ; q }
+fn is_ours(id: u32) -> bool { id >= MARK_LAYOUT && id < MARKED_SHADERS + 4 }
+/// Everything a stream makes, writes, uses or draws, told apart by its words.
+fn all_same(a: [Command], b: [Command]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i].code != b[i].code || a[i].words != b[i].words { return false } }
+    true
+}
+fn boxes_drawn(all: [Command]) -> Vec<Vec<u32>> { [w.clone() for w in of(all, OP_DRAW) if w[0] == 72] }
+
+test "a picture without marks gives the card the same commands as if there were none, also after some" {
+    for level in 0..3u32 {
+        let (never, once) = (Painter.new(level), Painter.new(level))
+        never.prepare([])
+        once.prepare([])
+        let first = painted(mut once, a_picture(), 640, 360)
+        assert all_same(painted(mut never, a_picture(), 640, 360), first)
+        for c in first { if one_of(c.code, [1u32, 3, 4, 7, 8, 9, 10, 11, 13]) { assert !is_ours(c.words[0]) } ; if c.code == OP_USE_GROUP { assert !is_ours(c.words[1]) } }
+        painted(mut never, a_picture(), 640, 360)
+        painted(mut once, marked_picture(3), 640, 360)
+        assert all_same(painted(mut never, a_picture(), 640, 360), painted(mut once, a_picture(), 640, 360))
+        // none of it to be seen is none of it
+        let gone = a_picture()
+        for m in [kit.Mark { much: 0.0, ..a_mark(1) }, kit.Mark { wide: 0.0, ..a_mark(1) }, kit.Mark { at: kit.vec3(0.0, 1.0, 900.0), ..a_mark(1) }] { gone.mark(m) }
+        assert all_same(painted(mut never, a_picture(), 640, 360), painted(mut once, gone, 640, 360))
+    }
+}
+test "200 marks are one draw as 20 are, and nothing else in the picture changes with their number" {
+    let p = ready([])
+    painted(mut p, marked_picture(200), 640, 360)
+    let few = painted(mut p, marked_picture(20), 640, 360)
+    // the picture before stands now in the one of two and now in the other
+    painted(mut p, marked_picture(20), 640, 360)
+    let many = painted(mut p, marked_picture(200), 640, 360)
+    // a box each, and one that brings the sky
+    assert boxes_drawn(few).len() == 1 && boxes_drawn(few)[0][1] == 21 && boxes_drawn(many).len() == 1 && boxes_drawn(many)[0][1] == 201
+    assert few.len() == many.len()
+    for i in 0..few.len() {
+        assert few[i].code == many[i].code
+        if few[i].code != OP_DRAW && few[i].code != 3 { assert few[i].words == many[i].words }
+    }
+    assert p.wrong.is_empty()
+}
+test "what marks need is made before it is used, once, on every level and for every size of the picture" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        let made = Set.new<u32>()
+        let wordy = marked_picture(2)
+        wordy.mark(kit.Mark { text: "NO\nWAY", ..a_mark(4) })
+        let coated = marked_picture(100)
+        coated.add(kit.Thing { shape: .Cylinder, at: kit.vec3(1.0, 1.0, 0.0), coat: 1.0 })
+        coated.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.0, 1.0, 0.0), frost: 0.5 })
+        for (q, w, h) in [(a_picture(), 640u32, 360u32), (marked_picture(2), 640, 360), (wordy.clone(), 640, 360), (coated, 640, 360), (wordy.clone(), 300, 900), (a_picture(), 640, 360), (wordy, 640, 360)] {
+            // the first time together with what the opening made
+            p.paint(q, w, h)
+            for c in read(p.out.bytes()) {
+                if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+                if c.code == OP_FREE { assert made.remove(c.words[0]) }
+                if one_of(c.code, [3u32, 13, 16]) { assert made.contains(c.words[0]) }
+                if one_of(c.code, [14u32, 15]) { assert made.contains(c.words[1]) }
+            }
+            p.out.clear()
+        }
+        assert p.wrong.is_empty()
+    }
+}
+test "the picture of the marks has two halves, beside one another where it stands upright" {
+    for (w, h, wide, high) in [(640u32, 360u32, 1u32, 2u32), (300, 900, 2, 1)] {
+        let p = Painter.new(2)
+        p.prepare([])
+        let t = [x.clone() for x in of(painted(mut p, marked_picture(1), w, h), OP_TEXTURE) if x[0] == MARKED][0]
+        let (a, b) = p.inner
+        assert t[1] == a * wide && t[2] == b * high
+    }
+}
+test "the opening has ready what the first marks need" {
+    for level in 0..3u32 {
+        let q = marked_picture(1)
+        q.mark(kit.Mark { text: "A", much: 0.0, ..a_mark(2) })
+        q.add(kit.Thing { shape: .Cylinder, at: kit.vec3(1.0, 1.0, 0.0), coat: 1.0 })
+        q.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.0, 1.0, 0.0), frost: 0.5 })
+        let p = Painter.new(level)
+        p.prepare([])
+        p.expects(q)
+        let first = painted(mut p, q, 640, 360)
+        assert [w[0] for w in of(first, OP_MAKE_SHADER) if is_ours(w[0])].is_empty() && [w[0] for w in of(first, OP_MAKE_PIPELINE) if is_ours(w[0])].is_empty()
+        assert boxes_drawn(first).len() == 1
+    }
+}
+test "the shaders of things know of marks only in a picture with some" {
+    for bare in [thing_text(), coated_text(), with_frost(thing_text())] {
+        let on = with_marks(bare)
+        assert !bare.contains("marks_beside") && on.contains("fn marks_beside(") && !on.contains("// MARKS")
+        // both the sky, which stands beside the marks now, and the marks themselves
+        assert !on.contains("textureSampleLevel(sky_seen") && on.contains("let there = on_marks.b;") && on.contains("let mark = textureLoad(sky_seen")
+    }
+}
+test "each letter is a box of its own, all within the mark, and no letter is none" {
+    let b = std.bytes.Bytes.new()
+    let m = kit.Mark { at: kit.vec3(0.0, 0.0, -2.0), wide: 1.0, high: 0.5, runs: 0.0, text: "AB C\nD" }
+    assert mark_boxes(mut b, m, kit.Vec3 {}, 100) == 4 && b.len() == 4 * MARK_BYTES.to_u64()
+    for i in 0..4u64 {
+        let (x, y) = (float(b.view_of(), i * 24), float(b.view_of(), i * 24 + 1))
+        let (wide, high) = (float(b.view_of(), i * 24 + 4), float(b.view_of(), i * 24 + 9))
+        assert x.abs() + wide <= 0.5 && y.abs() + high <= 0.25 && float(b.view_of(), i * 24 + 2) == -2.0
+    }
+    assert mark_boxes(mut b, kit.Mark { text: "  ", ..m }, kit.Vec3 {}, 100) == 0
+}
+test "too many marks, and one that is no place at all, are told of" {
+    let p = ready([])
+    painted(mut p, marked_picture(MOST_MARKS.to_u64()), 64, 64)
+    assert p.wrong.is_empty()
+    assert boxes_drawn(painted(mut p, marked_picture(MOST_MARKS.to_u64() + 1), 64, 64)).is_empty() && p.wrong.contains("$MOST_MARKS is the most")
+    let r = ready([])
+    let q = a_picture()
+    q.mark(kit.Mark { at: kit.vec3(std.f32.NAN, 0.0, 0.0) })
+    painted(mut r, q, 64, 64)
+    assert r.wrong.contains("Mark number 0")
+}

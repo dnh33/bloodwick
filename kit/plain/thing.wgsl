@@ -674,6 +674,7 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   // how much ice covers it here
   var ice = 0.0;
   // FROST
+  // MARKS
   // OWN
   var whole = vec3f(1.0);
   if (FINER && frame.finer.y > 0.5 && p.kind.y != EYE) {

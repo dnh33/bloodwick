@@ -107,6 +107,7 @@ The original's own [figure package](figure/README.md) can turn joints and change
 | `p.air` | Smoke and dust that light shows in, around lamps and as shafts of the sun |
 | `p.polish` | A polished floor mirrors what stands on it, softer the rougher it is. With `wet` there are puddles and damp stone on it |
 | `p.touch` | Small shadows where things touch, so that a finger or a book doesn't seem to float |
+| `p.mark` | Blood, soot, scratches and writing that stay on walls, cloth and floors, wet or dry |
 | `coat` | A clear layer over a thing: wet stone, lacquer, sweat on skin |
 | `smooth` | A perfectly even surface, for a product or a clean studio, without the wear that everything else gets |
 | `p.true_shine` | Rough metal keeps all its light, and fine relief doesn't sparkle |
@@ -180,7 +181,7 @@ Everything here is a plan, without dates. Some of it already runs in the first t
 | | |
 |---|---|
 | The mind | One dial for fear, fever and trance. Shadows have a will of their own, walls breathe, flames burn into your sight and drift, one figure falls out of step with time, stains gather into a face at the edge of sight. Players can turn each of these down |
-| The room | Blood, soot and frost mark a wall and spread. Lamps light drips, ash and flies. Figures show in mirrors |
+| The room | Blood, soot and frost spread, and blood stays on whoever moves. Lamps light drips, ash and flies. Figures show in mirrors |
 | For makers | A haunted room to begin from, and a way to look at one effect alone |
 | A full engine | Doors, chains, things that fall and break, many rooms, something that hunts you through them, saved games and a gamepad |
 

@@ -1,0 +1,196 @@
+/// Marks that stay (`kit.Mark` and `p.mark`): blood, soot, scratches, writing. After the depth and before the light all of them are drawn into one picture
+/// (marks.wgsl), and what lights things looks into it once for each pixel. So their number hardly matters, only how much of the picture they cover.
+/// Everything here is made when the first mark comes: a picture without any gives the card the same commands as if there were no marks at all.
+namespace plain
+
+priv const MARK_LAYOUT: u32 = 660
+priv const MARK_GROUP: u32 = 661
+priv const MARK_SHADER: u32 = 662
+priv const MARK_PIPELINE: u32 = 663
+priv const MARKS: u32 = 664
+const MARKED: u32 = 665
+/// As SEEN_GROUPS, with the marks in the place of the sky.
+const MARKED_GROUPS: u32 = 666
+/// What lights things in a picture with marks, one for each of the painter's own: `lit_by`. Their shaders stand behind them.
+priv const MARKED_LIGHTS: u32 = 668
+priv const MARKED_SHADERS: u32 = 672
+
+priv const MARK_BYTES: u32 = 96
+/// More than this many in one picture are too many: the painter says so, and the game stops. A letter counts as one.
+priv const MOST_MARKS: u32 = 4000
+
+struct MarkRoom { ready: bool = false, lights: [bool; 4] = [false, false, false, false], room: u32 = 0, has_groups: bool = false, letters: bool = false }
+
+/// Everything that marks need whatever there is in the picture.
+priv fn Painter.make_mark_room(mut p: Painter, letters: bool) {
+    if letters && !p.mark_room.letters {
+        p.make_letters()
+        p.mark_room.letters = true
+        if p.mark_room.has_groups { p.let_marks_go() ; p.mark_groups() }
+    }
+    if p.mark_room.ready { return }
+    p.mark_room.ready = true
+    p.out.layout(MARK_LAYOUT, [.DepthTexture, .Texture, .Texture, .Texture, .Sampler])
+    p.out.shader(MARK_SHADER, "$FRAME_WGSL${lens.NORMAL_WGSL}$MARKS_WGSL")
+    let box = render.VertexSlot { stride: MARK_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4), (4, 64, .F32x4), (5, 80, .F32x4)] }
+    // the far sides of each box, so that it is there when the eye is inside it too, and once for each pixel
+    p.out.pipeline(MARK_PIPELINE, render.Pipeline { shader: MARK_SHADER, layouts: [FRAME_LAYOUT, MARK_LAYOUT], slots: [box], targets: [.Rgba16Float], cull: 1, clockwise: true, blend: 1 })
+    if p.wide > 0 { p.mark_groups() }
+}
+/// The picture of the marks and what goes by its size. Nothing before the first mark.
+fn Painter.mark_groups(mut p: Painter) {
+    if !p.mark_room.ready { return }
+    p.mark_room.has_groups = true
+    let (w, h) = p.inner
+    p.out.texture(MARKED, if w < h { 2 * w } else { w }, if w < h { h } else { 2 * h }, 1, 1, .Rgba16Float, render.SAMPLED | render.TARGET)
+    let sky: u32 = if p.seen is .Some(o) { o.picture() } else { WHITE }
+    p.out.group(MARK_GROUP, MARK_LAYOUT, [(.DepthTexture, DEPTH), (.Texture, NORMALS), (.Texture, sky), (.Texture, if p.mark_room.letters { SIGN_ATLAS } else { WHITE }), (.Sampler, SMOOTH)])
+    let floor = if p.uses.polish { POLISHED } else { WHITE }
+    for n in 0..2u32 { p.out.group(MARKED_GROUPS + n, SEEN_LAYOUT, p.seen_by(MARKED, floor, n)) }
+}
+fn Painter.let_marks_go(mut p: Painter) {
+    if !p.mark_room.has_groups { return }
+    p.mark_room.has_groups = false
+    for id in [MARKED_GROUPS, MARKED_GROUPS + 1, MARK_GROUP, MARKED] { p.out.free(id) }
+}
+/// What lights the same things as this pipeline of the painter's, with marks on them. Without marks it is that one.
+fn Painter.lit_by(mut p: Painter, plain: u32, marks: u32) -> u32 {
+    if marks == 0 { return plain }
+    let k: u32 = if plain == OWN_LIGHT { 1 } else if plain == PIPELINES + COAT_LIGHT { 2 } else if plain == FROST_LIGHT { 3 } else { 0 }
+    if !p.mark_room.lights[k.to_u64()] {
+        p.mark_room.lights[k.to_u64()] = true
+        let bare = if k == 2 || (k == 3 && p.level > 0) { coated_text() } else { thing_text() }
+        if k == 3 { bare = with_frost(bare) }
+        if k > 0 { bare = p.own_text(bare) }
+        p.out.shader(MARKED_SHADERS + k, p.lamps_in(for_level(with_marks(bare), p.level)))
+        let before = p.seen.is_some()
+        p.out.pipeline(MARKED_LIGHTS + k, render.Pipeline { shader: MARKED_SHADERS + k, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
+    }
+    MARKED_LIGHTS + k
+}
+/// Behind the loading page: what the game's first picture, or one of its places, will need. One with `much: 0.0` counts too.
+fn Painter.expects_marks(mut p: Painter, first: kit.Picture, coated: bool) {
+    p.make_mark_room(first.marks.find_index({ m => !m.text.is_empty() }) is .Some(_))
+    let _ = p.lit_by(PIPELINES + THING, 1)
+    if !p.skin.is_empty() || !p.coverings.is_empty() { let _ = p.lit_by(OWN_LIGHT, 1) }
+    if coated { let _ = p.lit_by(PIPELINES + COAT_LIGHT, 1) }
+    if p.frost_ready { let _ = p.lit_by(FROST_LIGHT, 1) }
+}
+/// The shader of things for a picture with marks: it reads them where it read the sky, which stands beside them.
+fn with_marks(wgsl: str) -> str {
+    let call = r#"let mark = textureLoad(sky_seen, vec2i(p.at.xy), 0);
+  let bare = 1.0 - mark.a;
+  let mark_x = clamp(dpdx(on_marks.g * 0.001), -most, most);
+  let mark_y = clamp(dpdy(on_marks.g * 0.001), -most, most);
+  if (mark_x != 0.0 || mark_y != 0.0) { s.normal = bumped(s.normal, across, down, mark_x, mark_y); }
+  // its relief, too, becomes roughness where it is finer than a pixel
+  let mark_turn_x = dpdx(s.normal);
+  let mark_turn_y = dpdy(s.normal);
+  if (mark.a > 0.0) {
+    uneven = max(uneven, dot(mark_turn_x, mark_turn_x) + dot(mark_turn_y, mark_turn_y));
+    s.albedo = s.albedo * bare + mark.rgb;
+    s.roughness = clamp(s.roughness * bare + on_marks.r, 0.045, 1.0);
+    s.metallic = select(s.metallic * bare, s.metallic, s.metallic < 0.0);
+    s.soft *= bare;
+    shine_of_its_own *= bare;
+  }"#
+    let sky = "let there = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;"
+    "${wgsl.replace(sky, "let on_marks = textureLoad(sky_seen, marks_beside(p.at.xy), 0);\n  let there = on_marks.b;").replace("// MARKS", call)}\n$MARKED_WGSL"
+}
+
+/// What such a stain looks like when the game names no colour.
+priv fn color_of(m: kit.Mark) -> kit.Color {
+    if m.color is .Some(c) { return c }
+    match m.stain { .Blood => kit.rgb(0x4E0705), .Soot => kit.rgb(0x14110F), .Scratches => kit.rgb(0x2A1F16) }
+}
+/// Appends one box (24 numbers). `mid`: seen from the eye.
+priv fn push_mark(mut b: std.bytes.Bytes, m: kit.Mark, mid: kit.Vec3, half: kit.Vec3, seed: u32, letter: [f32; 4]) {
+    let turn = m.turn.tidy()
+    let (r, u, o) = (turn.apply(kit.RIGHT).times(half.x), turn.apply(kit.UP).times(half.y), turn.apply(kit.vec3(0.0, 0.0, 1.0)).times(half.z))
+    let c = color_of(m).light()
+    let which: f32 = match m.stain { .Blood => 0.0, .Soot => 1.0, .Scratches => 2.0 }
+    // a number that the card holds exactly
+    let own = (seed % 65536).to_f32()
+    let _ = put(mut b, [mid.x, mid.y, mid.z, which, r.x, r.y, r.z, m.wet.clamp(0.0, 1.0), u.x, u.y, u.z, m.much.clamp(0.0, 1.0), o.x, o.y, o.z, m.runs.clamp(0.0, 1.0), c.x, c.y, c.z, own, letter[0], letter[1], letter[2], letter[3]])
+}
+/// All boxes of one mark: one, or one for each letter. Returns how many there would be, also those past `limit`, which are left out.
+priv fn mark_boxes(mut b: std.bytes.Bytes, m: kit.Mark, eye: kit.Vec3, limit: u32) -> u32 {
+    let mid = m.at.minus(eye)
+    let deep = m.deep.max(0.001)
+    if m.text.is_empty() {
+        if limit > 0 { push_mark(mut b, m, mid, kit.vec3(m.wide * 0.5, m.high * 0.5, deep), m.seed, [0.0, 0.0, 0.0, 0.0]) }
+        return 1
+    }
+    let lines = sign_lines(m.text)
+    let cols: u64 = 1
+    for l in lines { cols = std.num.max(cols, l.len()) }
+    let rows = lines.len().to_f32()
+    let turn = m.turn.tidy()
+    let (right, up) = (turn.apply(kit.RIGHT), turn.apply(kit.UP))
+    // as large as fits, with some room for what is bent out of line
+    let high = (m.high * 0.94 / (rows * SIGN_LEAD)).min(m.wide * 0.94 / (cols.to_f32() * SIGN_ADVANCE))
+    let wide = high * SIGN_ADVANCE
+    let count: u32 = 0
+    for row in 0..lines.len() {
+        for col in 0..lines[row].len() {
+            let k = lines[row][col]
+            if k == 0 { continue }
+            count += 1
+            if count > limit { continue }
+            // each hangs a little otherwise, and what runs out of it needs room below
+            let n = m.seed + (row * 64 + col).to_u32() * 7
+            let sways = ((n * 2654435 % 1000).to_f32() * 0.001 - 0.5) * high * 0.10
+            let below = if m.stain == .Blood { high * 1.1 * m.runs.clamp(0.0, 1.0) } else { 0.0 }
+            let x = (col.to_f32() + 0.5 - lines[row].len().to_f32() * 0.5) * wide
+            let y = ((rows - 1.0) * 0.5 - row.to_f32()) * high * SIGN_LEAD + sways - below * 0.5
+            let at = [((k % ATLAS_COLS) * CELL_W).to_f32() / ATLAS_W.to_f32() + 0.5 / ATLAS_W.to_f32(), ((k / ATLAS_COLS) * CELL_H).to_f32() / ATLAS_H.to_f32() + 0.5 / ATLAS_H.to_f32(), high * 2.0 / 3.0, high]
+            push_mark(mut b, m, mid.plus(right.times(x)).plus(up.times(y)), kit.vec3(high * 0.40, (high + below) * 0.5, deep), n, at)
+        }
+    }
+    count
+}
+/// Whether there is anything of it to draw.
+priv fn is_there(m: kit.Mark) -> bool {
+    m.much > 0.0 && m.wide > 0.0 && m.high > 0.0 && m.deep >= 0.0
+}
+/// Brings the marks that are in view to the card. Returns how many boxes to draw, 0 for none.
+fn Painter.build_marks(mut p: Painter, picture: kit.Picture, eye: Look) -> u32 {
+    if picture.marks.is_empty() { return 0 }
+    let b = std.bytes.Bytes.new()
+    // the sky, before all marks
+    let _ = put(mut b, [0.0, 0.0, 0.0, 9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    let (count, letters) = (0u32, false)
+    for i in 0..picture.marks.len() {
+        let m = picture.marks[i]
+        if !(m.at.is_finite() && m.turn.x.is_finite() && m.turn.y.is_finite() && m.turn.z.is_finite() && m.turn.w.is_finite() && m.wide.is_finite() && m.high.is_finite() && m.deep.is_finite() && m.wet.is_finite() && m.runs.is_finite() && m.much.is_finite()) {
+            p.says("Mark number $i of the picture has a place, turn or size that is infinite or none at all (NaN). Something was divided by 0.")
+            continue
+        }
+        // blood that runs out of the last line leaves the mark's own height
+        let round = kit.vec3(m.wide, m.high * if m.text.is_empty() { 1.0f32 } else { 3.2 }, m.deep * 2.0).length() * 0.5
+        if !is_there(m) || !eye.sees_box(Box3 { at: m.at.minus(picture.camera.at), half: kit.vec3(round, round, round) }) { continue }
+        count += mark_boxes(mut b, m, picture.camera.at, MOST_MARKS - std.num.min(count, MOST_MARKS))
+        if !m.text.is_empty() { letters = true }
+    }
+    if count > MOST_MARKS { p.says("The picture has $count marks and letters of marks in view: $MOST_MARKS is the most. Keep those that count, and let the oldest go.") ; return 0 }
+    if count == 0 { return 0 }
+    p.make_mark_room(letters)
+    if count + 1 > p.mark_room.room {
+        if p.mark_room.room > 0 { p.out.free(MARKS) }
+        p.mark_room.room = std.num.max(count + 1 + count / 2, 64)
+        p.out.buffer(MARKS, (p.mark_room.room * MARK_BYTES).to_u64(), render.VERTEX)
+    }
+    p.out.write_buffer(MARKS, 0, b.view_of())
+    count + 1
+}
+/// Once the depth, the normals and the sky are there, and before the light.
+fn Painter.paint_marks(mut p: Painter, boxes: u32) {
+    p.out.pass(1, [render.ColorTarget { texture: MARKED, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
+    p.out.use_pipeline(MARK_PIPELINE)
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_group(1, MARK_GROUP)
+    p.out.vertices(0, MARKS, 0)
+    // each box twice, once for each half of the picture
+    p.out.draw(72, boxes, 0, 0)
+    p.out.end_pass()
+}

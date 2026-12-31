@@ -1,0 +1,54 @@
+/// Marks that stay on what is there: blood on linen, soot over a candle, scratches in a door, words on a wall. A mark isn't a thing. It lies on
+/// whatever is solid inside its box, round corners and folds too, takes the light of the place, and is wet or dry.
+///
+///     // kept by the game, laid on in every `draw`
+///     g.marks.push(kit.Mark { at: hit.at, turn: kit.facing(hit.normal), wide: 0.5, high: 0.5, seed: g.steps })
+///     for m in g.marks { p.mark(m) }
+namespace kit
+
+/// What a mark is made of. A `match` over it should have a line `_ => ..`: later versions bring more names.
+@derive(Copy, Eq, Show)
+pub enum Stain {
+    /// A splash with drops around it. On what stands upright it runs down.
+    Blood
+    /// Black and dull, thick in the middle and gone at its edges. On what stands upright it is drawn upwards, as over a flame.
+    Soot
+    /// Some grooves side by side, along the mark's height, as a hand or a claw leaves them.
+    Scratches
+}
+/// At rest (`Turn {}`) it lies on what faces `+z`, with right along `+x` and up along `+y`, as a `Sign` does. `kit.facing(out)` turns it to any surface.
+pub struct Mark {
+    /// Its middle, on the surface.
+    pub at: Vec3
+    pub turn: Turn = Turn {}
+    /// How large it is, metres. All of it lies within, its drops and runs too.
+    pub wide: f32 = 0.4
+    pub high: f32 = 0.4
+    /// So far before and behind the surface it still takes, metres: more on folds and round things, less where somebody may stand close to it.
+    pub deep: f32 = 0.06
+    pub stain: Stain = Stain.Blood
+    /// `.None`: the colour that such a stain has.
+    pub color: Option<Color> = .None
+    /// 0 dry and dull, 1 wet: it shines, and stands out a little.
+    pub wet: f32 = 0.0
+    /// How far it runs down what is steep, 0 not at all to 1.
+    pub runs: f32 = 0.5
+    /// 0 none of it, 1 all.
+    pub much: f32 = 1.0
+    /// Another number gives another splash. Keep it for as long as the mark is there.
+    pub seed: u32 = 0
+    /// Words in place of a splash: written with a finger in blood, with coal in soot, cut in by scratches. The letters of `Sign`.
+    pub text: str = ""
+}
+/// Lays a mark on what is there. The later one lies on top.
+pub fn Picture.mark(mut p: Picture, m: Mark) { p.marks.push(m.clone()) }
+
+/// The turn of a mark or a sign on a surface that looks this way: a wall, a floor, a slope. Up stays up; on a floor its top points ahead (-z).
+pub fn facing(out: Vec3) -> Turn {
+    let long = out.length()
+    if !(long > 0.000001) { return Turn {} }
+    let o = out.times(1.0 / long)
+    let flat = (o.x * o.x + o.z * o.z).sqrt()
+    let around = if flat > 0.00001 { std.f32.atan2(o.x, o.z) } else { 0.0 }
+    turn_about(RIGHT, -std.f32.atan2(o.y, flat)).then(turn_about(UP, around))
+}
