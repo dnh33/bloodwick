@@ -321,10 +321,10 @@ priv fn Figure.wish(f: Figure, b: Body, a: Aim, own: model.Trs, above: model.Aff
 /// Its size, place and turn as they can be used, whatever was written there.
 fn Figure.sized(f: Figure) -> f32 { if f.size > 0.0 && f.size < 1000000.0 { f.size } else { 0.0 } }
 fn Figure.stood(f: Figure) -> model.Vec3 { if f.at.x.is_finite() && f.at.y.is_finite() && f.at.z.is_finite() { f.at } else { model.Vec3 {} } }
-priv fn Figure.turned(f: Figure) -> model.Quat { let l = f.turn.dot(f.turn) ; if l > 0.000001 && l < 1000000.0 { f.turn.normalized() } else { model.Quat {} } }
+fn Figure.turned(f: Figure) -> model.Quat { let l = f.turn.dot(f.turn) ; if l > 0.000001 && l < 1000000.0 { f.turn.normalized() } else { model.Quat {} } }
 
 /// Its front as it can be used, one long.
-priv fn Figure.fronts(f: Figure) -> model.Vec3 { let flat = model.Vec3 { x: f.front.x, y: 0.0, z: f.front.z } ; let l = flat.length() ; if l > 0.000001 && l < 1000000000.0 { flat.over(l) } else { FRONT } }
+fn Figure.fronts(f: Figure) -> model.Vec3 { let flat = model.Vec3 { x: f.front.x, y: 0.0, z: f.front.z } ; let l = flat.length() ; if l > 0.000001 && l < 1000000000.0 { flat.over(l) } else { FRONT } }
 
 /// The figure in the world.
 pub fn Figure.stands(f: Figure) -> model.Affine { let s = f.sized() ; model.Trs { move_by: f.stood(), turn: f.turned(), scale: model.Vec3 { x: s, y: s, z: s } }.to_affine() }
