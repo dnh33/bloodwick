@@ -2,13 +2,13 @@
 /// box is hit, shells on the floor, and loading that a shot breaks off. An example, not a game.
 ///
 /// To see it: `orc new range --from space`, put this file in place of all files in `range/game/` but `package.blood` and `web.blood`, delete the plays in
-/// `range/plays/`, then `orc open range`. W A S D walks, Shift runs, Space jumps, C crouches, the mouse looks and fires, R loads. On a phone: two thumbs.
+/// `range/plays/`, then `orc open range`. W A S D walks, Shift runs, Space jumps, C crouches, Q and E lean, the mouse looks and fires, R loads. On a phone: two thumbs.
 namespace game
 
 /// `kit.Player` has the first ones: ahead, back, left, right, jump, crouch and run.
-const FIRE: u32 = kit.OWN
-const LOAD: u32 = kit.OWN + 1
-const AGAIN: u32 = kit.OWN + 2
+const FIRE: u32 = kit.OWN + 2                  // leaning has the two before
+const LOAD: u32 = kit.OWN + 3
+const AGAIN: u32 = kit.OWN + 4
 
 const SHOT: u32 = 0
 const PUMP: u32 = 1
@@ -102,7 +102,7 @@ fn Play.fires(mut g: Play, mut s: kit.Sound) {
 
 impl kit.Game for Play {
     fn about() -> kit.About {
-        kit.about("The Grey Range").first_person()
+        kit.about("The Grey Range").first_person().leans()
             .action("fire", ["Mouse0"]).action("load", ["KeyR"]).action("restart", ["Enter"])
             .sound("shot", kit.Tone { like: .Break, pitch: 0.55, long: 0.6, bright: 0.7, body: 1.0, rough: 0.9, room: 0.6 })
             .sound("pump", kit.Tone { like: .Click, pitch: 0.5, long: 1.6, body: 0.8, rough: 0.8 })
@@ -117,7 +117,7 @@ impl kit.Game for Play {
             crates.push(Crate { at, was: at, side, go: kit.Vec3 {}, lean: kit.spring(0.0), about: kit.RIGHT, holes: [] })
         }
         let at = kit.vec3(0.4, 0.0, 4.0)
-        let me = kit.player(at, 0.12, room())
+        let me = kit.player(at, 0.12, room()).leans()
         me.eyes.tilt = -0.12
         me.eyes.lens = 62.0
         me.walks = 3.0

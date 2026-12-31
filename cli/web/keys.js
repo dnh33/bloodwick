@@ -11,13 +11,16 @@ const USUAL = new Map([...ways('Up', 'KeyW', 'ArrowUp'), ...ways('Down', 'KeyS',
 const FREE = ['PadA', 'PadX', 'PadB', 'PadY', 'PadR1', 'PadL1', 'PadR2', 'PadL2', 'PadR3', 'PadL3'], AGAIN = ['PadY', ...FREE];      // the first that is left, and for a restart one that nobody meets by accident
 export const isPad = (code) => code.startsWith('Pad');
 
+/** Leaning lies on the two shoulder buttons, and running then on the left stick, as players know it. */
+const LEANING = new Map([['KeyE', ['PadR1']], ['ShiftLeft', ['PadL3']]]);
 const again = ({ name, keys }) => name === 'restart' && keys.includes('KeyR');
 /** Every action with its keys, and with buttons for a gamepad when the game names none itself. */
 export function withPad(actions) {
   const own = actions.map((a) => [...a.keys]);
   if (own.some((keys) => keys.some(isPad))) return own;
+  const leans = ['lean_left', 'lean_right'].every((n) => actions.some((a) => a.name === n)), usual = (key) => (leans && LEANING.get(key)) || USUAL.get(key);
   const taken = new Map();      // each button with the key that it stands for: two actions on one key are on one button, too
-  const more = own.map((keys, i) => { const k = again(actions[i]) ? '' : keys.find((c) => USUAL.get(c)?.every((b) => (taken.get(b) ?? c) === c)), found = USUAL.get(k) ?? []; for (const b of found) taken.set(b, k); return found; });
+  const more = own.map((keys, i) => { const k = again(actions[i]) ? '' : keys.find((c) => usual(c)?.every((b) => (taken.get(b) ?? c) === c)), found = usual(k) ?? []; for (const b of found) taken.set(b, k); return found; });
   // What is left takes the next free button. An action without any key is the page's own, and stays so.
   own.forEach((keys, i) => { if (!keys.length || more[i].length) return; const b = [...taken].find(([, k]) => keys.includes(k))?.[0] ?? (again(actions[i]) ? AGAIN : FREE).find((f) => !taken.has(f)); if (b) { if (!taken.has(b)) taken.set(b, keys[0]); more[i] = [b]; } });
   return own.map((keys, i) => [...keys, ...more[i]]);

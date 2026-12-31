@@ -26,6 +26,8 @@ pub struct Acts {
     jump: Option<u32> = .Some(4)
     crouch: Option<u32> = .Some(5)
     run: Option<u32> = .Some(6)
+    lean_left: Option<u32> = .None
+    lean_right: Option<u32> = .None
 }
 /// The first action of the game's own after `first_person`.
 pub const OWN: u32 = 7
@@ -36,6 +38,10 @@ pub fn About.first_person(move a: About) -> About {
     a.mouse(.Look).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"]).action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"])
         .action("jump", ["Space"]).action("crouch", ["KeyC"]).action("run", ["ShiftLeft"])
 }
+
+/// Leaning to the left with Q and to the right with E, right after `first_person`. Your own actions begin at `kit.OWN + 2` then, and the player says
+/// `.leans()`, too: `kit.player(at, 0.0, level).leans()`. What one uses things with goes on F.
+pub fn About.leans(move a: About) -> About { a.action("lean_left", ["KeyQ"]).action("lean_right", ["KeyE"]) }
 
 @derive(Copy, Eq, Show)
 pub struct Player {
@@ -52,6 +58,8 @@ pub struct Player {
     /// Seconds from standing to a full run, and back to standing.
     pub starts: f32 = 0.3
     pub stops: f32 = 0.2
+    /// While he leans he goes at this part of it.
+    pub leaning: f32 = 0.62
     /// He neither walks nor looks, as while a film is shown or a door is being opened. He still falls, and comes to a stand.
     pub waits: bool = false
     /// The last step that he heard of.
@@ -70,6 +78,8 @@ pub fn player(at: Vec3, yaw: f32, solids: [Solid]) -> Player {
     m.put(at, yaw, solids)
     m
 }
+/// He can lean: see `About.leans`.
+pub fn Player.leans(m: Player) -> Player { Player { acts: Acts { lean_left: .Some(OWN), lean_right: .Some(OWN + 1), ..m.acts }, ..m } }
 /// Somewhere else at once, standing still: after a fall, through a door, at a new beginning.
 pub fn Player.put(mut m: Player, at: Vec3, yaw: f32, solids: [Solid]) {
     m.hero.at = at
@@ -96,6 +106,9 @@ pub fn Player.step(mut m: Player, input: Input, solids: [Solid]) {
 
     let go = vec3(i.axis(w.left, w.right), 0.0, -i.axis(w.back, w.ahead)).at_most(1.0)
     let runs = i.does(w.run) && go.z < -0.5 && !m.crouch.down
+    // nobody leans while he runs or is in the air
+    let side = if runs || !m.hero.on_ground() { 0.0 } else { (if i.does(w.lean_right) { 1.0f32 } else { 0.0 }) - (if i.does(w.lean_left) { 1.0f32 } else { 0.0 }) }
+    m.eyes.leans = side
     let paced = vec3(go.x * m.sideways, 0.0, if go.z > 0.0 { go.z * m.backwards } else { go.z })
     m.hero.steer.speed = if runs { m.runs } else { m.walks }
     // even, so that it ends in a real stand and not in a long glide
@@ -103,7 +116,7 @@ pub fn Player.step(mut m: Player, input: Input, solids: [Solid]) {
     m.hero.steer.grip = m.runs.max(m.walks) / takes.max(STEP)
     // ahead is where he looks now, and not where he looked a step ago
     let yaw = m.eyes.yaw - if m.eyes.soft > 1.0 { 0.0 } else { i.now.look_x }
-    m.hero.step(paced.turned(yaw).times(m.crouch.pace(m.hero)), i.begins(w.jump), i.does(w.jump), solids)
+    m.hero.step(paced.turned(yaw).times(m.crouch.pace(m.hero) * (1.0 - side.abs() * (1.0 - m.leaning))), i.begins(w.jump), i.does(w.jump), solids)
 
     m.eyes.fast = m.runs
     // longer steps the faster he goes, as one does
