@@ -384,6 +384,13 @@ test "a wound grows and dries by the game's own steps, and stays as it was told 
     // whoever paints it looks for the joints in the file
     assert a.joint_names() == ["arm", "leg"]
 }
+test "a wound with a time and nothing else begins small and wet, and one that names its beginning keeps it" {
+    let a = actor("man.glb", 1.8, HOME)
+    a.mark(BodyMark { joint: "arm", mark: Mark { at: Vec3 {} }, grows: 1.0, dries: 2.0 })
+    a.mark(BodyMark { joint: "arm", mark: Mark { at: Vec3 {}, grown: 0.3, wet: 0.6 }, grows: 1.0, dries: 2.0 })
+    a.mark(BodyMark { joint: "arm", mark: Mark { at: Vec3 {} } })
+    assert [(m.mark.grown, m.mark.wet) for m in a.marks] == [(0.0f32, 1.0f32), (0.3, 0.6), (1.0, 0.0)]
+}
 test "the ninth wound takes the place of the oldest" {
     let a = actor("man.glb", 1.8, HOME)
     for i in 0..11u32 { a.mark(a_wound(i)) }

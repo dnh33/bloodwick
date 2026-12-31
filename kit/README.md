@@ -307,13 +307,15 @@ if g.bones.first(g.fox, tip_was, tip, 0.01) is .Some(met) {           // `g.bone
     g.bones.mark(mut g.fox, met.limb, kit.Mark { stain: .Cut, wide: 0.03, high: 0.09, ..m }, 0.5, 0.0)
 }
 ```
-The mark is a `kit.Mark` as in "Marks that stay" below, given as it lies in the world at that moment. From then on it belongs to the actor: `p.actor(g.fox)` shows it, it sits on the skin wherever the joints carry it, bends where the skin bends, and falls on nothing else, neither the wall behind an arm nor the belly beside it. `Actor.step` lets it grow and dry, so it is the same in every replay.
+The mark is a `kit.Mark` as in "Marks that stay" below, given as it lies in the world at that moment. From then on it belongs to the actor: `p.actor(g.fox)` shows it, it sits on the skin wherever the joints carry it, bends where the skin bends, and never falls on the wall behind it or on what an arm passes by. `Actor.step` lets it grow and dry, so it is the same in every replay.
 - **Without a blow,** or without the bones in the rules: `g.fox.mark(kit.BodyMark { joint: "head", mark: kit.Mark { at: kit.vec3(0.03, 0.1, -0.1), .. }, grows: 3.0 })`, with `at` and `turn` by the axes of `p.held`: metres from the joint, ahead is -z.
 - **Stains:** `.Blood`, `.Cut` (one open cut along the mark's height; lay blood below it), `.Scratches`, `.Soot`. Blood runs towards the mark's own bottom and stays so when the body turns or falls. `grown` 0 to 1 is how far it has spread, and works for `p.mark` too.
 - `deep` reaches through to thin things: about the thickness of the limb, 0.05 on a hand, 0.15 on a chest under cloth.
+- **On its own body** a mark lies on all that is in its box while the body stands at rest, as its file shows it. A large one on a thigh also reaches the other thigh, or a hand that hangs beside it, and goes along with that hand. Keep `wide` and `deep` small where limbs are close at rest.
+- **Times:** with `grows` a mark begins at its `grown`, and at nothing yet if you don't name one. With `dries` it begins at its `wet`, and wet if you don't name one.
 - **Eight on one figure;** the ninth takes the place of the oldest. `g.fox.marks` is the list, `g.fox.marks.clear()` washes it. A body out of several files is several actors: each has its own marks.
 - **Less gore:** `p.less_gore = true` leaves out all blood and cuts, on figures and in the room; soot, scratches and writing in them stay. Give players a switch for it.
-- **Ready behind the loading page:** the first wound needs a shader of its own. Give a figure in the first picture, or in a `place`, one mark with `much: 0.0`.
+- **Ready behind the loading page:** the first wound needs a shader of its own. Give a figure in the first picture, or in a `place`, one mark with `much: 0.0`, and take `stain: .Soot` for it: `less_gore` takes blood out before the painter sees it.
 - **What it costs:** each pixel of a figure looks through that figure's own marks, so only bodies near the camera cost something. A picture in which nobody has any is drawn as before. Not timed on a graphics card yet.
 - **Not in it:** writing, small pictures, all mirrors, and bodies whose joints the game sets itself (`p.bones`).
 

@@ -48,12 +48,14 @@ pub struct Mark {
 /// Lays a mark on what is there. The later one lies on top.
 pub fn Picture.mark(mut p: Picture, m: Mark) { p.marks.push(m.clone()) }
 
-/// A mark on a figure. It goes along with the skin, bends with it, and falls on nothing else: `Actor.mark`.
+/// A mark on a figure: `Actor.mark`. It goes along with the skin, bends with it, and falls on no other figure and no wall. On its own body it lies on
+/// all that is in its box while that body stands at rest, as its file shows it: a large one on a thigh reaches the other thigh, or a hand beside it.
 pub struct BodyMark {
     pub joint: str
     /// `at` in metres from the joint, `at` and `turn` by the axes of `p.held`. What runs, runs towards its own bottom, and stays so however the body turns.
     pub mark: Mark
-    /// Seconds until it is `grown`, and until it is dry. 0: it stays as it is.
+    /// Seconds until all of it is there, and until it is dry. 0: it stays as it is. With a time it begins at the mark's `grown` and `wet`, and where
+    /// these say nothing (1 and 0) at nothing yet and at wet.
     pub grows: f32 = 0.0
     pub dries: f32 = 0.0
 }
@@ -63,7 +65,10 @@ pub const MOST_ON_BODY: u64 = 8
 pub fn Actor.mark(mut a: Actor, m: BodyMark) {
     note(mut a.joints, m.joint)
     if a.marks.len() >= MOST_ON_BODY { a.marks = a.marks[a.marks.len() + 1 - MOST_ON_BODY..].to_vec() }
-    a.marks.push(m.clone())
+    let own = m.clone()
+    if own.grows > 0.0 && own.mark.grown == 1.0 { own.mark.grown = 0.0 }
+    if own.dries > 0.0 && own.mark.wet == 0.0 { own.mark.wet = 1.0 }
+    a.marks.push(move own)
 }
 fn BodyMark.step(mut m: BodyMark) {
     if m.grows > 0.0 { m.mark.grown = (m.mark.grown + STEP / m.grows).clamp(0.0, 1.0) }
