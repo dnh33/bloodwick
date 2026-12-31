@@ -4,8 +4,8 @@
 namespace plain
 
 /// What lights faces: made when the first one comes that has any of it, so that a game without pays nothing.
-const FACE_LIGHT: u32 = 694
-const FACE_SHADER: u32 = 695
+const FACE_LIGHT: u32 = 696
+const FACE_SHADER: u32 = 697
 /// How often what one corner knows goes on to those beside it, so that no triangle shows.
 priv const SPREADS: u32 = 3
 
