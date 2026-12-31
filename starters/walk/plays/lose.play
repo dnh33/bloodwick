@@ -1,0 +1,12 @@
+# Nobody lights anything: his own lantern burns for 90 seconds.
+seed 3
+tap begin
+wait 89s
+expect state = playing
+expect oil < 0.02
+wait 2s
+expect state = lost
+expect lit = 0
+tap restart
+expect state = playing
+expect oil > 0.99

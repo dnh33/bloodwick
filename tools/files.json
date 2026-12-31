@@ -70,5 +70,14 @@
   "starters/space/assets/flint.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/space/assets/schist.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/space/assets/slate.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
-  "starters/space/assets/music.mp3": { "from": "made here", "licence": "MIT OR Apache-2.0" }
+  "starters/space/assets/music.mp3": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/walk/assets/barrel.glb": { "from": "made here", "licence": "MIT OR Apache-2.0", "large": "Stands beside whoever walks past: staves, hoops and grain are read from half a metre." },
+  "starters/walk/assets/floor.jpg": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/walk/assets/floor_relief.jpg": { "from": "made here", "licence": "MIT OR Apache-2.0", "large": "The relief of a floor that one walks over and crouches on, 2048 square for 2.4 m." },
+  "starters/walk/assets/floor_surface.jpg": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/walk/assets/lantern.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/walk/assets/pole.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/walk/assets/wall.jpg": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/walk/assets/wall_relief.jpg": { "from": "made here", "licence": "MIT OR Apache-2.0", "large": "The relief of walls that one stands before, 2048 square for 2.4 m." },
+  "starters/walk/assets/wall_surface.jpg": { "from": "made here", "licence": "MIT OR Apache-2.0" }
 }
