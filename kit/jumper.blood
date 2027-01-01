@@ -174,7 +174,8 @@ priv fn Jumper.start(mut j: Jumper) {
     j.from_out = if j.tight { Vec3 {} } else { j.turn.apply(UP) }
     j.from_turn = j.turn
     // never so short that nobody sees it
-    j.steps = (j.from.far_from(j.to) / j.speed.max(0.1) * 60.0 + 0.5).clamp(6.0, 600.0).to_u32()
+    let seconds = j.from.far_from(j.to) / j.speed.max(0.1)
+    j.steps = if seconds.is_finite() { (seconds * 60.0 + 0.5).clamp(6.0, 600.0).to_u32() } else { 6 }
 }
 /// The curve, 0 at its start and 1 at its end. From floor to floor it is the parabola of a throw. From a wall or a ceiling it leaves outwards
 /// first, and it comes to its goal from outside.

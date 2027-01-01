@@ -56,10 +56,10 @@ function sane({ seed, level }) {
 /** How a command begins that draws a game, or one play of it: { play, width, height, seed, level }. `usual`: its size when --size says nothing. */
 export function begins(game, file, named, usual) {
   const [width, height] = /^(\d+)x(\d+)$/.exec(named.size ?? usual)?.slice(1).map(Number) ?? [0, 0];
-  if (Math.min(width, height) < 64 || Math.max(width, height) > 4096) throw stopped('--size is written as 1280x720, from 64 to 4096', 'For example: --size 640x360');
-  if (file && named.seed !== undefined) throw stopped('a play says its own seed', 'Write it into its first lines: seed 7');
+  if (Math.min(width, height) < 64 || Math.max(width, height) > 4096) throw stopped(`--size is written as ${usual}, from 64 to 4096`, 'For example: --size 640x360');
+  if (file !== undefined && named.seed !== undefined) throw stopped('a play says its own seed', 'Write it into its first lines: seed 7');
   sane(named);
-  if (!file) return { play: null, width, height, seed: BigInt(named.seed ?? 1), level: named.level ?? 'medium' };
+  if (file === undefined) return { play: null, width, height, seed: BigInt(named.seed ?? 1), level: named.level ?? 'medium' };
   const play = loadPlay(game, file);
   if (named.level !== undefined) play.level = LEVELS[named.level];
   return { play, width, height, seed: play.seed, level: Object.keys(LEVELS)[play.level] };

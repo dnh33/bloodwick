@@ -24,6 +24,7 @@ test('each kind is said once, with its worst three', () => {
 test('a rest in a match counts only for an enum of the game', () => {
   const text = 'enum Mood { Calm, Wild }\nfn a(m: Mood) { match m { .Calm => b(), _ => {} } }\nfn b() { match x { .Some(k) => a(k), _ => {} } ; match n { 1 => 2, _ => 3 } }';
   assert.deepEqual(looks(text), ['game/a.blood:2 a match on an enum of the game takes the rest with _: a']);
+  assert.deepEqual(looks('enum Mood { Calm, Wild }\nfn a(n: u32) { match n { 0 => .Calm, _ => .Wild } ; a(1) }'), [], 'an enum that comes out is another thing than one that goes in');
 });
 
 test('bools, depth, what nothing calls, and what stands there twice', () => {
@@ -36,4 +37,11 @@ test('bools, depth, what nothing calls, and what stands there twice', () => {
     'game/b.blood:23 the same 50 words or more in two places: 63 words as in game/b.blood:1',
   ]);
   assert.deepEqual(looks('test "x" { assert lone() }\nfn lone() -> bool { true }'), []);
+});
+
+test('a file that somebody is still typing, and a table of numbers', () => {
+  for (const text of ['fn half<T', 'fn a<', 'fn a.', 'fn', '}', 'match', '"${', 'struct', "fn a() { 'x"]) assert.doesNotThrow(() => looks(text), text);
+  assert.deepEqual(looks(`const ZEROS: [f32] = [${'0.0, '.repeat(120)}]`), []);
+  const bools = partsOf(wordsOf('fn a<T: fn(u32) -> Vec<u32>>(x: bool, y: bool) { match x { true if y => { if x {} } _ => 0 } }')).fns[0];
+  assert.deepEqual([bools.bools, bools.deep], [2, 2]);
 });

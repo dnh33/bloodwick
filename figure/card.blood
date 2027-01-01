@@ -1,9 +1,10 @@
 /// What a person has to know of a file to use it: for `orc model`.
 namespace figure
 
-fn box_of(corners: [model.Vec3]) -> model.Box3 { let out = model.Box3 {} ; for p in corners { out.add(p) } ; out }
 /// Which way it seems to face, along an axis: its feet reach further that way than its shins. None when that can't be told, for most four-legged
 /// ones for example. A long cape on the floor behind can fool it.
+pub fn Body.seems_to_face(b: Body) -> Option<model.Vec3> { b.faces(b.corners_at_rest()) }
+fn box_of(corners: [model.Vec3]) -> model.Box3 { let out = model.Box3 {} ; for p in corners { out.add(p) } ; out }
 priv fn Body.faces(b: Body, corners: [model.Vec3]) -> Option<model.Vec3> {
     let all = box_of(corners)
     let tall = all.hi.y - all.lo.y

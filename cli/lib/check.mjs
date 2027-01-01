@@ -243,7 +243,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   const names = strangers(game), { hints } = names, odd = hints.length;
   if (fit?.hint) hints.unshift(fit.hint);
   if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips and joints, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);
-  hints.push(...homemade(game), ...tangled(game));
+  hints.push(...homemade(game));
   let made = null;
   const asked = new Set();      // the files that a play or the first pictures wanted
   const answer = (unchecked, more = {}) => ({ made, asked, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(hints.length && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], ...more, lines } });
@@ -254,6 +254,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   const types = fromBlood(game, await runBlood(['--json', '--all-errors', 'check'], { cwd: game }));
   problems.push(...types);
   add('types', types, 'Blood\'s own check');
+  if (!types.length) hints.push(...tangled(game));
   if (quick) return answer(rest('left out by --quick'));
   if (types.length) return answer(rest('the game doesn\'t build yet'));
   // The unit tests run without the browser's module.

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { filesIn } from './project.mjs';
 
-const BRANCHES = 20, NESTED = 4, BOOLS = 3, ASKED = 2, SAME = 50;
+const BRANCHES = 20, NESTED = 4, BOOLS = 3, ASKED = 2, SAME = 50, MIXED = 12;
 const WORD = /\s+|\/\/.*|(?<raw>\br(#*)"[^]*?"\2)|'(?:\\[^']+|[^'\\])'|"|\w+|=>|&&|\|\||[^]/y, SPLITS = new Set(['if', 'for', 'while', 'loop', '&&', '||', 'catch', 'guard']), OPENS = new Set(['if', 'else', 'for', 'while', 'loop', 'match']);
 
 /** The words of a text in Blood, without remarks: [{ word, line }]. A text in quotes is one word, `""`, and the code that stands in its ${} follows it. */
@@ -34,6 +34,15 @@ export function wordsOf(source) {
   return out;
 }
 
+/** Where the > stands that closes this <, or the last word of an unfinished file. */
+function closed(words, at) {
+  for (let open = 0, k = at; k < words.length; k++) {
+    if (words[k].word === '<') open++;
+    if (words[k].word === '>' && words[k - 1].word !== '-' && !--open) return k;
+  }
+  return words.length - 1;
+}
+
 /** What stands in one file: functions, structs, enums and the matches that take a rest. */
 export function partsOf(words) {
   const fns = [], structs = [], enums = [], rests = [], stack = [];
@@ -57,7 +66,8 @@ export function partsOf(words) {
     } else if (word === 'fn' && /^[A-Za-z_]/.test(after ?? '') && round === 0) {
       let k = i + 1, name = after;
       for (;;) {
-        if (words[k + 1]?.word === '<') { while (words[k].word !== '>') k++; } else if (words[k + 1]?.word === '.') { k += 2; name = words[k].word; } else break;
+        if (words[k + 1]?.word === '<') k = closed(words, k + 1);
+        else if (words[k + 1]?.word === '.' && words[k + 2]) { k += 2; name = words[k].word; } else break;
       }
       const f = { name, line, from: i, end: i, top: !stack.length, out: words.slice(Math.max(0, i - 6), i).some((w) => w.word === '@'), branches: 0, deep: 0, bools: 0 };
       if (words[k + 1]?.word === '(') for (let q = k + 2, open = 1; q < words.length && open; q++) { if (words[q].word === '(') open++; if (words[q].word === ')') open--; if (open === 1 && words[q].word === ':' && words[q + 1]?.word === 'bool') f.bools++; }
@@ -68,8 +78,9 @@ export function partsOf(words) {
     } else if (OPENS.has(word) && before !== '.' && !(word === 'for' && !fn())) next = { kind: word === 'match' ? 'match' : 'block', round };
     if (top?.kind === 'struct' && round === 0 && word === ':' ) { top.of.fields++; if (after === 'bool') top.of.bools++; }
     if (top?.kind === 'enum' && round === 0 && /^[A-Z]/.test(word)) top.of.names.push(word);
-    if (top?.kind === 'match' && round === 0 && word === '=>') { if (fn()) fn().branches++; if (before === '_' && /^(""|[},{]|\w+|\))$/.test(words[i - 2]?.word ?? '')) top.rest = line; }
-    if (top?.kind === 'match' && round === 0 && before === '.' && /^[A-Z]/.test(word)) top.arms.push(word);
+    if (top?.kind === 'match' && round === 0 && word === '=>') { next = null; if (fn()) fn().branches++; if (before === '_' && /^(""|[},{]|\w+|\))$/.test(words[i - 2]?.word ?? '')) top.rest = line; }
+    // at the beginning of an arm, not in what it gives
+    if (top?.kind === 'match' && round === 0 && before === '.' && /^[A-Z]/.test(word) && (/^[{},|]$/.test(words[i - 2].word) || words[i - 2].line < line)) top.arms.push(word);
     if (SPLITS.has(word) && before !== '.' && fn()) fn().branches++;
   });
   return { fns, structs, enums, rests };
@@ -81,7 +92,8 @@ function twice(files) {
   for (const { file, words } of files) {
     const said = words.map((w) => w.text ?? w.word);
     for (let i = 0; i + SAME <= said.length; i++) {
-      const key = said.slice(i, i + SAME).join(' '), had = seen.get(key);
+      const block = said.slice(i, i + SAME), key = block.join(' '), had = seen.get(key);
+      if (new Set(block).size < MIXED) continue;      // a table of numbers
       if (!had) { seen.set(key, { file, line: words[i].line, said, i }); continue; }
       if (had.said === said && i - had.i < SAME) continue;
       let many = SAME;
