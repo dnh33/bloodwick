@@ -17,6 +17,7 @@ import { strangers } from './names.mjs';
 import { runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
+import { tangled } from './simple.mjs';
 import { heardOf } from './sound.mjs';
 import { Stage } from './stage.mjs';
 import { BLOOD, runBlood, systemClang } from './tools.mjs';
@@ -27,6 +28,8 @@ export const help = `orc check [--quick | --tests] [--save-shots] [--json]
   types, the rules of a game's folder, files, shaders, sounds, the game's own unit tests, and every play that passed once.
   A LOOK for shader maths that an iPhone or a Mac may work out differently: a smoothstep with its edges the wrong way round, pow or
   sqrt of what can fall below 0. In a game with figures also a LOOK for a clip or joint that none of them has, where its name stands plainly in a call.
+  A LOOK for code that is hard to follow: functions with more than 20 branches, blocks more than four deep, a match that hides new cases behind _,
+  structs and calls full of bools, functions that nothing calls, and the same 50 words in two places. None of it fails a game.
   For a game that looks by the mouse, measured in the running game: whether mouse up looks up, the keys go where one looks, and who lets go stands.
   Kept plays may include \`see [LABEL]\` or \`see at TIME [LABEL]\` lines to render and check those replay moments in WebGPU.
   --quick       only types, rules and those names, in a second or two. The rest is then named as not checked.
@@ -241,7 +244,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   const names = strangers(game), { hints } = names, odd = hints.length;
   if (fit?.hint) hints.unshift(fit.hint);
   if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips and joints, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);
-  hints.push(...homemade(game));
+  hints.push(...homemade(game), ...tangled(game));
   let made = null;
   const asked = new Set();      // the files that a play or the first pictures wanted
   const answer = (unchecked, more = {}) => ({ made, asked, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(hints.length && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], ...more, lines } });
