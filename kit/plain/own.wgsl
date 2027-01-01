@@ -13,6 +13,8 @@ struct Own {
   // Where this point lies in the thing's pictures: what a model's file gives its corners, or `m.uv(corner, u, v)` on a shape of the game's
   // own. Boxes, balls and the like have 0 everywhere, and a model's part without any says nothing by it.
   uv: vec2f,
+  // The thing's own three sides in the world, one long each: `within` counts along them.
+  sides: mat3x3f,
   // The way to the eye, how many metres away that is, and how many metres of the surface one pixel covers. What is finer than that
   // has to fade away before it flickers.
   view: vec3f,

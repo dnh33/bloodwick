@@ -1,7 +1,7 @@
 /// Things that one looks through (clear.blood): who pays for them, what is made when, and that what lies behind is kept before they are drawn.
 namespace plain
 
-fn is_clears(id: u32) -> bool { one_of(id, [CLEAR_COPY, CLEAR_LIGHT, CLEAR_COPY + 2, CLEAR_LIGHT + 2, CLEAR_BEHIND, CLEAR_DEPTH, CLEAR_COPY_GROUP, CLEAR_GROUPS, CLEAR_GROUPS + 1]) }
+fn is_clears(id: u32) -> bool { one_of(id, [CLEAR_COPY, CLEAR_LIGHT, CLEAR_COPY + 2, CLEAR_LIGHT + 2, CLEAR_BEHIND, CLEAR_DEPTH, CLEAR_COPY_GROUP, CLEAR_ENDS, CLEAR_ENDS_SHADER, CLEAR_GROUPS, CLEAR_GROUPS + 1]) }
 fn clear_painter(level: u32) -> Painter {
     let p = Painter.new(level)
     p.own_surface("fn surface(o: Own) -> Own { return o; }")
@@ -120,4 +120,25 @@ test "only the shader of clear things looks behind, and `behind` stands in every
     for text in [with_own(thing_text(), own, 1), with_own(coated_text(), own, 1)] { assert text.contains("const CLEAR = false;") && text.split("fn behind(").len() == 2 && text.split("fn straight_behind(").len() == 2 }
     // for a game with views the last thing told is still the screen
     assert with_screen_told(clear).contains("s.soft, seen_screen));")
+}
+test "the light inside a thing is only in the shaders of a game that asks for it, once in each" {
+    let bare = "fn surface(o: Own) -> Own { return o; }"
+    let lit = "fn surface(o: Own) -> Own { var out = o; out.glow = lit_within(o, -o.view, 1.0, vec3f(1.0)).haze; return out; }"
+    for text in [thing_text(), clear_text(), coated_text()] {
+        assert !with_own(text, bare, 1).contains("fn lit_within(")
+        assert with_own(text, lit, 1).split("fn lit_within(").len() == 2
+    }
+}
+test "where clear things end is drawn before the picture behind them is copied, which leaves it alone" {
+    assert ends_text().contains("return vec4f(0.0, 0.0, 0.0, min(1.0 / max(p.at.w, 1e-6), 60000.0));")
+    assert COPIED_WGSL.contains(".rgb, 0.0)")
+    // only a surface that asks how thick they are pays for it
+    for (own, asks) in [("fn surface(o: Own) -> Own { return o; }", false), ("fn surface(o: Own) -> Own { var out = o; out.clear = behind(o, o.normal, 1.3).thick; return out; }", true)] {
+        let p = Painter.new(1)
+        p.own_surface(own)
+        p.prepare([])
+        let used = [w[0] for w in of(painted(mut p, clear_picture(2), 640, 360), OP_USE)]
+        assert one_of(CLEAR_ENDS, used) == asks && p.wrong.is_empty()
+        if asks { assert place_in(used, CLEAR_ENDS) < place_in(used, CLEAR_COPY) }
+    }
 }

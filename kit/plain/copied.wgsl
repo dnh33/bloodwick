@@ -10,5 +10,6 @@ struct Copied { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 }
   return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
 }
 @fragment fn fs(@builtin(position) at: vec4f) -> Copied {
-  return Copied(textureLoad(light_picture, vec2i(at.xy), 0), textureLoad(depth_picture, vec2i(at.xy), 0));
+  // it is added to black, and leaves the alpha as it is: there stands where the clear things end (clear.blood)
+  return Copied(vec4f(textureLoad(light_picture, vec2i(at.xy), 0).rgb, 0.0), textureLoad(depth_picture, vec2i(at.xy), 0));
 }

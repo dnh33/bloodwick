@@ -264,6 +264,8 @@ struct Painter {
     begun: bool = false
     frost_ready: bool = false
     clear_ready: bool = false
+    /// Whether the surface asks how thick clear things are.
+    clear_ends: bool = false
     clear_sea_ready: bool = false
     face_ready: bool = false
     /// Which models bring a picture of their creases.
@@ -506,7 +508,7 @@ fn with_own(wgsl: str, skin: str, level: u32) -> str {
   var out_by = 0.0;
   if (mine > 0u) {
     let far = length(frame.eye.xyz - p.place);
-    let o = surface(Own(mine - 1u, p.kind.z, LEVEL, p.place + sun.eye.xyz, p.within, p.uv, view, far, length(abs(across) + abs(down)), normalize(p.normal), sun.to_sun.xyz, sun.sun_light.rgb * shade,
+    let o = surface(Own(mine - 1u, p.kind.z, LEVEL, p.place + sun.eye.xyz, p.within, p.uv, mat3x3f(p.side_x, p.side_y, p.side_z), view, far, length(abs(across) + abs(down)), normalize(p.normal), sun.to_sun.xyz, sun.sun_light.rgb * shade,
       frame.more.w, frame.tells, p.mark, s.albedo, s.roughness, max(s.metallic, 0.0), s.normal, 0.0, s.occlusion, shine_of_its_own,
       select(0.0, 1.0, CLEAR), straight_behind(p.at.xy, p.place), s.soft));
     s.albedo = clamp(o.color, vec3f(0.0), vec3f(16.0));
@@ -535,7 +537,7 @@ fn with_own(wgsl: str, skin: str, level: u32) -> str {
   let own_turn_y = dpdy(s.normal);
   if (mine > 0u) { uneven = dot(own_turn_x, own_turn_x) + dot(own_turn_y, own_turn_y); relief = 1.0; }"#
     let pointed = wgsl.replace("// MORE OF A POINT", "@location(14) mark: f32,").replace("// MORE OF A CORNER", "out.mark = mark_of(vertex, how);")
-    "${pointed.replace("// OWN", "$call$OWN_LOOKED")}\n$OWN_WGSL\n$BEHIND_WGSL\nconst LEVEL = ${level}u;\n$skin\n"
+    "${pointed.replace("// OWN", "$call$OWN_LOOKED")}\n$OWN_WGSL\n$BEHIND_WGSL${if skin.contains("lit_within(") { "\n$WITHIN_WGSL" } else { "" }}\nconst LEVEL = ${level}u;\n$skin\n"
 }
 /// Before `prepare`. The text comes from the game's own program and from nowhere else (kit.Game's `surface`).
 fn Painter.own_surface(mut p: Painter, skin: str) {
