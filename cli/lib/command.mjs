@@ -12,7 +12,6 @@ const COMMANDS = {
   sound: ['what are its sounds like?', async () => { const m = await import('./sound.mjs'); return { run: m.sound, help: m.help }; }],
   open: ['play it in your own browser', async () => { const m = await import('./open.mjs'); return { run: m.open, help: m.help }; }],
   make: ['make a .glb out of a script', async () => { const m = await import('./make.mjs'); return { run: m.make, help: m.help }; }],
-  bench: ['say what you want and see a model grow', async () => { const m = await import('./bench.mjs'); return { run: m.bench, help: m.help }; }],
   model: ['is this .glb fit for a game?', async () => { const m = await import('./model.mjs'); return { run: m.model, help: m.help }; }],
   judge: ['does this model stand beside a photo and the best one?', async () => { const m = await import('./judge.mjs'); return { run: m.judgeModel, help: m.help }; }],
   bend: ['does a figure\'s skin hold when it moves?', async () => { const m = await import('./bend.mjs'); return { run: m.bend, help: m.help }; }],

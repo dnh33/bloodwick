@@ -23,7 +23,6 @@ orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, wa
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
 orc make NAME [--draft] [--json]         # a model: models/NAME.py -> assets/NAME.glb, then judges it as orc model does. engine/docs/models.md
                                         # or concrete, stone, metal that repeats without a seam, for walls and floors
-orc bench [--no-browser]                 # for a person: say what you want and a model grows in the browser, by their own Claude Code. You use orc make
 orc model FILE.glb [--json]              # is this model or figure fit, and not a lazy one: its surfaces, measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
 orc judge NAME --ask [win --at 9s]       # that model beside a photo of a real one and the best one there is, in this game's light, and a second Claude names its three weakest things
 orc bend FILE.glb [--json]               # turns every joint as far as it goes: where skin tears, a part comes off or is stretched -> .orc/see/bend-NAME.png

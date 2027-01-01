@@ -40,12 +40,6 @@ Metres, **z up, the front looks to -y**, and seen from the front +x is to the ri
 
 Every part has a telling name of its own. `np` is numpy, `math` is there, and `print()` shows in the answer. The same script always gives the same model, so draw chance from `np.random.default_rng(seed_of('a name'))`.
 
-## Say it, and watch it grow: orc bench
-
-`orc bench` opens a page in your browser where you say or type what you want. Claude writes the script, the page builds it at once, Claude looks at pictures of it and makes it better, and you go on talking: point at a part, go back a version, show it a picture. *Put it into the game* writes `assets/NAME.glb` and `models/NAME.py`, the same files as here, so `orc make NAME` can go on from there.
-
-It asks Claude through the Claude Code that is installed and signed in on this computer: everybody uses their own account, within its limits, and `orc` has none. Claude gets the talk, the script and the pictures, and no tools. Without it the page still builds what you write under *Code*. An agent doesn't need the page: it writes the script itself, as below.
-
 ## Parts
 
 | | |

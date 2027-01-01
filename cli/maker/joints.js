@@ -137,5 +137,5 @@ export function skeleton(doc, { joints, clips }, floats) {
   });
 }
 
-/** What the baking has to know of a part beside its shape, for orc make and orc bench alike. `near`: where it wants more of the picture, in the page's axes: x, y, z, how far, how much. */
+/** What the baking has to know of a part beside its shape, for orc make. `near`: where it wants more of the picture, in the page's axes: x, y, z, how far, how much. */
 export const partOf = (p) => ({ name: p.name, mat: p.mat, joint: p.joint, strand: p.strand, light: p.light, hang: p.hang, near: p.near?.map((v, i, a) => (i % 5 === 0 ? -v : i % 5 === 1 ? a[i + 1] : i % 5 === 2 ? a[i - 1] : v)), tris: p.idx.length / 3 });
