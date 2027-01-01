@@ -1,0 +1,102 @@
+/// A heavy door with two leaves, and what holds it: it can't be opened before every bar, bolt and key is off.
+///
+///     // in `start`: the left jamb's bottom, the whole opening, high, thick, how it is turned, how far the leaves open (see `framed`)
+///     gate: kit.gate(jamb, 2.7, 2.52, 0.14, 0.0, -1.62, [kit.bar(0.9), kit.bolt(0.5)])
+///     // every step
+///     if on_bar { g.gate.work(0, 1.0) }
+///     if pulls { g.gate.haul(1.0) }     // both leaves; `g.gate.left.drag(..)` is one of them
+///     g.gate.step_among([g.me.hero.body()])
+///     // a blow from outside. It always holds
+///     g.gate.struck(fist, 1.0)
+///     lamp.bright = 2.0 * (1.0 - 0.8 * g.gate.shakes() * flicker)
+///
+/// Each leaf is a `HingeDoor`: sounds, `solid`, `doorway` and `seen_at` are asked of `left` and `right`.
+namespace kit
+
+@derive(Eq, Show, bind.Pack)
+pub struct Gate {
+    /// Seen from where its shut leaves run to +x: the left one has its hinges at the left jamb.
+    pub left: HingeDoor
+    pub right: HingeDoor
+    /// In the order the game gave them.
+    pub held: Vec<Fastening>
+}
+
+/// The leaves meet with this much air between them, metres.
+priv const AIR: f32 = 0.008
+/// How much heavier a steel leaf is than a door of a room. By one grown person it opens all the way in about 3 seconds.
+priv const STEEL: f32 = 4.2
+/// What the other leaf feels of a blow.
+priv const NEXT_TO: f32 = 0.35
+
+pub fn gate(jamb: Vec3, wide: f32, high: f32, thick: f32, closed_yaw: f32, open: f32, held: [Fastening]) -> Gate {
+    let yaw = if closed_yaw.is_finite() { closed_yaw } else { 0.0 }
+    let whole = door_length(wide, 2.4)
+    let half = (whole - AIR) * 0.5
+    let other = jamb.plus(RIGHT.turned(yaw).times(whole))
+    Gate {
+        left: HingeDoor { heavy: STEEL, ..hinge_door(jamb, half, high, thick, yaw).framed(open) }
+        right: HingeDoor { heavy: STEEL, ..hinge_door(other, half, high, thick, yaw + std.f32.PI).framed(-open) }
+        held: held.to_vec()
+    }
+}
+
+pub fn Gate.is_shut(g: Gate) -> bool { g.left.angle == 0.0 && g.right.angle == 0.0 }
+/// Whether something still holds it.
+pub fn Gate.is_fast(g: Gate) -> bool { g.held.any({ f => f.holds() }) }
+
+/// Somebody works at one of them in this step, see `Fastening.work`. It goes back into its place only while both leaves are shut.
+/// False: there is no such one, or it has nothing to go into.
+pub fn Gate.work(mut g: Gate, which: u64, by: f32) -> bool {
+    if which >= g.held.len() || (by < 0.0 && !g.is_shut()) { return false }
+    g.held[which].work(by)
+    true
+}
+
+/// Somebody has both leaves by their handles and opens them, in this step, or shuts them, below 0. 1 is a grown person's whole weight.
+pub fn Gate.haul(mut g: Gate, strength: f32) {
+    g.left.haul(strength)
+    g.right.haul(strength)
+}
+
+/// One step of everything that holds it, then of both leaves, among those who may stand in their way.
+pub fn Gate.step_among(mut g: Gate, bodies: [Solid]) {
+    for k in 0..g.held.len() { g.held[k].step() }
+    let fast = g.is_fast()
+    g.left.locked = fast
+    g.right.locked = fast
+    g.left.step_among(bodies)
+    g.right.step_among(bodies)
+}
+
+/// A blow against it, from where somebody strikes: see `HingeDoor.struck`. The leaf that is hit shivers, the other one a little.
+pub fn Gate.struck(mut g: Gate, at: Vec3, hard: f32) {
+    let near = g.left.shut_solid().nearest(at).far <= g.right.shut_solid().nearest(at).far
+    if !hard.is_finite() { return }
+    let blow = hard.min(1.5)
+    g.left.struck(at, if near { blow } else { blow * NEXT_TO })
+    g.right.struck(at, if near { blow * NEXT_TO } else { blow })
+}
+/// How much it still shivers, 1 to 0, after a blow harder than 1 from as much as 1.5: for a lamp that flickers, a cup that rattles.
+pub fn Gate.shakes(g: Gate) -> f32 { g.left.shakes().max(g.right.shakes()) }
+
+/// The two doorways it hangs in, for `Rooms.hears`.
+pub fn Gate.doorways(g: Gate, dull: f32) -> Vec<Doorway> { [g.left.doorway(dull), g.right.doorway(dull)] }
+
+pub fn Gate.save(g: Gate, mut out: Save, prefix: str) {
+    if prefix.is_empty() || prefix.len() > 40 { out.flag("", false) ; return }
+    g.left.save(mut out, "${prefix}.left")
+    g.right.save(mut out, "${prefix}.right")
+    for k in 0..g.held.len() { g.held[k].save(mut out, "${prefix}.held$k") }
+}
+/// In `load`, on the one that `start` made. False: something is missing or can't be, and all of it stays as it was.
+pub fn Gate.load(mut g: Gate, saved: Saved, prefix: str) -> bool {
+    if prefix.is_empty() || prefix.len() > 40 { return false }
+    let next = g.clone()
+    if !next.left.load(saved, "${prefix}.left") || !next.right.load(saved, "${prefix}.right") { return false }
+    for k in 0..next.held.len() { if !next.held[k].load(saved, "${prefix}.held$k") { return false } }
+    // what holds it does so only while its leaves are shut
+    if next.held.any({ f => f.holds() }) && !next.is_shut() { return false }
+    g = next
+    true
+}

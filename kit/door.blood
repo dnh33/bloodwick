@@ -53,6 +53,11 @@ pub struct HingeDoor {
     priv tugged_before: bool = false
     /// Whether something stopped it in the step before: pressed on against that it makes no new noise.
     priv stopped: bool = false
+    /// The last blow: how far it throws the latch, metres, to which side, and how much of that the hinges feel; how hard; seconds since.
+    priv thrown: f32 = 0.0
+    priv whole: f32 = 0.0
+    priv blow: f32 = 0.0
+    priv since: f32 = 0.0
 }
 
 /// How fast a strength of 1 sets the leaf turning, radians a second, each second.
@@ -66,6 +71,10 @@ priv const GRIP: f32 = 1.5
 priv const ARM: f32 = 0.6
 /// Where the latch is, of the leaf's width.
 priv const LATCH: f32 = 0.88
+/// The play a leaf has in its frame, metres, and how it shivers in that: for so many seconds, so many times a second.
+priv const PLAY: f32 = 0.007
+priv const SHIVERS: f32 = 0.45
+priv const TREMBLES: f32 = 18.0
 /// The edge is looked at every so many metres on its way, or it would jump over somebody.
 priv const EDGE_PART: f32 = 0.05
 /// So little open, radians, a lock still draws it shut: a few millimetres at the edge.
@@ -135,6 +144,26 @@ pub fn HingeDoor.force_open(mut d: HingeDoor, actor_at: Vec3, speed: f32, damage
     true
 }
 
+/// Somebody strikes it where he stands or where his fist lands, and it holds: the leaf shivers in the play of its frame, a few millimetres, for
+/// not quite half a second. Only the picture shows that (`seen_at`); nobody is moved by it, and nothing breaks. 1 is a blow with all one has.
+pub fn HingeDoor.struck(mut d: HingeDoor, at: Vec3, hard: f32) {
+    let (leaf, yaw) = d.leaf()
+    let p = at.minus(leaf.hinge).turned(-yaw)
+    if !p.is_finite() || !(hard > 0.0) || !hard.is_finite() { return }
+    let blow = hard.min(1.5)
+    // a light one doesn't quiet what a heavy one just began
+    if blow < d.shakes() { return }
+    let lever = (p.x / leaf.wide).clamp(0.0, 1.0)
+    let way: f32 = if p.z > 0.0 { 1.0 } else { -1.0 }
+    d.blow = blow
+    d.since = 0.0
+    d.whole = way * blow * PLAY * (1.0 - 0.6 * lever)
+    d.thrown = way * blow * PLAY * lever
+}
+/// How much a blow still shakes it, 1 to 0, more after one harder than 1: for a lamp that flickers, a cup that rattles.
+pub fn HingeDoor.shakes(d: HingeDoor) -> f32 { d.blow * shiver_left(d.since) }
+priv fn shiver_left(since: f32) -> f32 { let left = (1.0 - since / SHIVERS).clamp(0.0, 1.0) ; left * left }
+
 /// What the look says to a hand in place of the eyes, for `drag`: one metre for each radian, right and ahead by how somebody is turned.
 pub fn Moves.hand(m: Moves, yaw: f32) -> Vec3 { vec3(m.look_x, 0.0, -m.look_y).turned(yaw) }
 
@@ -161,6 +190,14 @@ pub fn HingeDoor.push(mut d: HingeDoor, at: Vec3, strength: f32) {
     d.tugged = true
 }
 
+/// Somebody has it by the handle and opens it, in this step, or shuts it, below 0: the way its frame lets it go, wherever he stands.
+pub fn HingeDoor.haul(mut d: HingeDoor, strength: f32) {
+    if !strength.is_finite() || strength == 0.0 { return }
+    d.stops()
+    d.pushed += (if d.max_angle > 0.0 { strength } else { -strength })
+    d.tugged = true
+}
+
 /// Somebody keeps it where it is, in this step: nothing weaker moves it. A hand that drags has 1.5 against it.
 pub fn HingeDoor.hold(mut d: HingeDoor, strength: f32) { if strength > 0.0 && strength.is_finite() { d.held += strength } }
 
@@ -174,6 +211,10 @@ pub fn HingeDoor.step_among(mut d: HingeDoor, bodies: [Solid]) {
     d.hard = 0.0
     d.moves = 0.0
     d.met = .None
+    if d.blow > 0.0 {
+        d.since += STEP
+        if d.since >= SHIVERS { d.blow = 0.0 }
+    }
     d.stops()
     if !d.angle.is_finite() { d.angle = 0.0 }
     if !d.spin.is_finite() { d.spin = 0.0 }
@@ -300,8 +341,16 @@ pub fn HingeDoor.solid(d: HingeDoor) -> Solid {
 
 /// Where it is when shut: for whoever wants to know which opening it belongs to.
 pub fn HingeDoor.shut_solid(d: HingeDoor) -> Solid { HingeDoor { angle: 0.0, ..d }.solid() }
-/// For the picture, between the last step and this one: `p.solid(g.door.seen_at(p.between), wood)`.
-pub fn HingeDoor.seen_at(d: HingeDoor, between: f32) -> Solid { HingeDoor { angle: d.angle - d.moves * STEP * (1.0 - between), ..d }.solid() }
+/// For the picture, between the last step and this one, and shivering from a blow: `p.solid(g.door.seen_at(p.between), wood)`.
+pub fn HingeDoor.seen_at(d: HingeDoor, between: f32) -> Solid {
+    let angle = d.angle - d.moves * STEP * (1.0 - between)
+    if d.blow == 0.0 { return HingeDoor { angle, ..d }.solid() }
+    let since = (d.since - STEP * (1.0 - between)).max(0.0)
+    let swing = (since * TREMBLES * std.f32.TAU).sin() * shiver_left(since)
+    let (leaf, yaw) = HingeDoor { angle, ..d }.leaf()
+    // where the angle grows to, ahead of the leaf, its hinges go too
+    HingeDoor { angle: angle + d.thrown * swing / leaf.wide, hinge: leaf.hinge.plus(AHEAD.turned(yaw).times(d.whole * swing)), ..d }.solid()
+}
 
 pub fn HingeDoor.latch_at(d: HingeDoor) -> Vec3 {
     let (leaf, yaw) = d.leaf()

@@ -53,6 +53,8 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `cues.blood` | What happens when, counted in steps: once or going round | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)`, `seq.ahead(60)` |
 | `door.blood` | Doors on a hinge, moved by a hand, a push or a kick, held shut, locked | `kit.hinge_door(jamb, 0.95, 2.05, 0.05, 0.0)`, `g.door.drag(way)`, `g.door.push(at, 1.5)`, `g.door.hold(1.0)`, `g.door.toggle(feet)`, `g.door.force_open(feet, 6.0, 5.0)`, `g.door.step_among(bodies)`, `g.door.solid()`: see "Doors and drawers" |
+| `gate.blood`, `fasten.blood` | A heavy door with two leaves, and the bars, bolts and keys that hold it | `kit.gate(jamb, 2.7, 2.52, 0.14, 0.0, -1.62, [kit.bar(0.9), kit.bolt(0.5)])`, `g.gate.work(0, 1.0)`, `g.gate.haul(1.0)`, `g.gate.struck(fist, 1.0)`, `g.gate.shakes()`: see "A heavy door" |
+| `falling.blood` | Dust, frost or rust that a blow shakes off an edge | `p.falls_off(g.seed, "lintel", left, right, age, kit.Falling {})` |
 | `rooms.blood` | Sound from room to room, duller with each shut door between | `kit.rooms([hall, yard])`, `g.door.doorway(0.85)`, `g.rooms.hears(eye, how, ways)` |
 | `drawer.blood` | Drawers, and what else slides | `kit.pull_drawer(front, way, 5.0)`, `g.desk.drag(way)`, `g.desk.pull(1.0)`, `g.desk.step(bodies)`, `g.desk.solid()` |
 | `lock.blood` | A keypad, the dial of a safe, a lockpick | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "cellar door", 0.5, 3)`, `g.pad.step(..)`, `g.pad.draw(mut p.words)` |
@@ -450,6 +452,30 @@ p.solid(g.door.seen_at(p.between), wood)
 - **On a map of ways** a door is one of the solids. A door that creatures can open stays out of it: `g.ways.remove_solid(DOOR)`. Locked or standing open it is in it: `g.ways.replace_solid(DOOR, g.door.solid())`, `shut_solid()` for where it is when shut. Tell the map when something has changed, not in each step of a swing.
 
 A whole one, with somebody behind it: [The Door](https://github.com/dnh33/bloodwick/blob/main/docs/examples/door.blood).
+
+## A heavy door
+Two leaves, and whatever holds them. Nothing opens before all of it is off, each by hand and each taking its time:
+
+```blood
+// in `start`: the left jamb's bottom, the whole opening, high, thick, its turn, how far the leaves open (as `framed`), and what holds it
+gate: kit.gate(kit.vec3(-1.35, 0.0, 0.0), 2.7, 2.52, 0.14, 0.0, -1.62, [kit.bar(0.9), kit.bolt(0.5), kit.bolt(1.4)])
+
+// every step
+if on_bar { g.gate.work(0, 1.0) }     // 2.0 is twice as fast: for whoever moves the mouse along
+if pulls { g.gate.haul(1.0) }         // both leaves by their handles, about 3 seconds
+g.gate.step_among([g.me.hero.body()])
+g.level[LEFT] = g.gate.left.solid()
+g.level[RIGHT] = g.gate.right.solid()
+```
+
+- **`kit.bar(0.9)`** takes 0.9 seconds and falls back when it is let go on the way. **`kit.bolt(0.5)`**, a bolt or a key, stays where it is. `held[0].seen_at(p.between)` is 1 in its place and 0 off, for the picture; `gave`, `caught` and `hard` are for the sounds, `moves` for the scraping. `work(0, -1.0)` puts it back, only while both leaves are shut. A `kit.Fastening` works by itself too, for a chest or a hatch.
+- **Each leaf is a `HingeDoor`**, `left` and `right`, with all that one can do: `drag`, `push`, `solid`, `seen_at`, `speed`, `rattled`. Set their `heavy` after `kit.gate` for others than steel: 4.2 as it stands, 1 a door of a room.
+- **A blow:** `g.gate.struck(fist, 1.0)` makes the leaf that is hit shiver a few millimetres in its frame for not quite half a second, and the other one a little. It always holds: nothing breaks, and nobody is moved. Only `seen_at` shows it. `g.gate.shakes()` goes from 1 to 0 with it, for a blow harder than 1 from as much as 1.5: hang a lamp's flicker or a rattle on that. A single door has `struck` and `shakes`, too.
+- **What falls:** `p.falls_off(g.seed, "lintel", left, right, p.time - g.struck_when, kit.Falling { color: kit.rgb(0xDCE8F0) })` along the edge between two places. Let `struck_when` begin at -100, or it falls as the game starts. Dust sinks at 0.5 metres a second (`falls`), frost at 1, rust at 3. `bright` belongs far below 1 in a dark room.
+- **An ear on the steel:** `g.gate.left.doorway(0.85).with_ear(g.ear)` in the openings for `g.rooms.hears`: at 1 one hears what is behind it much better. Let it grow over half a second.
+- **In a save:** `g.gate.save(mut s, "front")`, and `g.gate.load(s, "front")` in the game's `load`: a bolt half drawn is so again. A blow that still shivers isn't kept.
+
+A whole one, with paint, rust and rivets to take along: [The Steel Door](https://github.com/dnh33/bloodwick/blob/main/docs/examples/steel-door.blood).
 
 ## Small creatures that jump
 

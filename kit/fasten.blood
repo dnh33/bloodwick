@@ -1,0 +1,75 @@
+/// What holds a door shut and is worked by hand: a bar that is lifted, a bolt that is drawn, a key that is turned.
+///
+///     bar: kit.bar(0.9), bolt: kit.bolt(0.5), key: kit.bolt(1.4)
+///     if i.holds(HAND) { g.bar.work(1.0 + lifts) }     // in every step in which a hand is on it; below 0 it puts it back
+///     g.bar.step()
+///     if g.bar.gave { s.play(.Own(CLANG), at) }
+///     // in `draw`: 1 in its place, 0 off
+///     let high = 0.12 * (1.0 - g.bar.seen_at(p.between))
+///
+/// `kit.Gate` has several and can't be opened before all of them are off.
+namespace kit
+
+@derive(Copy, Eq, Show, bind.Pack)
+pub struct Fastening {
+    /// 1 in its place, 0 off. It holds until it is all the way off.
+    pub shut: f32 = 1.0
+    /// How many seconds a calm hand needs for it.
+    pub takes: f32 = 0.9
+    /// Let go on the way it falls back into its place, as a bar does. A bolt or a key stays where it is.
+    pub falls: bool = false
+    /// What the last step did: it came off, it got into its place, and how fast it was then, of its whole way in a second.
+    pub gave: bool = false
+    pub caught: bool = false
+    pub hard: f32 = 0.0
+    /// How much it changed in the last step: for the scraping, and for the picture between two steps.
+    pub moves: f32 = 0.0
+    priv speed: f32 = 0.0
+    priv wants: f32 = 0.0
+    priv worked: bool = false
+}
+
+/// How fast it falls: the whole way in about a third of a second.
+priv const DROPS: f32 = 18.0
+/// So many times as fast as a calm hand, and no faster.
+priv const QUICKEST: f32 = 4.0
+
+pub fn bar(takes: f32) -> Fastening { Fastening { takes, falls: true } }
+pub fn bolt(takes: f32) -> Fastening { Fastening { takes } }
+
+/// Somebody works at it in this step: 1 takes it off at its own pace, 2 twice as fast, below 0 it goes back. Say 0 to hold it still.
+pub fn Fastening.work(mut f: Fastening, by: f32) {
+    if !by.is_finite() { return }
+    f.worked = true
+    f.wants = (f.wants + by).clamp(-QUICKEST, QUICKEST)
+}
+pub fn Fastening.holds(f: Fastening) -> bool { f.shut > 0.0 }
+
+pub fn Fastening.step(mut f: Fastening) {
+    if !f.shut.is_finite() { f.shut = 1.0 }
+    f.shut = f.shut.clamp(0.0, 1.0)
+    let before = f.shut
+    let takes = if f.takes.is_finite() { f.takes.max(STEP) } else { 0.9 }
+    f.speed = if f.worked { -f.wants / takes } else if f.falls && before > 0.0 && before < 1.0 { f.speed.max(0.0) + DROPS * STEP } else { 0.0 }
+    f.shut = (before + f.speed * STEP).clamp(0.0, 1.0)
+    // what adds up from sixtieths would stop a hair before its end
+    if f.speed < 0.0 && f.shut < 0.0001 { f.shut = 0.0 }
+    if f.speed > 0.0 && f.shut > 0.9999 { f.shut = 1.0 }
+    f.moves = f.shut - before
+    f.gave = f.shut == 0.0 && before > 0.0
+    f.caught = f.shut == 1.0 && before < 1.0
+    f.hard = if f.gave || f.caught { f.speed.abs() } else { 0.0 }
+    f.wants = 0.0
+    f.worked = false
+}
+
+/// For the picture, between the last step and this one.
+pub fn Fastening.seen_at(f: Fastening, between: f32) -> f32 { f.shut - f.moves * (1.0 - between) }
+
+pub fn Fastening.save(f: Fastening, mut out: Save, name: str) { out.number(name, f.shut) }
+/// In `load`, on the one that `start` made. False: it is missing or can't be, and stays as it was.
+pub fn Fastening.load(mut f: Fastening, saved: Saved, name: str) -> bool {
+    let .Some(shut) = saved.number(name, 0.0, 1.0) else { return false }
+    f = Fastening { shut, takes: f.takes, falls: f.falls }
+    true
+}

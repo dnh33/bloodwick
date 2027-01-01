@@ -47,6 +47,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- **A heavy door with two leaves:** `kit.gate` opens only when every `kit.bar` and `kit.bolt` is off, worked by hand, and then slowly. `struck` lets it shiver under a blow and hold, `shakes()` is there for a lamp that flickers, `p.falls_off` is the dust or frost that comes down, and `with_ear` hears through the steel. `HingeDoor` has `haul`, `struck` and `shakes`, too (`kit/README.md`, "A heavy door"; `docs/examples/steel-door.blood`)
 - **Sound comes through doors.** `kit.rooms` and `g.rooms.hears(eye, how, ways)`: a bang, a voice or the wind comes from the last doorway before the ears, duller with each shut door between, and clears with each centimetre a door opens (`door.doorway(0.85)`, `kit.doorway(arch)`).
 - `s.follow(.Own(VOICE), how)` tells a sound that already plays where it is now, how loud, and how much is between. In `orc_heard` it is the line `follow`.
 - `.packed("radio_12")` in `about`: this sound stays packed until it is wanted and is let go about ten seconds after it was heard. For games with many spoken lines or long music: 125 lines of 3 seconds took 72 MB unpacked, and now 3. `s.soon(line)` a second ahead lets it come in its step, `Cues.ahead(60)` names what a scene plays within the next second, and `orcSound.stats().unpacked` counts the bytes. A game that says nothing of it sounds as before
