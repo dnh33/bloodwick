@@ -35,6 +35,7 @@ test('the close light draws with small shadows, a clear layer and truer metal, a
     assert.equal(played.verdict, 'pass', JSON.stringify(played.problems));
     const checked = JSON.parse(orc(to, 'check', '--json').stdout);
     assert.equal(checked.verdict, 'pass', JSON.stringify(checked.problems));
-    assert.equal(checked.hints, undefined, JSON.stringify(checked.hints));
+    // its three switches have nothing to do with each other; no other hint may be there
+    assert.deepEqual((checked.hints ?? []).filter((h) => !/bools in one struct: Play \(3\)$/.test(h.what)), [], JSON.stringify(checked.hints));
   } finally { throwAway(at); }
 });

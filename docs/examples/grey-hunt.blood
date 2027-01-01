@@ -168,39 +168,10 @@ fn Play.listens(mut g: Play, on_eye: u64, mut s: kit.Sound) {
 /// One step of all creatures: they rest, choose a place and jump.
 fn Play.creep(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
     let seats = g.seats(room)
-    let on_eye = room.len()
-    let lens = kit.Perch { seat: on_eye, at: kit.vec3(-0.2, 0.06, -0.7), out: kit.vec3(0.0, 0.0, 1.0) }
     for n in 0..g.imps.len() {
         if g.imps[n].body.limp { g.imps[n].dead += 1 }
-        let after_me = g.imps.any { o => o.body.perch.seat == on_eye && !o.body.limp && o.body.does != .Falls }
-        if g.imps[n].body.does == .Sits {
-            if g.imps[n].rest > 0 { g.imps[n].rest -= 1 } else {
-                let r = kit.dice(g.seed + g.steps.to_u64(), "jump $n")
-                let goal: Option<kit.Perch> = if g.imps[n].jumps % 3 == 2 && !after_me && g.imps[n].body.can_reach(lens, seats, room) { .Some(lens) } else { .None }
-                for _ in 0..10u32 {
-                    if goal.is_some() { break }
-                    let way = kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(-0.4, 0.6), r.range_f32(-1.0, 1.0))
-                    let .Some(h) = kit.ray(g.imps[n].body.at, way).first(room, 9.0) else { continue }
-                    let there = kit.perch(seats, h.which, h.at, h.normal)
-                    // within sight of whoever has the gun, and not at the far end
-                    let ahead = h.at.minus(g.me.hero.at).dot(kit.way_of(g.me.eyes.yaw, 0.0))
-                    if h.far > 2.0 && ahead > 1.5 && ahead < 9.0 && g.imps[n].body.can_reach(there, seats, room) { goal = .Some(there) }
-                }
-                if goal is .Some(to) { if g.imps[n].body.jump(to, seats) { s.play(g.ears.warns.next(g.seed), kit.How { loud: if to.seat == on_eye { 0.45 } else { 0.32 }, at: .Some(g.imps[n].body.at) }) } } else { g.imps[n].rest = 10 }
-            }
-        }
-        let was_dead = g.imps[n].body.limp
-        match g.imps[n].body.step(seats, room) {
-            .Leapt => { g.imps[n].jumps += 1 ; s.play(g.ears.leaps.next(g.seed), kit.How { loud: if g.imps[n].body.perch.seat == on_eye { 0.6 } else { 0.3 }, at: .Some(g.imps[n].body.at) }) ; if g.imps[n].body.perch.seat == on_eye { s.play(g.ears.flies, kit.How { loud: 0.5 }) } }
-            .Landed => {
-                let r = kit.dice(g.seed + g.steps.to_u64(), "rest $n")
-                g.imps[n].rest = r.range_i32(20, 70).to_u32()
-                if g.imps[n].body.on() == .Some(on_eye) { g.bites += 1 ; g.imps[n].rest = 60 ; g.ears.fear.scares(1.0) ; g.ears.at_ear.rests(8) ; s.play(g.ears.onme, kit.How { loud: 0.33 }) }
-                else if !was_dead { s.play(g.ears.lands.next(g.seed), kit.How { loud: 0.55, at: .Some(g.imps[n].body.at) }) }
-                if was_dead { s.play(g.ears.drops.next(g.seed), kit.How { loud: 0.6, at: .Some(g.imps[n].body.at) }) }
-            }
-            _ => {}
-        }
+        if g.imps[n].body.does == .Sits { if g.imps[n].rest > 0 { g.imps[n].rest -= 1 } else { g.sets_off(n, seats, room, mut s) } }
+        g.moves(n, seats, room, mut s)
     }
     let gone = g.imps.len()
     g.imps.retain { i => i.dead < 90 }
@@ -208,6 +179,48 @@ fn Play.creep(mut g: Play, room: [kit.Solid], mut s: kit.Sound) {
     // one alone, then two, then all: and after the last of them it is still for a while
     if g.imps.len() == 0 && gone > 0 { g.quiet = 110 }
     if g.quiet > 0 { g.quiet -= 1 }
+    g.sends(mut s)
+}
+/// Where this creature wants to go next: now and then to the eye, if no other is there, or to a place in sight of whoever has the gun.
+fn Play.wants(g: Play, n: u64, seats: [kit.Seat], room: [kit.Solid]) -> Option<kit.Perch> {
+    let on_eye = room.len()
+    let lens = kit.Perch { seat: on_eye, at: kit.vec3(-0.2, 0.06, -0.7), out: kit.vec3(0.0, 0.0, 1.0) }
+    let after_me = g.imps.any { o => o.body.perch.seat == on_eye && !o.body.limp && o.body.does != .Falls }
+    if g.imps[n].jumps % 3 == 2 && !after_me && g.imps[n].body.can_reach(lens, seats, room) { return .Some(lens) }
+    let r = kit.dice(g.seed + g.steps.to_u64(), "jump $n")
+    for _ in 0..10u32 {
+        let way = kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(-0.4, 0.6), r.range_f32(-1.0, 1.0))
+        let .Some(h) = kit.ray(g.imps[n].body.at, way).first(room, 9.0) else { continue }
+        let there = kit.perch(seats, h.which, h.at, h.normal)
+        // not at the far end
+        let ahead = h.at.minus(g.me.hero.at).dot(kit.way_of(g.me.eyes.yaw, 0.0))
+        if h.far > 2.0 && ahead > 1.5 && ahead < 9.0 && g.imps[n].body.can_reach(there, seats, room) { return .Some(there) }
+    }
+    .None
+}
+fn Play.sets_off(mut g: Play, n: u64, seats: [kit.Seat], room: [kit.Solid], mut s: kit.Sound) {
+    let .Some(to) = g.wants(n, seats, room) else { g.imps[n].rest = 10 ; return }
+    if g.imps[n].body.jump(to, seats) { s.play(g.ears.warns.next(g.seed), kit.How { loud: if to.seat == room.len() { 0.45 } else { 0.32 }, at: .Some(g.imps[n].body.at) }) }
+}
+fn Play.moves(mut g: Play, n: u64, seats: [kit.Seat], room: [kit.Solid], mut s: kit.Sound) {
+    let was_dead = g.imps[n].body.limp
+    let did = g.imps[n].body.step(seats, room)
+    let at: Option<kit.Vec3> = .Some(g.imps[n].body.at)
+    if did == .Leapt {
+        let to_eye = g.imps[n].body.perch.seat == room.len()
+        g.imps[n].jumps += 1
+        s.play(g.ears.leaps.next(g.seed), kit.How { loud: if to_eye { 0.6 } else { 0.3 }, at })
+        if to_eye { s.play(g.ears.flies, kit.How { loud: 0.5 }) }
+    }
+    if did != .Landed { return }
+    let r = kit.dice(g.seed + g.steps.to_u64(), "rest $n")
+    g.imps[n].rest = r.range_i32(20, 70).to_u32()
+    if g.imps[n].body.on() == .Some(room.len()) { g.bites += 1 ; g.imps[n].rest = 60 ; g.ears.fear.scares(1.0) ; g.ears.at_ear.rests(8) ; s.play(g.ears.onme, kit.How { loud: 0.33 }) }
+    else if !was_dead { s.play(g.ears.lands.next(g.seed), kit.How { loud: 0.55, at }) }
+    if was_dead { s.play(g.ears.drops.next(g.seed), kit.How { loud: 0.6, at }) }
+}
+/// New ones come in when it has been still for long enough.
+fn Play.sends(mut g: Play, mut s: kit.Sound) {
     let at_once = if g.came < 1 { 1 } else if g.came < 4 { 2 } else { AT_ONCE }
     if g.quiet == 60 && g.came < MANY { s.play(g.ears.scuttle.next(g.seed), kit.How { loud: 1.0, at: .Some(g.comes()), behind: 0.3 }) }
     while g.quiet == 0 && g.imps.len() < at_once && g.came < MANY {
