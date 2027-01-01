@@ -161,6 +161,8 @@ export class Keeper {
     if (this.loaded) this.set(this.strikes, String(Math.min(2, this.count() + 1)));
     else if (this.blamed !== undefined && !this.elsewhere()) { this.drop(this.aside); this.write(this.blamed); }
   }
+  /** Whether the next visit puts the save aside. */
+  blames() { return this.loaded && this.count() >= 2; }
   /** Whether another tab has kept something since this one last read or wrote. */
   elsewhere() { const newest = this.copies()[0], old = this.get(this.key); return !(!newest || newest.head === this.head) || !(old === null || old === this.old); }
   /** The same, and then this one writes no more, for it would take that progress away. */

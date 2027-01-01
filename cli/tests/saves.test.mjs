@@ -867,5 +867,14 @@ test('the example with the kit: it goes on at the next visit, and a game for two
     const more = await walks(two + 1);
     assert.ok(await until(async () => (await lies()).includes(`\nlit ${more}\n`)));
     assert.deepEqual(wrong, []);
+    // whoever plays with others isn't taken out of it without a word
+    await page.addInitScript(() => { const own = GPUAdapter.prototype.requestDevice; GPUAdapter.prototype.requestDevice = async function device(...a) { const d = await own.apply(this, a); Object.defineProperty(d, 'lost', { value: new Promise((done) => { window.lose = () => done({ reason: 'unknown', message: 'gone' }); }) }); return d; }; });
+    await page.route((u) => u.href.startsWith(`${o.url}?`), async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace(/<meta name="orc-making"[^>]*>/, '') }); });
+    await page.reload();
+    assert.ok(await until(async () => await lit() === more, 60000));
+    await page.evaluate(() => { window.two.begin({ seed: 7, seat: 0, send() {}, say() {} }); window.lose(); });
+    assert.ok(await until(async () => /Others play with you[\s\S]*Start again/.test(await page.locator('#stop').innerText())));
+    await page.getByRole('button', { name: 'Start again' }).click();
+    assert.ok(await until(async () => await lit() === more, 60000), 'and alone it goes on where it was');
   } finally { await browser?.close(); await o?.end(); throwAway(at); }
 });

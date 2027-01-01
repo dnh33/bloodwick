@@ -246,6 +246,13 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 - A save that stops the game in its first ten seconds, twice in a row, is put aside. It comes back when the game fails without it too. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
 - A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
 
+### After a crash
+A published game that stops by a fault, or loses the graphics card, loads its page anew by itself and goes on from its last save. Without `.saves(..)` it begins from its start. A line at the top says which it was. So a long game should save, and `load` should put the player where they can go on.
+- It does so twice in a row at most. After a minute of play the count begins anew. Then the page says what is wrong and has a button, "Start again".
+- It also stays down when the fault comes before the first step, when the save has stopped the game twice, when others play along (a host would end the game for them), and when somebody only looks at progress out of a link.
+- `orc open` never does it: there you read what went wrong. To try it, `orc publish` the game and serve that folder.
+- The page is a fresh one: sound and a held mouse come back with the next key or click, as at every visit.
+
 ## Keys, gamepads and settings
 `.action("jump", ["Space"])` is all a game needs. A gamepad works by itself: W A S D are the left stick and the D-pad, Space is A, E is X, the left mouse button is the right trigger, and the right stick looks around. A game that wants it another way names the buttons beside the keys, and then for every action that is to have one: `.action("jump", ["Space", "PadB"])`. The names stand in `cli/CONTRACT.md` of the engine, "Actions".
 

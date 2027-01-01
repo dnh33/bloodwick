@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { TRIES } from '../web/again.js';
 import { launch } from './browser.mjs';
 import { filesIn } from './project.mjs';
 import { stopped } from './say.mjs';
@@ -36,6 +37,8 @@ export async function visit(folder, keys = [], later = [], alone = null) {
     desk.server = server;
     await new Promise((done, fail) => { server.once('error', (e) => fail(blocked(e))); server.listen(0, '127.0.0.1', done); });
     const home = alone ? pathToFileURL(path.join(folder, alone)).href : `http://127.0.0.1:${server.address().port}`, page = desk.page = await browser.newPage({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 1 });
+    // one that falls is to say so here, and not to begin again
+    await page.addInitScript((falls) => { history.replaceState({ orcAgain: { falls } }, ''); }, TRIES);
     page.on('request', (r) => { if (!/^(data|blob):/.test(r.url()) && !r.url().startsWith(home)) wrong('the page', `it asks another place: ${new URL(r.url()).host || 'a file beside it'}`, 'Bring what it needs into the folder. A game must work without anybody else\'s server, and tell nobody who plays.'); });
     page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) wrong('the page', m.text().split('\n')[0], 'Look at it with: orc see'); });
     page.on('pageerror', (e) => wrong('the page', e.message, 'Look at it with: orc see'));
