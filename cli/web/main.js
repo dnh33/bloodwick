@@ -365,9 +365,9 @@ const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; th
 
 /** What this browser keeps for the visitor, if it does. */
 const store = () => { try { return localStorage; } catch { return null; } };
-/** For whoever plays: the game's steps follow the clock here, and only here. */
 /** How many places are parts that come later: each picture from the second on asks for the programs of one of them. */
 const ahead = ({ places = [], later = [] }) => places.filter((name) => later.some((l) => l.part === name)).length;
+/** For whoever plays: the game's steps follow the clock here, and only here. */
 function live({ game, host, module, keeper, guest, build, letters, words }, cover) {
   const pressed = new Set(), taps = new Set(), { actions, mouse, even } = game.about, pads = new Pads(() => (own?.pad === false ? [] : navigator.getGamepads?.()));
   keys = new Keys(game.about, store());

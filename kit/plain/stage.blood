@@ -73,7 +73,7 @@ priv fn expect(mut painter: Painter, mut cast: Vec<Cast>, p: kit.Picture) {
     painter.expects(p)
     if !cast.is_empty() && wounded(p) { cast[0].expects_wounds(mut painter) }
     if !cast.is_empty() && cut_open(p) { cast[0].expects_cuts(mut painter) }
-    if !cast.is_empty() && p.polish.is_some() && !p.actors.is_empty() { cast[0].expects_polish(mut painter) }
+    if !cast.is_empty() && p.polish.is_some() && !(p.actors.is_empty() && p.pieces.is_empty()) { cast[0].expects_polish(mut painter) }
     if p.pictured { for t in p.things { if look_of(t) == t.stuff.code() { painter.needs(t.stuff) } } }
 }
 /// The drawing programs of one more part that comes later, the one that the player is near first. The page makes them beside the game, one after the other.

@@ -73,10 +73,17 @@ test "the opening has ready what the first worn marks need, and the shader has a
         for piece in ["let worn = worn_at(p.half_, ", "var on_marks = ", "@builtin(instance_index) which_thing", "out.half_ = worn_by(which_thing);", "fn marks_on(", "fn stained("] { assert text.split(piece).len() == 2 }
     }
 }
+/// Those lines one by one.
+priv fn said(text: str) -> Vec<str> { [l.clone() for l in text.lines() if l.starts_with("// until ")] }
 test "until a program for marks is made, the page draws with what was there before, and waits where nobody knows which" {
     let p = Painter.new(2)
-    let (coat, frosted) = (PIPELINES + COAT_LIGHT, MARKED_LIGHTS + 3)
-    let fewer = "${MARKED_LIGHTS + 4} ${MARKED_LIGHTS + 2} $MARKED_LIGHTS"
-    assert p.until_marked(frosted, 3, [], []) == "// until $frosted is made: ${fewer.replace(" ", " or ")} unless $FROST_LIGHT\n// until $frosted is made: $FROST_LIGHT or $FACE_LIGHT or $coat or ${PIPELINES + THING} without $MARKED_GROUPS ${MARKED_GROUPS + 1} unless $fewer $MARKED_LIGHTS\n"
-    assert p.until_marked(WORN_LIGHTS, 0, [WORN_GROUP], []) == "// until $WORN_LIGHTS is made: ${PIPELINES + THING} without $WORN_GROUP $MARKED_GROUPS ${MARKED_GROUPS + 1}\n"
+    let (coat, thing, m, w) = (PIPELINES + COAT_LIGHT, PIPELINES + THING, MARKED_LIGHTS, WORN_LIGHTS)
+    // frost where marks are: either of them may be what is new
+    assert said(p.until_marked(m + 3, 3, [], [])) == ["// until ${m + 3} is made: ${m + 4} or ${m + 2} or $m unless $FROST_LIGHT", "// until ${m + 3} is made: $FROST_LIGHT or $FACE_LIGHT or $coat or $thing without $MARKED_GROUPS ${MARKED_GROUPS + 1} unless ${m + 4} ${m + 2} $m $m"]
+    // what frost and creases leave behind when they end: the wet layer, and the blood that it wears
+    assert p.until_lit(2) == "// until $coat is made: $FACE_LIGHT or $FROST_LIGHT or $thing\n"
+    assert said(p.until_marked(m + 2, 2, [], []))[0] == "// until ${m + 2} is made: ${m + 4} or ${m + 3}"
+    assert said(p.until_worn(0))[0] == "// until $w is made: ${w + 4} or ${w + 3} or ${w + 2}" && said(p.until_worn(2))[0] == "// until ${w + 2} is made: ${w + 4} or ${w + 3}"
+    // frost on what wears blood, and blood on what has frost
+    assert said(p.until_worn(3))[0] == "// until ${w + 3} is made: ${w + 4} or ${w + 2} or $w unless $FROST_LIGHT ${m + 3}"
 }

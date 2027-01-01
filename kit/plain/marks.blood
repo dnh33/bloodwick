@@ -70,13 +70,17 @@ fn Painter.lit_by(mut p: Painter, plain: u32, marks: u32) -> u32 {
 fn Painter.until_marked(p: Painter, pipeline: u32, k: u32, without: [u32], unless: [u32]) -> str {
     let (ways, groups, marked): (Vec<u32>, Vec<u32>, Vec<u32>) = ([LIGHTS[k.to_u64()]], without.to_vec(), unless.to_vec())
     for g in [MARKED_GROUPS, MARKED_GROUPS + 1] { groups.push(g) }
-    let fewer = p.fewer(k)
-    if fewer.is_empty() { return until(pipeline, ways, groups, marked) }
-    let bare = unless.to_vec()
-    bare.push(LIGHTS[k.to_u64()])
-    for n in fewer { ways.push(LIGHTS[n.to_u64()]) ; marked.push(MARKED_LIGHTS + n) }
-    marked.push(MARKED_LIGHTS)
-    "${until(pipeline, [MARKED_LIGHTS + n for n in fewer], without, bare)}${until(pipeline, ways, groups, marked)}"
+    for n in p.instead_of(k) { ways.push(LIGHTS[n.to_u64()]) }
+    let (more, fewer, lines) = (more_than(k), p.fewer(k), "")
+    if !more.is_empty() { lines = until(pipeline, [MARKED_LIGHTS + n for n in more], without, unless) }
+    if !fewer.is_empty() {
+        let bare = unless.to_vec()
+        bare.push(LIGHTS[k.to_u64()])
+        lines = "$lines${until(pipeline, [MARKED_LIGHTS + n for n in fewer], without, bare)}"
+        for n in fewer { marked.push(MARKED_LIGHTS + n) }
+        marked.push(MARKED_LIGHTS)
+    }
+    "$lines${until(pipeline, ways, groups, marked)}"
 }
 /// The shader of things for each of these five ways, before marks come into it.
 fn Painter.bare_text(p: Painter, k: u32) -> str {

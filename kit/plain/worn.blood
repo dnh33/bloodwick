@@ -59,6 +59,16 @@ fn with_worn(wgsl: str) -> str {
 }
 /// Which of the five ways it is.
 priv fn way_of(d: Draw) -> u64 { if d.frosted { 3 } else if d.living { 4 } else if d.coated { 2 } else if d.owned { 1 } else { 0 } }
+/// As `until_marked`: either the way is new, or what it wears is.
+fn Painter.until_worn(p: Painter, k: u32) -> str {
+    let (worn, more, lines): (Vec<u32>, Vec<u32>, str) = ([WORN_LIGHTS + n for n in p.fewer(k)], more_than(k), "")
+    if !more.is_empty() { lines = until(WORN_LIGHTS + k, [WORN_LIGHTS + n for n in more], [], []) }
+    if !worn.is_empty() {
+        lines = "$lines${until(WORN_LIGHTS + k, worn, [], [LIGHTS[k.to_u64()], MARKED_LIGHTS + k])}"
+        worn.push(WORN_LIGHTS)
+    }
+    "$lines${until(WORN_LIGHTS + k, [MARKED_LIGHTS + k], [WORN_GROUP], worn)}${p.until_marked(WORN_LIGHTS + k, k, [WORN_GROUP], worn)}"
+}
 priv fn Painter.worn_light(mut p: Painter, k: u64) {
     if !p.worn.ready {
         p.worn.ready = true
@@ -67,12 +77,7 @@ priv fn Painter.worn_light(mut p: Painter, k: u64) {
     if p.worn.lights[k] { return }
     p.worn.lights[k] = true
     let n = k.to_u32()
-    // as in `until_marked`: either the way is new, or what it wears is
-    let worn = [WORN_LIGHTS + j for j in p.fewer(n)]
-    let bare = if worn.is_empty() { "" } else { until(WORN_LIGHTS + n, worn, [], [LIGHTS[k], MARKED_LIGHTS + n]) }
-    if !worn.is_empty() { worn.push(WORN_LIGHTS) }
-    bare = "$bare${until(WORN_LIGHTS + n, [MARKED_LIGHTS + n], [WORN_GROUP], worn)}${p.until_marked(WORN_LIGHTS + n, n, [WORN_GROUP], worn)}"
-    p.out.shader(WORN_SHADERS + n, "$bare${p.lamps_in(for_level(with_worn(p.bare_text(n)), p.level))}")
+    p.out.shader(WORN_SHADERS + n, "${p.until_worn(n)}${p.lamps_in(for_level(with_worn(p.bare_text(n)), p.level))}")
     p.out.pipeline(WORN_LIGHTS + k.to_u32(), p.lights_things(WORN_SHADERS + k.to_u32(), WORN_LAYOUT))
 }
 /// Behind the loading page: what the first picture, or one of its places, will need. A mark with `much: 0.0` counts too.

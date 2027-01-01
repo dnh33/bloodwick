@@ -768,13 +768,22 @@ fn until(pipeline: u32, others: [u32], without: [u32], unless: [u32]) -> str {
     for u in unless { but = "$but $u" }
     "// until $pipeline is made: ${if either.is_empty() { "nothing" } else { either }}${if bare.is_empty() { "" } else { " without$bare" }}${if but.is_empty() { "" } else { " unless$but" }}\n"
 }
-/// What lights things in each of the five ways (`bare_text`), and for each of them the ways with fewer effects that can take its place.
+/// What lights things in each of the five ways (`bare_text`).
 const LIGHTS: [u32; 5] = [PIPELINES + THING, OWN_LIGHT, PIPELINES + COAT_LIGHT, FROST_LIGHT, FACE_LIGHT]
+/// The ways that do all that this one does, and more: they draw its things as they are, so that one which thaws stays wet.
+fn more_than(k: u32) -> Vec<u32> { if k < 2 { [4, 3, 2] } else if k == 2 { [4, 3] } else { [] } }
+/// The ways that lack what this one brings, the one that lacks the least first.
 fn Painter.fewer(p: Painter, k: u32) -> Vec<u32> {
     let plain: u32 = if p.skin.is_empty() && p.coverings.is_empty() { 0 } else { 1 }
-    if k == 3 { [4, 2, plain] } else if k == 4 { [2, plain] } else if k == 2 { [plain] } else { [] }
+    if k == 4 { [3, 2, plain] } else if k == 3 { [4, 2, plain] } else if k == 2 { [plain] } else { [] }
 }
-fn Painter.until_lit(p: Painter, k: u32) -> str { until(LIGHTS[k.to_u64()], [LIGHTS[n.to_u64()] for n in p.fewer(k)], [], []) }
+/// All of them, the best first.
+fn Painter.instead_of(p: Painter, k: u32) -> Vec<u32> {
+    let all = more_than(k)
+    for n in p.fewer(k) { all.push(n) }
+    all
+}
+fn Painter.until_lit(p: Painter, k: u32) -> str { until(LIGHTS[k.to_u64()], [LIGHTS[n.to_u64()] for n in p.instead_of(k)], [], []) }
 /// The shader for whatever a game brings, where one has to do for all.
 priv fn Painter.any_shader(p: Painter) -> u32 { if p.skin.is_empty() && p.coverings.is_empty() { SHADERS + THING } else { OWN_SHADER } }
 /// What lights glass, and what lights things in the small pictures: those that a room's mirror is made of, and those of `views`. Each is the largest shader
