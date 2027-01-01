@@ -1,6 +1,0 @@
-/// Places in whole millimetres, changes to the ground and their bytes, sine and its like with the same bits on every
-/// computer, and XXH3. No files, clock, network or C code.
-Package {
-    name: "basis"
-    caps: []
-}

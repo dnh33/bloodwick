@@ -110,7 +110,7 @@ export function engineFor(from) {
  *  verdict of every other model there, and from an older game, which has no such list, it wants none.
  *
  *  A bigger project that holds copies of some packages writes the same record with a script of its own, from one tag, and may add:
- *    folders   ["basis", "sun"]: only these in engine/ are copies, and they completely. Without it, all of engine/
+ *    folders   ["model", "sun"]: only these in engine/ are copies, and they completely. Without it, all of engine/
  *    patches   [{ file, sha256, why, since }]: open changes. `files` keeps the sum from the tag, and `sha256` is the only one
  *              that passes instead; null for a file that the patch takes away. A file that a patch brings stands only here */
 export function record(files, texts, models) {
