@@ -1,0 +1,81 @@
+/// After the tests of the same name at github.com/TheOrcDev/orc-blood, commit 200274cef0204e69dc417d07b2551d97ce05f16d.
+namespace plain
+
+/// Takes turns until there is none, and gives the places that came out from `from` on.
+priv fn taken_turns(mut o: Order, from: u64, surfaces: u64, begun: bool, unpacking: u64) -> Vec<u64> {
+    let i = from
+    while o.has(i, surfaces, begun, unpacking) { i += 1 }
+    [o.asked[k] for k in from..i]
+}
+
+test "without later ones everything is asked for at once, in its order" {
+    let o = order_of(4, [])
+    assert taken_turns(mut o, 0, 0, false, 0) == [0u64, 1, 2, 3]
+    assert taken_turns(mut o, 4, 0, true, 0).is_empty()
+    // a surface comes when the painter wants one, behind all others
+    assert taken_turns(mut o, 4, 2, true, 0) == [4u64, 5]
+    o.shows([0, 1, 2, 3, 4, 9])
+    assert o.lacks.is_empty()
+    assert o.job_of([0, 1, 2]) == 2
+}
+
+test "later ones wait for the first step, and three at a time come" {
+    let o = order_of(7, [6, 1, 2, 3, 4])
+    assert taken_turns(mut o, 0, 0, false, 0) == [0u64, 5]
+    assert taken_turns(mut o, 2, 0, true, 0) == [6u64, 1, 2]
+    assert taken_turns(mut o, 5, 0, true, 0).is_empty()
+    o.came(1)
+    // not while there is much to unpack
+    assert taken_turns(mut o, 5, 0, true, 5).is_empty()
+    assert taken_turns(mut o, 5, 0, true, 4) == [3u64]
+    o.came(6) ; o.came(2) ; o.came(3)
+    assert taken_turns(mut o, 6, 0, true, 0) == [4u64]
+}
+
+test "what the first picture shows comes with the files that nobody marked" {
+    let o = order_of(4, [1, 2, 3])
+    o.needs([0, 3, 3])
+    assert taken_turns(mut o, 0, 0, false, 9) == [0u64, 3]
+    // and what a save shows that is loaded after that
+    o.needs([2])
+    assert taken_turns(mut o, 2, 0, false, 0) == [2u64]
+}
+
+test "what a picture lacks goes before all others, then what a near place needs" {
+    let o = order_of(9, [1, 2, 3, 4, 5, 6, 7, 8])
+    assert taken_turns(mut o, 0, 0, false, 0) == [0u64]
+    o.soon = [6, 0, 5]
+    o.shows([0, 8, 8])
+    assert o.lacks == [(8u64, 2u32)]
+    assert taken_turns(mut o, 1, 0, true, 9) == [8u64]
+    assert o.job_of([0, 8, 8, 3]) == 1
+    o.came(8) ; o.is_done(8)
+    assert o.lacks.is_empty()
+    assert taken_turns(mut o, 2, 0, true, 0) == [6u64, 5, 1]
+    // three are on their way, and a fourth is needed
+    o.shows([4])
+    assert taken_turns(mut o, 5, 0, true, 0) == [4u64]
+}
+
+test "what the player stands in goes before what a picture lacks, and holds the others back" {
+    let o = order_of(6, [1, 2, 3, 4, 5])
+    assert taken_turns(mut o, 0, 0, false, 0) == [0u64]
+    o.shows([5])
+    o.stands_in([0, 3, 4, 3])
+    assert o.waits == [3u64, 4]
+    // before the first step nothing of it: only `needs` is asked for then
+    assert taken_turns(mut o, 1, 0, false, 0).is_empty()
+    assert taken_turns(mut o, 1, 0, true, 9) == [3u64, 4, 5]
+    assert o.job_of([5, 0, 4, 3]) == 2
+    o.is_done(4) ; o.is_done(3)
+    assert o.waits.is_empty() && o.is_waiting()
+    o.stands_in([3])
+    assert o.waits.is_empty()
+}
+
+test "a name that stands there twice, or a place that isn't there, is asked for once or never" {
+    let o = order_of(3, [2, 2, 7])
+    assert taken_turns(mut o, 0, 0, true, 0) == [0u64, 1, 2]
+    o.needs([9])
+    assert o.place_of(2) == .Some(2u64) && o.place_of(3).is_none()
+}

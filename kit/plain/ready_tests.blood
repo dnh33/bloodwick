@@ -1,0 +1,216 @@
+/// `TRIANGLE`, `DOT` and `a_file` are after kit/plain/order_tests.blood of github.com/TheOrcDev/orc-blood, commit
+/// 200274cef0204e69dc417d07b2551d97ce05f16d.
+namespace plain
+
+/// A triangle with a picture of 2 by 2, as a .glb.
+priv const TRIANGLE: str = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],"textures":[{"source":0}],"images":[{"bufferView":4,"mimeType":"image/png"}],"buffers":[{"byteLength":184}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36},{"buffer":0,"byteOffset":72,"byteLength":24},{"buffer":0,"byteOffset":96,"byteLength":12},{"buffer":0,"byteOffset":108,"byteLength":73}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},{"bufferView":3,"componentType":5125,"count":3,"type":"SCALAR"}]}"#
+priv const DOT: [u8; 73] = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0, 253, 212, 154, 115, 0, 0, 0, 16, 73, 68, 65, 84, 120, 156, 99, 56, 17, 165, 1, 68, 12, 16, 10, 0, 38, 166, 5, 41, 201, 58, 205, 198, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
+priv fn a_file() -> Vec<u8> {
+    let bin = std.bytes.Bytes.new()
+    for x in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0] { bin.push_u32_le(x.to_bits()) }
+    for i in [0u32, 1, 2] { bin.push_u32_le(i) }
+    bin.push_bytes(DOT)
+    while bin.view_of().len() % 4 != 0 { bin.push_byte(0) }
+    let text = TRIANGLE.clone()
+    while text.len() % 4 != 0 { text = "$text " }
+    let b = std.bytes.Bytes.new()
+    for n in [0x46546c67u32, 2, (28 + text.len() + bin.view_of().len()).to_u32(), text.len().to_u32(), 0x4e4f534a] { b.push_u32_le(n) }
+    b.push_bytes(std.bytes.of_str(text))
+    b.push_u32_le(bin.view_of().len().to_u32())
+    b.push_u32_le(0x004e4942)
+    b.push_bytes(bin.view_of())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+
+priv fn sent(m: model.Model) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(READY)
+    b.push_u32_le(3)
+    put_model(mut b, m)
+    std.bytes.Bytes.into_vec(move b)
+}
+/// Pictures, glass, a glow, a pose and joints.
+priv fn rich() -> model.Model {
+    let m = with_picture()
+    m.materials[0].alpha = .Blend
+    m.materials[0].base_color[3] = 0.3
+    m.materials[1].emissive = [0.5, 0.2, 0.0]
+    for i in 0..m.meshes.len() {
+        let many = m.meshes[i].verts.len() / model.VERT_FLOATS
+        let moves: Vec<f32> = []
+        for v in 0..many * 3 { moves.push(v.to_f32() * 0.01) }
+        m.meshes[i].morphs.push(model.Morph { name: "lean", weight: 0.0, positions: moves, normals: [] })
+        for v in 0..many { for x in [1u8, 0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0] { m.meshes[i].skin.push(x) } }
+    }
+    m
+}
+test "a model that another thread made ready is, on the card, the one that the painter makes itself" {
+    for m in [with_picture(), rich()] {
+        let (a, b) = (ready([]), ready([]))
+        a.out.clear() ; b.out.clear()
+        a.model(0, m)
+        assert b.takes(0, sent(m)) is .None
+        assert a.jobs == b.jobs && a.jobs.len() == 1 && a.asked == b.asked
+        // nothing shows it before its picture is there
+        assert b.meshes_of(.Model(0)).is_empty() && b.whole().is_empty() && b.coming.len() == 1
+        assert a.picture(red_pixel(0)) && b.picture(red_pixel(0))
+        assert b.whole() == [0u64] && b.coming.is_empty() && b.whole().is_empty()
+        assert a.models == b.models && a.models[0].len() == 2 && a.sets_of == b.sets_of && a.glassy == b.glassy && a.thin == b.thin && a.balls == b.balls && a.poses == b.poses && a.counts == b.counts
+        assert a.shines[0].len() == b.shines[0].len() && a.creased == b.creased
+        let q = kit.Picture.new()
+        q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+        a.paint(q, 640, 360)
+        b.paint(q, 640, 360)
+        assert a.out.bytes() == b.out.bytes()
+        assert a.wrong.is_empty() && b.wrong.is_empty() && b.gone.is_empty()
+    }
+}
+test "what is cut off anywhere is refused, and never stops the game" {
+    let all = sent(rich())
+    let many = 0u32
+    for k in 0..all.len() / 7 { let p = ready([]) ; if p.takes(0, all[0..k * 7]) is .None { many += 1 } }
+    assert many == 0
+    assert turn_of(all) == .Some(3u32) && turn_of(red_pixel(0)) is .None && turn_of([1, 2]) is .None
+}
+
+/// Its first model is there from the beginning; from the second step on one is in the cellar.
+priv struct TwoRooms { steps: u32 }
+impl kit.Game for TwoRooms {
+    fn about() -> kit.About { kit.about("Two Rooms").add_models(["hall.glb", "bell.glb", "hero.glb", "altar.glb", "cellar.glb"]).sound_file("drip", "drip.wav").sound_file("gong", "gong.wav").sound_file("step", "step.wav").preload("gong").later("hall", ["hall.glb"]).later("tower", ["bell.glb", "altar.glb", "gong.wav"]).later("cellar", ["drip.wav"]).later("rest", ["cellar.glb"]).place("cellar") }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { TwoRooms { steps: 0 } }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { g.steps += 1 }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+        p.near_place("cellar")
+        if g.steps >= 1000 { p.here("cellar") }
+        if g.steps >= 2 { for _ in 0..3 { p.add(kit.Thing { shape: .Model(4), at: kit.Vec3 {} }) } }
+    }
+    fn draw_place(_g: Self, _name: str, mut p: kit.Picture) { p.add(kit.Thing { shape: .Model(4), at: kit.Vec3 {} }) }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(_g: Self, mut _n: kit.Numbers) {}
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+priv fn text_in(out: [u8]) -> str { if (try std.text.from_utf8_slice(out)) is .Ok(t) { t.clone() } else { "?" } }
+priv fn wanted(h: u64, i: u32) -> str { let out = Vec.filled(64, 0u8) ; let n = want<TwoRooms>(h, i, mut out).to_u64() ; text_in(out[0..n]) }
+priv fn told_late(h: u64) -> str { let out = Vec.filled(1000, 0u8) ; let n = late<TwoRooms>(h, mut out).to_u64() ; text_in(out[0..n]) }
+priv fn problem_of(h: u64) -> str { let out = Vec.filled(1000, 0u8) ; let n = problem<TwoRooms>(h, mut out).to_u64() ; text_in(out[0..n]) }
+priv fn reads(h: u64, turn: u32) {
+    let out = Vec.filled(100000, 0u8)
+    let n = read_model(turn, a_file(), mut out).to_u64()
+    job_done<TwoRooms>(h, out[0..n])
+}
+priv fn unpacks(h: u64) -> u32 {
+    let (work, n) = (Vec.filled(100000, 0u8), 0u32)
+    while true {
+        let long = job<TwoRooms>(h, mut work).to_u64()
+        if long == 0 { return n }
+        job_done<TwoRooms>(h, texture.run_job(work[0..long]))
+        n += 1
+    }
+    n
+}
+
+test "a game goes on without a later model, says what its picture lacks, and shows it once it is whole" {
+    let h = new_game<TwoRooms>(1, 1)
+    // the first picture shows the hall, so it comes with what nobody marked
+    assert wanted(h, 0) == "hero.glb" && wanted(h, 1) == "hall.glb" && wanted(h, 2) == ""
+    assert told_late(h) == "{\"lacks\":[{\"file\":\"hall.glb\",\"things\":1}],\"waits\":[],\"gone\":[]}"
+    file<TwoRooms>(h, 0, 1, a_file())
+    reads(h, 1)
+    // both show the same picture
+    assert unpacks(h) == 1
+    assert told_late(h) == "{\"lacks\":[],\"waits\":[],\"gone\":[]}"
+    draw<TwoRooms>(h, 320, 180, 1.0)
+    step<TwoRooms>(h, kit.Moves {})
+    // the cellar is near, so its sound and the model that the place shows are before the bell and the altar
+    draw<TwoRooms>(h, 320, 180, 1.0)
+    assert wanted(h, 2) == "drip.wav" && wanted(h, 3) == "cellar.glb" && wanted(h, 4) == "bell.glb" && wanted(h, 5) == ""
+    // the page keeps the sound: here it only counts as come
+    file<TwoRooms>(h, 2, 1, [])
+    // the gong is preloaded, so it is in no part
+    assert wanted(h, 5) == "altar.glb" && wanted(h, 6) == ""
+    step<TwoRooms>(h, kit.Moves {})
+    assert told_late(h) == "{\"lacks\":[{\"file\":\"cellar.glb\",\"things\":3}],\"waits\":[],\"gone\":[]}"
+    // its picture is on the card already, so it is whole at once; a host may give the file itself, too
+    file<TwoRooms>(h, 3, 1, a_file())
+    assert told_late(h) == "{\"lacks\":[],\"waits\":[],\"gone\":[]}"
+    // one that never comes, and one that can't be read
+    file<TwoRooms>(h, 4, 0, [])
+    let out = Vec.filled(1000, 0u8)
+    let n = read_model(5, [1, 2, 3], mut out).to_u64()
+    job_done<TwoRooms>(h, out[0..n])
+    assert told_late(h).contains("bell.glb didn't come") && told_late(h).contains("altar.glb can't be used")
+    draw<TwoRooms>(h, 320, 180, 1.0)
+    assert problem_of(h) == ""
+    free<TwoRooms>(h)
+}
+
+/// One goes through a door at the third step, and behind it is a part with a model, a sound and a place of the same name.
+priv struct Doorway { steps: u32, inside: bool }
+impl kit.Game for Doorway {
+    fn about() -> kit.About { kit.about("Doorway").saves("doorway", 1).add_models(["hall.glb", "one.glb", "two.glb", "shelf.glb"]).sound_file("drip", "drip.wav").later("one", ["one.glb"]).later("two", ["two.glb"]).later("cellar", ["drip.wav", "shelf.glb"]) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { Doorway { steps: 0, inside: false } }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { g.steps += 1 ; if g.steps == 3 { g.inside = true } }
+    fn draw(g: Self, mut p: kit.Picture) { if g.inside { p.here("cellar") ; p.here("cellar") } }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(_g: Self, mut _n: kit.Numbers) {}
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+    fn save(g: Self, mut s: kit.Save) { s.flag("inside", g.inside) }
+    fn load(mut g: Self, s: kit.Saved) -> bool { g.inside = s.flag("inside") == .Some(true) ; true }
+}
+priv fn door_wants(h: u64, i: u32) -> str { let out = Vec.filled(64, 0u8) ; let n = want<Doorway>(h, i, mut out).to_u64() ; text_in(out[0..n]) }
+priv fn door_late(h: u64) -> str { let out = Vec.filled(1000, 0u8) ; let n = late<Doorway>(h, mut out).to_u64() ; text_in(out[0..n]) }
+priv const NOTHING_LATE: str = "{\"lacks\":[],\"waits\":[],\"gone\":[]}"
+priv const AT_THE_DOOR: str = "{\"lacks\":[],\"waits\":[\"cellar\"],\"gone\":[]}"
+
+test "a part that the player stands in is waited for, goes past all others, and one that never comes is waited for no longer" {
+    let h = new_game<Doorway>(1, 1)
+    assert door_wants(h, 0) == "hall.glb" && door_wants(h, 1) == ""
+    file<Doorway>(h, 0, 1, a_file())
+    for _ in 0..2 { step<Doorway>(h, kit.Moves {}) }
+    assert door_late(h) == NOTHING_LATE
+    assert door_wants(h, 1) == "one.glb" && door_wants(h, 2) == "two.glb" && door_wants(h, 3) == "drip.wav" && door_wants(h, 4) == ""
+    step<Doorway>(h, kit.Moves {})
+    // without a picture: the page asks before it draws one
+    assert door_late(h) == AT_THE_DOOR
+    assert door_wants(h, 4) == "shelf.glb"
+    file<Doorway>(h, 3, 1, [])
+    assert door_late(h) == AT_THE_DOOR
+    file<Doorway>(h, 4, 0, [])
+    assert door_late(h) == "{\"lacks\":[],\"waits\":[],\"gone\":[\"The model assets/shelf.glb didn't come. Put the file there, or take it out of `about`.\"]}"
+    free<Doorway>(h)
+}
+test "a save that is loaded brings the part one stands in before the first step" {
+    let h = new_game<Doorway>(1, 1)
+    for _ in 0..3 { step<Doorway>(h, kit.Moves {}) }
+    let text = Vec.filled(1000, 0u8)
+    let n = save<Doorway>(h, mut text).to_u64()
+    free<Doorway>(h)
+    let again = new_game<Doorway>(1, 1)
+    assert load<Doorway>(again, text[0..n]) == 1
+    assert door_wants(again, 0) == "hall.glb" && door_wants(again, 1) == "drip.wav" && door_wants(again, 2) == "shelf.glb" && door_wants(again, 3) == ""
+    assert door_late(again) == AT_THE_DOOR
+    free<Doorway>(again)
+}
+test "two models with the same broken picture are both given up, also the one that comes after it is known" {
+    let h = new_game<TwoRooms>(1, 1)
+    assert wanted(h, 0) == "hero.glb" && wanted(h, 1) == "hall.glb"
+    step<TwoRooms>(h, kit.Moves {})
+    step<TwoRooms>(h, kit.Moves {})
+    reads(h, 1)
+    let work = Vec.filled(100000, 0u8)
+    let long = job<TwoRooms>(h, mut work).to_u64()
+    for i in long - 40..long { work[i] = 0 }
+    for i in 20..long { work[i] = 0 }
+    job_done<TwoRooms>(h, texture.run_job(work[0..long]))
+    assert told_late(h).contains("inside the model assets/hall.glb can't be used")
+    // the sound of the cellar, and then its model with that same picture
+    assert wanted(h, 2) == "cellar.glb" || wanted(h, 3) == "cellar.glb"
+    reads(h, if wanted(h, 2) == "cellar.glb" { 2 } else { 3 })
+    assert unpacks(h) == 0
+    assert told_late(h).contains("{\"lacks\":[],") && told_late(h).contains("assets/cellar.glb can't be used")
+    free<TwoRooms>(h)
+}

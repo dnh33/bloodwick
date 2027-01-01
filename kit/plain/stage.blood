@@ -10,6 +10,14 @@ struct Stage<G> {
     files: Vec<str>
     /// Its figures: one, or none for a game that names none.
     cast: Vec<Cast>
+    order: Order
+    /// The files of its sounds that come later.
+    sounds: Vec<str>
+    /// For each part and each place that `about` names its files.
+    parts: Vec<(str, Vec<u64>)>
+    /// Whether a step was made, and whether the order knows what the picture of now shows.
+    begun: bool = false
+    looked: bool = false
 }
 
 fn open<G: kit.Game + std.Storable>(seed: u64, level: u32) -> Stage<G> {
@@ -28,6 +36,7 @@ fn open<G: kit.Game + std.Storable>(seed: u64, level: u32) -> Stage<G> {
     let first = run.picture(1.0)
     painter.wants_pictured(first.pictured)
     painter.expects(first)
+    let needs: Vec<(str, Vec<u64>)> = []
     if !cast.is_empty() && wounded(first) { cast[0].expects_wounds(mut painter) }
     if !cast.is_empty() && cut_open(first) { cast[0].expects_cuts(mut painter) }
     if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { painter.needs(t.stuff) } } }
@@ -35,11 +44,76 @@ fn open<G: kit.Game + std.Storable>(seed: u64, level: u32) -> Stage<G> {
     for name in about.places() {
         let p = run.place(name)
         painter.expects(p)
+        needs.push((name.clone(), models_in(p)))
         if !cast.is_empty() && wounded(p) { cast[0].expects_wounds(mut painter) }
         if !cast.is_empty() && cut_open(p) { cast[0].expects_cuts(mut painter) }
         if p.pictured { for t in p.things { if look_of(t) == t.stuff.code() { painter.needs(t.stuff) } } }
     }
-    Stage { run, painter, level: l, files: about.models(), cast }
+    // models, figures, the game's surface pictures, and the sounds that come later: so the files are counted
+    let (files, sounds, parts, later): (Vec<str>, Vec<str>, Vec<(str, Vec<u64>)>, Vec<u64>) = (about.models(), about.sounds_later(), [], [])
+    let before = files.len() + kit.Game.figures<G>().len() + covering_files(painter.coverings).len()
+    for (part, names) in about.laters() {
+        let mine: Vec<u64> = []
+        for name in names {
+            // a file may stand there twice, each a model of its own
+            for i in 0..files.len() { if files[i] == name { mine.push(i) } }
+            if sounds.view_of().find_index({ f => f == name }) is .Some(k) { mine.push(before + k) }
+            if !files.contains(name) && !is_sound(about, name) { painter.says("`.later(\"$part\", ..)` in `about` names $name, and no `.model` or `.sound_file` there has that file. Write it as it stands there.") }
+        }
+        for n in mine { later.push(n) }
+        if parts.view_of().find_index({ q => q.0 == part }) is .Some(k) { for n in mine { parts[k].1.push(n) } } else { parts.push((part.clone(), mine)) }
+    }
+    // what a place shows belongs to the part of its name
+    for (name, shown) in needs { if parts.view_of().find_index({ q => q.0 == name }) is .Some(k) { for n in shown { parts[k].1.push(n) } } else { parts.push((name.clone(), shown.clone())) } }
+    painter.awaits = !later.is_empty()
+    let order = order_of(before + sounds.len(), later)
+    let s = Stage { run, painter, level: l, files, sounds, cast, order, parts }
+    s.opens_with(first)
+    s
+}
+/// Whether a sound of the game comes from this file.
+priv fn is_sound(a: kit.About, file: str) -> bool {
+    for (_, made) in a.all_sounds() { if match made { .File(f, _) => f == file, .Part(f, _, _) => f == file, .Cut(f, _, _) => f == file, _ => false } { return true } }
+    false
+}
+/// What this picture shows, and the parts that the player stands in, are waited for before the game begins or goes on.
+priv fn Stage.opens_with<G>(mut s: Stage<G>, p: kit.Picture) {
+    s.order.needs(models_in(p))
+    let inside = s.files_of(p.inside, "here")
+    s.order.needs(inside)
+}
+/// The files of these parts, the first named first.
+priv fn Stage.files_of<G>(mut s: Stage<G>, names: [str], said: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for name in names {
+        let .Some(k) = s.parts.view_of().find_index({ n => n.0 == name }) else { s.painter.says("The picture has `$said(\"$name\")`, and `about` names no such `.later` or `.place`.") ; continue }
+        for n in s.parts[k].1 { out.push(n) }
+    }
+    out
+}
+/// The model of each thing in this picture that is to be seen or throws a shadow.
+fn models_in(p: kit.Picture) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for t in p.things { if t.shape is .Model(n) { out.push(n.to_u64()) } }
+    for h in p.held { if h.thing.shape is .Model(n) { out.push(n.to_u64()) } }
+    out
+}
+/// Tells the order what the picture of now shows, and which places are near.
+priv fn Stage.looks_at<G>(mut s: Stage<G>, p: kit.Picture) {
+    s.looked = true
+    if !s.painter.awaits { return }
+    s.order.shows(models_in(p))
+    let (near, inside) = (s.files_of(p.near, "near_place"), s.files_of(p.inside, "here"))
+    s.order.soon = near
+    s.order.stands_in(inside)
+}
+/// Whoever of the later models is whole by now is drawn from the next picture on.
+priv fn Stage.takes_whole<G>(mut s: Stage<G>) { for n in s.painter.whole() { s.order.is_done(n) } }
+/// This one will never be drawn. The game goes on without it.
+priv fn Stage.goes_without<G>(mut s: Stage<G>, i: u64, why: str) {
+    if !s.order.is_open(i) { return }
+    s.order.is_done(i)
+    s.painter.lets_go(i, why)
 }
 /// A `between` below 0 asks for a place to be got ready: -1 is the first that `about` names.
 fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f32) {
@@ -48,6 +122,7 @@ fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f3
     if which > places.len() { return }
     let p = if which > 0 { s.run.place(places[which - 1]) } else { s.run.picture(between) }
     if which == 0 {
+        s.looks_at(p)
         if s.painter.begun { s.painter.prepare_rest() }
         s.painter.begun = true
     }
@@ -59,14 +134,16 @@ fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f3
     // the next picture is of another place: nothing of this one may show in it
     if which > 0 { s.painter.number = 0 }
 }
-/// Models first, then figures, then the game's surface pictures, then those of the engine that it turned out to use. Nothing after the last.
+/// Models first, then figures, then the game's surface pictures, then its later sounds, then those of the engine that it turned out to use. Nothing after the last.
 priv fn Stage.file_name<G: kit.Game>(s: Stage<G>, i: u64) -> str {
     if i < s.files.len() { return s.files[i].clone() }
     let more = G.figures()
     let k = i - s.files.len()
     if k < more.len() { return more[k].clone() }
     let own = covering_files(s.painter.coverings)
-    if k - more.len() < own.len() { own[k - more.len()].clone() } else { s.painter.surface_file(k - more.len() - own.len()) }
+    if k - more.len() < own.len() { return own[k - more.len()].clone() }
+    let rest = k - more.len() - own.len()
+    if rest < s.sounds.len() { s.sounds[rest].clone() } else { s.painter.surface_file(rest - s.sounds.len()) }
 }
 /// A name that a figure's file doesn't have, in a picture that nobody paints.
 priv fn Stage.names<G: kit.Game>(mut s: Stage<G>, p: kit.Picture) { if !G.figures().is_empty() { s.cast[0].names(p, mut s.painter) } }
@@ -86,13 +163,19 @@ fn give_floats(mut out: [f32], floats: [f32]) -> u32 {
 /// The path of the `i`-th file, and nothing after the last.
 pub fn want<G: kit.Game + std.Storable>(h: u64, i: u32, mut out: [u8]) -> u32 {
     let s = std.hot.box_take<Stage<G>>(h)
-    let text = s.file_name(i.to_u64())
+    let (surfaces, unpacking) = (s.painter.laid.asked.len(), s.painter.jobs.len())
+    let text = if s.order.has(i.to_u64(), surfaces, s.begun, unpacking) { if s.order.place_of(i.to_u64()) is .Some(n) { s.file_name(n) } else { "" } } else { "" }
     std.hot.box_put(h, move s)
     give(mut out, std.bytes.of_str(text))
 }
 pub fn file<G: kit.Game + std.Storable>(h: u64, i: u32, ok: u32, bytes: [u8]) {
     let s = std.hot.box_take<Stage<G>>(h)
-    s.file(i.to_u64(), ok != 0, bytes)
+    if s.order.place_of(i.to_u64()) is .Some(n) {
+        s.order.came(n)
+        // a host from before orc_read_model gives the file itself
+        if ok != 0 && s.order.is_open(n) && n < s.files.len() { s.is_ready(made_ready(i, bytes)) } else { s.file(n, ok != 0, bytes) }
+        s.takes_whole()
+    }
     std.hot.box_put(h, move s)
 }
 /// Pictures inside the models, to be decoded on another thread. Nothing when there is no more.
@@ -101,23 +184,74 @@ pub fn job<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
     let n: u32 = 0
     if s.painter.jobs.len() > 0 {
         let last = s.painter.jobs.len() - 1
-        n = give(mut out, s.painter.jobs[last])
+        let next = if s.order.lacks.is_empty() && s.order.waits.is_empty() { last } else { s.order.job_of([s.painter.asked[ticket_of(j)] for j in s.painter.jobs]) }
+        n = give(mut out, s.painter.jobs[next])
         // only when it was really taken
-        if n.to_u64() <= out.len() { s.painter.jobs.truncate(last) }
+        if n.to_u64() <= out.len() {
+            let other = std.mem.replace(mut s.painter.jobs[last], [])
+            if next != last { s.painter.jobs[next] = other }
+            s.painter.jobs.truncate(last)
+        }
     }
     std.hot.box_put(h, move s)
     n
+}
+/// The bytes of a later model, the `i`-th file, made into what the painter takes in at once: the work of a tenth of a second and more for a
+/// large one. Needs nothing of the game. The result goes to `job_done`.
+pub fn read_model(i: u32, bytes: [u8], mut out: [u8]) -> u32 { give(mut out, made_ready(i, bytes)) }
+priv fn Stage.is_ready<G: kit.Game>(mut s: Stage<G>, result: [u8]) {
+    let .Some(turn) = turn_of(result) else { return }
+    let .Some(n) = s.order.place_of(turn.to_u64()) else { return }
+    s.order.came(n)
+    if !s.order.is_open(n) || n >= s.files.len() { return }
+    if s.painter.takes(n, result) is .Some(why) { let name = s.files[n].clone() ; s.goes_without(n, "The model assets/$name can't be used: $why") }
+}
+/// What the picture of now shows and isn't here yet, which parts it waits for, and which later files never will be: JSON (cli/CONTRACT.md, "Parts that come later").
+pub fn late<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    // once all is here it costs no picture any more
+    if !s.looked && s.order.is_waiting() { let p = s.run.picture(1.0) ; s.looks_at(p) }
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("lacks")
+    w.begin_array()
+    for (n, many) in s.order.lacks { w.begin_object() ; w.key("file") ; w.str(s.files[n]) ; w.key("things") ; w.i64(many.to_i64()) ; w.end_object() }
+    w.end_array()
+    w.key("waits")
+    w.begin_array()
+    if !s.order.waits.is_empty() {
+        let p = s.run.picture(1.0)
+        let told: Vec<str> = []
+        for name in p.inside {
+            if told.contains(name) { continue }
+            told.push(name.clone())
+            if s.parts.view_of().find_index({ n => n.0 == name }) is .Some(k) { if s.parts[k].1.view_of().find_index({ n => s.order.is_open(n) }) is .Some(_) { w.str(name) } }
+        }
+    }
+    w.end_array()
+    w.key("gone")
+    w.begin_array()
+    for why in s.painter.gone { w.str(why) }
+    w.end_array()
+    w.end_object()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(w.finish()))
 }
 /// Needs nothing of the game.
 pub fn run_job(job: [u8], mut out: [u8]) -> u32 { give(mut out, texture.run_job(job)) }
 pub fn job_done<G: kit.Game + std.Storable>(h: u64, result: [u8]) {
     let s = std.hot.box_take<Stage<G>>(h)
-    if !s.painter.picture(result) {
+    if turn_of(result).is_some() { s.is_ready(result) } else if !s.painter.picture(result) {
         let named = if texture.read_head(result) is .Some(head) && head.ticket.to_u64() < s.painter.asked.len() { s.file_name(s.painter.asked[head.ticket.to_u64()]) } else { "" }
         if covering_files(s.painter.coverings).contains(named) { s.painter.says("The surface picture assets/$named can't be used. It has to be a PNG or a JPEG of at most 8192 by 8192.") }
         let whose = if texture.read_head(result) is .Some(head) && head.ticket.to_u64() < s.painter.asked.len() { "the model assets/${s.file_name(s.painter.asked[head.ticket.to_u64()])}" } else { "one of the models" }
-        s.painter.says("A picture inside $whose can't be used. It has to be a PNG or a JPEG of at most 8192 by 8192.")
+        let why = "A picture inside $whose can't be used. It has to be a PNG or a JPEG of at most 8192 by 8192."
+        if texture.read_head(result) is .Some(head) { s.painter.failed.push(head.ticket.to_u64()) }
+        // another later model may show the same picture
+        let mine: Vec<u64> = if texture.read_head(result) is .Some(head) { s.painter.waiting_for(head.ticket.to_u64()) } else { [] }
+        if mine.is_empty() { s.painter.says(why) } else { for n in mine { s.goes_without(n, why) } }
     }
+    s.takes_whole()
     std.hot.box_put(h, move s)
 }
 priv fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) {
@@ -128,10 +262,17 @@ priv fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) 
         if ok { s.painter.covering_came(name, bytes, i) } else { s.painter.says("The surface picture assets/$name didn't come. Put the file there, or take it out of `.covering` in `about`.") }
         return
     }
-    let before = cast + own.len()
+    let heard = cast + own.len()
+    if i >= heard && i - heard < s.sounds.len() {
+        // the page keeps a sound by itself: here it only counts as come
+        let name = s.sounds[i - heard].clone()
+        if ok { s.order.is_done(i) } else { s.goes_without(i, "The sound assets/$name didn't come. Put the file there, or take it out of `about`.") }
+        return
+    }
+    let before = heard + s.sounds.len()
     if i >= before {
         // without it, or with a broken one, the pattern stays
-        if ok && (try model.load(bytes, model.LoadOptions {})) is .Ok(m) { s.painter.surface_came(i - before, m, i) }
+        if ok && (try model.load(bytes, model.LoadOptions {})) is .Ok(m) { s.painter.surface_came(i - before, m, i) } else { s.painter.surface_gone(i - before) }
         return
     }
     if i >= s.files.len() {
@@ -139,6 +280,7 @@ priv fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) 
         return
     }
     let name = s.files[i].clone()
+    if !ok && s.order.is_open(i) { s.goes_without(i, "The model assets/$name didn't come. Put the file there, or take it out of `about`.") ; return }
     if !ok { s.painter.says("The model assets/$name didn't come. Put the file there, or take it out of `about`.") ; return }
     match try model.load(bytes, model.LoadOptions {}) {
         .Ok(m) => { if too_large(m, "The model assets/$name") is .Some(why) { s.painter.says(why) } else { s.painter.model(i, m) } }
@@ -152,6 +294,8 @@ pub fn free<G: kit.Game + std.Storable>(h: u64) { std.hot.box_drop<Stage<G>>(h) 
 pub fn step<G: kit.Game + std.Storable>(h: u64, now: kit.Moves) {
     let s = std.hot.box_take<Stage<G>>(h)
     s.run.step(now)
+    s.begun = true
+    s.looked = false
     std.hot.box_put(h, move s)
 }
 /// Sets a value of the game's own from outside. 1 when it was taken, 0 when there is none of that number or it can't be that.
@@ -172,7 +316,7 @@ pub fn save<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 pub fn load<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) -> u32 {
     let s = std.hot.box_take<Stage<G>>(h)
     let taken = s.run.load(bytes)
-    if taken { s.painter.expects_large(s.run.picture(1.0)) }
+    if taken { let p = s.run.picture(1.0) ; s.painter.expects_large(p) ; s.opens_with(p) ; s.looked = false }
     std.hot.box_put(h, move s)
     if taken { 1 } else { 0 }
 }

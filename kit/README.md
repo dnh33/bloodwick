@@ -168,7 +168,32 @@ A whole small one with its web page: [Made to Measure](https://github.com/dnh33/
 
 A card makes a drawing program the first time a picture needs it, and the picture stands still meanwhile, for seconds with a large one. So what a later place needs is best made behind the loading page. Name the place, `.place("cellar")` in `about`, and draw it in `fn draw_place(g: Self, name: str, mut p: kit.Picture)` of the `impl kit.Game`: the lamps, air, floor, frost and things that one meets there, seen from where one comes in. It is drawn unseen, once the game stands and before its first step; `g` is the game as it starts.
 
-`orc see --late` with `--at` at the moments you come into places says how many programs were still made, and fails unless there are none. On the page `window.orcLate` lists them. The programs for glass and for a room's mirror come by themselves: behind the loading page if the first picture or a place shows some, and otherwise soon after it, one after the other, while the game goes on (in Safari and Firefox, which would stand still for it, behind the loading page after all). So name a place with glass or a room that one can reach in the first 20 seconds: `orc see --late` counts what is needed before that. Models and pictures of every place are still read at the start, as before.
+`orc see --late` with `--at` at the moments you come into places says how many programs were still made, and fails unless there are none. On the page `window.orcLate` lists them. The programs for glass and for a room's mirror come by themselves: behind the loading page if the first picture or a place shows some, and otherwise soon after it, one after the other, while the game goes on (in Safari and Firefox, which would stand still for it, behind the loading page after all). So name a place with glass or a room that one can reach in the first 20 seconds: `orc see --late` counts what is needed before that. Models and pictures of every place are still read at the start, unless they are marked `.later` (next).
+
+## Parts that come while one plays
+
+Everything in `about` is fetched before the first picture. In a large game most of that belongs to places that nobody sees for minutes. Name those parts with the files of their models and sounds, and the game begins without them:
+
+    .model("hall.glb").model("bell.glb").model("altar.glb").sound_file("toll", "toll.wav")
+    .later("chapel", ["bell.glb", "altar.glb", "toll.wav"])      // in the order in which the parts are wanted
+    .later("crypt", ["tomb.glb"])
+
+and say in `draw` where the player is, from the game's own state:
+
+    if g.at_the_gate() { p.near_place("chapel") }      // some seconds ahead: now it comes before the other parts
+    if g.in_the_chapel() { p.here("chapel") }          // nobody shall see it with holes
+
+- **What the first picture or a loaded save needs is waited for behind the loading page:** the things in `p.things`, also those behind the camera, and the parts that `p.here` names. So whoever loads a save begins with the first visit's files, then the place they stand in, and the rest comes while they play. Whoever adds the whole world to every picture waits for the whole world.
+- The others come quietly, read and unpacked beside the game: what `p.here` names first, then what the picture shows and lacks, then `p.near_place`, then the rest in the order of `.later`. 10 MB take 3 seconds on a line of 25 megabits, so say it early. Taking one in costs the picture a moment, by its size: a model of 21 MB with 250,000 corners held one picture for 50 to 60 ms in a browser without a graphics card, and 18 ms of that were the game's own. Several files of 5 MB are better than one of 20.
+- **`p.here` stops the picture only if the part isn't here whole.** It stands still then, no step of the rules is made, and after a second the page says "One moment". Taps and turns meanwhile are dropped. A part of which nothing arrives for 20 seconds is given up, the page notes it, and the game goes on without. Its files are still asked for about once a minute, and their things show when they come.
+- **Without `p.here` a model that isn't here whole, with its pictures, isn't drawn, and it still blocks and hurts.** A creature that nobody sees and that kills is the worst that can come of it.
+- **Games that several play together wait for nobody:** there `p.here` only fetches the part first, and its things are missing until it is here. Keep what matters there out of `.later`, or name it well ahead.
+- The rules never hear of what is here, so plays, saves and numbers stay the same, and so do the numbers of models and sounds. Never let a rule ask for it.
+- A sound that isn't here is silent. One that comes more than a quarter of a second late isn't played any more, a loop begins when it is here. A line of a scene keeps its written words and its length, because they come from the rules. `.preload` beats `.later`. A file without a part is fetched as before: models at the start, sounds right after it.
+- If a `.place` has the same name as a part, the later models that `draw_place` shows belong to it as well. `near_place` and `here` also take the name of a place alone.
+- `orc check`, `orc play` and `orc see` have everything from the start. **`orc see PLAY --late` finds what a player would notice:** it lets the parts come as on a line of 25 megabits a second (`--line 10` for a slower one) and fails for each thing that was left out and each part that the picture stood still for, with the moment. On the page `window.orcLacks` and `window.orcStood` tell the same.
+- A file that isn't there or can't be read stops no player, but `orc check` and `orc play` fail for it.
+- `orc publish` says how much a visitor waits for, and how much comes later. Figures can't be in a part yet.
 
 ## Small pictures: a second camera
 

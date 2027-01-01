@@ -89,7 +89,7 @@ const joined = (parts) => parts.reduce((out, p) => { if (typeof p === 'number' &
 const nameOf = (bytes, part) => crypto.createHash('sha256').update(bytes).update(part.stride ? `${part.stride}/${part.width}/${part.order}` : '').digest('hex').slice(0, 24);
 
 /** Packs those of `names` (files below `folder`) that get smaller by it, in place, and puts what several of them have into
- *  `folder`/packed/. Gives what the page needs to know, { files, shared }, and the bytes before and after. */
+ *  `folder`/packed/. Gives what the page needs to know, { files, shared }, the bytes before and after, and which of the shared pieces each file has. */
 export function pack(folder, names) {
   const all = names.filter((n) => !LEAVE.test(n)).map((name) => {
     const bytes = fs.readFileSync(path.join(folder, name)), parts = partsOf(bytes);
@@ -100,6 +100,7 @@ export function pack(folder, names) {
   for (const f of all) for (const p of f.parts) if (p.id) seen.set(p.id, (seen.get(p.id) ?? 0) + 1);
 
   const files = {}, shared = {}, held = new Map();
+  const has = {};
   let before = 0, after = 0;
   for (const { name, bytes, parts } of all) {
     const data = [], says = [], uses = [];
@@ -126,6 +127,7 @@ export function pack(folder, names) {
     files[name] = [bytes.length, joined(says)];
     before += bytes.length;
     after += small.length;
+    if (uses.length) has[name] = [...new Set(uses)];
     for (const id of uses) if (!shared[id]) {
       const { size, gzipped, says: how, body } = held.get(id);
       shared[id] = [size, gzipped ? 1 : 0, how];
@@ -134,7 +136,7 @@ export function pack(folder, names) {
       after += body.length;
     }
   }
-  return { list: { files, shared }, before, after };
+  return { list: { files, shared }, before, after, has };
 }
 
 /** The page of a published game with what is packed named in it, before the page's own scripts. */
