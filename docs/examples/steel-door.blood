@@ -1,0 +1,630 @@
+/// The Steel Door: a bunker, two riveted leaves, and somebody outside who strikes them. Hold the mouse button to lift the bar, draw the bolts,
+/// turn the key and haul the leaves open (`kit.Gate`); hold E to lay a hand and an ear on the steel. An example, not a game.
+///
+/// To see it: `orc new bunker --from walk`, put this file in place of all files in `bunker/game/` but `package.blood` and `web.blood`, delete the
+/// plays in `bunker/plays/`, make the walls with `models/bunker.py` from `engine/docs/models.md` ("Surfaces that repeat") and `orc make bunker`, then
+/// `orc open bunker`.
+///
+/// The steel is a surface of the example's own (`fn surface`): thick old paint, primer and rust below it. The meshes tell it by `uv` where
+/// edges and heads of rivets are, for there paint breaks first. Take it along with `leaf_mesh` and `slab` for a door, a hatch or a tank.
+namespace game
+
+const HAND: u32 = kit.OWN
+const LISTEN: u32 = kit.OWN + 1
+const AGAIN: u32 = kit.OWN + 2
+const BANG: u32 = 0
+const WIND: u32 = 1
+const CLANG: u32 = 2
+const SCRAPE: u32 = 3
+const GROAN: u32 = 4
+const KNOCK: u32 = 5
+const RATTLE: u32 = 6
+/// The coverings and the surfaces of its own.
+const WALL: u32 = 0
+const LEAF: u32 = 0
+const STEEL: u32 = 1
+/// What holds the gate, in this order.
+const BAR: u64 = 0
+const BOLTS: u64 = 1
+const KEY: u64 = 2
+/// Half a leaf, from its hinge to the edge where they meet, and its height; where the hinges are; how far it opens.
+const HALF: f32 = 0.671
+const HIGH: f32 = 2.52
+const JAMB: f32 = 1.346
+const OPENS: f32 = -1.62
+/// Where bar, bolts and key are heard from.
+const MIDDLE: kit.Vec3 = kit.Vec3 { x: 0.0, y: 1.35, z: 0.1 }
+/// Steps at which whoever is outside strikes, and how hard: weaker each time.
+const BLOWS: [(u32, f32); 3] = [(300, 1.0), (1500, 0.6), (3000, 0.35)]
+
+/// The last one: in which step, and how hard.
+struct Blow { at: u32, hard: f32 }
+
+struct Play { me: kit.Player, gate: kit.Gate, rooms: kit.Rooms, ear: f32, steps: u32, blow: Option<Blow>, scraped: f32, groaned: f32, state: kit.State }
+
+fn wall(low: kit.Vec3, high: kit.Vec3) -> kit.Solid { kit.block(low.mix(high, 0.5), high.minus(low)) }
+/// The hall is behind z 0, a passage ahead of it, and the wall between them is half a metre thick.
+fn walls() -> Vec<kit.Solid> {
+    [
+        wall(kit.vec3(-2.8, -0.2, -9.0), kit.vec3(2.8, 0.0, 6.0)), wall(kit.vec3(-2.8, 2.95, -0.5), kit.vec3(2.8, 3.2, 6.0))
+        wall(kit.vec3(-2.8, 0.0, -0.5), kit.vec3(-1.45, 2.95, 0.0)), wall(kit.vec3(1.45, 0.0, -0.5), kit.vec3(2.8, 2.95, 0.0)), wall(kit.vec3(-1.45, 2.58, -0.5), kit.vec3(1.45, 2.95, 0.0))
+        wall(kit.vec3(-2.8, 0.0, 0.0), kit.vec3(-2.5, 2.95, 6.0)), wall(kit.vec3(2.5, 0.0, 0.0), kit.vec3(2.8, 2.95, 6.0)), wall(kit.vec3(-2.5, 0.0, 5.8), kit.vec3(2.5, 2.95, 6.0))
+        // the passage: its sides, its end and its ceiling
+        wall(kit.vec3(-1.95, 0.0, -9.0), kit.vec3(-1.65, 2.8, -0.5)), wall(kit.vec3(1.65, 0.0, -9.0), kit.vec3(1.95, 2.8, -0.5))
+        wall(kit.vec3(-1.95, 0.0, -9.3), kit.vec3(1.95, 2.8, -9.0)), wall(kit.vec3(-1.95, 2.8, -9.3), kit.vec3(1.95, 3.0, -0.5))
+    ]
+}
+
+/// What bar, bolts, key and leaves sound like as they move.
+fn Play.sounds(mut g: Play, mut s: kit.Sound) {
+    for f in g.gate.held {
+        match f.did {
+            .Nothing => {}
+            .Off(_) => { s.play(.Own(CLANG), kit.How { loud: 0.55, at: .Some(MIDDLE) }) }
+            .In(_) => { s.play(.Own(CLANG), kit.How { loud: 0.8, pitch: 0.9, at: .Some(MIDDLE) }) }
+        }
+        g.scraped += f.moves.abs()
+    }
+    if g.scraped > 0.09 { g.scraped = 0.0 ; s.play(.Own(SCRAPE), kit.How { loud: 0.3, at: .Some(MIDDLE) }) }
+    // tons on old hinges: a groan for every few centimetres
+    g.groaned += g.gate.left.speed() * kit.STEP
+    if g.groaned > 0.05 { g.groaned = 0.0 ; s.play(.Own(GROAN), kit.How { loud: 0.45, pitch: 0.85 + 0.3 * g.gate.left.speed(), at: .Some(g.gate.left.hinge.plus(kit.UP)) }) }
+    for leaf in [g.gate.left, g.gate.right] { if leaf.hard > 0.1 { s.play(.Own(KNOCK), kit.How { loud: leaf.hard.min(1.0), at: .Some(leaf.latch_at()) }) } }
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The Steel Door").first_person().saves("steel-door", 1).action("hand", ["Mouse0"]).action("listen", ["KeyE"]).action("restart", ["KeyR"])
+            .covering(kit.Covering { color: "bunker.jpg", relief: "bunker_relief.jpg", surface: "bunker_surface.jpg", metres: 2.4 })
+            .sound("bang", kit.Tone { like: .Break, pitch: 0.4, long: 1.5, bright: 0.45, body: 0.8, rough: 0.6, room: 0.9 })
+            .sound("draught", kit.Tone { like: .Wind, pitch: 0.9, bright: 0.5 })
+            .sound("clang", kit.Tone { like: .Hit, pitch: 1.4, long: 1.3, bright: 0.8, body: 0.5, rough: 0.4, room: 0.7 })
+            .sound("scrape", kit.Tone { like: .Click, pitch: 0.5, long: 1.2, bright: 0.45, body: 0.5, rough: 0.9, room: 0.3 })
+            .sound("groan", kit.Tone { like: .Click, pitch: 0.4, long: 2.4, bright: 0.4, body: 0.7, rough: 1.0, room: 0.7 })
+            .sound("knock", kit.Tone { like: .Land, pitch: 0.9, long: 1.0, body: 0.9, bright: 0.3, room: 0.5 })
+            .sound("rattle", kit.Tone { like: .Hit, pitch: 0.7, long: 0.7, bright: 0.4, body: 0.6, room: 0.5 })
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { shapes() }
+    fn surface() -> str { STEEL_SURFACE }
+    fn start(_seed: u64, _detail: u32) -> Self {
+        let gate = kit.gate(kit.vec3(-JAMB, 0.01, 0.0), JAMB * 2.0, HIGH, 0.14, 0.0, OPENS, [kit.bar(0.9), kit.bolt(0.7), kit.bolt(1.4)])
+        let rooms = kit.rooms([wall(kit.vec3(-2.5, 0.0, 0.0), kit.vec3(2.5, 2.95, 5.8)), wall(kit.vec3(-1.65, 0.0, -9.0), kit.vec3(1.65, 2.8, -0.5))])
+        Play { me: kit.player(kit.vec3(0.35, 0.0, 3.4), 0.0, walls()), gate, rooms, ear: 0.0, steps: 0, blow: .None, scraped: 0.0, groaned: 0.0, state: .Playing }
+    }
+    /// How far bar, bolts, key and leaves are. Whoever comes back stands in the hall again, clear of the leaves.
+    fn save(g: Self, mut s: kit.Save) {
+        s.count("steps", g.steps.to_i64())
+        g.gate.save(mut s, "gate")
+    }
+    fn load(mut g: Self, s: kit.Saved) -> bool {
+        g.steps = (s.count("steps", 0, 1000000000) ?? 0).to_u32()
+        g.gate.load(s, "gate")
+    }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        if i.pressed(AGAIN) { g = Play.start(0, 0) ; return }
+        g.steps += 1
+        let eye = g.me.eyes.ray()
+        let near = eye.first([g.gate.left.solid(), g.gate.right.solid()], 1.6).is_some()
+
+        // a hand and an ear on the steel: it takes half a second until one hears through it
+        g.ear = (g.ear + (if near && i.holds(LISTEN) { 2.0f32 } else { -4.0 }) * kit.STEP).clamp(0.0, 1.0)
+
+        // the hand takes what is next; the mouse makes it quicker than it goes by itself
+        let fast = g.gate.is_fast()
+        if !fast && i.holds(HAND) && eye.from.far_from(g.gate.left.latch_at()).min(eye.from.far_from(g.gate.right.latch_at())) < 1.9 { g.gate.haul(1.0) }
+        if near && i.holds(HAND) {
+            let quick = 1.0 + (i.now.look_x.abs() + i.now.look_y.abs()) * 20.0
+            for k in 0..g.gate.held.len() { if g.gate.held[k].holds() { g.gate.work(k, quick) ; break } }
+        }
+        g.gate.step_among([g.me.hero.body()])
+        g.sounds(mut s)
+
+        for b in BLOWS {
+            if g.steps == b.0 && fast {
+                let fist = kit.vec3(0.42, 1.45, -0.1)
+                g.gate.struck(fist, b.1)
+                g.blow = .Some(Blow { at: g.steps, hard: b.1 })
+                // it strikes the leaf itself, so it is heard from there, and then from what hangs on it
+                s.play(.Own(BANG), kit.How { loud: b.1, at: .Some(fist), reach: 60.0 })
+                s.play(.Own(RATTLE), kit.How { loud: 0.5 * b.1, at: .Some(MIDDLE) })
+            }
+        }
+        // the draught in the passage, through the leaves
+        let ways = [kit.Doorway { ear: g.ear, ..g.gate.left.doorway(0.85) }, kit.Doorway { ear: g.ear, ..g.gate.right.doorway(0.85) }]
+        s.hold(.Own(WIND), g.rooms.hears(eye.from, kit.How { loud: 0.7, at: .Some(kit.vec3(1.0, 2.0, -6.0)), reach: 40.0 }, ways))
+
+        let level = walls()
+        level.push(g.gate.left.solid())
+        level.push(g.gate.right.solid())
+        g.me.step(i, level)
+        if g.me.eyes.stepped { s.play(.Step, kit.How { loud: 0.3 }) }
+        if g.me.hero.at.z < -1.2 { g.state = .Won }
+    }
+    fn draw(g: Self, mut p: kit.Picture) { g.paint(mut p) }
+    fn state(g: Self) -> kit.State { g.state }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        g.me.numbers(mut n)
+        n.number("angle", g.gate.left.angle)
+        n.number("bar", g.gate.held[BAR].shut)
+        n.number("key", g.gate.held[KEY].shut)
+        n.number("shakes", g.gate.shakes())
+        n.number("ear", g.ear)
+    }
+    /// To the door, an ear on it until the blow has come, and then out, a step back for the leaves.
+    fn auto(g: Self) -> Option<kit.Moves> {
+        if g.steps < 400 { return .Some(kit.Moves { held: if g.me.hero.at.z > 1.55 { kit.holding([0]) } else { kit.holding([LISTEN]) } }) }
+        let open = g.gate.left.angle < -1.3
+        let back = !g.gate.is_fast() && g.me.hero.at.z < 2.0
+        .Some(kit.Moves { held: if open { kit.holding([0]) } else if back { kit.holding([HAND, 1]) } else { kit.holding([HAND]) } })
+    }
+}
+
+/// A plate or a bar with its edges broken, where paint wears off first: `uv` is 1 there and 0 a finger's breadth further in.
+fn slab(mut m: kit.Mesh, at: kit.Vec3, size: kit.Vec3, bevel: f32) {
+    let half = size.times(0.5)
+    for axis in 0..3u32 {
+        for side in [-1.0f32, 1.0] {
+            let out = along(axis, side, 0.0, 0.0)
+            let (a, b, c) = (part(half, axis), part(half, (axis + 1) % 3), part(half, (axis + 2) % 3))
+            let ring = (b.min(c) * 0.4).min(0.014)
+            let first = m.corners.len().to_u32()
+            for (shrink, worn) in [(bevel, 1.0f32), (bevel + ring, 0.0)] {
+                for (u, v) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                    let n = m.corner(at.plus(along(axis, side * a, u * (b - shrink), v * (c - shrink))), out)
+                    m.uv(n, worn, 0.0)
+                }
+            }
+            face(mut m, first + 4, first + 5, first + 6, first + 7)
+            for k in 0..4u32 { let n = (k + 1) % 4 ; face(mut m, first + k, first + n, first + 4 + n, first + 4 + k) }
+        }
+        // the four long edges that run along this axis, round between the faces they join
+        let (a, b, c) = (part(half, axis) - bevel, part(half, (axis + 1) % 3), part(half, (axis + 2) % 3))
+        for u in [-1.0f32, 1.0] {
+            for v in [-1.0f32, 1.0] {
+                let first = m.corners.len().to_u32()
+                for (x, y, z, nu, nv) in [(-a, u * b, v * (c - bevel), u, 0.0f32), (a, u * b, v * (c - bevel), u, 0.0), (a, u * (b - bevel), v * c, 0.0f32, v), (-a, u * (b - bevel), v * c, 0.0, v)] {
+                    let n = m.corner(at.plus(along(axis, x, y, z)), along(axis, 0.0, nu, nv))
+                    m.uv(n, 1.0, 0.0)
+                }
+                face(mut m, first, first + 1, first + 2, first + 3)
+            }
+        }
+    }
+}
+fn part(v: kit.Vec3, axis: u32) -> f32 { if axis == 0 { v.x } else if axis == 1 { v.y } else { v.z } }
+fn along(axis: u32, a: f32, b: f32, c: f32) -> kit.Vec3 { if axis == 0 { kit.vec3(a, b, c) } else if axis == 1 { kit.vec3(c, a, b) } else { kit.vec3(b, c, a) } }
+/// Four corners, turned the way their normals look.
+fn face(mut m: kit.Mesh, a: u32, b: u32, c: u32, d: u32) {
+    let (p, q, r) = (m.corners[a.to_u64()], m.corners[b.to_u64()], m.corners[c.to_u64()])
+    let (pa, pb, pc) = (kit.vec3(p[0], p[1], p[2]), kit.vec3(q[0], q[1], q[2]), kit.vec3(r[0], r[1], r[2]))
+    if pb.minus(pa).cross(pc.minus(pa)).dot(kit.vec3(p[3] + r[3], p[4] + r[4], p[5] + r[5])) > 0.0 { m.join(a, b, c) ; m.join(a, c, d) } else { m.join(a, c, b) ; m.join(a, d, c) }
+}
+/// The head of a rivet, hammered: a little flat on top and never quite round. `uv` has 1 in its second number.
+fn rivet(mut m: kit.Mesh, at: kit.Vec3, out: f32, wide: f32) {
+    let first = m.corners.len().to_u32()
+    let lean = ((at.x * 91.0 + at.y * 57.0).sin() * 0.16, (at.x * 37.0 - at.y * 83.0).sin() * 0.16)
+    for ring in 0..6u32 {
+        let t = ring.to_f32() / 5.0 * 1.5
+        for side in 0..14u32 {
+            let a = side.to_f32() * 6.2831855 / 14.0
+            let (x, y) = (a.cos() * t.cos(), a.sin() * t.cos())
+            let high = t.sin() * wide * (0.66 + 0.5 * lean.0 * lean.1 * 10.0) * (1.0 + lean.0 * x + lean.1 * y)
+            let n = m.corner(at.plus(kit.vec3(x * wide, y * wide, out * high)), kit.vec3(x, y, out * t.sin() * 1.3).unit())
+            m.uv(n, if ring == 0 { 1.0 } else { 0.35 - 0.05 * ring.to_f32() }, 1.0)
+        }
+    }
+    for ring in 0..5u32 { for side in 0..14u32 { let (a, n) = (first + ring * 14 + side, first + ring * 14 + (side + 1) % 14) ; face(mut m, a, n, n + 14, a + 14) } }
+    for side in 1..13u32 { face(mut m, first + 70, first + 70 + side, first + 71 + side, first + 70) }
+}
+
+/// The rows of rivets along the flat bars, and the columns up the outer ones. STEEL_SURFACE knows the same numbers.
+const ROWS: [f32; 4] = [-1.2, -0.56, 0.56, 1.2]
+const COLUMNS: [f32; 2] = [-0.545, 0.612]
+/// A leaf round its middle: the plate and, on both its sides, the bars that hold it together, riveted through.
+fn leaf_mesh() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    slab(mut m, kit.vec3(0.025, 0.0, 0.0), kit.vec3(1.285, HIGH, 0.108), 0.004)
+    for z in [-1.0f32, 1.0] {
+        for x in COLUMNS {
+            slab(mut m, kit.vec3(x, 0.0, z * 0.0610), kit.vec3(0.108, HIGH - 0.012, 0.018), 0.0032)
+            for k in 0..21u32 { rivet(mut m, kit.vec3(x, (k.to_f32() - 10.0) * 0.12, z * 0.070), z, 0.0165) }
+        }
+        for y in ROWS {
+            slab(mut m, kit.vec3(0.034, y, z * 0.0612), kit.vec3(1.044, 0.108, 0.0184), 0.0032)
+            for k in 0..10u32 { rivet(mut m, kit.vec3(-0.434 + k.to_f32() * 0.104, y, z * 0.0702), z, 0.0165) }
+        }
+    }
+    m
+}
+/// A hinge strap from the post over the leaf, and the ring round the post.
+fn strap_mesh() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    slab(mut m, kit.vec3(-0.24, 0.0, 0.0735), kit.vec3(0.76, 0.095, 0.040), 0.005)
+    for k in 0..6u32 { rivet(mut m, kit.vec3(-0.52 + k.to_f32() * 0.118, 0.0, 0.0935), 1.0, 0.019) }
+    m
+}
+/// The bar about its pivot, a beam with two cheeks.
+fn bar_mesh() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    slab(mut m, kit.vec3(0.50, 0.0, 0.0), kit.vec3(1.27, 0.092, 0.040), 0.005)
+    rivet(mut m, kit.vec3(0.0, 0.0, 0.020), 1.0, 0.030)
+    m
+}
+/// A bracket that the bar lies in, and a guide of a bolt: a plate, two cheeks and two rivets. About its own middle, on the leaf at z 0.
+fn cradle_mesh() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    slab(mut m, kit.vec3(0.0, -0.03, 0.005), kit.vec3(0.075, 0.26, 0.010), 0.002)
+    slab(mut m, kit.vec3(0.0, -0.062, 0.042), kit.vec3(0.075, 0.018, 0.070), 0.003)
+    slab(mut m, kit.vec3(0.0, -0.018, 0.071), kit.vec3(0.075, 0.100, 0.014), 0.003)
+    for y in [-0.125f32, 0.078] { rivet(mut m, kit.vec3(0.0, y, 0.010), 1.0, 0.014) }
+    m
+}
+fn guide_mesh() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    slab(mut m, kit.vec3(0.0, 0.0, 0.004), kit.vec3(0.118, 0.045, 0.008), 0.002)
+    slab(mut m, kit.vec3(0.0, 0.0, 0.034), kit.vec3(0.056, 0.045, 0.066), 0.004)
+    for x in [-0.043f32, 0.043] { rivet(mut m, kit.vec3(x, 0.0, 0.008), 1.0, 0.009) }
+    m
+}
+/// The case of the lock with its keyhole's plate.
+fn lock_mesh() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    slab(mut m, kit.vec3(0.0, 0.0, 0.017), kit.vec3(0.155, 0.215, 0.034), 0.004)
+    slab(mut m, kit.vec3(0.0, -0.02, 0.036), kit.vec3(0.050, 0.085, 0.005), 0.0015)
+    for x in [-0.060f32, 0.060] { for y in [-0.090f32, 0.090] { rivet(mut m, kit.vec3(x, y, 0.034), 1.0, 0.008) } }
+    m
+}
+/// A forged handle: flat feet, and a grip that bows out between them.
+fn handle_mesh() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    for y in [-1.0f32, 1.0] {
+        slab(mut m, kit.vec3(0.0, y * 0.158, 0.005), kit.vec3(0.052, 0.072, 0.010), 0.003)
+        // a collar where the grip is welded on
+        slab(mut m, kit.vec3(0.0, y * 0.139, 0.013), kit.vec3(0.046, 0.024, 0.026), 0.005)
+        rivet(mut m, kit.vec3(0.0, y * 0.170, 0.010), 1.0, 0.0125)
+    }
+    for row in 0..=24u32 {
+        let t = row.to_f32() / 24.0
+        let y = -0.152 + 0.304 * t
+        let bow = ((t * 3.1415927).sin().max(0.0).sqrt() * 1.12 - 0.12).max(0.0)
+        let (wide, deep) = (0.021 - 0.0085 * bow, 0.008 + 0.0045 * bow)
+        for side in 0..12u32 {
+            let a = side.to_f32() * 6.2831855 / 12.0
+            let n = m.corner(kit.vec3(a.cos() * wide, y, 0.001 + 0.058 * bow + a.sin() * deep), kit.vec3(a.cos() / wide, 0.0, a.sin() / deep).unit())
+            // hands have rubbed it bright
+            m.uv(n, 1.0 + 0.8 * bow, 0.0)
+        }
+    }
+    for row in 0..24u32 { for side in 0..12u32 { let (a, n) = (row * 12 + side, row * 12 + (side + 1) % 12) ; let first = m.corners.len().to_u32() - 300 ; face(mut m, first + a, first + n, first + n + 12, first + a + 12) } }
+    m
+}
+/// One piece of the steel frame, a metre long, a hand wide: the picture stretches it.
+fn frame_mesh(size: kit.Vec3, riveted: bool) -> kit.Mesh {
+    let m = kit.Mesh.new()
+    slab(mut m, kit.Vec3 {}, size, 0.004)
+    if riveted {
+        let many = (size.y / 0.16).floor().to_u32()
+        for k in 0..many { rivet(mut m, kit.vec3(0.0, (k.to_f32() - (many - 1).to_f32() * 0.5) * 0.16, size.z * 0.5), 1.0, 0.0165) }
+    }
+    m
+}
+const STRAP: u32 = 1
+const BEAM: u32 = 2
+const CRADLE: u32 = 3
+const GUIDE: u32 = 4
+const LOCK: u32 = 5
+const HANDLE: u32 = 6
+const POST: u32 = 7
+const LINTEL: u32 = 8
+const STOP: u32 = 9
+fn shapes() -> Vec<kit.Mesh> { [leaf_mesh(), strap_mesh(), bar_mesh(), cradle_mesh(), guide_mesh(), lock_mesh(), handle_mesh(), frame_mesh(kit.vec3(0.15, 2.72, 0.016), true), frame_mesh(kit.vec3(0.15, 3.05, 0.016), true), frame_mesh(kit.vec3(0.10, 2.70, 0.03), false)] }
+
+/// A part on a leaf, out of its middle: along it from the hinge, up, and out of its inner side.
+fn on_leaf(mut p: kit.Picture, leaf: kit.Solid, inner: f32, at: kit.Vec3, thing: kit.Thing) {
+    // the inner side of the right leaf is the other one of the same plate: what hangs there is turned round
+    let yaw = if inner > 0.0 { leaf.yaw } else { leaf.yaw + 3.1415927 }
+    p.add(kit.Thing { at: leaf.middle.plus(kit.vec3(at.x * inner, at.y, at.z).turned(yaw)), turn: thing.turn.then(kit.turn_about(kit.UP, yaw)), ..thing })
+}
+
+/// How bright a lamp on the same line is, so many seconds after the blow: one sees the steel give, then it goes out, catches twice, and stays. For those who want calm it only dips.
+fn lamp_after(age: f32, calm: bool) -> f32 {
+    if calm { return if age < 1.0 { 0.6 + 0.4 * age.max(0.0) } else { 1.0 } }
+    for k in [(0.20f32, 1.0f32), (0.42, 0.04), (0.48, 0.75), (0.68, 0.10), (0.76, 0.9), (0.84, 0.55)] { if age < k.0 { return k.1 } }
+    1.0
+}
+/// How far the blow throws leaves and bar out of their rest, 1 to 0: up, and back against what holds them, three times.
+fn thrown(age: f32) -> f32 { if age < 0.36 { (age / 0.12 * 3.1415927).sin().abs() * (-age * 6.0).exp() } else { 0.0 } }
+/// A leaf that gives by so much: in on its hinges till bar and bolts catch it, and off the other leaf by what the hinges are worn.
+fn giving(leaf: kit.Solid, hinge: kit.Vec3, by: f32) -> kit.Solid {
+    let yaw = leaf.yaw - by * 0.05
+    kit.Solid { yaw, middle: hinge.plus(leaf.middle.minus(hinge).turned(yaw - leaf.yaw)).minus(kit.RIGHT.turned(leaf.yaw).times(by.abs() * 0.020)), ..leaf }
+}
+/// Turns what stands upright so that it points that way, one long.
+fn upright_to(way: kit.Vec3) -> kit.Turn { kit.turn_about(kit.UP.cross(way).unit_or(kit.RIGHT), way.y.clamp(-1.0, 1.0).acos()) }
+/// A ship's lamp on a wall: its foot, the glass, and four bent wires round that. `out` is the way from the wall.
+fn caged(mut p: kit.Picture, at: kit.Vec3, out: kit.Vec3, color: kit.Color, glow: f32) {
+    let iron = kit.Thing { shape: .Cylinder, at: kit.Vec3 {}, color: kit.rgb(0x3E423E), smooth: true, own: .Some(STEEL), casts: false }
+    let side = kit.UP.cross(out)
+    let flat = upright_to(out)
+    p.add(kit.Thing { shape: .Ball, at, size: kit.vec3(0.085, 0.085, 0.085), color, glow, casts: false })
+    p.add(kit.Thing { at: at.minus(out.times(0.085)), size: kit.vec3(0.15, 0.05, 0.15), turn: flat, ..iron })
+    p.add(kit.Thing { at: at.minus(out.times(0.045)), size: kit.vec3(0.10, 0.04, 0.10), turn: flat, ..iron })
+    for k in 0..4u32 {
+        let a = k.to_f32() * 0.7853982
+        let round = side.times(a.cos()).plus(kit.UP.times(a.sin()))
+        let was = at.plus(round.times(0.062)).minus(out.times(0.05))
+        for n in 1..=8u32 {
+            let b = n.to_f32() * 3.1415927 / 8.0
+            let next = at.plus(round.times(b.cos() * 0.062)).plus(out.times(b.sin() * 0.11 - 0.05))
+            p.add(kit.Thing { at: was.mix(next, 0.5), size: kit.vec3(0.006, was.far_from(next) + 0.003, 0.006), turn: upright_to(next.minus(was).unit()), ..iron })
+            was = next
+        }
+    }
+}
+
+const PAINT: kit.Color = kit.Color { r: 0x6E, g: 0x77, b: 0x6C }
+
+fn Play.paint(g: Play, mut p: kit.Picture) {
+    p.time = g.steps.to_f32() * kit.STEP
+    p.camera = g.me.seen(p)
+    p.sun_color = kit.rgb(0x000000)
+    p.sky = kit.rgb(0x0A0F16)
+    p.horizon = kit.rgb(0x101820)
+    p.shade = 0.05
+    p.touch = 1.0
+    p.true_shine = true
+    p.film = kit.Film { corners: 0.35, grain: 0.02 }
+    p.room = .Some(kit.Room { low: kit.vec3(-2.5, 0.0, 0.0), high: kit.vec3(2.5, 2.95, 5.8), middle: kit.vec3(0.0, 1.5, 2.5) })
+
+    // the blow goes into the line, and the lamps need longer than the leaves until they are steady
+    let (age, hard): (f32, f32) = match g.blow {
+        .Some(b) => (((g.steps - b.at).to_f32() * kit.STEP - kit.STEP * (1.0 - p.between)).max(0.0), b.hard)
+        .None => (100.0, 0.0)
+    }
+    let falter = 1.0 - hard * (1.0 - lamp_after(age, p.calm))
+    // and into the floor one stands on, and what hangs loose on the leaves jumps
+    let shakes = g.gate.shakes()
+    let jolt = shakes * shakes * (age * 75.0).sin()
+    if !p.calm { p.camera.at = p.camera.at.plus(kit.vec3(0.3, 1.0, 0.0).times(0.011 * jolt)) }
+    let gives = thrown(age) * hard
+    let bulb = kit.vec3(-2.34, 2.15, 1.05)
+    let red = kit.vec3(0.0, 2.82, 0.11)
+    p.lamps.push(kit.Lamp { at: bulb, color: kit.rgb(0xFFD9A8), reach: 9.0, bright: 3.2 * falter.max(0.1), casts: true, clear: 0.10 })
+    p.lamps.push(kit.Lamp { at: red.plus(kit.vec3(0.0, 0.0, 0.12)), color: kit.rgb(0xFF2A18), reach: 2.2, bright: 0.5 * falter.max(0.0) })
+    p.lamps.push(kit.Lamp { at: kit.vec3(1.6, 2.4, 3.6), color: kit.rgb(0xA8C0D0), reach: 8.0, bright: 0.8, casts: true })
+    // the passage: one cold lamp on its wall, and a little mist
+    let far = kit.vec3(1.49, 2.05, -4.6)
+    p.lamps.push(kit.Lamp { at: far, color: kit.rgb(0xA8C8EC), reach: 9.0, bright: 2.6, casts: true, clear: 0.10 })
+    caged(mut p, far, kit.RIGHT.times(-1.0), kit.rgb(0xC8E0FF), 3.0)
+    p.fog(7, "passage", kit.vec3(0.0, 0.0, -5.0), kit.vec3(3.0, 1.2, 7.0), kit.Fog { thick: 0.12 })
+    caged(mut p, bulb, kit.RIGHT, kit.rgb(0xFFE0B0), 3.5 * falter.max(0.1))
+    caged(mut p, red, kit.AHEAD.times(-1.0), kit.rgb(0xFF2A14), 3.0 * falter.max(0.0))
+
+    let all = walls()
+    for n in 0..all.len() {
+        let (low, high) = all[n].bounds()
+        p.add(kit.Thing { shape: .Box, at: all[n].middle, size: high.minus(low), color: kit.rgb(if n == 0 { 0x8C8880 } else { 0xC8C6BE }), covering: .Some(WALL), seed: n.to_u32() })
+    }
+
+    let steel = kit.Thing { shape: .Box, at: kit.Vec3 {}, color: PAINT, smooth: true, own: .Some(STEEL) }
+    let dark = kit.Thing { color: kit.rgb(0x4A4F4A), ..steel }
+    for x in [-1.0f32, 1.0] {
+        p.add(kit.Thing { shape: .Own(POST), at: kit.vec3(x * 1.515, 1.36, 0.008), seed: if x < 0.0 { 21 } else { 22 }, ..dark })
+        // the stop, on the far side of the leaves
+        p.add(kit.Thing { at: kit.vec3(x * 1.405, 1.29, -0.10), size: kit.vec3(0.12, 2.58, 0.04), seed: 23, ..dark })
+        p.add(kit.Thing { at: kit.vec3(x * 1.446, 1.29, -0.25), size: kit.vec3(0.012, 2.58, 0.5), seed: 24, ..dark })
+    }
+    p.add(kit.Thing { shape: .Own(LINTEL), at: kit.vec3(0.0, 2.635, 0.0085), turn: kit.turn_about(kit.AHEAD, std.f32.HALF_PI), seed: 25, ..dark })
+    p.add(kit.Thing { at: kit.vec3(0.0, 2.545, -0.10), size: kit.vec3(2.9, 0.09, 0.04), seed: 26, ..dark })
+    p.add(kit.Thing { at: kit.vec3(0.0, 2.574, -0.25), size: kit.vec3(2.9, 0.012, 0.5), seed: 27, ..dark })
+    p.add(kit.Thing { at: kit.vec3(0.0, 0.002, -0.14), size: kit.vec3(2.9, 0.008, 0.36), seed: 28, color: kit.rgb(0x3A3836), ..steel })
+
+    let (bar, bolts, key) = (g.gate.held[BAR].seen_at(p.between), g.gate.held[BOLTS].seen_at(p.between), g.gate.held[KEY].seen_at(p.between))
+    for (leaf, inner) in [(giving(g.gate.left.seen_at(p.between), g.gate.left.hinge, gives * 0.3), 1.0f32), (giving(g.gate.right.seen_at(p.between), g.gate.right.hinge, -gives), -1.0)] {
+        let seed: u32 = if inner > 0.0 { 1 } else { 2 }
+        p.add(kit.Thing { shape: .Own(0), at: leaf.middle, turn: kit.turn_about(kit.UP, leaf.yaw), own: .Some(LEAF), seed, ..steel })
+        // the strip that covers the gap from outside, on the left one
+        if inner > 0.0 { on_leaf(mut p, leaf, inner, kit.vec3(HALF + 0.004, 0.0, -0.077), kit.Thing { size: kit.vec3(0.080, HIGH - 0.02, 0.012), seed: 29, ..steel }) }
+        // the post it turns on, with a strap above and one below
+        on_leaf(mut p, leaf, inner, kit.vec3(-HALF, 0.0, 0.0), kit.Thing { shape: .Cylinder, size: kit.vec3(0.140, HIGH, 0.140), seed: seed + 2, ..steel })
+        for y in [-0.88f32, 0.88] {
+            on_leaf(mut p, leaf, inner, kit.vec3(-HALF, y, 0.0), kit.Thing { shape: .Cylinder, size: kit.vec3(0.172, 0.13, 0.172), seed: seed + 4, ..dark })
+            let strap = if inner > 0.0 { kit.Turn {} } else { kit.turn_about(kit.AHEAD, 3.1415927) }
+            on_leaf(mut p, leaf, inner, kit.vec3(0.0, y, 0.0), kit.Thing { shape: .Own(STRAP), turn: strap, seed: seed + 6, ..dark })
+        }
+        on_leaf(mut p, leaf, inner, kit.vec3(0.49, -0.28, 0.054), kit.Thing { shape: .Own(HANDLE), seed: seed + 8, ..dark })
+        // two bolts, into the lintel and into the sill
+        for up in [-1.0f32, 1.0] {
+            let slid = -0.055 * (1.0 - bolts)
+            on_leaf(mut p, leaf, inner, kit.vec3(0.49, up * (0.985 + slid), 0.100), kit.Thing { shape: .Cylinder, size: kit.vec3(0.032, 0.61, 0.032), seed: seed + 10, color: kit.rgb(0x8A8780), metal: 1.0, rough: 0.4, smooth: false, own: .None, ..steel })
+            on_leaf(mut p, leaf, inner, kit.vec3(0.49, up * (0.72 + slid), 0.128), kit.Thing { shape: .Cylinder, size: kit.vec3(0.020, 0.055, 0.020), turn: kit.turn_about(kit.RIGHT, std.f32.HALF_PI), seed: seed + 11, ..dark })
+            for y in [0.80f32, 1.08] { on_leaf(mut p, leaf, inner, kit.vec3(0.49, up * y, 0.054), kit.Thing { shape: .Own(GUIDE), seed: seed + 12, ..dark }) }
+        }
+        if inner > 0.0 {
+            on_leaf(mut p, leaf, inner, kit.vec3(0.35, 0.085, 0.120), kit.Thing { shape: .Own(BEAM), turn: kit.turn_about(kit.AHEAD, -1.52 * (1.0 - bar) - 0.09 * gives), color: kit.rgb(0x86281C), seed: 31, ..steel })
+            on_leaf(mut p, leaf, inner, kit.vec3(0.35, 0.085, 0.078), kit.Thing { shape: .Cylinder, size: kit.vec3(0.12, 0.042, 0.12), turn: kit.turn_about(kit.RIGHT, std.f32.HALF_PI), seed: 32, ..dark })
+        } else {
+            on_leaf(mut p, leaf, inner, kit.vec3(0.017, 0.085, 0.054), kit.Thing { shape: .Own(CRADLE), seed: 33, ..dark })
+            on_leaf(mut p, leaf, inner, kit.vec3(0.34, -0.28, 0.054), kit.Thing { shape: .Own(LOCK), seed: 34, ..dark })
+            let hole = kit.vec3(0.34, -0.292, 0.0932)
+            let turned = kit.turn_about(kit.AHEAD, -2.9 * (1.0 - key))
+            let iron = kit.Thing { shape: .Cylinder, color: kit.rgb(0xA08A5A), metal: 1.0, rough: 0.35, seed: 35, smooth: false, own: .None, ..steel }
+            on_leaf(mut p, leaf, inner, hole.plus(kit.vec3(0.0, 0.0, 0.018)), kit.Thing { size: kit.vec3(0.010, 0.046, 0.010), turn: kit.turn_about(kit.RIGHT, std.f32.HALF_PI), ..iron })
+            for (x, y, wide, high) in [(-0.016f32, -0.030f32, 0.007f32, 0.040f32), (0.016, -0.030, 0.007, 0.040), (0.0, -0.011, 0.038, 0.007), (0.0, -0.049, 0.038, 0.007)] {
+                on_leaf(mut p, leaf, inner, hole.plus(turned.apply(kit.vec3(x, y, 0.0))).plus(kit.vec3(0.0, 0.0, 0.042)), kit.Thing { shape: .Box, size: kit.vec3(wide, high, 0.006), turn: turned, ..iron })
+            }
+        }
+    }
+
+    let says = if g.state == .Won { "{key restart} for once more" } else if g.steps < 240 { "Hold {key listen} at the door to listen, {key hand} to open it" } else { "" }
+    if !says.is_empty() { p.words.text(.Bottom, 0.0, 8.0, 4.0, kit.rgb(0xFFFFFF), says) }
+}
+
+const STEEL_SURFACE: str = r#"
+fn my_dot(at: vec3i) -> f32 {
+  var c = vec3u(at + 40000) * vec3u(1597334677u, 3812015801u, 2798796415u);
+  var h = (c.x ^ c.y ^ c.z) * 1597334677u;
+  h = (h ^ (h >> 15u)) * 2246822519u;
+  return f32(h >> 8u) / 16777216.0;
+}
+fn my_soft(at: vec3f) -> f32 {
+  let i = vec3i(floor(at));
+  let f = fract(at);
+  let w = f * f * (3.0 - 2.0 * f);
+  let low = mix(mix(my_dot(i), my_dot(i + vec3i(1, 0, 0)), w.x), mix(my_dot(i + vec3i(0, 1, 0)), my_dot(i + vec3i(1, 1, 0)), w.x), w.y);
+  let high = mix(mix(my_dot(i + vec3i(0, 0, 1)), my_dot(i + vec3i(1, 0, 1)), w.x), mix(my_dot(i + vec3i(0, 1, 1)), my_dot(i + vec3i(1, 1, 1)), w.x), w.y);
+  return mix(low, high, w.z);
+}
+// clouds of which the finest are about 1 / (8 many) metres wide; what is finer than a pixel is left out
+fn my_clouds(at: vec3f, many: f32, pixel: f32) -> f32 {
+  var sum = 0.0;
+  var k = many;
+  var much = 0.5;
+  var p = at;
+  for (var n = 0; n < 4; n++) {
+    let seen = 1.0 - smoothstep(0.25, 0.7, pixel * k);
+    if (seen <= 0.0) { sum += much * 0.5; } else { sum += much * mix(0.5, my_soft(p * k), seen); }
+    k *= 2.13; much *= 0.53; p = p.yzx + 3.7;
+  }
+  return sum / 0.98;
+}
+// where the seam of the bars is, metres to it from the plate, below 0 under a bar: see `leaf_mesh`
+fn my_seam(p: vec2f) -> f32 {
+  let up = min(abs(p.x + 0.545), abs(p.x - 0.612)) - 0.054;
+  let over = min(abs(abs(p.y) - 1.2), abs(abs(p.y) - 0.56)) - 0.054;
+  return min(up, over);
+}
+// the nearest rivet above or at this place: how far to the side, how far below it, and which one
+fn my_rivet(p: vec2f) -> vec3f {
+  let k = clamp(round((p.x + 0.434) / 0.104), 0.0, 9.0);
+  var row = -1.2;
+  if (p.y < 1.222) { row = 1.2; }
+  if (p.y < 0.582) { row = 0.56; }
+  if (p.y < -0.538) { row = -0.56; }
+  if (p.y < -1.178) { row = -1.2; }
+  if (p.y > 1.222) { row = 9.0; }
+  var best = vec3f(p.x + 0.434 - k * 0.104, row - p.y, k + row * 50.0);
+  for (var n = 0; n < 2; n++) {
+    let x = p.x - select(-0.545, 0.612, n == 1);
+    let j = ceil((p.y - 0.022) / 0.12);
+    if (abs(x) < abs(best.x)) { best = vec3f(x, j * 0.12 - p.y, j + 200.0 * f32(n + 1)); }
+  }
+  return best;
+}
+fn my_steel(o: Own, at: vec3f, loss: f32, seep: f32, grime: f32) -> Own {
+  var out = o;
+  let px = o.pixel;
+  let broad = my_clouds(at, 5.0, px);
+  let torn = my_clouds(at + 7.0, 34.0, px);
+  let fine = my_clouds(at + 3.0, 210.0, px);
+  let edge = clamp(o.uv.x, 0.0, 2.0);
+  let close = 1.0 - smoothstep(0.0008, 0.0025, px);
+  // where the paint is off: at edges, where something says so, and in spots for no reason one sees
+  let spot = smoothstep(0.69, 0.79, my_soft(at * 47.0 + 13.0)) * smoothstep(0.52, 0.68, my_soft(at * 7.0 + 31.0));
+  // long thin scratches, steeply down and nearly level
+  var scratch = 0.0;
+  if (close > 0.0) {
+    let drawn = max(my_soft(vec3f(at.x * 260.0 + at.y * 40.0, at.y * 5.0, 1.0)) * my_soft(at.yxz * 6.0), my_soft(vec3f(at.y * 300.0 - at.x * 30.0, at.x * 7.0, 8.0)) * my_soft(at.zxy * 5.0 + 3.0));
+    scratch = smoothstep(0.64, 0.74, drawn) * close;
+  }
+  let gone = torn * 0.74 + broad * 0.56 + fine * 0.20 + edge * 0.27 + loss + spot * 0.30 + scratch * 0.17 - 1.07;
+  let bare = smoothstep(0.0, 0.016 + px * 14.0, gone);
+  let run = clamp(seep, 0.0, 1.0);
+  // paint: laid on thick by brush, more than once, and chalky where nobody touches it
+  var paint = o.color * (0.80 + 0.34 * broad + 0.10 * (fine - 0.5));
+  paint = mix(paint, vec3f(dot(paint, vec3f(0.33))) * 1.12, 0.35 * smoothstep(0.45, 0.7, broad));
+  // the stain that creeps out from under its broken edge
+  let halo = smoothstep(-0.17, 0.0, gone) * (0.35 + 0.5 * smoothstep(0.35, 0.6, broad));
+  paint = mix(paint, vec3f(0.115, 0.058, 0.026) * (0.5 + 1.0 * torn), clamp(max(halo * halo, run * 0.8), 0.0, 0.85));
+  paint *= 1.0 - 0.72 * clamp(grime, 0.0, 1.0);
+  // what has run down it for years
+  let wash = my_soft(vec3f(at.x * 34.0, at.y * 1.6, at.z * 3.0)) * 0.6 + my_soft(vec3f(at.x * 11.0, at.y * 0.9, at.z + 3.0)) * 0.4;
+  paint *= 0.76 + 0.46 * wash;
+  paint = mix(paint, vec3f(0.42, 0.42, 0.38), 0.30 * scratch);
+  out.color = paint;
+  out.metal = 0.0;
+  out.rough = 0.46 + 0.22 * broad + 0.10 * (fine - 0.5) + 0.25 * run + 0.25 * grime;
+  var high = 0.0;
+  if (close > 0.0) {
+    // askew, or one sees the squares that the noise is made of
+    let askew = vec3f(at.x * 0.8 + at.y * 0.6, at.y * 0.8 - at.x * 0.6, at.z);
+    let brush = my_soft(vec3f(at.x * 330.0, at.y * 9.0, at.z * 330.0)) * my_soft(at * 13.0 + 6.0);
+    high = 0.0007 * my_soft(askew * 41.0) * my_soft(askew.yxz * 17.0 + 4.0) + 0.00018 * my_soft(askew * 190.0) + 0.00016 * brush + 0.0005;
+  }
+  if (bare > 0.0) {
+    let crust = my_clouds(at + 11.0, 120.0, px);
+    let grain = my_clouds(at + 17.0, 430.0, px);
+    let deep = smoothstep(0.010, 0.07, gone + (fine - 0.5) * 0.06);
+    var rust = mix(vec3f(0.036, 0.017, 0.011), vec3f(0.105, 0.043, 0.020), smoothstep(0.34, 0.56, crust));
+    rust = mix(rust, vec3f(0.22, 0.108, 0.040), smoothstep(0.56, 0.72, crust * 0.7 + grain * 0.35));
+    rust *= 0.65 + 0.7 * grain;
+    // the thick edge of the paint shades it
+    rust *= 0.45 + 0.55 * smoothstep(0.0, 0.045, gone);
+    let primer = vec3f(0.125, 0.050, 0.029) * (0.6 + 0.6 * fine);
+    // rubbed by hands or by other steel it stays bright
+    let bright = smoothstep(1.05, 1.5, edge + (fine - 0.5) * 0.5);
+    var under = mix(primer, rust, deep);
+    under = mix(under, vec3f(0.36, 0.35, 0.33) * (0.8 + 0.3 * fine), bright);
+    out.color = mix(paint, under, bare);
+    out.metal = mix(0.25 * deep, 1.0, bright) * bare;
+    out.rough = mix(out.rough, mix(0.90, 0.34 + 0.2 * fine, bright), bare);
+    high = mix(high, (0.0016 * crust + 0.0004 * grain) * deep * (1.0 - bright) - 0.0002, bare);
+  }
+  out.high = close * high;
+  return out;
+}
+fn surface(o: Own) -> Own {
+  let shift = vec3f(f32(o.seed) * 3.17, f32(o.seed) * 1.73, 0.0);
+  let p = o.within;
+  if (o.which == 1u) { return my_steel(o, p + shift, select(0.06, 0.13, o.seed == 31u), 0.0, 0.0); }
+  let at = p + shift + vec3f(0.0, 0.0, select(0.0, 5.0, p.z < 0.0));
+  let face = smoothstep(0.7, 0.9, abs(o.even.y)) < 0.5;
+  let seam = my_seam(p.xy);
+  let plate = abs(p.z) < 0.0595 && face;
+  let r = my_rivet(p.xy);
+  let luck = my_dot(vec3i(i32(floor(r.z)), i32(o.seed), select(0, 1, p.z < 0.0)));
+  let far = length(r.xy);
+  // rust under a head creeps out round it and runs down, from some of them
+  let round = (1.0 - smoothstep(0.0165, 0.0165 + 0.003 + 0.010 * luck, far)) * step(0.016, far);
+  let wide = 0.0035 + 0.006 * my_soft(vec3f(r.z, at.y * 22.0, 1.0));
+  let long = 0.05 + 0.32 * luck * luck;
+  let wander = (my_soft(vec3f(r.z, at.y * 16.0, 4.0)) - 0.5) * 0.008;
+  var run = (1.0 - smoothstep(0.2 * wide, wide, abs(r.x + wander))) * step(0.0, r.y) * (1.0 - smoothstep(0.0, long, r.y)) * smoothstep(0.35, 0.8, luck);
+  run = max(run, round * smoothstep(0.25, 0.7, luck));
+  var loss = 0.19 * round + 0.07 * (1.0 - smoothstep(-1.26, -0.8, p.y));
+  var grime = 0.30 * (1.0 - smoothstep(-1.26, -0.7, p.y + 0.5 * (my_clouds(at, 4.0, o.pixel) - 0.5)));
+  grime += 0.55 * (1.0 - smoothstep(0.0165, 0.0205, far));
+  // hands take it there, and elbows, and wipe it dark
+  grime += 0.42 * exp(-dot(p.xy - vec2f(0.46, -0.24), p.xy - vec2f(0.46, -0.24)) * 16.0) * smoothstep(0.3, 0.7, my_clouds(at + 2.0, 14.0, o.pixel));
+  // where the bar swings over the left leaf it has scored the flat bars, a few times and never alike
+  if (o.seed == 1u && p.z > 0.066) {
+    let arm = p.xy - vec2f(0.35, 0.085);
+    let turned = atan2(arm.y, arm.x);
+    for (var n = 0; n < 4; n++) {
+      let mark = array<vec3f, 4>(vec3f(1.083, 1.95, 0.30), vec3f(1.071, 2.62, 0.14), vec3f(0.873, 2.47, 0.20), vec3f(0.615, 1.35, 0.22))[n];
+      let off = abs(length(arm) + 0.03 * (turned - mark.y) * f32(n - 1) - mark.x);
+      loss += 0.5 * (1.0 - smoothstep(0.0006, 0.0016 + o.pixel, off)) * smoothstep(mark.z, mark.z * 0.6, abs(turned - mark.y)) * step(0.35, my_soft(vec3f(turned * 30.0, f32(n) * 5.0, 0.0)));
+    }
+  }
+  if (plate) {
+    // water stands in the seam: dirt all along it, and rust that swells out in places and runs down from below a bar
+    let along = my_clouds(at + 21.0, 6.0, o.pixel);
+    grime = max(grime, 0.85 * (1.0 - smoothstep(0.0, 0.004 + 0.012 * along, seam)));
+    let swells = smoothstep(0.50, 0.66, along);
+    loss += 0.24 * swells * (1.0 - smoothstep(0.0, 0.020, seam));
+    var below = 9.0;
+    for (var n = 0; n < 4; n++) {
+      let foot = array<f32, 4>(1.146, 0.506, -0.614, -1.254)[n];
+      if (p.y < foot) { below = min(below, foot - p.y); }
+    }
+    let streak = smoothstep(0.50, 0.72, my_soft(vec3f(at.x * 95.0, at.y * 2.3, at.z))) * smoothstep(0.42, 0.62, my_soft(vec3f(at.x * 9.0, 2.0, at.z)));
+    run = max(run, streak * (1.0 - smoothstep(0.01, 0.06 + 0.45 * pow(my_soft(vec3f(at.x * 38.0, 6.0, at.z)), 2.0), below)) * 0.85);
+  }
+  // some heads have lost their paint
+  if (o.uv.y > 0.5) { loss += 0.30 * smoothstep(0.66, 0.9, luck); }
+  var out = my_steel(o, at, loss, run * smoothstep(0.2, 0.55, my_clouds(at + 9.0, 60.0, o.pixel)), grime);
+  // the plate itself isn't flat after all these years: wide and shallow, without a rim
+  if (plate) { out.high += 0.0035 * my_soft(vec3f(p.xy * 2.6, f32(o.seed) * 4.0)); }
+  return out;
+}
+"#
