@@ -52,6 +52,8 @@ pub struct InHand {
     priv near: f32 = 0.0
     priv before: Shown = Shown {}
     priv now: Shown = Shown {}
+    /// How it was first held, in the world: on the way out and back it turns to that side, however he looks round meanwhile.
+    priv first: Turn = Turn {}
     /// Metres before the eyes that are free.
     priv free: f32 = 0.0
     /// Ahead and back were let go since it was taken: whoever walks up to a thing and takes it doesn't pull it into the face.
@@ -61,7 +63,7 @@ pub fn in_hand() -> InHand { InHand {} }
 
 /// Metres: nothing is held nearer than this to begin with, and no corner of it comes nearer to the eyes than `CLEAR`. The camera shows all from `SHOWS` on
 /// meanwhile, where it is 0.1 m otherwise.
-priv const READS_AT: f32 = 0.21
+priv const READS_AT: f32 = 0.16
 priv const CLEAR: f32 = 0.055
 priv const SHOWS: f32 = 0.05
 
@@ -77,7 +79,13 @@ pub fn InHand.take(mut h: InHand, what: u32, grasp: Grasp) -> bool {
 }
 /// Back to where it lies now. He can walk on meanwhile.
 pub fn InHand.put_back(mut h: InHand) {
-    if h.holding is .Holds(what) { h.holding = .PutsBack(what) }
+    let .Holds(what) = h.holding else { return }
+    h.holding = .PutsBack(what)
+    // whoever turned it round and round sees it unwind by half a turn at most
+    if h.now.out.at < 0.999 { return }
+    let rounds = ((h.yaw - h.grasp.yaw) / std.f32.TAU).round() * std.f32.TAU
+    h.yaw -= rounds
+    h.now.yaw.at -= rounds
 }
 /// What he looks at now. `.None` as soon as he puts it back.
 pub fn InHand.holds(h: InHand) -> Option<u32> { if h.holding is .Holds(what) { .Some(what) } else { .None } }
@@ -96,6 +104,10 @@ pub fn InHand.step(mut h: InHand, i: Input, me: Player, solids: [Solid]) {
             if h.now.out.at < 0.002 { h = InHand { laid: .Some(what) } ; return }
         }
         .Holds(_) => {
+            if h.now.out == spring(0.0) {
+                let way = me.eyes.ray().way
+                h.first = held(h.grasp.yaw, h.grasp.tilt).then(turn_about(RIGHT, std.f32.atan2(way.y, way.level().length()))).then(turn_about(UP, yaw_of(way)))
+            }
             h.now.out.follow(1.0, comes)
             // its near side goes along with the hand
             h.yaw += i.now.look_x
@@ -116,6 +128,18 @@ pub fn InHand.step(mut h: InHand, i: Input, me: Player, solids: [Solid]) {
 /// How far from the eyes it is held at first: it takes up well over half of the picture's height, if it is large enough for that.
 priv fn Grasp.far(g: Grasp, lens: f32) -> f32 { (g.round / (degrees(lens * 0.5).tan() * 0.76)).max(READS_AT).max(g.round + CLEAR) }
 
+/// Turned to the right and tipped with its top to him, as he sees it.
+priv fn held(yaw: f32, tilt: f32) -> Turn { turn_about(UP, yaw).then(turn_about(RIGHT, tilt)) }
+
+/// The part `k` of a turn, by the way round that `like` takes: the short way would change sides in the middle of a movement.
+priv fn Turn.part(a: Turn, like: Turn, k: f32) -> Turn {
+    let same = (a.x * like.x + a.y * like.y + a.z * like.z + a.w * like.w) * like.w
+    let sign = if same < 0.0 { -1.0f32 } else { 1.0 }
+    let axis = vec3(a.x, a.y, a.z).times(sign)
+    let long = axis.length()
+    if long < 0.000001 { Turn {} } else { turn_about(axis.times(1.0 / long), 2.0 * std.f32.atan2(long, a.w * sign) * k) }
+}
+
 /// Where a thing is in this picture: `of` brings each of its parts there, `point` a place on it, such as a lamp's.
 @derive(Copy, Eq, Show)
 pub struct Brought {
@@ -128,7 +152,7 @@ pub struct Brought {
     /// Metres from the eyes: `p.film.focus` for a picture that is sharp there.
     pub far: f32
 }
-pub fn Brought.point(s: Brought, at: Vec3) -> Vec3 { s.at.plus(s.turn.apply(at.minus(s.lay)).times(s.size)) }
+pub fn Brought.point(s: Brought, at: Vec3) -> Vec3 { if s.out == 0.0 { at } else { s.at.plus(s.turn.apply(at.minus(s.lay)).times(s.size)) } }
 pub fn Brought.of(s: Brought, part: Thing) -> Thing { Thing { at: s.point(part.at), turn: part.turn.then(s.turn), size: part.size.times(s.size), ..part } }
 
 /// For the picture, after `p.camera` is set: where `what` is that lies there. Ask for every thing that can be taken, held or not.
@@ -141,9 +165,16 @@ pub fn InHand.seen(h: InHand, what: u32, me: Player, mut p: Picture, lies: Lies)
     let (yaw, tilt, near) = (h.before.yaw.mix(h.now.yaw, between).at, h.before.tilt.mix(h.now.tilt, between).at, h.before.near.mix(h.now.near, between).at)
     let (first, last) = (h.grasp.far(me.eyes.lens), (h.grasp.round + CLEAR).max(READS_AT * 0.6))
     let far = first + (last.min(first) - first) * near
-    // Before a wall it is held nearer and drawn smaller by as much: that looks the same, and no corner of it is in the wall.
+    // Before a wall it is held nearer and drawn smaller by as much: that looks the same, and no corner of it is in the wall. Close to a large thing there is
+    // no room for that between wall and eyes, and it stays a little farther off.
+    let wall = h.free + h.grasp.round
+    far = far.max(h.grasp.round * (wall + CLEAR) / (wall - CLEAR).max(0.01))
     let size = (h.free / far).clamp((CLEAR / (far - h.grasp.round)).min(1.0), 1.0)
-    let hand = me.hand(p, Thing { shape: .Box, at: vec3(0.0, 0.0, -far * size), turn: turn_about(UP, yaw).then(turn_about(RIGHT, tilt)) })
+    let hand = me.hand(p, Thing { shape: .Box, at: vec3(0.0, 0.0, -far * size) })
     let at = lies.at.mix(hand.at, out)
-    Brought { lay: lies.at, at, turn: Turn {}.mix(lies.turn.back().then(hand.turn), out), size: 1.0 + (size - 1.0) * out, out, far: at.far_from(p.camera.at) }
+    // the way from the table to how it was first held, and on top of it what the hand turned since
+    let (start, back) = (held(h.grasp.yaw, h.grasp.tilt), lies.turn.back())
+    let turned = held(h.grasp.yaw + (yaw - h.grasp.yaw) * out, h.grasp.tilt + (tilt - h.grasp.tilt) * out)
+    let turn = back.then(start).then(hand.turn).part(back.then(h.first), out).then(hand.turn.back()).then(start.back()).then(turned).then(hand.turn).tidy()
+    Brought { lay: lies.at, at, turn, size: 1.0 + (size - 1.0) * out, out, far: at.far_from(p.camera.at) }
 }

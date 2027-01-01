@@ -80,6 +80,41 @@ test "in hand: before a wall no corner is in it, none in the eyes, and it looks 
             assert almost(x.unit(), y.unit(), 0.001) && -y.z < gap && -y.z > c.near
         }
     }
+    // a large one, brought as near as it goes
+    for gap in [0.4f32, 0.45, 0.6, 0.9] {
+        let (h, me) = (in_hand(), player(Vec3 {}, 0.0, floor_and([])))
+        assert h.take(7, Grasp { round: 0.25 })
+        for k in 0..90u64 { h.step(Input { now: Moves { wheel: 1.0 }, step: k + 1 }, me, floor_and([block(vec3(0.0, 1.5, -gap - 0.5), vec3(4.0, 3.0, 1.0))])) }
+        let (c, b) = brought(h, me, (0.0, 0.0))
+        let (deep, close) = (c.at.z - b.point(on_table().at).z + 0.25 * b.size, c.at.z - b.point(on_table().at).z - 0.25 * b.size)
+        assert deep < gap + 0.001 && close > c.near
+    }
+}
+
+test "in hand: turned to its back or round and round, it comes back in one sweep, wherever he looks" {
+    let level = floor_and([])
+    for (lying, turned, looks) in [(0.0f32, 3.3f32, 0.06f32), (0.0, -3.0, -0.06), (2.9, 0.2, 0.06), (2.9, 0.0, -0.06), (2.6, 0.0, 0.1), (2.6, 0.0, -0.1), (0.4, 20.0, 0.08)] {
+        let (h, me) = (in_hand(), player(Vec3 {}, 0.0, level))
+        let lies = Lies { at: vec3(0.3, 0.8, -0.7), turn: turn_about(UP, lying) }
+        let (was, home) = (Turn {}, Turn {})
+        assert h.take(7, Grasp {})
+        for k in 0..110u64 {
+            if k == 60 { h.put_back() }
+            let i = Input { now: Moves { look_x: if k >= 60 { looks } else if k < 30 { turned / 30.0 } else { 0.0 } }, step: k + 1 }
+            h.step(i, me, level)
+            me.waits = h.holds().is_some()
+            me.step(i, level)
+            let p = Picture.new()
+            p.calm = true
+            p.camera = me.seen(p)
+            let now = h.seen(7, me, mut p, lies).turn
+            let same = (now.x * was.x + now.y * was.y + now.z * was.z + now.w * was.w).abs()
+            // never more than 50 degrees from one picture to the next, on the fastest
+            assert same > 0.9
+            was = now
+        }
+        assert was == home && h.laid.is_none() && h.holds().is_none()
+    }
 }
 
 test "in hand: a heavy one trails, and nothing turns it over its head" {
