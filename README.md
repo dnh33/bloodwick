@@ -36,10 +36,10 @@ As of 1 January 2027, all of it in `main`:
 - **[Doors](kit/README.md#doors-and-drawers) that a hand moves:** opened by a finger's breadth to look through, slammed, held shut against whoever pushes, locked, kicked in. **[A heavy one of steel](kit/README.md#a-heavy-door)** has a bar, bolts and a key, and shivers under a blow from outside.
 - **Sound through doors:** a voice or a bang comes from the doorway, duller with each shut door, and clears as one opens.
 - **Running water and blue ice:** a stream that parts round stones, falls and foams, and ice that is deep blue where it is thick and glows where a lamp stands behind it.
-- **People and creatures out of a script:** `orc make` gives them skin, a face, clothes, hair, a skeleton and poses. Their feet stay where they came down, on stairs too.
-- **Nothing waits that needn't:** models and sounds can load [while one plays](kit/README.md#parts-that-come-while-one-plays), most effects that come by surprise no longer stop the picture, and long voice lines stay packed until they are wanted.
+- **People and creatures out of a script:** `orc make` gives them skin, a face, clothes, hair, a skeleton and poses. With three calls in the game their feet stay where they came down, on stairs too.
+- **Less waiting:** models and sounds can load [while one plays](kit/README.md#parts-that-come-while-one-plays), in Chrome and Edge a sudden wound or frost no longer stops the picture, and long voice lines can stay packed until they are wanted.
 - **[Playing together](docs/many-players.md):** up to eight friends without a server, or up to 16 with a small one of your own.
-- **A game in any web page** with one line: `<orc-scene src="game/">`.
+- **A game in any web page,** like a picture: `<orc-scene src="game/">`, and one script for the page.
 
 These are days old. They are tested without a graphics card, so **we don't know yet how fast most of them run on a real one, and nobody has listened to the new door sounds.** [What doesn't, yet](#what-doesnt-yet) says more.
 
@@ -103,7 +103,7 @@ Compared with the original as of its commit [3916e9b](https://github.com/TheOrcD
 | `bones`, `sways` | A game poses a skeleton itself, joint by joint. Loose hair and cloth move by themselves |
 | `bends`, `shape`, `blinks` | Faces: an expression, a mouth that follows a voice, eyes that blink by themselves |
 | `creases`, `flush`, `kit.face` | Skin that folds where a face moves, blushes and goes pale. One side can come late, and a smile can stay too long |
-| `eyeball`, `kit.gaze`, `kit.pupil` | An eye with depth, a wet film and the shade of its lids. It holds and jumps as a living one does, and its pupil answers light |
+| `eyeball`, `kit.gaze`, `kit.pupil` | An eye with depth, a wet film and the shade of its lids. It holds and jumps as a living one does, and the game can narrow and widen its pupil |
 | `skin`, `wax`, `hair` | In a material's name: light goes into skin and wax, and runs along strands of hair |
 | `stride`, `stands`, `ground` | Feet stay where they came down. Soles lie on steps and slopes |
 | `orc bones`, `kit.first_limb` | The rules know where each joint is, and which limb a blow meets first |
@@ -122,15 +122,15 @@ Compared with the original as of its commit [3916e9b](https://github.com/TheOrcD
 | `kit.gun`, `kit.Impact` | A gun with pellets, kick, shells and loading, and hits that one feels |
 | `.saves` | A game goes on where it was left, in the same browser or by a link |
 | `kit.Lessons` | A quick tutorial inside the game: each thing done once, and help for whoever is stuck |
-| [Together](docs/many-players.md) | Up to eight over the internet without a server: one hosts in the browser, and when the host goes, another's machine goes on. Up to 16 with a small server of your own |
+| [Together](docs/many-players.md) | Up to eight over the internet without a server: one hosts in the browser, and when the host goes, another's machine goes on. Up to 16 with a small server of your own. `orc open --together` tries it in several windows |
 | Gamepad, keys, comfort | In the settings of every game: a gamepad, other keys, larger words, less motion, how fast and which way round the view turns |
-| On a phone | Every game plays with two thumbs on a phone held sideways, without a line for it |
+| On a phone | Every game plays with two thumbs on a phone held sideways, without a line for it. `orc see --phone` shows it |
 
 **Rooms and light**
 
 | | |
 |---|---|
-| `p.flame`, `casts` | Lamps that throw soft shadows, three at once on high and four at most. `casts` gives simpler ones for up to twelve lamps more |
+| `p.flame`, `casts` | Lamps that throw soft shadows, three at once on high and four at most, figures too with `p.figures_by_flame = true`. `casts` gives simpler ones for up to twelve lamps more |
 | `p.fire`, `p.smoke`, `p.fog` | Flames with depth, from a candle to a hall that burns, and smoke and fog that flames light from their own side |
 | `p.air` | Dust in the air that shows light around lamps and as shafts of the sun |
 | `p.room` | A closed room: walls give light back, and smooth things mirror the room and what stands in it |
@@ -151,7 +151,7 @@ Compared with the original as of its commit [3916e9b](https://github.com/TheOrcD
 | `.echo` | A room answers, by its size and walls, and the echo changes as you walk into the next one |
 | `kit.rooms`, `hears` | Sound from room to room: from the last doorway, duller with each shut door between |
 | `behind`, `open`, `s.follow` | A sound behind a wall gets dull, and under water everything does. One that already plays can move |
-| `kit.gun_voice`, `kit.restless` | Parts for a gun that is heard in all its parts, a heartbeat of fear, and creatures that are never quite silent |
+| `kit.gun_voice`, `kit.fear`, `kit.restless` | Parts for a gun that is heard in all its parts, a heartbeat of fear, and creatures that are never quite silent |
 | `.channel`, `s.mix` | Music and what is around sink while somebody speaks, and a voice is never cut off |
 | `.cut`, `.preload`, `.packed` | Many short sounds in one file, one that is there from the first second, and long lines unpacked only when wanted |
 
@@ -169,7 +169,7 @@ Compared with the original as of its commit [3916e9b](https://github.com/TheOrcD
 
 | | |
 |---|---|
-| `orc make` | A model, or a surface that repeats without a seam, out of a short script: cut, turned, forged or carved, then worn, dirtied, rusted or painted. No Blender, no Python and no compiler to install. |
+| `orc make` | A model, or a surface that repeats without a seam, out of a short script: cut, turned, forged or carved, then worn, dirtied, rusted or painted. No Blender, no Python and no compiler to install. A script gets no files, no network and no other programs |
 | `human`, `skeleton` | People of any build and creatures on two legs, with skin, face, clothes, hair, joints and poses. `orc bend` shows where skin tears |
 | `orc judge` | Sets a model beside a photo of a real one and the best there is, in your game's own light, and lets a second Claude name what is weakest. `orc model` and `orc make` fail lazy ones, and `orc publish` stops a new game whose models weren't judged |
 
@@ -177,7 +177,7 @@ Compared with the original as of its commit [3916e9b](https://github.com/TheOrcD
   <img src="docs/readme/made.webp" width="640" alt="Night. A weathered stone cross with moss on its foot and an iron band, lit by an iron lantern with a red candle that stands before it">
 </p>
 
-Tell your coding agent what you want, as in "make me a brass lantern, old and dented". It reads the guide, writes the script, looks at the pictures from all sides and makes it better.
+Tell your coding agent what you want, as in "make me a brass lantern, old and dented". It reads the guide, writes the script, looks at the pictures from all sides and makes it better. The agent has to be one that can run commands and see pictures. You can write a script yourself just as well.
 
 The cross and the lantern are two scripts of about 40 and 25 lines, drawn by this engine: [wayside-cross.py](docs/examples/wayside-cross.py), and the lantern in [docs/models.md](docs/models.md). Making one takes from half a minute to two without a graphics card.
 
@@ -185,7 +185,7 @@ The cross and the lantern are two scripts of about 40 and 25 lines, drawn by thi
 
 | | |
 |---|---|
-| `<orc-scene src="game/">` | One line puts a game into any web page, like a picture. It loads when a visitor comes near, rests out of sight, and several share a page |
+| `<orc-scene src="game/">` | Puts a game into any web page, like a picture, once the page has loaded `embed.js`, which `orc publish` lays beside the game. It loads when a visitor comes near, rests out of sight, and several share a page |
 | `.number`, `.choice`, `.color` | The page sets what the game names, such as the width of a door or a fabric. Other names, other sites and values out of range don't get in |
 | A page of its own | A game can bring its own page for words, menus, pause and touch |
 
@@ -201,12 +201,12 @@ The cross and the lantern are two scripts of about 40 and 25 lines, drawn by thi
 | `orc check` | Also reads the shaders for maths that an iPhone may work out differently, and says where code is hard to follow |
 
 ## Where it is going
-Everything here is a plan, without dates. Some of it already runs in the first tech demo, such as the shadow with wings in the first picture, but no other game can use it yet.
+Everything here is a plan, without dates. Some of it already runs in the first tech demo, such as [the shadow with wings](docs/readme/demo-shadow.webp), but no other game can use it yet.
 
 | | |
 |---|---|
 | The mind | One dial for fear, fever and trance. Shadows have a will of their own, walls breathe, flames burn into your sight and drift, one figure falls out of step with time, stains gather into a face at the edge of sight. Players can turn each of these down |
-| The room | Stains and frost that spread by themselves. Lamps light drips, ash and flies. Figures show in mirrors on the wall |
+| The room | Stains on walls and frost that spread by themselves, without the game counting. Lamps light drips, ash and flies. Figures show in mirrors on the wall |
 | Figures | Hands that reach for things and hold on to them, and bodies that lean into a turn |
 | For makers | A haunted room to begin from, and a way to look at one effect alone |
 | A full engine | Chains, things that fall, stack and break, and something that hunts you through many rooms by sight and hearing |
@@ -236,14 +236,14 @@ A fault that also happens there is best reported there. What concerns anything l
 | `doctor` | What is missing on this computer, and brings it. How much disk the builds take, and clears it |
 | `blood` | The guide to the language, for your agent |
 
-Games have models, figures that move by the clips in their file, light and shadows, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. All three starters have sounds, and M mutes them. `orc help` says more about each command.
+Games have models, figures that move by the clips in their file, light and shadows, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. All three starters have sounds, two have music, and M mutes them. `orc help` says more about each command.
 
 ## What doesn't, yet
 - **Speed is hardly measured.** Our tests draw in software and say nothing about it. That holds for nearly everything that this fork adds, the newest parts above all. Shadows of flames, rooms and film cost a graphics card more than the original's plain light: press F9 to see how much on yours, or open a game with `?level=low`.
 - **Nobody has heard the newest sounds.** The steel door's, and what comes through a shut door, were only tried by tests and measurements.
 - **Running water is made for 1.5 m and further.** Closer, its foam looks painted. It doesn't rise, and doesn't answer whoever wades in it.
-- **People are not finished.** Their clothes have few folds, and their hair is coarse close up. There are no children and no animals on four legs in `orc make`.
-- **Playing together was tried on one computer only,** with a made-up bad network, not yet between two homes.
+- **People are not finished.** Those of `orc make` blink, look and open their mouth, but show no feeling yet, and have no teeth or tongue. Their clothes have few folds and don't swing by themselves, and their hair is coarse close up. There are no children and no animals on four legs.
+- **Playing together was tried on one computer only,** with a made-up bad network, not yet between two homes. Without a server, some mobile, school and company networks won't let players reach each other.
 - **The controls for two thumbs and the gamepad were tried in simulation only,** not yet on a real phone or with a real pad. Safari on an iPhone and Firefox are untried.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer.
 - **At most four flames throw soft shadows at once.** Up to twelve lamps more can throw simpler ones, with an edge that is the same everywhere.
@@ -256,7 +256,7 @@ Games have models, figures that move by the clips in their file, light and shado
 - [docs/first-page.md](docs/first-page.md): what can't be guessed, such as which way is up and ahead
 - [docs/blood.md](docs/blood.md): the language, for those who know Rust or TypeScript
 - [kit/README.md](kit/README.md): what games are made of, with a whole small game as an example
-- [docs/many-players.md](docs/many-players.md): up to 16 people in one game, with and without a server
+- [docs/many-players.md](docs/many-players.md): up to eight people in one game without a server, up to 16 with one
 - [docs/AGENTS.template.md](docs/AGENTS.template.md): the rules that every new game brings along for its agent
 - [cli/README.md](cli/README.md): the command itself
 - [AGENTS.md](AGENTS.md): for those who want to change the engine
