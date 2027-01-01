@@ -52,7 +52,7 @@ fn Painter.prepare_views(mut p: Painter) {
     let night = "${DEVELOP_WGSL.replace("@fragment fn fs(s: Spot) -> @location(0) vec4f {", "fn colours(s: Spot) -> vec4f {")}\n@fragment fn fs(s: Spot) -> @location(0) vec4f { let grey = min(colours(s).w * 1.15, 1.0); return vec4f(vec3f(grey), grey); }\n"
     p.out.shader(NIGHT_SHADER, "$FRAME_WGSL$TONE_WGSL$night")
     p.out.pipeline(NIGHT, render.Pipeline { shader: NIGHT_SHADER, layouts: [FRAME_LAYOUT, FINISH_LAYOUT], targets: [.Rgba8], cull: 0 })
-    p.out.shader(SCREEN_SHADER, p.lamps_in(for_level(p.own_text(with_screen(thing_text())), p.level)))
+    p.out.shader(SCREEN_SHADER, for_level(p.own_text(with_screen(thing_text())), p.level))
     let before = p.seen.is_some()
     p.out.pipeline(SCREEN_LIGHT, render.Pipeline { shader: SCREEN_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: thing_slots(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
 }
@@ -144,7 +144,7 @@ fn Painter.through_view<O: Others>(mut p: Painter, mut others: O, picture: kit.P
     q.camera = kit.Camera { at: c.at, ..cam }
     let v = View { lamps, more, aims, cubes: cubes.to_vec(), closes: told([]), shades: shades_told([], 0), sun_close: [0.0; 12], moved: kit.Vec3 {}, number: 0,
         before: cam.matrix(aspect), aspect, wide: wide.to_f32(), high: high.to_f32(), screen: (wide.to_f32(), high.to_f32()), glows: 1,
-        cube: cube_size(p.level).to_f32(), side: side_size(p.level).to_f32(), floor: .None, listed: false }
+        cube: cube_size(p.level).to_f32(), side: side_size(p.level).to_f32(), floor: .None }
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
     if !(frame_bytes(mut frame, q, e, v, .View(eye, wide, high)) && put(mut frame, laid)) { p.says("The camera of `look_through` or the picture it looks at is infinite or none at all (NaN).") ; return }
     p.out.write_buffer(VIEW_FRAME, 0, frame.view_of())

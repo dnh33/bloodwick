@@ -104,7 +104,7 @@ fn Cast.expects_cuts(mut c: Cast, mut p: Painter) {
     c.cuts.ready = true
     // until it is made the flesh is plain, as mirrors show it, and the skin round it is still clean
     let bare = "${until(FLESH_PIPELINE, [FIGURE_PIPELINES], [], [])}${until(BLOOD_PIPELINE, [], [], [])}"
-    p.out.shader(FLESH_SHADER, "$bare${p.lamps_in(for_level(flesh_text(), p.level))}")
+    p.out.shader(FLESH_SHADER, "$bare${for_level(flesh_text(), p.level)}")
     let before = p.seen.is_some()
     for (id, thin) in [(FLESH_PIPELINE, false), (BLOOD_PIPELINE, true)] {
         p.out.pipeline(id, render.Pipeline { shader: FLESH_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: c.slots(), targets: [.Rgba16Float], depth: .Some(if before || thin { .GreaterEqual } else { .Greater }), depth_write: !before && !thin, cull: 0, blend: if thin { 1 } else { 0 } })

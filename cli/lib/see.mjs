@@ -12,7 +12,7 @@ import { Stage } from './stage.mjs';
 import { webm } from './webm.mjs';
 
 /** Lamps and glowing things that found no room light nothing, and nobody sees why. */
-const lights = (l) => (l?.all ? `, ${l.used} of ${l.all} lights${l.all > l.used ? ` (there is room for ${l.room} on this level, the others light nothing)` : ''}${l.casting ? `, ${l.cast} of ${l.casting} with \`casts\`` : ''}${l.reach < 100 ? `, and where too many reach the same place their light ends earlier, down to ${l.reach} % of its reach` : ''}` : '');
+const lights = (l) => (l?.all ? `, ${l.used} of ${l.all} lights${l.all > l.used ? ` (there is room for ${l.room} on this level, the others light nothing)` : ''}${l.casting ? `, ${l.cast} of ${l.casting} with \`casts\`` : ''}` : '');
 
 export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--phone] [--no-words] [--out FILE] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end

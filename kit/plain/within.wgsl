@@ -48,8 +48,7 @@ fn lit_within(o: Own, way: vec3f, deep: f32, swallow: vec3f) -> Lit {
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];
     let to = lamp.xyz - place;
-    // A lamp fades out as its reach ends at the surface, also for what lies deeper in and nearer to it: of a long list only the lamps near the
-    // surface are known here (many.blood), and the others would end at a straight edge
+    // A lamp fades out as its reach ends at the surface, also for what lies deeper in and nearer to it
     let near = clamp(1.0 - pow(dot(to, to) / (lamp.w * lamp.w), 2.0), 0.0, 1.0);
     if (near <= 0.0) { continue; }
     let light = frame.lamps[i * 2u + 1u];

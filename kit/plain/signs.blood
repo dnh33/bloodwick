@@ -38,7 +38,7 @@ fn Painter.make_sign_room(mut p: Painter) {
     p.out.layout(SIGN_LAYOUT, [.Texture, .Sampler])
     p.make_letters()
     p.out.group(SIGN_GROUP, SIGN_LAYOUT, [(.Texture, SIGN_ATLAS), (.Sampler, SMOOTH)])
-    p.out.shader(SIGN_SHADER, p.lamps_in("$FRAME_WGSL${sun.WGSL}$AIR_WGSL$CUBE_WGSL$ROOM_WGSL$SIGN_WGSL"))
+    p.out.shader(SIGN_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$CUBE_WGSL$ROOM_WGSL$SIGN_WGSL")
     p.out.shader(SIGNED_SHADER, "$FRAME_WGSL$SIGNED_WGSL")
     let quad = render.VertexSlot { stride: SIGN_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4), (4, 64, .F32x4)] }
     p.out.pipeline(SIGNED_PIPELINE, render.Pipeline { shader: SIGNED_SHADER, layouts: [FRAME_LAYOUT, SIGN_LAYOUT], slots: [quad.clone()], depth: .Some(.Greater), cull: 1 })

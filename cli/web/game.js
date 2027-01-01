@@ -368,7 +368,7 @@ export class Game {
     if (!this.about.later) return { lacks: [], waits: [], gone: [] };
     return { waits: [], ...JSON.parse(this.i.text('orc_late', this.h)) };
   }
-  /** What the last picture says of itself, for the tools: { lights: { all, used, room, casting, cast, and reach in newer games } }, or nothing. */
+  /** What the last picture says of itself, for the tools: { lights: { all, used, room, casting and cast } }, or nothing. */
   drawn() {
     if (!this.i.has('orc_drawn')) return {};
     const text = this.i.text('orc_drawn', this.h), form = 'It is JSON, and `lights` holds the whole numbers all, used, room, casting and cast: see cli/CONTRACT.md.';

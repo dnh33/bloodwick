@@ -43,7 +43,7 @@ fn Painter.prepare_clear(mut p: Painter) {
     if p.clear_ready { return }
     p.clear_ready = true
     p.out.shader(CLEAR_COPY + CLEAR_SHADERS, COPIED_WGSL)
-    p.out.shader(CLEAR_LIGHT + CLEAR_SHADERS, p.lamps_in(for_level(p.told_screens(with_own(clear_text(), p.skin, p.level)), p.level)))
+    p.out.shader(CLEAR_LIGHT + CLEAR_SHADERS, for_level(p.told_screens(with_own(clear_text(), p.skin, p.level)), p.level))
     p.out.pipeline(CLEAR_COPY, render.Pipeline { shader: CLEAR_COPY + CLEAR_SHADERS, layouts: [DUSTY_LAYOUT], targets: [.Rgba16Float], depth: .Some(.Always), cull: 0, blend: if p.skin.contains(ENDS_ASKED) { 2 } else { 0 } })
     if p.skin.contains(ENDS_ASKED) { p.prepare_ends() }
     p.out.pipeline(CLEAR_LIGHT, render.Pipeline { shader: CLEAR_LIGHT + CLEAR_SHADERS, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.GreaterEqual), depth_write: false })

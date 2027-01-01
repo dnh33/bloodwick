@@ -77,7 +77,7 @@ priv fn Painter.worn_light(mut p: Painter, k: u64) {
     if p.worn.lights[k] { return }
     p.worn.lights[k] = true
     let n = k.to_u32()
-    p.out.shader(WORN_SHADERS + n, "${p.until_worn(n)}${p.lamps_in(for_level(with_worn(p.bare_text(n)), p.level))}")
+    p.out.shader(WORN_SHADERS + n, "${p.until_worn(n)}${for_level(with_worn(p.bare_text(n)), p.level)}")
     p.out.pipeline(WORN_LIGHTS + k.to_u32(), p.lights_things(WORN_SHADERS + k.to_u32(), WORN_LAYOUT))
 }
 /// Behind the loading page: what the first picture, or one of its places, will need. A mark with `much: 0.0` counts too.
