@@ -19,6 +19,8 @@
   "docs/readme/CREDITS.md": { "mentions": "says of one picture that it is OrcDev's and under no licence of ours" },
   "docs/readme/bloodwick.webp": { "from": "made here", "licence": "MIT OR Apache-2.0", "note": "letters in Grenze Gotisch (OFL-1.1), face built on ICT-FaceKit (MIT), see docs/readme/CREDITS.md" },
   "docs/readme/made.webp": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "docs/readme/steel-door.webp": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "docs/readme/stream.webp": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "docs/readme/demo-shadow.webp": { "from": "made here", "licence": "only shown, no licence" },
   "docs/readme/demo-cross.webp": { "from": "made here", "licence": "only shown, no licence" },
   "docs/readme/demo-lobby.webp": { "from": "made here", "licence": "only shown, no licence" },
