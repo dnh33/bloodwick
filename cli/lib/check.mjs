@@ -107,8 +107,7 @@ function plays(game) {
     else if (!(name in list)) notes.push(`${name}: it never passed yet. Run: orc play ${name}`);
     else { good.push(p); if (sum(p.text) !== list[name]) notes.push(`whether ${name} still asks for the same: it was changed since it passed`); }
   }
-  if (!good.some((p) => p.orders.some((o) => o.name === 'state' && o.op === '=' && o.value === 'won'))) notes.push('whether the game can be won: no kept play expects state = won');
-  if (!good.some((p) => p.orders.some((o) => o.name === 'state' && o.op === '=' && o.value === 'lost'))) notes.push('whether the game can be lost: no kept play expects state = lost');
+  for (const end of ['won', 'lost']) if (!good.some((p) => p.orders.some((o) => o.name === 'state' && o.op === '=' && o.value === end))) notes.push(`whether the game can be ${end}: no kept play expects state = ${end}`);
   return { good, problems, notes };
 }
 

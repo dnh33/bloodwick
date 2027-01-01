@@ -6,7 +6,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { STEPS } from '../web/game.js';
 import { LEVELS, steps as readSteps } from '../web/play.js';
 import { inLine } from './line.mjs';
-import { badLines, loadPlay } from './play.mjs';
+import { badLines, begins } from './play.mjs';
 import { build, findGame } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { Stage } from './stage.mjs';
@@ -49,21 +49,15 @@ export async function speed(argv) {
   const { named, plain } = options(argv, { at: 'many', level: true, size: true, least: true, seed: true });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc speed measures one play at a time', 'Name only one.');
-  const size = /^(\d+)x(\d+)$/.exec(named.size ?? '1920x1080')?.slice(1).map(Number);
-  if (!size || size.some((n) => n < 64 || n > 4096)) throw stopped('--size is written as 1920x1080, from 64 to 4096', 'For example: --size 1280x720');
-  if (named.level !== undefined && !(named.level in LEVELS)) throw stopped('a level is low, medium or high', 'For example: --level low');
   const least = named.least === undefined ? null : Number(named.least);
   if (least !== null && !(least > 0 && least <= 1000)) throw stopped('--least is a number of pictures a second', 'For example: --least 60');
-  if (named.seed !== undefined && (plain.length || !/^\d+$/.test(named.seed))) throw stopped('--seed is a whole number, and only without a play, which says its own', 'For example: --seed 7');
   const asked = (named.at ?? []).map((w) => (/^0+(\.0+)?s?$/.test(w) ? 0 : readSteps(w) ?? (() => { throw stopped(`--at ${w} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })()));
-  const play = plain.length ? loadPlay(game, plain[0]) : null;
-  if (play && named.level !== undefined) play.level = LEVELS[named.level];
+  const { play, width, height, seed, level } = begins(game, plain[0], named, '1920x1080');
   if (play?.wrong.length) return { verdict: 'fail', problems: badLines(play), lines: [] };
 
   return inLine(game, 'orc speed', async () => {
     const { bytes, module, problems } = await build(game);
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to measure.'] };
-    const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
     const stage = await Stage.open(game, bytes, { width, height, seed, level, card: true });
     try { return await measure(stage, { play, asked, least, seed, level, size: `${width}x${height}` }); } finally { await stage.close(); }
   });

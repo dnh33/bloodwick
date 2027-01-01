@@ -3,6 +3,7 @@
 // clouds passes. That is for whoever looks at the sheet.
 import { numbers, readGlb } from './glb.mjs';
 import { coarse } from './pixels.mjs';
+import { cross, dot, len, sub } from '../maker/vec.js';
 
 /** So much of what has to have a surface may be without, before the model fails. Measured on some two hundred models of whole games. */
 const BARE = 1 / 3, SAME = 0.8, SMOOTH = 0.95, KNIFE = 0.8, RAW = 1 / 3;
@@ -21,8 +22,6 @@ const STRANDS = /(^|[^a-z])hair/i;
 /** Wet, or as thin as a sheet however it curls: there light finds nothing in the real one either. */
 const SLICK = ['eyeball', 'eyeballs', 'paper', 'page', 'pages', 'parchment', 'feather', 'feathers'];
 
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = (a) => Math.hypot(...a);
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const percent = (x) => `${Math.round(x * 100)}%`;
 
 /** A model's file may come from anywhere: only what one can read of it goes to a terminal. */

@@ -49,6 +49,21 @@ export function loadPlay(game, file) {
   return { ...readPlay(text), name, text };
 }
 export const badLines = (play) => play.wrong.map((w) => ({ where: `${play.name}:${w.line}`, what: w.what, fix: w.fix }));
+function sane({ seed, level }) {
+  if (seed !== undefined && !/^\d+$/.test(seed)) throw stopped('a seed is a whole number', 'For example: --seed 7');
+  if (level !== undefined && !(level in LEVELS)) throw stopped('a level is low, medium or high', 'For example: --level low');
+}
+/** How a command begins that draws a game, or one play of it: { play, width, height, seed, level }. `usual`: its size when --size says nothing. */
+export function begins(game, file, named, usual) {
+  const [width, height] = /^(\d+)x(\d+)$/.exec(named.size ?? usual)?.slice(1).map(Number) ?? [0, 0];
+  if (Math.min(width, height) < 64 || Math.max(width, height) > 4096) throw stopped('--size is written as 1280x720, from 64 to 4096', 'For example: --size 640x360');
+  if (file && named.seed !== undefined) throw stopped('a play says its own seed', 'Write it into its first lines: seed 7');
+  sane(named);
+  if (!file) return { play: null, width, height, seed: BigInt(named.seed ?? 1), level: named.level ?? 'medium' };
+  const play = loadPlay(game, file);
+  if (named.level !== undefined) play.level = LEVELS[named.level];
+  return { play, width, height, seed: play.seed, level: Object.keys(LEVELS)[play.level] };
+}
 
 const table = (rows) => {
   if (!rows.length) return [];
@@ -72,8 +87,7 @@ export async function play(argv) {
   if (!named.auto) for (const k of ['for', 'seed', 'level', 'write']) if (named[k] !== undefined) throw stopped(`--${k} goes only with --auto`, k === 'seed' || k === 'level' ? `Write it into the play: ${k} ${named[k]}` : 'See: orc help play');
   if (named.auto ? plain.length : !plain.length) throw stopped(named.auto ? '--auto plays by itself and takes no file' : 'it does not say which play', 'For example: orc play plays/win.play, or orc play --auto');
   const watch = named.watch?.split(',').filter(Boolean) ?? [], every = named.every ? time(named.every, 'every') : STEPS;
-  if (named.seed !== undefined && !/^\d+$/.test(named.seed)) throw stopped('a seed is a whole number', 'For example: --seed 7');
-  if (named.level !== undefined && !(named.level in LEVELS)) throw stopped('a level is low, medium or high', 'For example: --level low');
+  sane(named);
   const plays = named.auto ? [] : plain.map((f) => loadPlay(game, f));
 
   return inLine(game, 'orc play', async () => {
