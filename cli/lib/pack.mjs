@@ -64,7 +64,7 @@ export function partsOf(b) {
 }
 
 /** The reverse of `restore` in unpack.js. */
-export function arrange(bytes, stride, width, order) {
+function arrange(bytes, stride, width, order) {
   const copy = new Uint8Array(bytes), v = width === 4 ? new Uint32Array(copy.buffer) : width === 2 ? new Uint16Array(copy.buffer) : copy, lanes = stride / width, top = 32 - width * 8;
   for (let o = 0; o < order; o++) for (let i = v.length - 1; i >= lanes; i--) v[i] -= v[i - lanes];
   for (let i = 0; i < v.length; i++) { const d = (v[i] << top) >> top; v[i] = (d << 1) ^ (d >> 31); }

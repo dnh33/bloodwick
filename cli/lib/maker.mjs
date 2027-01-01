@@ -12,7 +12,7 @@ import { HOME, fetchPart, wrongWith } from './tools.mjs';
 const MAKER = path.join(import.meta.dirname, '../maker');
 const npm = (name, version, sha, needs, size) => ({ part: { name: `${name} ${version}`, folder: `maker-${name}-${version}`, needs, size, wanted: (f) => { const at = f.slice(f.indexOf('/') + 1); return needs.includes(at) ? at : null; } }, pin: { url: `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`, sha } });
 /** Python and numpy as WebAssembly, solids that are cut and joined, fewer triangles, and the drawing. */
-export const WORKS = {
+const WORKS = {
   python: npm('pyodide', '314.0.8', '9a52704e0ae5b07aaacb8e4fed9f1658e8024694a078695ea45ac79dee4cefcb', ['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip'], '7 MB'),
   numpy: { part: { name: 'numpy 2.6.0', folder: 'maker-numpy-2.6.0', needs: ['numpy.whl'], size: '6 MB', whole: 'numpy.whl' }, pin: { url: 'https://files.pythonhosted.org/packages/03/bb/0b255999cbec85fd50dbfcbc231f2a4c2ad074e5684621e172ecb3740c42/numpy-2.6.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl', sha: '25d2d483a1f15de63ea4a840f2ba0995bcf6e752a51394d67d3460632022a7fc' } },
   manifold: npm('manifold-3d', '4.0.0', '156cb8f8e693d1b13bf3702618cd17ba0e3779133584d1160d4b3295ef4bfa65', ['manifold.js', 'manifold.wasm', 'LICENSE'], '1 MB'),
@@ -22,7 +22,7 @@ export const WORKS = {
 const folder = (k) => path.join(HOME, WORKS[k].part.folder), missing = () => Object.keys(WORKS).filter((k) => wrongWith(folder(k), WORKS[k].part, WORKS[k].pin.sha));
 
 /** Brings what is missing of them. */
-export async function bringMaker() {
+async function bringMaker() {
   if (!missing().length) return;
   mayWrite(HOME);
   await inLine(HOME, 'orc make', async () => {

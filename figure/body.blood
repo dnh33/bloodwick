@@ -90,7 +90,6 @@ pub fn Body.shapes(b: Body) -> Vec<str> {
     for m in b.model.meshes { for t in m.morphs { if !out.contains(t.name) { out.push(t.name.clone()) } } }
     out
 }
-pub fn Body.has_clip(b: Body, name: str) -> bool { b.model.find_clip(name).is_some() }
 /// How long a clip is, seconds; 0 for one that isn't there.
 pub fn Body.length(b: Body, clip: str) -> f64 { if b.model.find_clip(clip) is .Some(i) { b.model.clips[i].length } else { 0.0 } }
 

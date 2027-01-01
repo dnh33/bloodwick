@@ -7,7 +7,7 @@ import * as THREE from 'three';
 export const FINE = ['grain', 'cracks', 'pits', 'broken', 'weave', 'chisel', 'hammered'];
 export const KINDS = ['plain', 'wood', 'metal', 'paint', 'stone', 'leather', 'skin'];
 
-export const VARYINGS = /* glsl */`
+const VARYINGS = /* glsl */`
 varying vec3 vR; varying vec3 vL; varying vec4 vAux; varying vec3 vMask; varying vec3 vUp; varying vec3 vPic;`;
 
 export const SURF = /* glsl */`

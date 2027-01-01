@@ -10,7 +10,7 @@ const IN_PASS = (op) => op >= 13 && op <= 19;
 // Of one picture so many passes are timed; and so many pictures may be on their way back from the card.
 const TIMED = 128, AWAY = 4;
 
-export class StreamError extends Error {
+class StreamError extends Error {
   constructor(what, fix = 'Look at the calls of `Commands` in the game\'s drawing code that lead to it.') { super(what); this.name = 'StreamError'; this.fix = fix; }
 }
 const bad = (what, fix) => { throw new StreamError(what, fix); };

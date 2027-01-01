@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { WINDOWS, patiently } from './move.mjs';
 
-export const CODES = { pass: 0, fail: 1, void: 2 };
+const CODES = { pass: 0, fail: 1, void: 2 };
 
 /** Ends a command without a verdict: something it needs isn't there, or it was called wrongly. */
 export class Stopped extends Error {
