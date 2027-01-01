@@ -81,11 +81,12 @@ pub fn InHand.take(mut h: InHand, what: u32, grasp: Grasp) -> bool {
 pub fn InHand.put_back(mut h: InHand) {
     let .Holds(what) = h.holding else { return }
     h.holding = .PutsBack(what)
-    // whoever turned it round and round sees it unwind by half a turn at most
+    // whoever turned it round and round sees it unwind by half a turn at most, unless he gives it back before it has come
     if h.now.out.at < 0.999 { return }
     let rounds = ((h.yaw - h.grasp.yaw) / std.f32.TAU).round() * std.f32.TAU
     h.yaw -= rounds
     h.now.yaw.at -= rounds
+    h.before.yaw.at -= rounds
 }
 /// What he looks at now. `.None` as soon as he puts it back.
 pub fn InHand.holds(h: InHand) -> Option<u32> { if h.holding is .Holds(what) { .Some(what) } else { .None } }

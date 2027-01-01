@@ -99,13 +99,15 @@ test "in hand: turned to its back or round and round, it comes back in one sweep
         let (was, home) = (Turn {}, Turn {})
         assert h.take(7, Grasp {})
         for k in 0..110u64 {
-            if k == 60 { h.put_back() }
             let i = Input { now: Moves { look_x: if k >= 60 { looks } else if k < 30 { turned / 30.0 } else { 0.0 } }, step: k + 1 }
             h.step(i, me, level)
+            // after its step, as a game may: the picture between this step and the one before mustn't jump either
+            if k == 60 { h.put_back() }
             me.waits = h.holds().is_some()
             me.step(i, level)
             let p = Picture.new()
             p.calm = true
+            p.between = 0.5
             p.camera = me.seen(p)
             let now = h.seen(7, me, mut p, lies).turn
             let same = (now.x * was.x + now.y * was.y + now.z * was.z + now.w * was.w).abs()
