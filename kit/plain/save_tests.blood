@@ -7,7 +7,7 @@ impl kit.Game for KeepsGame {
     fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
     fn start(seed: u64, level: u32) -> Self { KeepsGame { n: 1 } }
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.n += 1 }
-    fn draw(g: Self, mut p: kit.Picture) { if g.n >= 50 { p.room = .Some(kit.Room { low: kit.vec3(-4.0, 0.0, -4.0), high: kit.vec3(4.0, 3.0, 4.0), middle: kit.vec3(0.0, 1.5, 0.0) }) } }
+    fn draw(g: Self, mut p: kit.Picture) { if g.n >= 50 { p.add(kit.Thing { shape: .Box, at: kit.Vec3 {}, frost: 0.5 }) ; p.room = .Some(kit.Room { low: kit.vec3(-4.0, 0.0, -4.0), high: kit.vec3(4.0, 3.0, 4.0), middle: kit.vec3(0.0, 1.5, 0.0) }) } }
     fn state(g: Self) -> kit.State { .Playing }
     fn numbers(g: Self, mut n: kit.Numbers) { n.count("n", g.n) }
     fn auto(g: Self) -> Option<kit.Moves> { .None }
@@ -50,7 +50,7 @@ test "whatever bytes come as a save, the game stays whole" {
     assert load<KeepsGame>(h, good) == 1
     free<KeepsGame>(h)
 }
-test "a save that stands in a room asks for the room's program as soon as it is read" {
+test "a save that stands in a room with frost asks for the programs of both as soon as it is read" {
     for (text, asks) in [("orc-save 1 1\nn 2\nend 1\n", 0u64), ("orc-save 1 1\nn 60\nend 1\n", 1)] {
         let h = new_game<KeepsGame>(1, 0)
         clear<KeepsGame>(h)
@@ -58,7 +58,7 @@ test "a save that stands in a room asks for the room's program as soon as it is 
         let none: Vec<u8> = []
         let buf: Vec<u8> = Vec.filled(commands<KeepsGame>(h, mut none).to_u64(), 0u8)
         let _ = commands<KeepsGame>(h, mut buf)
-        assert [w[0] for w in of(read(buf), OP_PIPELINE) if w[0] == MORE + 100 + IN_MIRROR].len() == asks
+        assert [w[0] for w in of(read(buf), OP_PIPELINE) if w[0] == MORE + 100 + IN_MIRROR || w[0] == FROST_LIGHT].len() == asks * 2
         free<KeepsGame>(h)
     }
 }

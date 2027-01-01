@@ -68,7 +68,7 @@ fn wounded(picture: kit.Picture) -> bool { picture.actors.find_index({ a => !a.m
 fn Cast.expects_wounds(mut c: Cast, mut p: Painter) {
     if c.wounds.ready { return }
     c.wounds.ready = true
-    p.out.shader(WOUND_SHADER, p.lamps_in(for_level(wounded_text(), p.level)))
+    p.out.shader(WOUND_SHADER, "${until(WOUND_PIPELINE, [FIGURE_PIPELINES], [WOUND_GROUP], [])}${p.lamps_in(for_level(wounded_text(), p.level))}")
     let before = p.seen.is_some()
     p.out.pipeline(WOUND_PIPELINE, render.Pipeline { shader: WOUND_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: c.slots(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
 }

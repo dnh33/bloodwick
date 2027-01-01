@@ -182,6 +182,14 @@ test "nothing is made or written in a pass, also not when a figure comes to a po
         assert mirrored == 3 && s.p.wrong.is_empty()
     }
 }
+test "what a polished floor needs of figures is asked for before, and the picture that shows both makes no program of them" {
+    let s = a_stage(1)
+    s.cast.expects_polish(mut s.p)
+    let q = kit.Picture.new()
+    q.polish = .Some(kit.Polish { wet: 0.4 })
+    q.actor(post(1.8, kit.vec3(0.0, 0.0, -3.0)))
+    assert !([c.words[0] for c in s.shows(q) if c.code == 11].contains(FIGURE_POLISH_PIPELINE)) && s.p.wrong.is_empty()
+}
 test "it stands with its feet on its place, as tall as it was asked for, and looks where it goes" {
     let s = a_stage(0)
     let a = post(2.0, kit.vec3(5.0, 1.0, -3.0))

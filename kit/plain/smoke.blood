@@ -157,7 +157,7 @@ fn Painter.prepare_bodies(mut p: Painter) {
     p.bodies_ready = true
     p.out.buffer(BODIES, MOST_BODIES * SMOKE_BYTES.to_u64(), render.VERTEX)
     let slot = render.VertexSlot { stride: SMOKE_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4), (4, 64, .F32x4)] }
-    p.out.shader(BODY_LIGHT + BODY_SHADERS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$CUBE_WGSL$ROOM_WGSL$KNOWN_WGSL$SMOKE_WGSL")
+    p.out.shader(BODY_LIGHT + BODY_SHADERS, "${until(BODY_LIGHT, [], [], [])}$FRAME_WGSL${sun.WGSL}$AIR_WGSL$CUBE_WGSL$ROOM_WGSL$KNOWN_WGSL$SMOKE_WGSL")
     // only the box's far sides: they are there also for an eye within it
     p.out.pipeline(BODY_LIGHT, render.Pipeline { shader: BODY_LIGHT + BODY_SHADERS, layouts: [FRAME_LAYOUT, p.light.layout(), DUST_LAYOUT], slots: [slot], targets: [.Rgba16Float], clockwise: true, blend: 1 })
     p.out.shader(BODY_LAID + BODY_SHADERS, "$FRAME_WGSL${laid_smoke()}")

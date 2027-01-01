@@ -166,3 +166,36 @@ test('what comes while the game goes on and isn\'t drawn with is made behind it,
   await h.behind;
   assert.deepEqual([old.pipeline, asked.length], [null, 5]);
 });
+
+test('a program that isn\'t there yet is stood in for as its shader says, and no picture waits for it', async () => {
+  const { h, asked, waits } = host(), one = (id, pipeline = null) => { const o = { kind: 'pipeline', asked: id, pipeline, which: { pipeline: id } }; h.objects.set(id, o); return o; };
+  Object.assign(h, { runId: 0, late: [], objects: new Map(), until: new Map(), named: new Set(), looking: [], goes: true });
+  h.device.createShaderModule = () => ({ getCompilationInfo: async () => ({ messages: [] }) });
+  // 30 is frost with marks: 20 marks alone, 3 frost alone, 2 neither
+  h.shader(1, '// until 30 is made: 20 unless 3\n// until 30 is made: 3 or 2 without 7 8 unless 20\n// until 40 is made: nothing\nfn vs() {}\n// until 50 is made: 2\n');
+  assert.deepEqual([[...h.named], h.until.has(50)], [[7, 8], false], 'only the first lines say it, for a game may write the rest');
+  one(2, 'plain');
+  const marks = one(20), frost = one(3);
+  const by = () => h.instead(one(30), 30);
+  assert.deepEqual(by(), { pipeline: 'plain', without: [7, 8] });
+  marks.pipeline = 'marks';
+  assert.deepEqual(by(), { pipeline: 'marks', without: [] }, 'the frost is what is new');
+  frost.pipeline = 'frost';
+  assert.equal(by(), null, 'a thing may have been either: the picture waits rather than lose the frost or the marks');
+  marks.pipeline = null;
+  assert.deepEqual(by(), { pipeline: 'frost', without: [7, 8] }, 'the marks are what is new');
+  const both = one(30), blood = one(40);
+  h.makeBehind(one(70));
+  h.makeBehind(both);
+  await Promise.resolve();
+  for (const o of [both, blood, both]) h.wants(o);
+  marks.pipeline = 'marks';
+  assert.deepEqual([h.instead(both, 30).pipeline, h.instead(blood, 40).pipeline, h.instead(one(60), 60)], ['frost', null, null], 'it stays the same one');
+  assert.deepEqual([...asked].sort(), ['aside 30', 'aside 40', 'aside 70'], 'each is asked for once, and what is wanted doesn\'t wait for its turn');
+  assert.deepEqual(h.late.map((l) => [l.pipeline, l.meanwhile]), [[30, 'like another'], [40, 'left out']]);
+  h.goes = false;
+  assert.equal(h.told(both).meanwhile, undefined, 'a browser that waits says nothing else');
+  for (const w of waits) w.done();
+  await h.behind;
+  assert.deepEqual([both.pipeline, blood.pipeline, asked.length], ['30 aside', '40 aside', 3]);
+});

@@ -366,6 +366,8 @@ const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; th
 /** What this browser keeps for the visitor, if it does. */
 const store = () => { try { return localStorage; } catch { return null; } };
 /** For whoever plays: the game's steps follow the clock here, and only here. */
+/** How many places are parts that come later: each picture from the second on asks for the programs of one of them. */
+const ahead = ({ places = [], later = [] }) => places.filter((name) => later.some((l) => l.part === name)).length;
 function live({ game, host, module, keeper, guest, build, letters, words }, cover) {
   const pressed = new Set(), taps = new Set(), { actions, mouse, even } = game.about, pads = new Pads(() => (own?.pad === false ? [] : navigator.getGamepads?.()));
   keys = new Keys(game.about, store());
@@ -882,7 +884,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     // Only Chrome and its kin really make a program beside the game. Safari and Firefox stand still for it, so there what the second picture brings
     // is made behind the curtain, too.
     if (!/Chrome\//.test(navigator.userAgent)) {
-      watched(() => paint(0));
+      for (let n = 0; n <= ahead(game.about); n++) watched(() => paint(0));
       await host.behind;
       if (!running) return;
     }
@@ -895,7 +897,9 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     // From here on a program that is made stops the picture while the card works on it. A test can ask for none: window.orcLate.
     host.late = window.orcLate = [];
     const push = host.late.push.bind(host.late);
-    host.late.push = (one) => { console.warn(`orc: a drawing program was made after the loading page went away: pipeline ${one.pipeline}, shader ${one.shader}, ${one.characters} characters. A place with \`.place\` in \`about\` makes it ready before.`); return push(one); };
+    host.late.push = (one) => { console.warn(one.meanwhile ? `orc: something was wanted before its drawing program was there (pipeline ${one.pipeline}, shader ${one.shader}), so until then it is ${one.meanwhile === 'left out' ? 'left out' : 'drawn without its effect'}. A place with \`.place\` in \`about\` makes it ready before.` : `orc: a drawing program was made after the loading page went away: pipeline ${one.pipeline}, shader ${one.shader}, ${one.characters} characters. A place with \`.place\` in \`about\` makes it ready before.`); return push(one); };
+    // And no picture waits for an effect that comes by surprise, where the browser can make its program beside the game.
+    host.goes = /Chrome\//.test(navigator.userAgent);
     // The pictures are read. A fresh one stands by for any that are wanted later, and the memory of the others is free again.
     if (phone && workers.every((w) => !w.busy)) { for (const w of workers) w.terminate(); workers = workers.length ? hire(1) : []; }
     sound?.fetch();
@@ -1030,6 +1034,8 @@ function driven({ game, host, words, module, letters, card }) {
       }
       // With the second picture comes what the first didn't need. A player has it a while later: whatever is drawn with it before that counts.
       host.run(game.draw(width, height, 1));
+      // and with each one after it the programs of one more part that comes later
+      for (let n = 0; n < ahead(game.about); n++) host.run(game.draw(width, height, 1));
       await host.done();
       host.late = [];
       host.seconds = () => game.steps / STEPS;

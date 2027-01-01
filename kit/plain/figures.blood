@@ -11,7 +11,7 @@ priv const FIGURE_GROUP: u32 = 631
 priv const LOOKS: u32 = 632
 /// Shaders and pipelines: light, form, shadow.
 priv const FIGURE_SHADERS: u32 = 633
-priv const FIGURE_PIPELINES: u32 = 636
+const FIGURE_PIPELINES: u32 = 636
 /// The first of the five numbers that a corner on joints has beside a thing's.
 priv const SKIN_AT: u32 = 10
 /// And the first of the two for its joints in the picture before.
@@ -332,13 +332,8 @@ impl Others for Cast {
         if anew { o.group(mut p) }
         o.send_wounds(anew, mut p)
         if many == 0 { return }
-        // what the polished floor needs of them, now: no shader can be made in a pass
-        if p.uses.polish && !o.polished {
-            o.polished = true
-            p.out.shader(FIGURE_POLISH_SHADER, p.lamps_in(above_the_floor(for_level(figure_text(), p.level))))
-            p.out.pipeline(FIGURE_POLISH_PIPELINE, render.Pipeline { shader: FIGURE_POLISH_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: o.slots(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
-            p.out.group(FIGURE_POLISH_GROUP, FIGURE_LAYOUT, [(.Uniform, POLISH_FRAME), (.Storage, o.crew.joints()), (.Storage, LOOKS)])
-        }
+        // now: no shader can be made in a pass
+        if p.uses.polish { o.expects_polish(mut p) }
         let b = std.bytes.Bytes.with_capacity(o.looks.len() * 4)
         for x in o.looks { b.push_u32_le(x.to_bits()) }
         p.out.write_buffer(LOOKS, 0, b.view_of())
@@ -352,6 +347,14 @@ impl Others for Cast {
         o.draw(FIGURE_POLISH_PIPELINE - FIGURE_PIPELINES, false, .None, mut p)
     }
 }
+/// What a polished floor needs of them, once.
+fn Cast.expects_polish(mut c: Cast, mut p: Painter) {
+    if c.polished { return }
+    c.polished = true
+    p.out.shader(FIGURE_POLISH_SHADER, p.lamps_in(above_the_floor(for_level(figure_text(), p.level))))
+    p.out.pipeline(FIGURE_POLISH_PIPELINE, render.Pipeline { shader: FIGURE_POLISH_SHADER, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: c.slots(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
+    p.out.group(FIGURE_POLISH_GROUP, FIGURE_LAYOUT, [(.Uniform, POLISH_FRAME), (.Storage, c.crew.joints()), (.Storage, LOOKS)])
+}
 /// `only`: those that this one sees from this eye.
 priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, only: Option<(Look, kit.Vec3)>, mut p: Painter) {
     if c.crew.parts().is_empty() { return }
@@ -359,6 +362,8 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, only: Option<(Look, kit.
     p.out.use_pipeline(if worn { WOUND_PIPELINE } else { FIGURE_PIPELINES + pipeline })
     let mirrored = FIGURE_PIPELINES + pipeline == FIGURE_POLISH_PIPELINE
     let viewed = FIGURE_PIPELINES + pipeline == FIGURE_VIEW_PIPELINE
+    // over the plain one, which is read until the program for wounds is made: see `until`
+    if worn { p.out.use_group(0, FIGURE_GROUP) }
     p.out.use_group(0, if worn { WOUND_GROUP } else if mirrored { FIGURE_POLISH_GROUP } else if viewed { FIGURE_VIEW_GROUP } else { FIGURE_GROUP })
     if pipeline == 0 { p.out.use_group(3, SEEN_GROUPS + p.turn) }
     for part in c.crew.parts() {

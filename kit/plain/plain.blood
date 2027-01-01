@@ -446,7 +446,8 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, p.lamps_in(for_level(thing_text(), level))), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (SHRINK_AROUND, SHRINK_AROUND_WGSL), (GROW, GROW_WGSL), (GROW_LESS, GROW_WGSL.replace("const LEFT = 1.0;", "const LEFT = 0.72;"))] {
+    // glass has this shader, too, but a program of its own
+    for (n, wgsl) in [(THING, "${until(PIPELINES + GLASS, [], [], [])}${p.lamps_in(for_level(thing_text(), level))}"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$BEND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (SHRINK_AROUND, SHRINK_AROUND_WGSL), (GROW, GROW_WGSL), (GROW_LESS, GROW_WGSL.replace("const LEFT = 1.0;", "const LEFT = 0.72;"))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     for (n, wgsl) in [(LAMPSHADE, "$FRAME_WGSL$BEND_WGSL$LAMPSHADE_WGSL"), (FOLDED, FOLDED_WGSL), (BOUNCE, "$FRAME_WGSL${lens.NORMAL_WGSL}$ROOM_WGSL$BOUNCE_WGSL"),
@@ -755,6 +756,25 @@ priv fn Painter.prepare_thin(mut p: Painter) {
     // only what stands in the depth is lit, and nothing is thrown away in the shader, so a card needn't work out what lies behind
     p.out.pipeline(PIPELINES + THIN_LIGHT, render.Pipeline { shader: SHADERS + THIN_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0, blend: 1 })
 }
+/// The first lines of a shader whose drawing program a game may want by surprise: what the page draws with until that one is made (host.js), so that no
+/// picture stands still for it. Each of `others` has to draw the same things as they were before, the one with the most effects first: the first that is
+/// there counts. `without`: the groups that only the new program reads rightly; each is set right after the one that the others read in its place. No
+/// `others`: the drawing is left out. `unless`: the line doesn't count once one of these is there, for then another effect may be the one that was there
+/// before. The first line that counts is taken. A program that no line helps is waited for, for anything else would look wrong.
+fn until(pipeline: u32, others: [u32], without: [u32], unless: [u32]) -> str {
+    let (either, bare, but) = ("", "", "")
+    for o in others { either = if either.is_empty() { "$o" } else { "$either or $o" } }
+    for g in without { bare = "$bare $g" }
+    for u in unless { but = "$but $u" }
+    "// until $pipeline is made: ${if either.is_empty() { "nothing" } else { either }}${if bare.is_empty() { "" } else { " without$bare" }}${if but.is_empty() { "" } else { " unless$but" }}\n"
+}
+/// What lights things in each of the five ways (`bare_text`), and for each of them the ways with fewer effects that can take its place.
+const LIGHTS: [u32; 5] = [PIPELINES + THING, OWN_LIGHT, PIPELINES + COAT_LIGHT, FROST_LIGHT, FACE_LIGHT]
+fn Painter.fewer(p: Painter, k: u32) -> Vec<u32> {
+    let plain: u32 = if p.skin.is_empty() && p.coverings.is_empty() { 0 } else { 1 }
+    if k == 3 { [4, 2, plain] } else if k == 4 { [2, plain] } else if k == 2 { [plain] } else { [] }
+}
+fn Painter.until_lit(p: Painter, k: u32) -> str { until(LIGHTS[k.to_u64()], [LIGHTS[n.to_u64()] for n in p.fewer(k)], [], []) }
 /// The shader for whatever a game brings, where one has to do for all.
 priv fn Painter.any_shader(p: Painter) -> u32 { if p.skin.is_empty() && p.coverings.is_empty() { SHADERS + THING } else { OWN_SHADER } }
 /// What lights glass, and what lights things in the small pictures: those that a room's mirror is made of, and those of `views`. Each is the largest shader
@@ -808,7 +828,7 @@ fn Painter.expects(mut p: Painter, first: kit.Picture) {
 priv fn Painter.prepare_coat(mut p: Painter) {
     if p.coat_ready { return }
     p.coat_ready = true
-    p.out.shader(SHADERS + COAT_LIGHT, p.lamps_in(p.own_text(coated_text())))
+    p.out.shader(SHADERS + COAT_LIGHT, "${p.until_lit(2)}${p.lamps_in(p.own_text(coated_text()))}")
     let before = p.seen.is_some()
     p.out.pipeline(PIPELINES + COAT_LIGHT, render.Pipeline { shader: SHADERS + COAT_LIGHT, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
 }
@@ -816,8 +836,10 @@ priv fn Painter.prepare_coat(mut p: Painter) {
 priv fn Painter.prepare_frost(mut p: Painter) {
     if p.frost_ready { return }
     p.frost_ready = true
-    p.out.shader(FROST_LIGHT + FROST_SHADERS, p.lamps_in(for_level(p.own_text(with_frost(if p.level > 0 { coated_text() } else { thing_text() })), p.level)))
-    p.out.shader(FROST_GLASS + FROST_SHADERS, p.lamps_in(for_level(p.told_screens(with_own(with_frost(thing_text()), p.skin, p.level)), p.level)))
+    // a face keeps its creases and a wet thing its layer while the frost is still to come
+    p.out.shader(FROST_LIGHT + FROST_SHADERS, "${p.until_lit(3)}${p.lamps_in(for_level(p.own_text(with_frost(if p.level > 0 { coated_text() } else { thing_text() })), p.level))}")
+    let clear = "${until(FROST_GLASS, [PIPELINES + GLASS], [], [])}${until(FROST_GLASS, [], [], [])}"
+    p.out.shader(FROST_GLASS + FROST_SHADERS, "$clear${p.lamps_in(for_level(p.told_screens(with_own(with_frost(thing_text()), p.skin, p.level)), p.level))}")
     let before = p.seen.is_some()
     let layouts: Vec<u32> = [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT]
     p.out.pipeline(FROST_LIGHT, render.Pipeline { shader: FROST_LIGHT + FROST_SHADERS, layouts: layouts.clone(), slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
@@ -827,7 +849,7 @@ priv fn Painter.prepare_frost(mut p: Painter) {
 priv fn Painter.prepare_face(mut p: Painter) {
     if p.face_ready { return }
     p.face_ready = true
-    p.out.shader(FACE_SHADER, p.lamps_in(for_level(p.own_text(with_face(if p.level > 0 { coated_text() } else { thing_text() })), p.level)))
+    p.out.shader(FACE_SHADER, "${p.until_lit(4)}${p.lamps_in(for_level(p.own_text(with_face(if p.level > 0 { coated_text() } else { thing_text() })), p.level))}")
     let before = p.seen.is_some()
     p.out.pipeline(FACE_LIGHT, render.Pipeline { shader: FACE_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
 }
@@ -1808,7 +1830,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let bare = turn + if darkens { SEEN_GROUPS } else if below.is_some() { BARE_GROUPS } else { OPEN_GROUPS }
     if !draws.is_empty() {
         p.out.use_pipeline(lights[0])
-        p.out.use_group(3, if marks > 0 { MARKED_GROUPS + turn } else { bare })
+        p.out.use_group(3, bare)
+        // over the bare one, which is read until the programs for marks are made: see `until`
+        if marks > 0 { p.out.use_group(3, MARKED_GROUPS + turn) }
         p.out.vertices(1, THINGS, 0)
     }
     for d in draws { if !p.thin[d.mesh.to_u64()] && !d.coated && !d.owned && !d.frosted && !d.living && !d.screen && !d.worn && !d.clear { p.draw_seen(d, d.count, balls, eye, true) } }

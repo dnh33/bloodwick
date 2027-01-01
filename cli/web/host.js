@@ -14,6 +14,8 @@ export class StreamError extends Error {
   constructor(what, fix = 'Look at the calls of `Commands` in the game\'s drawing code that lead to it.') { super(what); this.name = 'StreamError'; this.fix = fix; }
 }
 const bad = (what, fix) => { throw new StreamError(what, fix); };
+// What a shader's first lines say about a drawing program that a game may want by surprise, as `until` in kit/plain/plain.blood writes them.
+const UNTIL = /^\/\/ until (\d+) is made: (?:nothing|([\d or]+?))(?: without ([\d ]+?))?(?: unless ([\d ]+))?\n/;
 const MADE_BEHIND = 20;      // seconds of play in which a slow card may still be busy with the programs made behind the game
 
 export class Host {
@@ -35,6 +37,9 @@ export class Host {
     this.skips = false;     // what draws with a program that isn't there yet is left out, rather than waited for
     this.late = null;       // once the loading page is gone: a list of the programs that a picture had to wait for
     this.shown = false;     // whether anything was drawn yet
+    this.goes = false;      // the page sets it once the game is open: no picture waits for a program any more whose shader says what to do meanwhile
+    this.until = new Map(); // what those shaders say: for a program's number [{ others, without, unless }]
+    this.named = new Set(); // the groups that only such programs read rightly
     this.behind = null;     // the last of the programs that are made one after the other while the game goes on
     this.seconds = null;    // for the tools: how long the game has been played. One of those that is drawn with too soon after it was asked for goes into `late`
   }
@@ -78,6 +83,8 @@ export class Host {
     this.shown = false;
     for (const id of [...this.objects.keys()]) this.free(id);
     this.late = null;
+    this.until.clear();
+    this.named.clear();
     this.results.clear();
     this.looking.length = 0;
   }
@@ -90,6 +97,11 @@ export class Host {
   shader(id, code) {
     const module = this.device.createShaderModule({ code }), gen = this.runId;
     this.put(id, { kind: 'shader', module, code });
+    for (let at = 0, said; (said = UNTIL.exec(code.slice(at, at + 200))); at += said[0].length) {
+      const [, of, ...lists] = said, [others, without, unless] = lists.map((text) => text?.match(/\d+/g)?.map(Number) ?? []);
+      this.until.set(+of, [...this.until.get(+of) ?? [], { others, without, unless }]);
+      for (const g of without) this.named.add(g);
+    }
     this.looking.push(module.getCompilationInfo().then(({ messages }) => {
       if (gen !== this.runId) return;
       for (const m of messages) if (m.type === 'error') this.onProblem({ kind: 'shader', text: m.message, line: m.lineNum, near: code.split('\n')[m.lineNum - 1]?.trim() ?? '' });
@@ -101,6 +113,13 @@ export class Host {
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2), f = new Float32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
     const encoder = device.createCommandEncoder();
     let pass = null, screen = null, op = 0, timed = null, skipping = false;
+    // While another program stands in for one that isn't there yet, it can't read the groups that were made for that one (`without`). In their place it gets
+    // `under`, the last group of this pass that every program reads; `top` is the one that the game set.
+    let without = [], top = [], under = [];
+    const bind = (slot) => {
+      const other = without.includes(top[slot]) ? under[slot] ?? bad(`what stands in for a program that isn't there yet has no group ${slot}`, 'Set the group that it reads before the one that only the new program reads.') : top[slot];
+      pass.setBindGroup(slot, this.get(other, 'group').group);
+    };
     // a picture is timed only while there is room for it to come back, so that nothing piles up on a slow card
     const clock = this.clock?.away < AWAY ? this.clock : null, passes = [];
     const unused = [];      // programs that came with this picture and that it hasn't drawn with
@@ -173,7 +192,7 @@ export class Host {
               this.put(id, o);
               unused.push(o);
             } else {
-              this.put(id, this.making(asked));
+              this.put(id, Object.assign(this.making(asked), { which }));
               this.late?.push(which);
             }
             break;
@@ -201,21 +220,36 @@ export class Host {
             const timestampWrites = timed ? { querySet: clock.set, beginningOfPassWriteIndex: passes.length * 2 - 2, endOfPassWriteIndex: passes.length * 2 - 1 } : undefined;
             pass = encoder.beginRenderPass({ colorAttachments, depthStencilAttachment, ...(timestampWrites && { timestampWrites }) });
             drawn.passes += 1;
+            [without, top, under] = [[], [], []];
             break;
           }
           case 13: {
             const o = this.get(id, 'pipeline');
             skipping = this.skips && !o.pipeline;
             if (skipping) break;
+            const other = this.goes && !o.pipeline && !o.fails ? this.instead(o, id) : null;
+            if (other) this.wants(o);
+            const were = without;
+            without = other?.without ?? [];
+            if (were.length || without.length) top.forEach((g, slot) => { if (were.includes(g) !== without.includes(g)) bind(slot); });
+            if (other) {
+              skipping = !other.pipeline;
+              if (other.pipeline) pass.setPipeline(other.pipeline);
+              break;
+            }
             if (!o.pipeline) {
               o.pipeline = device.createRenderPipeline(o.asked);
-              if (o.which) this.late?.push(o.which);
-            } else if (o.behind && this.seconds && this.seconds() - o.since < MADE_BEHIND) this.late?.push({ ...o.which, behind: true });
+              this.late?.push(this.told(o));
+            } else if (o.behind && this.seconds && this.seconds() - o.since < MADE_BEHIND) this.late?.push({ ...this.told(o), behind: true });
             o.behind = false;
             pass.setPipeline(o.pipeline);
             break;
           }
-          case 14: pass.setBindGroup(id, this.get(w[a + 1], 'group').group); break;
+          case 14:
+            top[id] = w[a + 1];
+            if (!this.named.has(w[a + 1])) under[id] = w[a + 1];
+            bind(id);
+            break;
           case 15: pass.setVertexBuffer(id, this.get(w[a + 1], 'buffer').buffer, w[a + 2]); break;
           case 16: pass.setIndexBuffer(this.get(id, 'buffer').buffer, 'uint32', w[a + 1]); break;
           case 17: if (!skipping) { pass.draw(id, w[a + 1], w[a + 2], w[a + 3]); count(id, w[a + 1]); } break;
@@ -297,8 +331,39 @@ export class Host {
   makeBehind(o) {
     o.behind = true;
     o.since = this.seconds?.() ?? 0;
+    const gen = this.runId;
+    this.behind = Promise.resolve(this.behind).then(() => (gen === this.runId ? this.comes(o) : null));
+  }
+  /** Makes it beside the game, once. */
+  comes(o) {
     const gen = this.runId, wanted = () => gen === this.runId && !o.pipeline;
-    this.behind = Promise.resolve(this.behind).then(() => (wanted() ? this.device.createRenderPipelineAsync(o.asked).then((made) => { o.pipeline ??= made; }, () => { if (wanted()) o.pipeline = this.device.createRenderPipeline(o.asked); }) : null)).catch(() => { /* a picture that needs it asks again, and tells the fault */ });
+    return o.coming ??= wanted() ? this.device.createRenderPipelineAsync(o.asked).then((made) => { o.pipeline ??= made; }, () => { if (wanted()) o.pipeline = this.device.createRenderPipeline(o.asked); }).catch(() => { o.fails = true; /* a picture that needs it asks again, and tells the fault */ }) : null;
+  }
+  /** A picture wants to draw with it, and it isn't there yet. It doesn't wait for its turn any more. */
+  wants(o) {
+    this.comes(o);
+    if (o.told) return;
+    o.told = true;
+    this.late?.push(this.told(o));
+  }
+  /** What a picture draws with until this program, of that number, is there, as its shader says: { pipeline, without }, where `without` are the groups that the
+   *  other one can't read. It stays the same one, so that things change once and not twice. `pipeline` is null when the drawing is left out. Null alone when the
+   *  picture has to wait: nothing else would look right. */
+  instead(o, id) {
+    if (o.instead) return o.instead;
+    const there = (n) => this.objects.get(n)?.pipeline;
+    for (const { others, without, unless } of this.until.get(id) ?? []) {
+      if (unless.some(there)) continue;
+      const by = others.find(there);
+      if (by || !others.length) return o.instead = { pipeline: by ? there(by) : null, without };
+    }
+    return null;
+  }
+  /** Which one a picture wanted too early, and what a player sees until it is there. Nothing said means that the picture stands still, as it always does where
+   *  nobody makes programs beside the game. */
+  told(o) {
+    const other = (this.goes || this.seconds) && o.which ? this.instead(o, o.which.pipeline) : null;
+    return other ? { ...o.which, meanwhile: other.pipeline ? 'like another' : 'left out' } : o.which;
   }
   sideBySide(on) { this.aside = on ? this.aside ?? [] : null; }
   /** When all pipelines that were asked for side by side are there. */

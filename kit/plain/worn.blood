@@ -66,7 +66,13 @@ priv fn Painter.worn_light(mut p: Painter, k: u64) {
     }
     if p.worn.lights[k] { return }
     p.worn.lights[k] = true
-    p.out.shader(WORN_SHADERS + k.to_u32(), p.lamps_in(for_level(with_worn(p.bare_text(k.to_u32())), p.level)))
+    let n = k.to_u32()
+    // as in `until_marked`: either the way is new, or what it wears is
+    let worn = [WORN_LIGHTS + j for j in p.fewer(n)]
+    let bare = if worn.is_empty() { "" } else { until(WORN_LIGHTS + n, worn, [], [LIGHTS[k], MARKED_LIGHTS + n]) }
+    if !worn.is_empty() { worn.push(WORN_LIGHTS) }
+    bare = "$bare${until(WORN_LIGHTS + n, [MARKED_LIGHTS + n], [WORN_GROUP], worn)}${p.until_marked(WORN_LIGHTS + n, n, [WORN_GROUP], worn)}"
+    p.out.shader(WORN_SHADERS + n, "$bare${p.lamps_in(for_level(with_worn(p.bare_text(n)), p.level))}")
     p.out.pipeline(WORN_LIGHTS + k.to_u32(), p.lights_things(WORN_SHADERS + k.to_u32(), WORN_LAYOUT))
 }
 /// Behind the loading page: what the first picture, or one of its places, will need. A mark with `much: 0.0` counts too.
@@ -101,6 +107,7 @@ fn Painter.send_worn(mut p: Painter, hurt: [Draw], many: u32) {
 fn Painter.let_worn_go(mut p: Painter) { if p.worn.has_group { p.out.free(WORN_GROUP) ; p.worn.has_group = false } }
 /// In the pass of the light, after all other things.
 fn Painter.light_worn(mut p: Painter, hurt: [Draw], balls: [Ball], eye: Look, turn: u32) {
+    // the pass has set the frame's own group and the bare one before these two: see `until`
     p.out.use_group(0, WORN_GROUP)
     p.out.use_group(3, MARKED_GROUPS + turn)
     p.out.vertices(1, THINGS, 0)

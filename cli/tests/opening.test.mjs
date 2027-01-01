@@ -1,6 +1,7 @@
 // The largest drawing program is there up to three times: for things, for glass, and for the small pictures of a room's mirror. A game that opens
 // without glass and without a room waits for the first alone. The other two are made while it goes on, one after the other, and glass and a room
 // that come then find them there. A game that opens with both has all three before its loading page goes.
+// And what comes by surprise, such as frost, holds no picture up: until its program is there the thing is drawn without it.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -53,8 +54,8 @@ function made(name, text) {
   return to;
 }
 /** Opens the game as a player does and notes when each copy of the large program was asked for and when it was there. */
-async function opened(name, inside, look, userAgent) {
-  const to = made(name, GAME(inside));
+async function opened(name, inside, look, userAgent, text = GAME(inside)) {
+  const to = made(name, text);
   const server = spawn(process.execPath, [ORC, 'open', '--json'], { cwd: to, env: { ...process.env, ORC_NO_BROWSER: '1' } });
   const page = await browser.newPage({ viewport: { width: 320, height: 180 }, userAgent }), wrong = [];
   try {
@@ -115,6 +116,45 @@ test('a browser that stands still for each program has them all before the game 
 test('orc see --late tells of glass and a room that come before their programs can be there', () => {
   const to = made('soon', GAME(false, 30)), see = (at) => { const r = spawnSync(process.execPath, [ORC, 'see', '--late', '--at', at, '--size', '160x90', '--json'], { cwd: to, encoding: 'utf8', env: { ...process.env, ORC_WARM: '2' } }); return { code: r.status, ...JSON.parse(r.stdout) }; };
   const soon = see('1s'), later = see('25s');
-  assert.deepEqual([soon.code, soon.late.map((m) => m.behind)], [1, [true, true]], JSON.stringify(soon));
+  assert.deepEqual([soon.code, soon.late.map((m) => [m.behind, m.meanwhile ?? 'waits']).sort()], [1, [[true, 'left out'], [true, 'waits']]], 'glass is left out, but without its mirror a room would be dark: ' + JSON.stringify(soon));
   assert.deepEqual([later.code, later.late], [0, []], JSON.stringify(later));
 });
+
+// Space brings frost on a box that was there before.
+const FROST = (about = '', at) => GAME(false, at).replace('.model("pane.glb")', () => `.model("pane.glb")${about}`).replace(/if g\.inside \{\n[\s\S]*?\n {8}\}\n/, 'p.add(kit.Thing { shape: .Box, at: kit.vec3(1.2, 0.5, 0.0), size: kit.vec3(0.8, 0.8, 0.8), color: kit.rgb(0x4060B0), frost: if g.inside { 0.9f32 } else { 0.0 } })\n')
+  .replace('    fn state(', () => '    fn draw_place(_g: Self, name: str, mut p: kit.Picture) { p.add(kit.Thing { shape: .Box, at: kit.Vec3 {}, frost: if name == "wet" { 0.0f32 } else { 0.9 }, coat: if name == "wet" { 1.0f32 } else { 0.0 } }) }\n    fn state(');
+
+test('orc see --late tells of frost that a player sees too late', () => {
+  const to = made('unseen', FROST('', 30)), r = spawnSync(process.execPath, [ORC, 'see', '--late', '--at', '1s', '--size', '160x90', '--json'], { cwd: to, encoding: 'utf8', env: { ...process.env, ORC_WARM: '2' } }), { late, problems } = JSON.parse(r.stdout);
+  assert.deepEqual([r.status, late.some((m) => !m.behind && m.meanwhile === 'like another')], [1, true], r.stdout);
+  assert.match(problems.map((p) => p.what).join('\n'), /an effect is missing meanwhile/);
+});
+
+test('frost that comes by surprise is first left away, no picture waits for its program, and then it is there', () => opened('surprise', false, async (page) => {
+  await page.waitForFunction(() => window.large.every((x) => x.to), null, { timeout: 120000, polling: 100 });
+  const before = await page.evaluate(() => window.large.length);
+  await page.keyboard.down('Space');
+  await page.waitForFunction((n) => window.large.length >= n + 1, before, { timeout: 60000, polling: 50 });
+  await page.keyboard.up('Space');
+  await page.waitForFunction(() => window.large.every((x) => x.to), null, { timeout: 120000, polling: 100 });
+  const [all, late] = await page.evaluate(() => [window.large, window.orcLate]);
+  assert.deepEqual(all.filter((x) => x.waits), [], 'no picture waited');
+  assert.ok(late.length && late.every((l) => l.meanwhile === 'like another'), JSON.stringify(late));
+}, undefined, FROST()));
+
+test('the programs of a part that comes later are made beside the game, and hold the opening up for nothing', () => opened('ahead', false, async (page) => {
+  const first = await page.evaluate(() => window.large.filter((x) => !x.open).length);
+  assert.equal(first, 1, 'only what the first picture needs');
+  await page.waitForFunction(() => window.large.length >= 5 && window.large.every((x) => x.to), null, { timeout: 120000, polling: 100 });
+  await page.keyboard.down('Space');
+  await page.waitForFunction(() => document.querySelector('#words').textContent.includes('inside'), null, { timeout: 60000, polling: 100 });
+  await page.keyboard.up('Space');
+  assert.deepEqual(await page.evaluate(() => [window.large.filter((x) => x.waits), window.orcLate]), [[], []], 'the frost finds its program there');
+}, undefined, FROST('.later("cold", ["pane.glb"]).place("cold")')));
+
+test('a browser that stands still for each program has those of all later parts, too, before the game begins', () => opened('all-first', false, async (page) => {
+  // things, glass, the mirror of a room, frost and frosted glass, a wet layer
+  await page.waitForTimeout(2000);
+  const all = await page.evaluate(() => window.large);
+  assert.deepEqual([all.length, all.filter((x) => x.open).length], [6, 0], JSON.stringify(all));
+}, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', FROST('.later("cold", ["pane.glb"]).place("cold").later("wet", ["pane.glb"]).place("wet")')));

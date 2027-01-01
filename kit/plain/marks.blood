@@ -59,10 +59,24 @@ fn Painter.lit_by(mut p: Painter, plain: u32, marks: u32) -> u32 {
     let k: u32 = if plain == OWN_LIGHT { 1 } else if plain == PIPELINES + COAT_LIGHT { 2 } else if plain == FROST_LIGHT { 3 } else if plain == FACE_LIGHT { 4 } else { 0 }
     if !p.mark_room.lights[k.to_u64()] {
         p.mark_room.lights[k.to_u64()] = true
-        p.out.shader(MARKED_SHADERS + k, p.lamps_in(for_level(with_marks(p.bare_text(k)), p.level)))
+        p.out.shader(MARKED_SHADERS + k, "${p.until_marked(MARKED_LIGHTS + k, k, [], [])}${p.lamps_in(for_level(with_marks(p.bare_text(k)), p.level))}")
         p.out.pipeline(MARKED_LIGHTS + k, p.lights_things(MARKED_SHADERS + k, FRAME_LAYOUT))
     }
     MARKED_LIGHTS + k
+}
+/// Either this way of lighting is new, and the marks were there: then it is a way with fewer effects, with the marks. Or the marks are new: then it is the
+/// same way without them. Where both were there before, though never in one picture, nobody knows which, and the picture waits.
+/// `without`, `unless`: what else holds for things that wear marks of their own.
+fn Painter.until_marked(p: Painter, pipeline: u32, k: u32, without: [u32], unless: [u32]) -> str {
+    let (ways, groups, marked): (Vec<u32>, Vec<u32>, Vec<u32>) = ([LIGHTS[k.to_u64()]], without.to_vec(), unless.to_vec())
+    for g in [MARKED_GROUPS, MARKED_GROUPS + 1] { groups.push(g) }
+    let fewer = p.fewer(k)
+    if fewer.is_empty() { return until(pipeline, ways, groups, marked) }
+    let bare = unless.to_vec()
+    bare.push(LIGHTS[k.to_u64()])
+    for n in fewer { ways.push(LIGHTS[n.to_u64()]) ; marked.push(MARKED_LIGHTS + n) }
+    marked.push(MARKED_LIGHTS)
+    "${until(pipeline, [MARKED_LIGHTS + n for n in fewer], without, bare)}${until(pipeline, ways, groups, marked)}"
 }
 /// The shader of things for each of these five ways, before marks come into it.
 fn Painter.bare_text(p: Painter, k: u32) -> str {
