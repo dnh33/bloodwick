@@ -216,6 +216,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc judge` stopped in every game whose `about` names a `.place`, with "`draw_place` draws nothing for it", and drew a game with `seen_by` otherwise than its player sees it. Now it hands on everything that a game can have. Nothing to change in `game/`.
 - While the picture waits for a part (`p.here`) on a slow line, a file is no longer given up though bytes of it keep coming: one whose piece in common with other files takes more than 20 seconds, and one that broke off and needs as long to get as far again at the next try
 - A see-through picture as rough as can be (ink, frost on the floor, a painted shadow: `alphaMode` `BLEND`, roughness 1) was lit twice over its whole area, also where it is empty. Now it is lit once, and not at all where it is empty. It looks the same and costs the card less. Nothing to change in `game/`.
 - The large drawing program of things took a compiler nearly twice as long since ink is lit once: in software, 92 seconds to the first picture of a room, now 57. The picture is the same. Nothing to change in `game/`.

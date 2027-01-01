@@ -10,32 +10,45 @@ const ORC_STAND_ORDER: f32 = 71077.0
 pub struct OrcStand { own: Play, on: bool = false, at: kit.Vec3, turn: f32 = 0.0, shown: u32 = 0 }
 
 impl kit.Game for OrcStand {
-    fn about() -> kit.About { Play.about().add_models(["orc-judged.glb", "orc-beside.glb"]) }
-    fn meshes(level: u32) -> Vec<kit.Mesh> { Play.meshes(level) }
-    fn surface() -> str { Play.surface() }
-    fn figures() -> Vec<str> { Play.figures() }
-    fn start(seed: u64, level: u32) -> OrcStand { OrcStand { own: Play.start(seed, level), at: kit.vec3(0.0, 0.0, 0.0) } }
+    // `kit.Game.step(mut g.own, ..)` and not `g.own.step(..)`: a game may have a function of its own by the same name, and that one would be taken
+    fn about() -> kit.About { kit.Game.about<Play>().add_models(["orc-judged.glb", "orc-beside.glb"]) }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { kit.Game.meshes<Play>(level) }
+    fn surface() -> str { kit.Game.surface<Play>() }
+    fn figures() -> Vec<str> { kit.Game.figures<Play>() }
+    fn start(seed: u64, level: u32) -> OrcStand { OrcStand { own: kit.Game.start<Play>(seed, level), at: kit.vec3(0.0, 0.0, 0.0) } }
     fn step(mut g: OrcStand, i: kit.Input, mut s: kit.Sound) {
         if i.now.wheel >= ORC_STAND_ORDER {
             g.on = true
             g.at = kit.vec3(i.now.look_x, i.now.look_y, i.now.point_x)
             g.shown = (i.now.wheel - ORC_STAND_ORDER).to_u32()
             g.turn = i.now.point_y
-        } else if !g.on { g.own.step(i, mut s) }
+        } else if !g.on { kit.Game.step(mut g.own, i, mut s) }
     }
     fn draw(g: OrcStand, mut p: kit.Picture) {
-        g.own.draw(mut p)
+        kit.Game.draw(g.own, mut p)
         if !g.on { return }
         p.things.clear() ; p.actors.clear() ; p.pieces.clear() ; p.held.clear() ; p.borne.clear() ; p.sprites_on.clear() ; p.lines.clear()
         p.sprites.clear() ; p.bodies.clear() ; p.signs.clear() ; p.marks.clear() ; p.worn.clear() ; p.shades.clear() ; p.liquids.clear() ; p.grounds.clear() ; p.bones.clear()
         p.sea = .None ; p.polish = .None ; p.closeup = .None ; p.sun_closeup = .None
         // something it stands on, or nobody sees whether it touches the ground
         p.box(kit.vec3(g.at.x, g.at.y - 0.05, g.at.z), kit.vec3(60.0, 0.1, 60.0), kit.rgb(0x6E6C68))
-        let many = Play.about().models().len()
+        let many = kit.Game.about<Play>().models().len()
         if g.shown < 2 { p.add(kit.Thing { shape: .Model((many + g.shown.to_u64()).to_u32()), at: g.at, turn: kit.turn_about(kit.vec3(0.0, 1.0, 0.0), g.turn) }) }
     }
-    fn state(g: OrcStand) -> kit.State { g.own.state() }
-    fn numbers(g: OrcStand, mut n: kit.Numbers) { g.own.numbers(mut n) }
-    fn auto(g: OrcStand) -> Option<kit.Moves> { g.own.auto() }
-    fn set_from(mut g: OrcStand, v: kit.Values) { g.own.set_from(v) }
+    fn state(g: OrcStand) -> kit.State { kit.Game.state(g.own) }
+    fn numbers(g: OrcStand, mut n: kit.Numbers) { kit.Game.numbers(g.own, mut n) }
+    fn auto(g: OrcStand) -> Option<kit.Moves> { kit.Game.auto(g.own) }
+    fn set_from(mut g: OrcStand, v: kit.Values) { kit.Game.set_from(mut g.own, v) }
+    // All the rest is handed on as well, also what no tool asks for today: what is left out here the kit answers for the game, and wrongly.
+    // cli/tests/stand.test.mjs fails when `kit.Game` has something that isn't here.
+    fn draw_place(g: OrcStand, name: str, mut p: kit.Picture) { kit.Game.draw_place(g.own, name, mut p) }
+    fn seen_by(g: OrcStand, seat: u32) -> Option<OrcStand> { if kit.Game.seen_by(g.own, seat) is .Some(own) { .Some(OrcStand { own, on: g.on, at: g.at, turn: g.turn, shown: g.shown }) } else { .None } }
+    fn pairs(mut g: OrcStand) { kit.Game.pairs(mut g.own) }
+    fn seats(mut g: OrcStand, many: u32) { kit.Game.seats(mut g.own, many) }
+    fn step_all(mut g: OrcStand, all: kit.Seats, mut s: kit.Sound) { kit.Game.step_all(mut g.own, all, mut s) }
+    fn whole(g: OrcStand) -> Vec<u8> { kit.Game.whole(g.own) }
+    fn from_whole(bytes: [u8]) -> Option<OrcStand> { if kit.Game.from_whole<Play>(bytes) is .Some(own) { .Some(OrcStand { own, at: kit.vec3(0.0, 0.0, 0.0) }) } else { .None } }
+    fn opens_settings(g: OrcStand) -> bool { kit.Game.opens_settings(g.own) }
+    fn save(g: OrcStand, mut s: kit.Save) { kit.Game.save(g.own, mut s) }
+    fn load(mut g: OrcStand, s: kit.Saved) -> bool { kit.Game.load(mut g.own, s) }
 }
