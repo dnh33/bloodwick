@@ -25,6 +25,8 @@ test('a rest in a match counts only for an enum of the game', () => {
   const text = 'enum Mood { Calm, Wild }\nfn a(m: Mood) { match m { .Calm => b(), _ => {} } }\nfn b() { match x { .Some(k) => a(k), _ => {} } ; match n { 1 => 2, _ => 3 } }';
   assert.deepEqual(looks(text), ['game/a.blood:2 a match on an enum of the game takes the rest with _: a']);
   assert.deepEqual(looks('enum Mood { Calm, Wild }\nfn a(n: u32) { match n { 0 => .Calm, _ => .Wild } ; a(1) }'), [], 'an enum that comes out is another thing than one that goes in');
+  for (const arm of ['Mood.Calm => 1, _', '\nMood.Calm => 1\n_', 'game.Mood.Wild | game.Mood.Calm => 1, _']) assert.equal(looks(`enum Mood { Calm, Wild }\nfn a(m: Mood) { match m { ${arm} => 2 } ; a(m) }`).length, 1, arm);
+  for (const arm of ['0 =>\n.Calm, _ => .Wild', '0 => Mood.Calm, _ => Mood.Wild']) assert.deepEqual(looks(`enum Mood { Calm, Wild }\nfn a(n: u32) { match n { ${arm} } ; a(1) }`), [], arm);
 });
 
 test('bools, depth, what nothing calls, and what stands there twice', () => {

@@ -43,6 +43,14 @@ function closed(words, at) {
   return words.length - 1;
 }
 
+/** Whether the dot of `.Calm` or `Mood.Calm` stands at the beginning of an arm, and not in what an arm gives. */
+function inPattern(words, dot) {
+  let first = dot;
+  while (words[first].word === '.' && /^\w+$/.test(words[first - 1].word) && words[first - 1].line === words[dot].line) first -= words[first - 2].word === '.' ? 2 : 1;
+  const before = words[first - 1];
+  return /^[{},|]$/.test(before.word) || (before.line < words[dot].line && before.word !== '=>');
+}
+
 /** What stands in one file: functions, structs, enums and the matches that take a rest. */
 export function partsOf(words) {
   const fns = [], structs = [], enums = [], rests = [], stack = [];
@@ -79,8 +87,7 @@ export function partsOf(words) {
     if (top?.kind === 'struct' && round === 0 && word === ':' ) { top.of.fields++; if (after === 'bool') top.of.bools++; }
     if (top?.kind === 'enum' && round === 0 && /^[A-Z]/.test(word)) top.of.names.push(word);
     if (top?.kind === 'match' && round === 0 && word === '=>') { next = null; if (fn()) fn().branches++; if (before === '_' && /^(""|[},{]|\w+|\))$/.test(words[i - 2]?.word ?? '')) top.rest = line; }
-    // at the beginning of an arm, not in what it gives
-    if (top?.kind === 'match' && round === 0 && before === '.' && /^[A-Z]/.test(word) && (/^[{},|]$/.test(words[i - 2].word) || words[i - 2].line < line)) top.arms.push(word);
+    if (top?.kind === 'match' && round === 0 && before === '.' && /^[A-Z]/.test(word) && inPattern(words, i - 1)) top.arms.push(word);
     if (SPLITS.has(word) && before !== '.' && fn()) fn().branches++;
   });
   return { fns, structs, enums, rests };
