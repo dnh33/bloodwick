@@ -49,20 +49,12 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `player.blood` | **Somebody one plays through their own eyes: mouse, walking, running, jumping, crouching and the camera in one piece** | `.first_person()` in `about`, `g.me.step(i, g.level)`, `p.camera = g.me.seen(p)` |
 | `first_person.blood` | Looking out of the hero's eyes: steps, landing, crouching, low ceilings | `g.eyes.step(g.hero, i.now.look_x, i.now.look_y, g.level)`, `p.camera = g.eyes.seen(p.between, p.calm)`, `g.eyes.ray()` |
 | `voices.blood` | A gun that is heard in all its parts, fear with a heartbeat, creatures that are never quite silent | `kit.gun_voice().fires(of.several("crack"), 1.0)`, `g.voice.says(did, g.gun, g.seed, mut s)`, `g.fear.step(0.4, false)`, `kit.restless(38, 85)` |
-| `breath.blood` | Running until one is out of breath, and getting it back | `kit.breath(10.0)`, `g.breath.step(wants_to_run)`, `g.breath.share()` |
-| `radar.blood` | A map round the player, and where a blow came from | `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
-| `cues.blood` | What happens when, counted in steps: once or going round | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)`, `seq.ahead(60)` |
 | `door.blood` | Doors on a hinge, moved by a hand, a push or a kick, held shut, locked | `kit.hinge_door(jamb, 0.95, 2.05, 0.05, 0.0)`, `g.door.drag(way)`, `g.door.push(at, 1.5)`, `g.door.hold(1.0)`, `g.door.toggle(feet)`, `g.door.force_open(feet, 6.0, 5.0)`, `g.door.step_among(bodies)`, `g.door.solid()`: see "Doors and drawers" |
 | `rooms.blood` | Sound from room to room, duller with each shut door between | `kit.rooms([hall, yard])`, `g.door.doorway(0.85)`, `g.rooms.hears(eye, how, ways)` |
 | `drawer.blood` | Drawers, and what else slides | `kit.pull_drawer(front, way, 5.0)`, `g.desk.drag(way)`, `g.desk.pull(1.0)`, `g.desk.step(bodies)`, `g.desk.solid()` |
-| `lock.blood` | A keypad, the dial of a safe, a lockpick | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "cellar door", 0.5, 3)`, `g.pad.step(..)`, `g.pad.draw(mut p.words)` |
-| `homing.blood` | Aiming until it locks, and a shot that follows | `g.lock.step(aim, targets, level)`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(p.between)` |
 | `jumper.blood` | Small fast creatures that jump onto walls, cars, people and the camera, hold on, and can be hit in the air | `kit.jumper(at)`, `imp.jump(kit.perch(seats, h.which, h.at, h.normal), seats)`, `imp.step(seats, level)`, `imp.lands()`, `imp.hit(push)` |
 | `save.blood` | What will be there again at the next visit | `.saves("three-moons", 1)`, `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
-| `pack_grid.blood` | A bag with a grid, and things that turn in it | `kit.pack_grid(8, 5)`, `bag.auto_place(kind, 3, 2, 1)`, `bag.at(col, row)`, `bag.move_item(id, col, row, turned)` |
-| `status.blood` | Effects that last a while: cold, poison, haste | `g.fx.apply(kit.Effect { tag: COLD, left: 90 })`, `g.fx.strength(COLD)`, `g.fx.step()` |
-| `trail.blood` | Footprints and wheel tracks | `kit.trail(64, 720)`, `g.tracks.stamp(at, way, tag, left)`, `g.tracks.marks()`, `g.tracks.seen_by(eyes, at, yaw, level)` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -275,6 +267,7 @@ if !p.calm { p.camera = g.gun.seen(p.camera, p.between) }      // what shakes, s
 ```
 
 A `kit.Scene` has a `calm` of its own, in which no shot moves. Join the two in `draw`, before `seen` and `focused`: `let film = kit.Scene { calm: g.film.calm || p.calm, ..g.film }`.
+- **Boxes of your own:** `kit.over(i.now, x, y, w, h)` says whether the arrow or the finger is on a box that stands at `.Middle` with the same numbers, `kit.over_at` does it for `.Top` and `.Bottom`, too. Both need `.mouse(.Point).even()` in `about()`.
 
 ## Through somebody's own eyes
 
@@ -341,20 +334,6 @@ Every game can be played by touch, on a phone held sideways, without a line for 
 
 Look at it with `orc see --phone`. How the page guesses in full stands in `cli/CONTRACT.md` of the engine, "Touch"; there is also how a game with a page of its own keeps, replaces or refuses the controls.
 
-## A map, and where a blow came from
-
-`rotate: false` keeps north at the top, `round: false` makes the map square. What `project` gives counts right and down, in the hundredths of `p.words`; from `.TopRight` the first number counts left. Beyond the range `clamped` is set, also when you pass `false` and it isn't held at the edge.
-
-```blood
-let radar = kit.Radar { origin: at, yaw, range: 50.0, radius: 10.0 }
-let b = radar.project(goal, true)
-if b.valid { p.words.box(.TopRight, 13.5 - b.dx, 13.5 + b.dy, 1.0, 1.0, 0.5, ink) }
-let (x, y) = kit.damage_offset(at, yaw, attacker, 15.0)
-p.words.box(.Middle, x, y, 2.0, 2.0, 1.0, ink)
-```
-
-`kit.damage_angle` is the same direction in radians, positive to the right of ahead.
-
 ## Seeing and hearing
 
 `kit.Eyes` looks for somebody within a view and not through walls, a `kit.Noise` is heard half as far behind a wall, and a `kit.Memory`, begun with `kit.memory()`, grows surer while it sees and forgets with time. For sight in the dark ask in `step` how much light there is, with the lamps that still burn. Only lamps with `casts: true` are stopped by walls, and one with an `aim` lights only its cone. Give the night a little `ambient` if somebody should still be seen from near.
@@ -367,62 +346,6 @@ if (kit.Noise { at: stone, loud: 8.0 }).reaches(at, level) { g.memory.told(stone
 ```
 
 `seen_scale` is taken times both distances of the eyes. It is 1 by itself, 2 at most, and 0 hides completely.
-
-## A shot that follows
-
-Keep a `kit.LockOn {}` in the game, and the targets in the same order from step to step. It stays on a target for as long as that is in view, though another may stand nearer the middle. A new one starts the time anew, and with none in view it runs back, twice as fast as it came. In `step`:
-
-```blood
-let locked = g.lock.step(aim, targets, level)          // aim: a kit.ray
-if fire && locked is .Some(id) { g.shots.push(kit.missile(muzzle, aim.way, 24.0, 2.0, id)) }
-for shot in mut g.shots {
-    let goal: Option<kit.Vec3> = if shot.target < targets.len() { .Some(targets[shot.target]) } else { .None }
-    if shot.step(goal, level, 0.1) is .Some(hit) { g.blast = .Some(hit.at) }
-    // only what is solid stops it: whether it got its target is yours to ask
-    if goal is .Some(place) && shot.meets(place, 0.6) { g.blast = .Some(place) ; shot.active = false }
-}
-```
-
-With `.None` it flies straight on. Take out shots that are no longer `active`. In `draw`: `seen_at`, `seen_turn` and `p.trail(shot.trail, 0.1, ink, 1.0)`.
-
-## Locks
-
-`kit.keypad`, `kit.dial_lock` and `kit.pin_lock` are a keypad, the dial of a safe and a lockpick. They need no actions beyond the directions, use and back. Step one and draw it only while it is open.
-
-```blood
-if i.pressed(BACK) && g.pad.entered.is_empty() { g.pad_open = false }          // back takes a digit away, and then closes it
-let outcome = g.pad.step(i.pressed(LEFT), i.pressed(RIGHT), i.pressed(UP), i.pressed(DOWN), i.pressed(USE), i.pressed(BACK), i.now)
-match outcome {
-    .Opened => { g.pad_open = false ; s.play(.Win, kit.How {}) }
-    .Wrong => s.play(.Hit, kit.How { pitch: 0.6 })
-    _ => {}
-}
-// the dial of a safe, `kit.dial_lock(40, [8, 32, 4])`: right to 8, left to 32, right to 4, with use at each
-let outcome = g.dial.step(i.axis(LEFT, RIGHT), i.pressed(USE))
-// a lockpick, `kit.pin_lock(seed, "cellar door", 0.5, 3)`: steer the pick, then hold use
-let outcome = g.pin.step(i.axis(LEFT, RIGHT), i.holds(USE))
-// in `draw`:
-if g.pad_open { g.pad.draw(mut p.words) }
-```
-
-- **Mouse and finger** need `.mouse(.Point).even()` in `about()` and a window that isn't higher than wide. For the keypad it is enough to put `"Mouse0"` among the keys of `USE`. A game that looks with the mouse has no arrow: there all three go by keys, and by the thumbs' stick and button on a phone. `reset()` begins one anew. For the lockpick that brings back every broken pick, so a game that only closes the panel leaves it out.
-- The dial and the lockpick know no pointer. Give `Mouse0` an action of its own, `CLICK`, and make a direction and a press out of it. The keypad then takes `i.pressed(USE) || i.pressed(CLICK)`:
-
-```blood
-// the dial: hold beside the number to turn that way, tap the number to take it
-let on_number = kit.over(i.now, 0.0, -0.5, 14.0, 12.0)
-let turn = if i.holds(CLICK) && !on_number { if i.now.point_x < 0.0 { -1.0f32 } else { 1.0 } } else { i.axis(LEFT, RIGHT) }
-let outcome = g.dial.step(turn, i.pressed(USE) || (i.pressed(CLICK) && on_number))
-// the lockpick: drag along its track, hold below it to turn the lock
-let on_track = kit.over(i.now, 0.0, -5.5, 46.0, 12.0)
-let steer = if i.holds(CLICK) && on_track { (i.now.point_x / 0.33 - g.pin.pick) * 20.0 } else { i.axis(LEFT, RIGHT) }
-let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
-```
-
-- What counts is the last turn, and it has to be the right way: whoever turned past a number goes back a little before it and on to it again, or round once more. A slower dial, `i.axis(LEFT, RIGHT) * 0.5`, is easier to stop.
-- `dial.closeness` says how far the next number is, for a click or a tremble that lets a player feel it. The drawing shows neither that nor where the lockpick would open the lock. `pin.picks_left` is 0 when all are broken.
-- Only digits count in a code: "O451" with a letter is 451. A code without digits and a dial without numbers open at the first try.
-- **Boxes of your own:** `kit.over(i.now, x, y, w, h)` says whether the arrow or the finger is on a box that stands at `.Middle` with the same numbers, `kit.over_at` does it for `.Top` and `.Bottom`, too. Both need `.even()`.
 
 ## Doors and drawers
 A door that a hand moves can be opened by a finger's breadth to look through, slammed in somebody's face, and held shut against him:
@@ -481,47 +404,6 @@ match g.imp.step(seats, g.level) {
 - A solid that runs into it takes it along. It doesn't walk or crawl, and it doesn't feel other jumpers.
 
 [The Grey Yard](https://github.com/dnh33/bloodwick/blob/main/docs/examples/jumpers.blood) has four of them in a yard with a car, a man and his hat. In [The Grey Hunt](https://github.com/dnh33/bloodwick/blob/main/docs/examples/grey-hunt.blood) they are shot out of the air with a `kit.Gun`, also by touch.
-
-## A bag with a grid
-
-`kit.pack_grid(8, 5)` has 1 to 16 cells a side and holds up to 128 things. The first cell, (0, 0), is at the top left.
-
-```blood
-let id = bag.auto_place(kind, 3, 2, 1)          // the first place it fits, row by row, then turned; .None: full
-if bag.at(col, row) is .Some(item) {
-    let moved = bag.move_item(item.id, item.col, item.row, !item.rotated)
-}
-```
-
-What doesn't fit leaves the bag as it was. In a save: `g.bag.save(mut s, "bag")`, and `g.bag.load(s, "bag")` in the game's `load`.
-
-## Effects that last a while
-
-Keep `fx: kit.Statuses` in the game, begun with `kit.statuses()`. In every step:
-
-```blood
-if chilled { g.fx.apply(kit.Effect { tag: COLD, left: 90, strength: 0.4 }) }          // left: steps
-g.hero.steer.speed = speed * (1.0 - g.fx.strength(COLD))
-if g.fx.step().contains(COLD) { g.warm = true }                                        // what ended in this step
-```
-
-The same tag again: `.Refresh` keeps the longer time and the greater strength, `.Stack` adds both up to `max_steps` and `max_strength`, `.Ignore` leaves the first one alone. Up to 64 tags at once. In a save: `g.fx.save(mut s, "fx")`, and `g.fx.load(s, "fx", 64, 90, 1.0)` in the game's `load`, for at most 64 tags, 90 steps and strength 1.
-
-## Footprints
-
-`kit.trail(64, 720)` keeps up to 64 prints for 720 steps each. In `step`:
-
-```blood
-g.tracks.step()
-if in_mud { g.tracks.coat(MUD, 4) }                     // the next four prints are of mud, each a little fainter
-if g.hero.on_ground() && g.hero.at.far_from(g.last) > 0.7 {
-    if g.tracks.stamp(g.hero.at, g.hero.steer.velocity, 0, g.left) { g.left = !g.left }
-    g.last = g.hero.at
-}
-if g.tracks.seen_by(g.eyes, g.guard, g.guard_yaw, g.level) is .Some(print) { g.memory.told(print.at, .Sight) }
-```
-
-Draw `g.tracks.marks()`, the oldest first. `strength` fades with age and with the coat. `clear()` wipes all.
 
 ## Finding a way
 Whatever walks finds its way with one `kit.Ways`, a map of where one can stand. In `start`, make it from the fixed solids and the radius of who walks, in metres. Then in each step:
@@ -711,7 +593,7 @@ s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + speed / 60.0 })   // a loop: i
 - **Many of one kind:** `.cuts("step", "steps.wav", 0.0, 0.3, 12)` cuts twelve steps of 0.3 s that lie one after the other in one file, step0 to step11. They count as twelve among the `.Own(k)`. In `start`, `Play.about().several("step")` finds them by their name, so nobody has to count, and in the game it draws from them, never the same twice running: `s.play(g.feet.next(g.seed), kit.How { .. })`. `Play.about().own("gate")` finds a single one. What `about` says of "step" is meant for all twelve.
 - **A gun out of layers:** no single file makes a shot. Take a click and crack of a few hundredths of a second, a body from a real recording, a thump below 120 Hz, a `.cuts` of four to six for each, and play one of each in the step in which it goes off. `.hushes("crack", 0.22, 0.55)`, and the same for the other layers, lets all else step back to 0.22 at once and come back within 0.55 s: that makes it loud, not its number. Those named there also keep their first sharp thousandths of a second, which the page presses flat in all other loud sounds. **Name every layer there**, or the shot pushes down its own thump. A body that is gone after 50 ms is a click, however hard it hits: take a recording with a tail of its own, 6 dB under the first 50 ms at 50 to 150 ms, about 11 at 400, 17 at 600, and away within a second or so on one smooth fall. A little of the room (`.echo`) comes on top, so it changes with the room. `Gun` says when each part of the action is heard: `did.pulled` the bolt back, `did.ejected` forward, and `gun.clinks()` where an empty shell touches the floor, and how hard. [The Grey Hunt](https://github.com/dnh33/bloodwick/blob/main/docs/examples/grey-hunt.blood) has all of it.
 - **Many spoken lines, or long music:** `.packed("radio_12")` in `about`, for each of them. Three seconds of speech are 20 kB as an .mp3 and 580 kB unpacked, and without it all sounds are unpacked with the first one and stay: 125 such lines take 72 MB, which a phone may not have. A packed one is unpacked when it is wanted and let go about ten seconds after it was heard.
-  - Say `s.soon(line)` in the step about a second before, and it is heard in its step. For a scene out of `kit.cues`: `for c in g.scene.ahead(60) { s.soon(line_of(c.name)) }`. Said more than ten seconds ahead, say it again.
+  - Say `s.soon(line)` in the step about a second before, and it is heard in its step. Said more than ten seconds ahead, say it again.
   - Nobody said it: it begins as late as unpacking takes, measured 3 ms for 3 seconds of .mp3 and 22 ms for 30 on one computer of ours, longer on a phone. The words on the screen don't wait for it. After a whole second it is left out. In a browser `orcSound.stats()` tells it as `waitedMs`, and `unpacked` how many bytes are held now and were at most.
   - Each needs a file of its own: `.sound_file`, `.loop_file` or `.loop_part`, no `.cut`. Leave steps, shots and blows as they are: they are short, come often and have to be there at once. The first line of the game takes `.preload` beside it.
 - **The whole gun at once:** `kit.gun_voice()` plays each part in its step. Give it the layers (`fires`), and what else the gun has: `pulls`, `pushes`, `puts_in`, `clicks`, `drops`, each with how loud. After `Gun.step`: `g.voice.says(did, g.gun, g.seed, mut s)`, or `says_at` for a gun in somebody else's hands.
