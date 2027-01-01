@@ -40,7 +40,7 @@ As of 1 January 2027, all of it in `main`:
 - **People and creatures out of a script:** `orc make` gives them skin, a face, clothes, hair, a skeleton and poses. With three calls in the game their feet stay where they came down, on stairs too.
 - **Less waiting:** models and sounds can load [while one plays](kit/README.md#parts-that-come-while-one-plays), in Chrome and Edge a sudden wound or frost no longer stops the picture, and long voice lines can stay packed until they are wanted.
 - **[Playing together](docs/many-players.md):** up to eight friends without a server, or up to 16 with a small one of your own.
-- **[Three games to play now](#the-tech-demos)** that are made with it: a possessed woman in one room, a pink building at the end of a night train, and a cold store for seeds deep under the snow.
+- **[Three games to play now](#the-tech-demos)** that are made with this engine: a possessed woman in one room, a pink building at the end of a night train, and a cold store for seeds deep under the snow.
 - **A game in any web page,** like a picture: `<orc-scene src="game/">`, and one script for the page.
 
 These are days old. They are tested without a graphics card, so **we don't know yet how fast most of them run on a real one, and nobody has listened to the new door sounds.** [What doesn't, yet](#what-doesnt-yet) says more.
@@ -67,10 +67,10 @@ Three games that push the engine, each from another end. You can play all of the
 <p align="center">
   <a href="docs/readme/demo-hill.webp"><img src="docs/readme/demo-hill.webp" width="400" alt="Wide hills of snow under a blue sky. Wheel tracks lead past orange poles to a tall, narrow building in the slope with a window that glows green"></a>
   <a href="docs/readme/demo-desk.webp"><img src="docs/readme/demo-desk.webp" width="400" alt="A control room underground: a desk with a radio, a lamp and a red coat over the chair, a wall of dark monitors with a round green radar, and an electric heater that glows"></a><br>
-  <a href="https://seed-vault.pages.dev"><b>Play Trodden</b></a>, on a computer or a phone
+  <a href="https://seed-vault.pages.dev"><b>Play Trodden</b></a>, on a computer; it has controls for a phone too
 </p>
 
-**Trodden** is work in a store for seeds, deep under the snow: carry cases, watch cameras and radar, find the cable that gave out, order food, open a tin and share it. Everything is done by hand, and the days go by.
+**Trodden** is work in a store for seeds, deep under the snow: carry cases, watch cameras and radar, find the cable that gave out, order food and open a tin. Everything is done by hand.
 
 All three run on copies of this engine, sometimes ahead of this repo. The games themselves are not in here, and their pictures are only shown.
 
@@ -261,12 +261,12 @@ Games have models, figures that move by the clips in their file, light and shado
 - **Running water is made for 1.5 m and further.** Closer, its foam looks painted. It doesn't rise, and doesn't answer whoever wades in it.
 - **People are not finished.** Those of `orc make` blink, look and open their mouth, but show no feeling yet, and have no teeth or tongue. Their clothes have few folds and don't swing by themselves, and their hair is coarse close up. There are no children and no animals on four legs.
 - **Playing together was tried on one computer only,** with a made-up bad network, not yet between two homes. Without a server, some mobile, school and company networks won't let players reach each other.
-- **The controls for two thumbs and the gamepad were tried in simulation only,** not yet on a real phone or with a real pad. Safari on an iPhone and Firefox are untried.
+- **The engine's own controls for two thumbs and the gamepad were tried in simulation only,** not yet on a real phone or with a real pad. Safari on an iPhone and Firefox are untried.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer.
 - **At most four flames throw soft shadows at once.** Up to twelve lamps more can throw simpler ones, with an edge that is the same everywhere.
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **No starter is a horror game.** Cellar Lights comes nearest: a dark cellar in the first person, and a lantern that burns down. Your agent has to bring the horror itself.
-- There is no open landscape, and nothing that falls and stacks.
+- The kit has no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on
