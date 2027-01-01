@@ -97,6 +97,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       number: { what: `it was asked for in step ${step} with a loudness, pitch, place or reach that is infinite or no number`, fix: 'Something was divided by 0 there. The page leaves such a sound out.' },
       play: { what: `it is a loop, and step ${step} plays it once`, fix: 'Use s.hold in every step in which it is to be heard.' },
       hold: { what: `it sounds once, and step ${step} holds it`, fix: 'Use s.play in the step in which it begins.' },
+      follow: { what: `it is a loop, and step ${step} tells it to follow`, fix: 'A loop is told anew by s.hold, in every step in which it is to be heard. s.follow is for what s.play began.' },
       none: name === 'own.9999' ? { what: `step ${step} asks for a sound that \`about\` has no name for`, fix: 'Compare the names given to .several(..) and .own(..) with those in `about`.' }      // NOT_THERE in kit/game.blood
         : { what: `it was asked for in step ${step}, and the game has none of that number`, fix: 'The first .sound(..) in `about` is .Own(0), the next .Own(1).' },
       echo: { what: `${name} is how a room answers, and it is asked for as a sound`, fix: 'Say it with s.room(.Own(0), kit.Around {}).' },

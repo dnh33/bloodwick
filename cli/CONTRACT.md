@@ -160,6 +160,8 @@ play NAME LOUD PITCH            once
 play NAME LOUD PITCH X Y Z REACH    at a place in the world, and how far it is heard, in metres, 1 or more
 hold NAME LOUD PITCH            a loop; it fades out after a step that doesn't hold it. A place may follow, too
 play NAME LOUD PITCH X Y Z REACH BEHIND    BEHIND is how much stands between it and the ears, 0 to 1. Also with hold
+follow NAME LOUD PITCH X Y Z REACH BEHIND   one that `play` began and that still sounds is from now on like this, the youngest of that
+                                name; nothing happens when none sounds. Every form that `play` has
 room NAME WET OPEN              the room one is in: an echo, how much of it is heard, 0 to 4, and the highest tone that gets to
                                 the ears at all, in Hz. Once a step at most; without it there is no echo
 mix CHANNEL LOUD                how loud a whole channel is, 0 to 1: effects, music, speech or ambient. It goes back to 1 after a

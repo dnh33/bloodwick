@@ -1,0 +1,171 @@
+namespace kit
+
+/// A yard ahead, a hall, and a cellar behind it: doors at z = -3 and z = 3, the cellar's off to the side.
+fn three_rooms() -> Rooms {
+    rooms([block(vec3(0.0, 1.5, 0.0), vec3(8.0, 3.0, 5.8)), block(vec3(0.0, 1.5, -6.0), vec3(8.0, 3.0, 5.8)), block(vec3(0.0, 1.5, 6.0), vec3(8.0, 3.0, 5.8))])
+}
+fn two_doors(front: f32, back: f32) -> [Doorway; 2] {
+    let leaf = block(Vec3 {}, vec3(1.0, 2.0, 0.1))
+    [Doorway { opening: leaf.moved_to(vec3(0.0, 1.0, -3.0)), open: front, dull: 0.85 }, Doorway { opening: leaf.moved_to(vec3(2.0, 1.0, 3.0)), open: back, dull: 0.7 }]
+}
+fn at_of(h: How) -> Vec3 { h.at ?? Vec3 {} }
+fn same_sound(a: f32, b: f32) -> bool { (a - b).abs() < 0.001 }
+
+test "in the same room, or without a place, a sound stays as it is" {
+    let (r, w) = (three_rooms(), two_doors(0.0, 0.0))
+    let how = How { at: .Some(vec3(1.0, 1.0, 1.0)), loud: 0.5, reach: 30.0, behind: 0.2 }
+    assert r.hears(vec3(0.0, 1.6, 0.0), how, w) == how
+    assert r.hears(vec3(0.0, 1.6, 0.0), How { loud: 0.3 }, w) == How { loud: 0.3 }
+}
+test "straight through an open door it is as in the open" {
+    let (r, eye, man) = (three_rooms(), vec3(0.0, 1.6, 0.0), vec3(0.2, 1.5, -5.0))
+    let h = r.hears(eye, How { at: .Some(man), reach: 30.0 }, two_doors(1.0, 0.0))
+    assert at_of(h).far_from(man) < 0.001 && h.behind.abs() < 0.0001 && same_sound(h.loud, 1.0) && h.reach == 30.0
+}
+test "a shut door dulls it, and each centimetre clears it" {
+    let (r, eye, man) = (three_rooms(), vec3(0.0, 1.6, 0.0), vec3(0.0, 1.5, -5.0))
+    let last = 1.0f32
+    for k in 0..=100u32 {
+        let h = r.hears(eye, How { at: .Some(man) }, two_doors(k.to_f32() / 100.0, 0.0))
+        if k == 0 { assert same_sound(h.behind, 0.85) }
+        if k == 1 { assert h.behind < 0.77 }
+        assert h.behind < last && same_sound(h.loud, 1.0)
+        last = h.behind
+    }
+    assert last.abs() < 0.001
+}
+test "the second shut door makes it duller and quieter, and it comes from that door" {
+    let (r, man) = (three_rooms(), vec3(0.0, 1.5, -5.0))
+    let eye = vec3(-2.0, 1.6, 6.0)
+    let one = r.hears(eye, How { at: .Some(man) }, two_doors(0.0, 1.0))
+    let both = r.hears(eye, How { at: .Some(man) }, two_doors(0.0, 0.0))
+    assert both.behind > one.behind && both.behind < 1.0 && both.loud < one.loud * 0.8
+    // from the doorway to the cellar, and from as far off as the whole way is
+    let (way, door) = (at_of(both).minus(eye), vec3(1.5, 1.6, 3.0).minus(eye))
+    assert way.unit().dot(door.unit()) > 0.99 && way.length() > eye.far_from(man) && way.length() < eye.far_from(man) + 2.0
+}
+test "of two ways it takes the louder: a long open one rather than a short shut one" {
+    let r = rooms([block(vec3(0.0, 1.5, 3.0), vec3(8.0, 3.0, 5.8)), block(vec3(0.0, 1.5, -3.0), vec3(8.0, 3.0, 5.8))])
+    let leaf = block(vec3(-3.0, 1.0, 0.0), vec3(1.0, 2.0, 0.1))
+    let shut = Doorway { opening: leaf, open: 0.0, dull: 0.85 }
+    let (eye, man) = (vec3(-3.0, 1.6, 2.0), How { at: .Some(vec3(-3.0, 1.5, -2.0)) })
+    assert same_sound(r.hears(eye, man, [shut]).behind, 0.85)
+    let round = r.hears(eye, man, [shut, doorway(leaf.moved_to(vec3(1.0, 1.0, 0.0)))])
+    assert round.behind > 0.05 && round.behind < 0.5 && at_of(round).x > 0.0
+}
+/// How far two are apart for the ears: the way it comes from, the highest tone that gets through, and how loud, as the page has them.
+fn jump(eye: Vec3, a: How, b: How) -> f32 {
+    let (p, q) = (at_of(a).minus(eye), at_of(b).minus(eye))
+    (p.unit().minus(q.unit()).length()).max((a.behind - b.behind).abs())
+}
+fn level(eye: Vec3, h: How) -> f32 { h.loud * left_of(h.behind) * heard_at(at_of(h).far_from(eye), h.reach) }
+/// Nothing jumps on a straight walk of so many centimetres.
+fn walks_smoothly(r: Rooms, w: [Doorway], from: Vec3, step: Vec3, count: u32, man: How) {
+    let before = r.hears(from, man, w)
+    for k in 1..=count {
+        let eye = from.plus(step.times(k.to_f32()))
+        let now = r.hears(eye, man, w)
+        assert jump(eye, before, now) < 0.09
+        assert (level(eye, now) - level(eye, before)).abs() < 0.06
+        before = now
+    }
+}
+test "nothing jumps for whoever walks through a door, open, half open, a curtain, or at one face of a thick wall" {
+    let (r, man) = (three_rooms(), How { at: .Some(vec3(-3.0, 1.5, -5.0)) })
+    let centimetre = vec3(0.0, 0.0, -0.01)
+    walks_smoothly(r, two_doors(1.0, 1.0), vec3(0.3, 1.6, -1.0), centimetre, 400, man)
+    walks_smoothly(r, two_doors(0.6, 1.0), vec3(0.3, 1.6, -1.0), centimetre, 400, man)
+    let leaf = block(vec3(0.0, 1.0, -3.0), vec3(1.0, 2.0, 0.02))
+    walks_smoothly(r, [Doorway { opening: leaf, open: 0.0, dull: 0.3 }], vec3(0.3, 1.6, -1.0), centimetre, 400, man)
+    for thick in [0.3f32, 0.6, 1.0] {
+        let deep = rooms([block(vec3(0.0, 1.5, 3.0 + thick * 0.5), vec3(8.0, 3.0, 6.0)), block(vec3(0.0, 1.5, -3.0 - thick * 0.5), vec3(8.0, 3.0, 6.0))])
+        for side in [-0.5f32, 0.5] { walks_smoothly(deep, [doorway(leaf.moved_to(vec3(0.0, 1.0, thick * side)))], vec3(0.0, 1.6, 2.0), centimetre, 400, How { at: .Some(vec3(0.0, 1.5, -4.0)) }) }
+    }
+}
+test "two ways are heard as one: nothing jumps between them, and a door that opens takes no high tones away" {
+    let r = rooms([block(vec3(0.0, 1.5, 3.0), vec3(12.0, 3.0, 5.8)), block(vec3(0.0, 1.5, -3.0), vec3(12.0, 3.0, 5.8))])
+    let leaf = block(Vec3 {}, vec3(1.0, 2.0, 0.1))
+    let man = How { at: .Some(vec3(0.0, 1.5, -2.0)) }
+    let (left, right) = (doorway(leaf.moved_to(vec3(-3.0, 1.0, 0.0))), doorway(leaf.moved_to(vec3(3.0, 1.0, 0.0))))
+    walks_smoothly(r, [left, right], vec3(-4.0, 1.6, 2.0), vec3(0.01, 0.0, 0.0), 800, man)
+    let middle = r.hears(vec3(0.0, 1.6, 2.0), man, [left, right])
+    assert at_of(middle).x.abs() < 0.01 && middle.behind < 1.0
+    let (eye, before) = (vec3(0.0, 1.6, 2.0), How {})
+    let bright = 0.0f32
+    for k in 0..=200u32 {
+        let door = Doorway { opening: leaf.moved_to(vec3(0.0, 1.0, 0.0)), open: k.to_f32() / 200.0, dull: 0.85 }
+        let now = r.hears(eye, man, [door, right])
+        if k > 0 { assert jump(eye, before, now) < 0.2 }
+        // what the page leaves of high tones
+        let high = level(eye, now) * (1.0 - now.behind) * (1.0 - now.behind) * (1.0 - now.behind) * (1.0 - now.behind)
+        assert high >= bright * 0.999
+        bright = high
+        before = now
+    }
+    assert before.behind.abs() < 0.01 && at_of(before).far_from(vec3(0.0, 1.5, -2.0)) < 0.1
+    // two open leaves side by side are one open door, not a louder one
+    let both = r.hears(eye, man, [doorway(leaf.moved_to(vec3(-0.5, 1.0, 0.0))), doorway(leaf.moved_to(vec3(0.5, 1.0, 0.0)))])
+    assert (level(eye, both) - heard_at(eye.far_from(vec3(0.0, 1.5, -2.0)), 25.0)).abs() < 0.02
+}
+test "a wide opening isn't passed over for a curtain, and an opening joins no shed far away" {
+    let halves = rooms([block(vec3(0.0, 1.5, 5.0), vec3(20.0, 3.0, 10.0)), block(vec3(0.0, 1.5, -5.0), vec3(20.0, 3.0, 10.0))])
+    let (wide, curtain) = (doorway(block(vec3(0.0, 1.5, 0.0), vec3(18.0, 3.0, 0.1))), Doorway { opening: block(vec3(8.6, 1.5, 0.0), vec3(1.0, 2.0, 0.1)), open: 0.0, dull: 0.3 })
+    let (eye, man) = (vec3(-9.0, 1.5, 6.0), How { at: .Some(vec3(9.0, 1.5, -1.0)) })
+    assert halves.hears(eye, man, [wide, curtain]).behind < 0.02 && halves.hears(eye, man, [wide, curtain]).loud > 0.95
+    let r = rooms([block(vec3(0.0, 1.5, 3.0), vec3(6.0, 3.0, 6.0)), block(vec3(0.0, 1.5, -30.0), vec3(3.0, 3.0, 3.0))])
+    let shed = r.hears(vec3(0.0, 1.5, 3.0), How { at: .Some(vec3(0.0, 1.5, -30.0)) }, [doorway(block(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 0.1)))])
+    assert shed.behind == 1.0
+}
+test "whoever whispers right at a shut steel door is no clearer for it, and a wall in a doorway lets nothing by" {
+    let (r, eye) = (three_rooms(), vec3(0.0, 1.6, -0.5))
+    for z in [-3.03f32, -3.1, -3.5, -4.0] { assert same_sound(r.hears(eye, How { at: .Some(vec3(0.0, 1.5, z)) }, two_doors(0.0, 0.0)).behind, 0.85) }
+    let (cellar, man) = (vec3(-2.0, 1.6, 6.0), How { at: .Some(vec3(0.0, 1.5, -5.0)) })
+    let last = 0.0f32
+    for k in 0..=50u32 {
+        let ways = two_doors(0.0, k.to_f32() * 0.02)
+        ways[1] = Doorway { dull: 1.0, ..ways[1] }
+        let now = level(cellar, r.hears(cellar, man, ways))
+        assert now > last && now < last + 0.06
+        last = now
+    }
+}
+test "between two doors that face each other across a passage the nearer one counts, in any order" {
+    let r = rooms([block(vec3(0.0, 1.5, 0.0), vec3(8.0, 3.0, 1.2)), block(vec3(0.0, 1.5, -3.2), vec3(8.0, 3.0, 5.0)), block(vec3(0.0, 1.5, 3.2), vec3(8.0, 3.0, 5.0))])
+    let (south, north) = (doorway(block(vec3(0.0, 1.0, 0.65), vec3(1.0, 2.0, 0.05))), doorway(block(vec3(0.0, 1.0, -0.65), vec3(1.0, 2.0, 0.05))))
+    for ways in [[south, north], [north, south]] {
+        for (z, room) in [(0.0f32, 0u64), (-0.6, 0), (-0.7, 1), (-0.84, 1), (-2.0, 1), (0.6, 0), (0.7, 2)] { assert r.room_at(vec3(0.0, 1.6, z), ways) == .Some(room) }
+    }
+}
+test "at the edge of its reach two ways are as loud as they add up" {
+    let r = rooms([block(vec3(0.0, 1.5, 3.0), vec3(12.0, 3.0, 5.8)), block(vec3(0.0, 1.5, -3.0), vec3(12.0, 3.0, 5.8))])
+    let leaf = block(Vec3 {}, vec3(1.0, 2.0, 0.1))
+    let (eye, man) = (vec3(0.0, 1.6, 2.5), How { at: .Some(vec3(0.0, 1.5, -2.5)), reach: 4.0 })
+    let (near, last) = (doorway(leaf.moved_to(vec3(2.0, 1.0, 0.0))), 0.0f32)
+    for k in 0..=100u32 {
+        let now = level(eye, r.hears(eye, man, [near, Doorway { opening: leaf.moved_to(vec3(-3.4, 1.0, 0.0)), open: k.to_f32() * 0.01, dull: 0.7 }]))
+        assert now >= last * 0.98
+        last = now
+    }
+}
+test "no way in: faint through the walls; through a hatch in the floor, and a turned wall" {
+    let (r, man) = (three_rooms(), How { at: .Some(vec3(0.0, 1.5, -5.0)) })
+    let none = r.hears(vec3(0.0, 1.6, 0.0), man, [])
+    assert none.behind == 1.0 && same_sound(none.loud, 0.3) && none.at == man.at
+    let floors = rooms([block(vec3(0.0, 1.5, 0.0), vec3(6.0, 3.0, 6.0)), block(vec3(0.0, -1.7, 0.0), vec3(6.0, 3.0, 6.0))])
+    let hatch = doorway(block(vec3(0.0, -0.1, 0.0), vec3(1.0, 0.1, 1.0)))
+    let under = floors.hears(vec3(0.0, 1.6, 0.0), How { at: .Some(vec3(0.0, -1.5, 0.0)) }, [hatch])
+    assert under.behind.abs() < 0.0001 && at_of(under).far_from(vec3(0.0, -1.5, 0.0)) < 0.001
+    let turned = rooms([block(vec3(0.0, 1.0, 2.0).turned(0.8), vec3(4.0, 2.0, 3.8)).facing(0.8), block(vec3(0.0, 1.0, -2.0).turned(0.8), vec3(4.0, 2.0, 3.8)).facing(0.8)])
+    let d = hinge_door(vec3(-0.5, 0.0, 0.0).turned(0.8), 1.0, 2.0, 0.05, 0.8)
+    let (eye, by) = (vec3(0.0, 1.0, 2.0).turned(0.8), How { at: .Some(vec3(0.0, 1.0, -2.0).turned(0.8)) })
+    assert same_sound(turned.hears(eye, by, [d.doorway(0.6)]).behind, 0.6)
+    d.angle = 1.2
+    assert turned.hears(eye, by, [d.doorway(0.6)]).behind == 0.0
+}
+test "numbers that are none do no harm" {
+    let (r, w) = (three_rooms(), two_doors(std.f32.NAN, std.f32.NAN))
+    let man = How { at: .Some(vec3(0.0, 1.5, -5.0)) }
+    assert r.hears(vec3(std.f32.NAN, 0.0, 0.0), man, w) == man
+    assert r.hears(vec3(0.0, 1.6, 0.0), man, w).behind == 0.0
+    assert rooms([]).hears(Vec3 {}, man, w) == man
+}

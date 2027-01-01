@@ -333,9 +333,9 @@ export class Game {
       const w = line.split(' '), [what, name] = w, sound = this.sounds.find((s) => s.name === name);
       if (what === 'room' && w.length === 4 && sound?.echo && w.slice(2).every((x) => /^\d+(\.\d+)?$/.test(x))) continue;
       if (what === 'mix' && w.length === 3 && CHANNELS.includes(name) && /^\d+(\.\d+)?$/.test(w[2])) continue;
-      const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold'].includes(what) || ![4, 8, 9].includes(w.length) ? 'form' : !sound ? 'unknown' : sound.echo ? 'echo'
+      const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold', 'follow'].includes(what) || ![4, 8, 9].includes(w.length) ? 'form' : !sound ? 'unknown' : sound.echo ? 'echo'
         : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
-      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else holding.set(name, (holding.get(name) ?? 0) + 1);
+      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else if (what === 'hold') holding.set(name, (holding.get(name) ?? 0) + 1);
     }
     // As the page plays it: the same twice in a step is heard once, and a loop is begun when there are more of it than before.
     for (const name of once) this.begun[name] += 1;

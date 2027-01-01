@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { judged, measure, picture, wav } from '../lib/sound.mjs';
 import { Game, makeSound, readSounds } from '../web/game.js';
-import { MOST, RATE, Sounds, counted, placed, readHeard, varied } from '../web/sound.js';
+import { MOST, RATE, Sounds, counted, leads, placed, readHeard, varied } from '../web/sound.js';
 
 const tone = (hz, seconds, loud = 0.5, ends = 0.01) => Float32Array.from({ length: RATE * seconds }, (_, i) => Math.sin(2 * Math.PI * hz * i / RATE) * loud * Math.min(1, i / RATE / ends, (seconds - (i + 1) / RATE) / ends));
 const faults = (x, loops) => judged('it', measure(x, loops), loops);
@@ -127,6 +127,30 @@ test('a room, its echo, what stands between, and what is heard past it', async (
   s.ctx.currentTime += 5; s.hear('room pool 1 20000\n', 3, () => cam); assert.ok(!hall.on && !s.sent.to.has(hall.folds)); assert.ok(s.rooms.get('pool').on);
   const g = Object.assign(Object.create(Game.prototype), { sounds: [{ name: 'hall', echo: true, loops: false }], begun: {}, heard: '', unheard: new Map(), steps: 1, i: { text: () => 'room hall 1 20000\nplay hall 1 1\nroom moo 1 1\n' } });
   g.listen(); assert.deepEqual([...g.unheard.values()].map((u) => u.why), ['echo', 'form']);
+});
+test('one that plays already is told anew: a voice clears while the door opens', async () => {
+  const s = await ready(), high = (v) => v.dull.frequency.to ?? v.dull.frequency.value;
+  s.wake(); s.hear('play hit 1 1 0 0 -2 25 0.85\n', 1, () => cam); s.hear('play hit 1 1 0 0 -2 25 0.85\n', 2, () => cam);
+  const [old, v] = [...s.voices], was = high(v), rate = v.source.playbackRate.value, began = s.report().started, until = v.until;
+  let last = was;
+  for (const behind of [0.7, 0.5, 0.3, 0]) { s.hear(`follow hit 0.8 1 0 0 -2 25 ${behind}\n`, 3, () => cam); assert.ok(high(v) > last); last = high(v); }
+  assert.equal(high(old), was, 'only the youngest'); assert.equal(s.voices.size, 2); assert.equal(s.report().started, began);
+  assert.ok(Math.abs(v.gain.gain.to - 0.8) < 1e-9 && v.source.playbackRate.to === rate && v.until === until);
+  s.hear('follow hit 1 2 0 0 -2 25\n', 4, () => cam); assert.ok(Math.abs(v.source.playbackRate.to - 2 * rate) < 1e-9);
+  s.voices.clear(); s.hear('follow hit 1 1\nfollow engine 1 1\nfollow moo 1 1\n', 5, () => cam); assert.equal(s.voices.size, 0);
+  // the youngest was cut off for louder ones: the older one of its name stays as it is
+  s.hear('play hit 1 1 0 0 -2 25\n', 6, () => cam); const [stays] = s.voices; s.hear('play hit 0.01 1 0 0 -2 25\n', 7, () => cam); s.voices.delete([...s.voices][1]);
+  s.hear('follow hit 0 1 0 0 -2 25\n', 8, () => cam); assert.equal(stays.level, 1);
+  // a film that begins in the middle of a voice that was made slower plays it from its beginning
+  const log = { steps: [{ step: 0, text: 'play hit 1 1\n' }, { step: 1, text: 'follow hit 1 0.5\n' }, { step: 900, text: '' }] }, film = { list: [{ name: 'hit', vary: 0 }], made: new Map([['hit', { buffer: { duration: 10 } }]]), begin: 900 };
+  assert.equal(leads(log, film), 0); assert.equal(leads({ steps: [log.steps[0], log.steps[2]] }, film), 420);
+  assert.equal(leads({ steps: [{ step: 0, text: 'play hit 1 2\n' }, { step: 1, text: 'follow hit 1 1\n' }, { step: 590, text: '' }] }, { ...film, begin: 590 }), 0);
+  // still on its way: it begins as it was told last
+  const cold = await ready({ cold: true }); cold.wake(); cold.hear('play hit 1 1 0 0 -2 25 0.85\n', 1, () => cam); cold.hear('follow hit 0.5 1 0 0 -2 25 0\n', 2, () => cam);
+  for (let i = 0; i < 4; i++) await new Promise((d) => setTimeout(d)); assert.equal([...cold.voices][0].gain.gain.value, 0.5);
+  // and the tools count it as no new sound
+  const g = Object.assign(Object.create(Game.prototype), { sounds: [{ name: 'hit', loops: false }, { name: 'engine', loops: true }], begun: { hit: 0 }, heard: '', unheard: new Map(), steps: 1, i: { text: () => 'follow hit 1 1 0 0 1 9 0.5\nfollow engine 1 1\n' } });
+  g.listen(); assert.deepEqual([g.begun.hit, [...g.unheard]], [0, [['engine', { step: 1, why: 'follow' }]]]);
 });
 test('a room answers on a device with 44,100 samples a second, too, and as loudly', async () => {
   const x = Float32Array.from({ length: 4800 }, (_, i) => Math.exp(-i / 960) * (i % 2 ? 1 : 2)), y = counted(x, 2, 44100), all = (v, c) => v.reduce((s, a, i) => (i % 2 === c ? s + a : s), 0);

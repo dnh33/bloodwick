@@ -1,0 +1,256 @@
+/// Sound from room to room: it comes through the doorways, from the last one before the ears, duller with each shut door between, and clears as
+/// a door opens. For one bang, a voice, steps or the wind alike.
+///
+///     // in `start`: the rooms as blocks, also the place before the house
+///     rooms: kit.rooms([hall, cellar, yard])
+///     // in `step`: the openings, as they are now
+///     let ways = [g.door.doorway(0.85), kit.doorway(arch)]
+///     s.play(.Own(BANG), g.rooms.hears(eye, kit.How { at: .Some(fist), reach: 40.0 }, ways))
+///     s.hold(.Own(WIND), g.rooms.hears(eye, kit.How { at: .Some(outside), loud: 0.5 }, ways))
+///     s.follow(.Own(VOICE), g.rooms.hears(eye, kit.How { at: .Some(mouth) }, ways))     // in every step while he speaks
+///
+/// It only says how a sound is asked for. A wall or a cupboard within a room takes nothing away.
+namespace kit
+
+/// An opening in a wall, a floor or a ceiling, and what hangs in it.
+@derive(Copy, Eq, Show, bind.Pack)
+pub struct Doorway {
+    /// A thin block that fills it, as a shut door does. Its thinnest side is the way through.
+    pub opening: Solid
+    /// 0 shut to 1 as if nothing were in it.
+    pub open: f32 = 1.0
+    /// How much it takes away when shut, 0 nothing to 1 a wall: a curtain 0.3, a door of a room 0.7, heavy steel 0.85. Up to 0.4 one
+    /// can walk through it.
+    pub dull: f32 = 0.7
+}
+/// Nothing hangs in it.
+pub fn doorway(opening: Solid) -> Doorway { Doorway { opening } }
+
+/// How much of its doorway a door leaves free, 0 shut to 1: the way from its edge to the jamb, of its width.
+pub fn HingeDoor.gap(d: HingeDoor) -> f32 { if d.angle.is_finite() { (2.0 * (d.angle.abs().min(3.1) * 0.5).sin()).min(1.0) } else { 0.0 } }
+/// The doorway it hangs in, for `Rooms.hears`. Two leaves are two doorways, side by side.
+pub fn HingeDoor.doorway(d: HingeDoor, dull: f32) -> Doorway { Doorway { opening: d.shut_solid(), open: d.gap(), dull } }
+
+/// How much it stands between the ears and what is behind it, as `behind` of a `kit.How`. A hundredth open takes a tenth away from that, so the
+/// first centimetre is heard.
+pub fn Doorway.behind(w: Doorway) -> f32 {
+    if !w.open.is_finite() || !w.dull.is_finite() { return 0.0 }
+    w.dull.clamp(0.0, 1.0) * (1.0 - w.open.clamp(0.0, 1.0).sqrt())
+}
+
+@derive(Eq, Show, bind.Pack)
+pub struct Rooms {
+    /// Blocks that don't overlap. A corner room is two, with a `doorway` between them where they meet.
+    pub all: Vec<Solid>
+}
+pub fn rooms(all: [Solid]) -> Rooms { Rooms { all: all.to_vec() } }
+
+/// What the volume loses to something between, as the page reckons it (cli/web/sound.js, `placed`).
+priv const QUIETER: f32 = 0.6
+/// Round a right angle it gets duller by so much, and by twice that where it has to turn back.
+priv const BEND: f32 = 0.25
+/// So near to an opening the ears already hear what comes after it, metres; and so near to what hangs in it, they are through.
+priv const AT_IT: f32 = 0.4
+priv const IN_IT: f32 = 0.12
+/// A wall is at most so thick. An opening joins no room that is further off.
+priv const WALL: f32 = 1.5
+/// A way so much worse than the best isn't heard beside it.
+priv const LOST: f32 = 40.0
+
+/// The best way so far to one side of an opening: how long, what is left of the loudness and of the high tones, where, and through which one before.
+@derive(Copy)
+struct Lane { far: f32, left: f32, clear: f32, at: Vec3, over: Option<u64> }
+/// What of a sound gets to the ears by one way: which way it comes from, how far that is, and how straight it goes.
+@derive(Copy)
+struct Heard { to: Vec3, far: f32, left: f32, clear: f32, straight: f32 }
+
+/// How loud something that loses so much of its high tones still is.
+priv fn left_of(behind: f32) -> f32 { 1.0 - QUIETER * behind }
+/// How loud it is so far off, as the page has it.
+priv fn heard_at(far: f32, reach: f32) -> f32 { let near = reach.max(1.0) * 0.1 ; near / far.max(near) * (2.0 - far / reach.max(1.0)).clamp(0.0, 1.0) }
+
+/// The nearest room to a place, or of those on one side of a plane through it. None: all are too far off.
+priv fn Rooms.beside(r: Rooms, at: Vec3, side: Option<Vec3>) -> Option<u64> {
+    let best: Option<u64> = .None
+    let near = WALL
+    for k in 0..r.all.len() {
+        if side is .Some(way) { if r.all[k].middle.minus(at).dot(way) <= 0.0 { continue } }
+        let far = r.all[k].nearest(at).far
+        if far < near { near = far ; best = .Some(k) }
+    }
+    best
+}
+/// Which room a place is in, counted from 0. In a doorway its leaf is the border, however thick the wall is; elsewhere it is the nearest.
+pub fn Rooms.room_at(r: Rooms, at: Vec3, doorways: [Doorway]) -> Option<u64> {
+    // of two that face each other across a passage the nearer one
+    let (near, side): (f32, Option<(Vec3, Vec3)>) = (WALL, .None)
+    for w in doorways {
+        let (half, way) = w.form()
+        let p = sees(w.opening, at.minus(w.opening.middle))
+        let deep = p.dot(way)
+        let beyond = p.minus(way.times(deep))
+        if deep.abs() < near && beyond.x.abs() <= half.x + 0.05 && beyond.y.abs() <= half.y + 0.05 && beyond.z.abs() <= half.z + 0.05 {
+            near = deep.abs()
+            side = .Some((w.opening.middle, shows(w.opening, if deep < 0.0 { way.times(-1.0) } else { way })))
+        }
+    }
+    if side is .Some(s) { return r.beside(s.0, .Some(s.1)) }
+    r.beside(at, .None)
+}
+
+/// Half its size, and which way leads through: its thinnest side.
+priv fn Doorway.form(w: Doorway) -> (Vec3, Vec3) {
+    let half = if w.opening.form is .Block { half } { half } else { let (low, high) = w.opening.moved_to(Vec3 {}).bounds() ; high.minus(low).times(0.5) }
+    if half.y < half.x && half.y < half.z { (half, UP) } else if half.x < half.z { (half, RIGHT) } else { (half, AHEAD) }
+}
+/// Where the straight line between two places goes through it, or as near to that as the opening allows.
+priv fn Doorway.crossed(w: Doorway, from: Vec3, to: Vec3) -> Vec3 {
+    let (half, way) = w.form()
+    let (a, b) = (sees(w.opening, from.minus(w.opening.middle)), sees(w.opening, to.minus(w.opening.middle)))
+    let (near, far) = (a.dot(way).abs(), b.dot(way).abs())
+    let p = a.mix(b, if near + far > 0.0 { near / (near + far) } else { 0.5 })
+    let flat = p.minus(way.times(p.dot(way)))
+    shows(w.opening, vec3(flat.x.clamp(-half.x, half.x), flat.y.clamp(-half.y, half.y), flat.z.clamp(-half.z, half.z))).plus(w.opening.middle)
+}
+
+/// How a sound at `how.at` gets to the ears, as what to ask for: `s.play(.Own(BANG), rooms.hears(eye, how, doorways))`. In the same room, or without
+/// a place, it stays as it is. Otherwise it comes from the doorway that lets most of it in, from as far off as its way is; two that let in the same
+/// are heard between them. No way at all, or a place in none of the rooms, and one hears it faintly through the walls.
+pub fn Rooms.hears(r: Rooms, ear: Vec3, how: How, doorways: [Doorway]) -> How {
+    let .Some(source) = how.at else { return how }
+    if r.all.is_empty() || !ear.is_finite() || !source.is_finite() || !whole(how.loud) || !whole(how.behind) || !whole(how.reach) { return how }
+    let (here, there) = (r.room_at(ear, doorways), r.room_at(source, doorways))
+    if here == there { return how }
+    let rays = if here is .Some(from) { if there is .Some(to) { r.rays(ear, from, source, to, doorways) } else { [] } } else { [] }
+    if rays.is_empty() { return How { loud: how.loud.clamp(0.0, 1.0) * 0.3, behind: 1.0, ..how } }
+
+    // added up as they meet in the ear. One that comes straight through an open door drowns the others, and together they are never louder than in the open
+    let (most, best) = (0.0f32, rays[0])
+    for one in rays { most = most.max(one.straight) ; if one.loudness(how.reach) * one.clear > best.loudness(how.reach) * best.clear { best = one } }
+    let (all, high, places, far, to) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, Vec3 {})
+    for one in rays {
+        let loud = one.loudness(how.reach) * (1.0 - (most - one.straight))
+        let (power, clear) = (loud * loud, one.clear * one.clear)
+        all += power
+        high += power * clear * clear * clear * clear
+        // one tells by the high tones where it is
+        places += power * clear
+        far += power * clear * one.far
+        to = to.plus(one.to.times(power * clear))
+    }
+    let open = 1.0 - how.behind.clamp(0.0, 1.0)
+    // too far off to be heard by any way
+    if places <= 0.0 { return How { at: .Some(ear.plus(best.to.times(best.far))), behind: 1.0 - best.clear * open, ..how } }
+    far /= places
+    let behind = (1.0 - (high / all).sqrt().sqrt().sqrt() * open).clamp(0.0, 1.0)
+    // the page makes it quieter for how far it is and for what is between, but no more than for one wall: the rest is done here
+    let wants = all.sqrt().min(heard_at(ear.far_from(source), how.reach)) * left_of(how.behind.clamp(0.0, 1.0)) / left_of(behind)
+    // no sound is louder than it was made, so two ways together come from nearer: from where the page has them so loud
+    let near = how.reach.max(1.0) * 0.1
+    if wants > heard_at(far, how.reach) { far = far.min((if wants >= 0.1 { near / wants } else { 2.0 * near / (wants + 0.1) }).max(near)) }
+    let loud = wants / heard_at(far, how.reach).max(0.000001)
+    How { at: .Some(ear.plus(to.unit_or(best.to).times(far))), behind, loud: (how.loud.clamp(0.0, 1.0) * loud).min(1.0), ..how }
+}
+priv fn Heard.loudness(l: Heard, reach: f32) -> f32 { l.left * heard_at(l.far, reach) }
+
+/// All ways worth hearing from one room to another: the best one through each opening.
+priv fn Rooms.rays(r: Rooms, ear: Vec3, here: u64, source: Vec3, there: u64, doorways: [Doorway]) -> Vec<Heard> {
+    // what each opening joins: the room on the side its `way` leads to, and the one before it
+    let sides: Vec<(Option<u64>, Option<u64>)> = []
+    for w in doorways {
+        let out = shows(w.opening, w.form().1)
+        sides.push((r.beside(w.opening.middle, .Some(out)), r.beside(w.opening.middle, .Some(out.times(-1.0)))))
+    }
+    let (ours, its) = (lanes(ear, here, sides, doorways), lanes(source, there, sides, doorways))
+    let (found, costs): (Vec<Vec<u64>>, Vec<f32>) = ([], [])
+    let least = std.f32.INFINITY
+    for k in 0..ours.len() {
+        // through opening k / 2 from us into the room behind it, and from there on
+        let (.Some(a), .Some(b)) = (ours[k], its[k ^ 1]) else { continue }
+        let w = doorways[k / 2].behind()
+        let cost = Lane { far: a.far + b.far + a.at.far_from(b.at), left: a.left * b.left / left_of(w), clear: a.clear * b.clear / (1.0 - w).max(0.001), ..a }.cost()
+        let route: Vec<u64> = []
+        let at: Option<u64> = .Some(k)
+        while at is .Some(n) { route.push(n / 2) ; at = if ours[n] is .Some(l) { l.over } else { .None } }
+        route.reverse()
+        at = b.over
+        while at is .Some(n) { route.push(n / 2) ; at = if its[n] is .Some(l) { l.over } else { .None } }
+        if !simple(route, here, sides) || found.contains(route) { continue }
+        found.push(route)
+        costs.push(cost)
+        least = least.min(cost)
+    }
+    let out: Vec<Heard> = []
+    for n in 0..found.len() { if costs[n] <= least * LOST { out.push(one_way(ear, source, found[n], doorways)) } }
+    out
+}
+/// Whether it comes into no room twice.
+priv fn simple(route: [u64], here: u64, sides: [(Option<u64>, Option<u64>)]) -> bool {
+    let (at, been): (Option<u64>, Vec<u64>) = (.Some(here), [here])
+    for k in route {
+        at = if sides[k].0 == at { sides[k].1 } else { sides[k].0 }
+        let .Some(room) = at else { return false }
+        if been.contains(room) { return false }
+        been.push(room)
+    }
+    true
+}
+
+/// The best ways from a place in a room through every opening: number 2k comes out on the side its `way` leads to, 2k + 1 on the other.
+priv fn lanes(from: Vec3, room: u64, sides: [(Option<u64>, Option<u64>)], doorways: [Doorway]) -> Vec<Option<Lane>> {
+    let all: Vec<Option<Lane>> = []
+    for _ in 0..doorways.len() * 2 { all.push(.None) }
+    let start = Lane { far: 0.0, left: 1.0, clear: 1.0, at: from, over: .None }
+    for _ in 0..doorways.len() {
+        let better = false
+        for k in 0..all.len() {
+            let (into, comes) = if k % 2 == 0 { sides[k / 2] } else { (sides[k / 2].1, sides[k / 2].0) }
+            if into.is_none() || comes.is_none() || into == comes { continue }
+            if comes == .Some(room) {
+                let l = start.through(doorways[k / 2], .None)
+                if l.beats(all[k]) { all[k] = .Some(l) ; better = true }
+            }
+            for m in 0..all.len() {
+                if m / 2 == k / 2 || (if m % 2 == 0 { sides[m / 2].0 } else { sides[m / 2].1 }) != comes { continue }
+                let .Some(before) = all[m] else { continue }
+                let l = before.through(doorways[k / 2], .Some(m))
+                if l.beats(all[k]) { all[k] = .Some(l) ; better = true }
+            }
+        }
+        if !better { break }
+    }
+    all
+}
+priv fn Lane.through(l: Lane, w: Doorway, over: Option<u64>) -> Lane {
+    let (at, b) = (w.opening.nearest(l.at).at, w.behind())
+    Lane { far: l.far + l.at.far_from(at), left: l.left * left_of(b), clear: l.clear * (1.0 - b), at, over }
+}
+/// How far off it seems.
+priv fn Lane.cost(l: Lane) -> f32 { (l.far + 1.0) / (l.left * l.clear.max(0.01)) }
+priv fn Lane.beats(l: Lane, other: Option<Lane>) -> bool { if other is .Some(o) { l.cost() < o.cost() } else { true } }
+
+/// A way through these openings, pulled tight as a string from the ears to the sound.
+priv fn one_way(ear: Vec3, source: Vec3, route: [u64], doorways: [Doorway]) -> Heard {
+    let way: Vec<Vec3> = [ear]
+    for k in route { way.push(doorways[k].opening.middle) }
+    way.push(source)
+    for _ in 0..(if route.len() == 1 { 1u32 } else { 8u32 }) { for n in 1..=route.len() { way[n] = doorways[route[n - 1]].crossed(way[n - 1], way[n + 1]) } }
+    let (far, clear, left, straight) = (0.0f32, 1.0f32, 1.0f32, 1.0f32)
+    for n in 1..way.len() {
+        let leg = way[n].minus(way[n - 1])
+        far += leg.length()
+        if n > route.len() { break }
+        let (w, on) = (doorways[route[n - 1]], way[n + 1].minus(way[n]))
+        // who stands in the doorway hears nothing go round its edge, and nothing of what hangs in it, if one can walk through at all
+        let bend = BEND * (1.0 - leg.unit_or(AHEAD).dot(on.unit_or(AHEAD))) * (leg.length() / AT_IT).min(1.0) * (on.length() / AT_IT).min(1.0)
+        let (near, free) = ((w.opening.nearest(ear).far.min(w.opening.nearest(source).far) / IN_IT).clamp(0.0, 1.0), if w.dull <= 0.4 { 1.0 } else if !w.open.is_finite() { 0.0 } else { (w.open * 2.5).clamp(0.0, 1.0) })
+        let leaf = w.behind() * (1.0 - free * (1.0 - near))
+        for b in [leaf, bend] { clear *= 1.0 - b ; left *= left_of(b) }
+        straight *= (1.0 - leaf) * (1.0 - bend * 10.0).max(0.0)
+    }
+    let (first, next) = (way[1].minus(ear), way[2].minus(ear))
+    // by its eighth power: a door that opens brings more high tones than it drowns of the others
+    let straight = straight * straight
+    let straight = straight * straight
+    Heard { straight: straight * straight, to: next.unit().mix(first.unit(), (first.length() / AT_IT).min(1.0)).unit_or(next.unit_or(AHEAD)), far, left, clear: clear.max(0.01) }
+}

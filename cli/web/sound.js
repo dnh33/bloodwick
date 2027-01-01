@@ -48,20 +48,21 @@ const MADE_UP = 1.55;
  *  Curve for a WaveShaper that hears a third of it. */
 const CEILING = Float32Array.from({ length: 6001 }, (_, i) => { const x = (i - 3000) / 1000, a = Math.abs(x); return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2)); });
 /** The lines of orc_heard: [{ hold, name, loud, pitch, at, reach, behind }], and for a loop its `key`; `room` beside them, { name, wet, open }, or null, and `mix`,
- *  how loud whole channels are: a Map. */
+ *  how loud whole channels are: a Map; and `follow`, what sounds already and is told anew. */
 export function readHeard(text) {
-  const out = [], count = new Map(), mix = new Map();
+  const out = [], count = new Map(), mix = new Map(), follow = [];
   let room = null;
   for (const line of text.split('\n')) {
     const w = line.split(' ');
     if (w[0] === 'room' && w.length === 4) { room = { name: w[1], wet: Number(w[2]), open: Number(w[3]) }; continue; }
     if (w[0] === 'mix' && w.length === 3) { mix.set(w[1], Number(w[2])); continue; }
-    if ((w[0] !== 'play' && w[0] !== 'hold') || (w.length !== 4 && w.length !== 8 && w.length !== 9)) continue;
+    if (!['play', 'hold', 'follow'].includes(w[0]) || (w.length !== 4 && w.length !== 8 && w.length !== 9)) continue;
     const [loud, pitch, x, y, z, reach, behind = 0] = w.slice(2).map(Number), one = { hold: w[0] === 'hold', name: w[1], loud, pitch, at: x === undefined ? null : [x, y, z], reach, behind };
+    if (w[0] === 'follow') { follow.push(one); continue; }
     if (one.hold) { const n = count.get(one.name) ?? 0; count.set(one.name, n + 1); one.key = `${one.name} ${n}`; }
     out.push(one);
   }
-  return Object.assign(out, { room, mix });
+  return Object.assign(out, { room, mix, follow });
 }
 /** How a sound at a place comes to the camera's ears. Within a tenth of `reach` it is as loud as it was asked for, there a
  *  tenth, and at twice as far gone: { loud, side: -1 left to 1 right, open: Hz that still get through, room }. `behind` is how much stands between, 0 to 1:
@@ -91,7 +92,7 @@ export class Sounds {
    *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. Sounds with `preload: true` may be loaded earlier via `preload()`. */
   constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, session = globalThis.navigator?.audioSession, keep = true, used = () => {}, store, clock = () => performance.now() / 1000 } = {}) {
     const stats = { requested: 0, started: 0, droppedLate: 0, unavailable: 0, byName: Object.create(null), recentDrops: [] }, known = new Set(list.map((s) => s.name));
-    Object.assign(this, { list, make, known, stats, clock, opening: new Map(), told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), Context, page, user, session, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false, rooms: new Map(), room: null, buses: new Map(), wishes: new Map(), mixes: new Map(), of: new Map(list.map((s) => [s.name, s])) });
+    Object.assign(this, { list, make, known, stats, clock, opening: new Map(), told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), Context, page, user, session, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), youngest: new Map(), ctx: null, camera: null, places: false, rooms: new Map(), room: null, buses: new Map(), wishes: new Map(), mixes: new Map(), of: new Map(list.map((s) => [s.name, s])) });
     // A game that uses M itself can't be unmuted, so it doesn't ask what another game on this address was told.
     this.store = !keep ? null : store ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
     try { this.off = this.store?.getItem('orc sound') === 'off'; } catch { this.off = false; }
@@ -382,7 +383,7 @@ export class Sounds {
     if (!this.used && asked.length) this.begins(new Set([...asked.map((a) => a.name), asked.room?.name]));
     // before anything is played, also what waited for the sound to come on: where one hears from, and in which room
     this.entered = asked.room;
-    if (this.ctx && asked.some((a) => a.at)) { this.places = true; if (!this.camera) this.look(camera); }
+    if (this.ctx && [...asked, ...asked.follow].some((a) => a.at)) { this.places = true; if (!this.camera) this.look(camera); }
     this.opened();
     for (const [name, o] of this.opening) if (this.clock() - o.since >= LATE) { this.opening.delete(name); this.drop(name, 'locked', o.step); }
     const running = this.runs, { known } = this, still = new Set(), once = new Map();
@@ -418,8 +419,18 @@ export class Sounds {
       if (!running) { const chance = step * 64 + n++; if (!this.waits(a, chance, step)) this.drop(a.name, this.Context ? 'locked' : 'no-device', step); continue; }
       if (this.safe(() => this.strike(a, step * 64 + n++, step)) === undefined) this.drop(a.name, 'failed', step);
     }
+    for (const a of asked.follow) this.safe(() => this.follow(a));
     if (running) for (const [key, v] of this.held) if (!still.has(key)) { this.held.delete(key); this.end(v); }
     if (running) this.safe(() => this.balance());
+  }
+  /** What plays already, or waits for its samples: the youngest of that name is now so loud, so high and there. */
+  follow(a) {
+    for (const waits of [this.opening.get(a.name), this.late.get(a.name)]) if (waits) { waits.a = { ...waits.a, ...a }; return; }
+    const v = this.youngest.get(a.name), now = this.ctx?.currentTime;
+    if (!this.voices.has(v) || !this.runs) return;
+    const pitch = a.pitch * v.varied, was = v.one.pitch;
+    this.set(v, { ...a, pitch });
+    if (v.until > now) v.until = now + (v.until - now) * Math.max(0.1, was) / Math.max(0.1, pitch);
   }
   go(a) {
     const had = this.held.get(a.key);
@@ -429,7 +440,7 @@ export class Sounds {
   }
   /** `waited`: seconds that it has waited already. */
   strike(a, chance, step = 0, waited = 0) {
-    const v = this.begin(a.name, { ...a, pitch: a.pitch * varied(chance, this.list.find((s) => s.name === a.name)?.vary ?? 0.03) }, false);
+    const other = varied(chance, this.list.find((s) => s.name === a.name)?.vary ?? 0.03), v = this.begin(a.name, { ...a, pitch: a.pitch * other }, false);
     if (!v) {
       if (this.failed.has(a.name)) { this.drop(a.name, 'failed', step); return true; }
       if (!this.buffers.has(a.name)) {
@@ -440,6 +451,8 @@ export class Sounds {
       return true;
     }
     this.count(a.name, 'started');
+    v.varied = other;
+    this.youngest.set(a.name, v);
     this.voices.add(v);
     const { hush, channel = 'effects' } = this.of.get(a.name) ?? {};
     if (hush && this.given(channel) > 0) this.hush(hush, v.level);
@@ -461,7 +474,10 @@ const LEAD = 8;
  *  began, and whatever was struck and is longer than the time since. `made`: a sound's name to its samples or, if it is a file, its buffer. */
 export function leads(log, { list, made, begin, rate = 60 }) {
   const least = Math.max(0, begin - LEAD * rate), about = new Map(list.map((s) => [s.name, s]));
-  const lasts = (a) => { const m = made.get(a.name), vary = about.get(a.name)?.vary ?? 0.03; return m ? (about.get(a.name)?.long || (m.buffer ? m.buffer.duration : m.samples.length / (m.channels ?? 1) / RATE)) / (Math.max(0.1, a.pitch) * (1 - vary)) : 0; };
+  // one that `follow` makes lower is heard for longer
+  const lowest = new Map();
+  for (const { text } of log.steps) for (const a of readHeard(text).follow) lowest.set(a.name, Math.min(a.pitch, lowest.get(a.name) ?? a.pitch));
+  const lasts = (a) => { const m = made.get(a.name), vary = about.get(a.name)?.vary ?? 0.03; return m ? (about.get(a.name)?.long || (m.buffer ? m.buffer.duration : m.samples.length / (m.channels ?? 1) / RATE)) / (Math.max(0.1, Math.min(a.pitch, lowest.get(a.name) ?? a.pitch)) * (1 - vary)) : 0; };
   let from = least, held = new Map();
   for (const { step, text } of log.steps) {
     if (step > begin) break;
