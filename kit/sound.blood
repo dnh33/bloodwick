@@ -3,6 +3,7 @@
 ///     s.play(.Pass, kit.How {})                                             // once
 ///     s.play(.Hit, kit.How { loud: 0.8, at: .Some(rock) })                 // at a place in the world
 ///     s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + g.speed / 60.0 })  // for as long as every step says it
+///     s.follow(.Own(VOICE), kit.How { at: .Some(mouth), behind: 0.6 })       // one that plays already: where it is now, and what is between
 ///     s.mix(.Music, 0.4)                                                    // a whole channel quieter, for as long as every step says it
 ///
 /// The names stand in tone.blood; `about` changes them or adds others. A step that doesn't hold a loop lets it fade out, so
@@ -82,6 +83,10 @@ pub fn Sound.theirs(mut s: Sound, whose: u32, stands: Vec3) { s.whose = whose ; 
 pub fn Sound.play(mut s: Sound, what: Like, how: How) { s.ask("play", what, how) }
 /// A loop, in every step in which it is to be heard. Loudness and pitch may change with each.
 pub fn Sound.hold(mut s: Sound, what: Like, how: How) { s.ask("hold", what, how) }
+
+/// One that `play` began and that still sounds: from this step on so loud, so high, there, and so much behind something, as a voice that walks, or
+/// clears while a door opens. Of several of the same name the youngest. When none sounds any more nothing happens, so say it in every step.
+pub fn Sound.follow(mut s: Sound, what: Like, how: How) { s.ask("follow", what, how) }
 
 /// The room one is in, one of the game's own `.echo(..)`, in every step in which one is there; the first of a step counts. Without it
 /// there is none.
@@ -219,6 +224,13 @@ test "one of many in a file is played once" {
     s.play(.Own(0), How {})
     s.hold(.Own(0), How {})
     assert s.lines() == "play step1 1 1\nwrong step1 hold\n"
+}
+test "one that plays can be told where it is now; a loop can't, it is held" {
+    let s = Sound.new(about("t").sound("gate", Tone { like: .Pass }))
+    s.play(.Own(0), How { at: .Some(vec3(1.0, 2.0, 3.0)), behind: 0.85 })
+    s.follow(.Own(0), How { at: .Some(vec3(1.0, 2.0, 3.0)), behind: 0.5, loud: 0.5 })
+    s.follow(.Engine, How {})
+    assert s.lines() == "play gate 1 1 1 2 3 25 0.85\nfollow gate 0.5 1 1 2 3 25 0.5\nwrong engine follow\n"
 }
 test "a room is told once a step, and is no sound" {
     let s = Sound.new(about("t").echo("hall", Hall { wide: 9.0, high: 4.0, deep: 14.0 }).sound("gate", Tone { like: .Pass }))

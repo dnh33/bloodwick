@@ -412,6 +412,10 @@ pub struct Picture {
     pub marks: Vec<Mark> = []
     /// Marks that go along with a thing: `add_worn` (worn.blood).
     pub worn: Vec<WornBy> = []
+    /// Places of `about` that one may come into soon: `near_place`.
+    pub near: Vec<str> = []
+    /// Those that the player stands in: `here`.
+    pub inside: Vec<str> = []
     /// For players who want to see less of it: leaves out all blood and cuts, on figures too. Soot, scratches and writing in them stay.
     pub less_gore: bool = false
     /// The player wants less motion, by the settings or by the system's own wish. Leave out here what shakes, sways or jerks, and keep what one needs to
@@ -477,6 +481,12 @@ pub struct Picture {
 pub fn Picture.look_through(mut p: Picture, view: u32, camera: Camera) { p.through = .Some(Through { view, camera }) }
 
 pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], borne: [], lamps: [], sprites: [], words: Words.new(), shades: [], bones: [] } }
+/// One may soon come into this place or part, named by `.place` or `.later` in `about`: what of it isn't here yet is fetched before the other parts,
+/// the first named first. Say it some seconds ahead, in `draw` and from the game's own state.
+pub fn Picture.near_place(mut p: Picture, name: str) { p.near.push(name.clone()) }
+/// The player stands in this place or part: nobody shall see it with holes. If something of it isn't here yet, the picture stands still until it is,
+/// no step of the rules is made meanwhile, and after a second the page says "One moment". A game that several play together waits for nobody.
+pub fn Picture.here(mut p: Picture, name: str) { p.inside.push(name.clone()) }
 /// The sixteen that count most for what the camera sees are used, twelve on the medium level and four on low.
 pub fn Picture.lamp(mut p: Picture, at: Vec3, color: Color, reach: f32, bright: f32) { p.lamps.push(Lamp { at, color, reach, bright }) }
 

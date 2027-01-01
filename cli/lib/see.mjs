@@ -1,7 +1,7 @@
 // orc see: what the game looks like, without a window and without a graphics card, and in numbers why it looks like that.
 import fs from 'node:fs';
 import path from 'node:path';
-import { STEPS } from '../web/game.js';
+import { STEPS, isSound } from '../web/game.js';
 import { LEVELS, longest, steps as readSteps } from '../web/play.js';
 import { inLine } from './line.mjs';
 import { move } from './move.mjs';
@@ -34,7 +34,10 @@ orc see [PLAY] --film [--sound] [--at TIME] [--for TIME]
   --level low|medium|high   also with a play; low is the quickest
   --seed N       only without a play, which says its own
   --late         gets ready as the loading page does, with the places the game names, then counts the drawing programs that the
-                 pictures asked for still need. Each would stop the picture for a player: it fails unless there are 0
+                 pictures asked for still need. Each would stop the picture for a player: it fails unless there are 0.
+                 Parts marked .later come as they do on a line of 25 megabits a second, or of --line N, and it fails for
+                 each thing that a picture of the play had to leave out because its model was still on the way, each
+                 sound that was silent because of that, and each part that the picture had to stand still for
   Pictures go to .orc/see/ in the game's folder. --json tells the camera, what was drawn, the game's numbers and every error.
   It is drawn in software: good for looks and errors, and it says nothing about speed.`;
 
@@ -67,10 +70,12 @@ export function cameras({ from = [], to = [], lens = [] }) {
 }
 
 export async function see(argv) {
-  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, for: true, seed: true, level: true, 'no-words': false, phone: false, late: false });
+  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, for: true, seed: true, level: true, 'no-words': false, phone: false, late: false, line: true });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
+  const line = named.line === undefined ? 25 : Number(named.line);
+  if (named.line !== undefined && !(named.late && line > 0 && line <= 10000)) throw stopped(named.late ? `--line ${named.line} is no speed` : '--line goes only with --late', 'It is in megabits a second: orc see --late --line 10');
   if (named.sound && !named.film) throw stopped('--sound goes only with --film', 'Write: orc see --film --sound');
   const many = named.strip !== undefined || named.film, time = (k, word) => (word === undefined ? null : /^0+(\.0+)?s?$/.test(word) ? 0 : readSteps(word) ?? (() => { throw stopped(`--${k} ${word} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })());
   const count = named.strip === undefined ? 0 : Number(named.strip);
@@ -95,7 +100,7 @@ export async function see(argv) {
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
     const stage = await Stage.open(game, bytes, { width, height, seed, level, ownEnd: named.film, phone: named.phone });
-    try { return await look(stage, { game, play, eyes, width, height, count, late: named.late, film: named.film, sound: named.sound, plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
+    try { return await look(stage, { game, play, eyes, width, height, count, late: named.late && line, film: named.film, sound: named.sound, plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
   });
 }
 
@@ -108,8 +113,14 @@ async function look(stage, { game, play, eyes, width, height, count, late, film,
     const made = counting ? await stage.do('late') : null;
     if (made) {
       lines.push(`programs made after loading: ${made.length}${made.map((m) => `\n  pipeline ${m.pipeline}, shader ${m.shader}, ${m.characters} characters${m.behind ? ', made behind the game and needed within 20 seconds: a player may still wait for it' : ''}`).join('')}`);
-      if (made.length) problems.push({ where: 'after loading', what: `${made.length} drawing program${made.length > 1 ? 's were' : ' was'} made only when a picture needed ${made.length > 1 ? 'them' : 'it'}: for a player the picture stands still meanwhile`, fix: 'Name the place where it happens with `.place` in `about`, and draw in `draw_place` what will be there.' });
-      more = { ...more, late: made };
+      if (made.length) problems.push({ where: 'after loading', what: `${made.length} drawing program${made.length > 1 ? 's were' : ' was'} made only when a picture needed ${made.length > 1 ? 'them' : 'it'}: for a player the picture stands still meanwhile`, fix: 'Name the place where it happens with `.place` in `about`, and draw in `draw_place` what will be there. Hair or glass that one sees in the first 20 seconds doesn\'t belong in `.later`: its programs are made behind the loading page only if its model is there.' });
+      const lacks = await stage.do('lacks') ?? [], at = (n) => `${(n / STEPS).toFixed(2)}s`;
+      if (lacks.length) lines.push(`things and sounds left out because their file was still on the way, on a line of ${late} megabits a second:${lacks.map((l) => `\n  ${l.file}: ${l.things} at once, first at ${at(l.from)}, for ${at(l.steps)} in all`).join('')}`);
+      for (const l of lacks) problems.push({ where: `assets/${l.file}`, what: isSound(l.file) ? `a sound was silent at ${at(l.from)}, because its file was still on the way` : `${l.things > 1 ? `${l.things} things were` : 'a thing was'} not drawn at ${at(l.from)}, because the model was still on the way: it blocks and hurts all the same`, fix: 'Call `p.near_place` with the name of its part some seconds before one can see or hear it, and `p.here` while one stands in it: then the picture waits for it. Or put its part earlier in `about`, or take the file out of `.later`.' });
+      const stood = await stage.do('stood') ?? [];
+      if (stood.length) lines.push(`the picture stood still because the player was in a part that was still on the way, on a line of ${late} megabits a second:${stood.map((s) => `\n  ${s.part}: ${at(s.steps)}, from ${at(s.from)} on`).join('')}`);
+      for (const s of stood) problems.push({ where: `the part ${s.part}`, what: `the picture stood still for ${at(s.steps)} at ${at(s.from)}, because the part was still on the way`, fix: `Call \`p.near_place("${s.part}")\` some seconds before \`p.here("${s.part}")\`, put its \`.later\` before the others in \`about\`, or make its files smaller.` });
+      more = { ...more, late: made, lacks, stood };
     }
     return { verdict: problems.length ? 'fail' : 'pass', ...more, ...(play && { expected: judged }), problems, ...(hints.length && { hints }), lines };
   };
@@ -131,7 +142,7 @@ async function look(stage, { game, play, eyes, width, height, count, late, film,
   if (play && !await stage.do('start', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();
   if (sound && !await stage.do('listen')) return finish();
   if (late) {
-    await stage.do('loaded');
+    await stage.do('loaded', late);
     counting = true;
   }
   if (eyes.length === 1 && eye && !await stage.do('look', ...eye)) return finish();
@@ -197,7 +208,7 @@ async function look(stage, { game, play, eyes, width, height, count, late, film,
       counting = false;
       if (!await stage.do('again', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();
       if (counted) {
-        if (!await stage.do('loaded')) return finish();
+        if (!await stage.do('loaded', late)) return finish();
         counting = true;
       }
       if (eye && !await stage.do('look', ...eye)) return finish();

@@ -1,0 +1,92 @@
+/// Which files a game asks for, and when. All of them at once, but for models that may come while one plays (`About.later`).
+/// Plain data, without a painter. A file has two numbers here: its place among all files (`Stage.file_name`: models, figures, surface
+/// pictures of the game, those of the engine), and its turn, by which `orc_want` and `orc_file` count.
+/// After kit/plain/order.blood of github.com/TheOrcDev/orc-blood, v0.10.0, commit 200274cef0204e69dc417d07b2551d97ce05f16d. There the game
+/// waits for what a picture lacks; here it goes on, and what a place needs can be named ahead.
+namespace plain
+
+/// So many later files at most are on their way: then what is needed at once doesn't wait behind twenty others.
+const AT_ONCE: u64 = 3
+/// And no other one is asked for while more pictures than this wait to be unpacked.
+const TO_UNPACK: u64 = 4
+
+struct Order {
+    /// The place of every file that was asked for, by its turn.
+    asked: Vec<u64>
+    /// The later ones that nobody asked for yet, in the order of `About.later`.
+    rest: Vec<u64>
+    /// By place: a later file that isn't here yet with all its pictures.
+    open: Vec<bool>
+    /// By place: a later file that was asked for and didn't come yet.
+    on_way: Vec<bool>
+    /// What the first picture or a loaded save shows: asked for with the files that nobody marked.
+    musts: Vec<u64> = []
+    /// What the last picture shows and isn't here, and how many things show it.
+    lacks: Vec<(u64, u32)> = []
+    /// What the parts need that the player stands in: the picture waits for it.
+    waits: Vec<u64> = []
+    /// What the places need that one may enter soon, the nearest first.
+    soon: Vec<u64> = []
+    /// Files of the engine's surfaces that were asked for.
+    surfaces: u64 = 0
+}
+
+/// `named`: how many files the game names. `later`: the places of those that may come later, in the order in which they are wanted.
+fn order_of(named: u64, later: [u64]) -> Order {
+    let o = Order { asked: [], rest: [], open: Vec.filled(named, false), on_way: Vec.filled(named, false) }
+    for n in later { if n < named && !o.open[n] { o.open[n] = true ; o.rest.push(n) } }
+    for n in 0..named { if !o.open[n] { o.asked.push(n) } }
+    o
+}
+/// These are waited for: the first picture shows them, or a loaded save.
+fn Order.needs(mut o: Order, places: [u64]) { for n in places { if o.is_open(n) && !o.musts.contains(n) { o.musts.push(n) } } }
+/// Whether there is a file for this turn. `surfaces`: how many the painter wants by now. `begun`: a step was made. `unpacking`: how many
+/// pictures wait for it.
+fn Order.has(mut o: Order, turn: u64, surfaces: u64, begun: bool, unpacking: u64) -> bool {
+    while turn >= o.asked.len() { if !o.asks(surfaces, begun, unpacking) { return false } }
+    true
+}
+priv fn Order.asks(mut o: Order, surfaces: u64, begun: bool, unpacking: u64) -> bool {
+    for n in o.musts { if o.rest.contains(n) { o.sends_for(n) ; return true } }
+    if o.surfaces < surfaces { o.asked.push(o.open.len() + o.surfaces) ; o.surfaces += 1 ; return true }
+    if !begun || o.rest.is_empty() { return false }
+    for n in o.waits { if o.rest.contains(n) { o.sends_for(n) ; return true } }
+    for (n, _) in o.lacks { if o.rest.contains(n) { o.sends_for(n) ; return true } }
+    let going: u64 = 0
+    for w in o.on_way { if w { going += 1 } }
+    // while a picture waits or lacks something the others would only be in its way
+    if !o.waits.is_empty() || !o.lacks.is_empty() || going >= AT_ONCE || unpacking > TO_UNPACK { return false }
+    for n in o.soon { if o.rest.contains(n) { o.sends_for(n) ; return true } }
+    o.sends_for(o.rest[0])
+    true
+}
+priv fn Order.sends_for(mut o: Order, n: u64) {
+    o.rest = [r for r in o.rest if r != n]
+    o.on_way[n] = true
+    o.asked.push(n)
+}
+/// The place of the file that has this turn.
+fn Order.place_of(o: Order, turn: u64) -> Option<u64> { if turn < o.asked.len() { .Some(o.asked[turn]) } else { .None } }
+/// That file came, or it is known that it doesn't.
+fn Order.came(mut o: Order, n: u64) { if n < o.on_way.len() { o.on_way[n] = false } }
+/// It is here with all its pictures, or it never will be: no picture lacks it from now on.
+fn Order.is_done(mut o: Order, n: u64) { if n < o.open.len() { o.open[n] = false ; o.lacks = [l for l in o.lacks if l.0 != n] ; o.waits = [w for w in o.waits if w != n] } }
+fn Order.is_open(o: Order, n: u64) -> bool { n < o.open.len() && o.open[n] }
+/// Whether anything is still to come.
+fn Order.is_waiting(o: Order) -> bool { o.open.contains(true) }
+/// What the player stands in. Those that are open are waited for.
+fn Order.stands_in(mut o: Order, places: [u64]) { o.waits.clear() ; for n in places { if o.is_open(n) && !o.waits.contains(n) { o.waits.push(n) } } }
+/// What the picture shows, the place of a file for each thing. Those that are open are lacking.
+fn Order.shows(mut o: Order, places: [u64]) {
+    o.lacks.clear()
+    for n in places {
+        if !o.is_open(n) { continue }
+        if o.lacks.view_of().find_index({ l => l.0 == n }) is .Some(k) { o.lacks[k].1 += 1 } else { o.lacks.push((n, 1)) }
+    }
+}
+/// Which of these jobs is next, `whose` being the place of the file that each is for: one that is waited for, one that a picture lacks, or else the last.
+fn Order.job_of(o: Order, whose: [u64]) -> u64 {
+    for k in 0..whose.len() { if o.waits.contains(whose[k]) { return k } }
+    for k in 0..whose.len() { for (n, _) in o.lacks { if whose[k] == n { return k } } }
+    whose.len() - 1
+}

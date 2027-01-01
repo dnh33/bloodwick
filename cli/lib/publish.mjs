@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { Game } from '../web/game.js';
+import { Game, laterFiles } from '../web/game.js';
 import { CLI } from './browser.mjs';
 import { judge } from './check.mjs';
 import { inLine } from './line.mjs';
@@ -133,6 +133,16 @@ function bringOver(stage, to, files, record) {
   return fs.readdirSync(to, { withFileTypes: true }).map((e) => e.name).filter((f) => !files.some((x) => x === f || x.startsWith(`${f}/`)));
 }
 
+/** What a visitor waits for, and what comes while somebody plays: `later` are the files of the parts in `about`, and of those the page did wait for what the first
+ *  picture shows. `has`: the pieces in packed/ that each file is put together from; one comes later if only later files have it. Each is { bytes, files }. */
+export function parted(seen, files, later = [], has = {}) {
+  const size = (f) => files.find((x) => x.file === f)?.bytes ?? 0, sum = (list) => list.reduce((n, f) => n + size(f), 0);
+  const own = [...new Set(later)].map((f) => `assets/${f}`).filter((f) => !seen.first?.includes(f));
+  const pieces = (names) => names.flatMap((f) => (has[f] ?? []).map((id) => `packed/${id}`)), at_first = new Set(pieces(Object.keys(has).filter((f) => !own.includes(f))));
+  const after = [...own, ...new Set(pieces(own).filter((p) => !at_first.has(p)))];
+  return { visited: { bytes: seen.bytes - sum(after.filter((f) => seen.asked.includes(f))), files: seen.asked.filter((f) => !after.includes(f)) }, later: { bytes: sum(after), files: after } };
+}
+
 export async function publish(argv) {
   const { named, plain } = options(argv, { out: true, 'one-file': false, 'no-pack': false }), one = named['one-file'];
   if (plain.length) throw stopped(`publish takes no "${plain[0]}"`, 'Another folder: orc publish --out FOLDER');
@@ -204,8 +214,7 @@ export async function publish(argv) {
       return { verdict: 'pass', file: shown, name: about.name, bytes, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'the page or host that will show it: some allow no scripts inside a page'], lines };
     }
     for (const f of files) if (f.bytes > 25e6) hints.push({ where: f.file, what: `it is ${MB(f.bytes)}`, fix: 'Some hosts take no file over 25 MB. Make it smaller, or ask your host.' });
-    if (total > 30e6) hints.push({ where: 'the folder', what: `it is ${MB(total)}`, fix: 'Whoever plays has to wait for it. Smaller pictures and models help most.' });
-    const seen = problems.length ? null : await visit(stage, keys, sounds.filter((s) => s.file).map((s) => `assets/${s.file}`));
+    const seen = problems.length ? null : await visit(stage, keys, sounds.filter((s) => s.file && (s.preload || !laterFiles(about).includes(s.file))).map((s) => `assets/${s.file}`));
     if (seen) problems.push(...seen.problems);
     const lines = [...answer.lines];
     if (problems.length) return { verdict: 'fail', checks: answer.checks, problems, hints, lines: [...lines, 'Nothing was published.'] };
@@ -213,7 +222,10 @@ export async function publish(argv) {
     const shown = named.out ?? short(game, to);
     if (kept.length) lines.push(`Left as they were, because orc didn't write them: ${kept.slice(0, 5).join(', ')}${kept.length > 5 ? `, and ${kept.length - 5} more` : ''}`);
     if (packed?.before) lines.push(`Packed: ${MB(packed.before)} of models and sounds are ${MB(packed.after)} in the folder, and the page puts them together again`);
-    lines.push(`${shown}/: ${files.length} files, ${MB(total)}; a visitor's first visit asks for ${MB(seen.bytes)}, and the first picture was there`, 'Nothing is online yet. Upload what is in this folder to any web host with https, for example Vercel, Netlify or GitHub Pages; it needs no settings.');
-    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(packed?.before && { packed: { before: packed.before, after: packed.after } }), ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'your web host itself: open the address once when it is there'], lines };
+    // Models that come while one plays are counted by themselves, also those that this short visit didn't get to.
+    const { visited, later } = parted(seen, files, laterFiles(about), packed?.has), first = total - later.bytes, many = later.files.filter((f) => f.startsWith('assets/')).length;
+    if (first > 30e6) hints.push({ where: 'the folder', what: `it is ${MB(total)}${later.bytes ? `, ${MB(first)} of it before the game begins` : ''}`, fix: 'Whoever plays has to wait for it. Smaller pictures and models help most, and what only a later place needs can come while one plays: .later in `about`.' });
+    lines.push(`${shown}/: ${files.length} files, ${MB(total)}; a visitor's first visit asks for ${MB(visited.bytes)}, and the first picture was there`, ...(many ? [`${MB(later.bytes)} more in ${many} file${many > 1 ? 's' : ''} marked .later come${many > 1 ? '' : 's'} while somebody plays`] : []), 'Nothing is online yet. Upload what is in this folder to any web host with https, for example Vercel, Netlify or GitHub Pages; it needs no settings.');
+    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(packed?.before && { packed: { before: packed.before, after: packed.after } }), ...(kept.length && { leftAlone: kept }), firstVisit: visited, ...(later.files.length && { later }), checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'your web host itself: open the address once when it is there'], lines };
   });
 }

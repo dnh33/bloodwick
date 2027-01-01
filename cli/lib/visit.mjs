@@ -15,10 +15,11 @@ const PLACE = '/somebody/games/this-one/', PATIENCE = Number(process.env.ORC_PAT
 const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 
 /** `keys`: browser names of keys to try. `later`: files that the page asks for once the game stands, and that belong to a first visit.
- *  `alone`: this one file of the folder is opened by itself, as by a double click, without any server. { problems, seconds, asked, bytes } */
+ *  `alone`: this one file of the folder is opened by itself, as by a double click, without any server. { problems, seconds, asked, bytes, first }: `first` are
+ *  the files that the page waited for before the game began, null when it didn't get so far. */
 export async function visit(folder, keys = [], later = [], alone = null) {
   const there = new Set(filesIn(folder)), asked = new Set(), problems = [], wrong = (where, what, fix) => { if (!problems.some((p) => p.where === where && p.what === what)) problems.push({ where, what, fix }); };
-  let bytes = 0;
+  let bytes = 0, first = null;
   const server = http.createServer((ask, answer) => {
     const { pathname } = new URL(ask.url, 'http://x'), name = pathname.startsWith(PLACE) ? decodeURIComponent(pathname.slice(PLACE.length)) || 'index.html' : null;
     if (!name || !there.has(name)) { wrong(name ?? pathname, 'the page asks for this file, and it isn\'t in the folder', name ? 'Put it into assets/, or take its name out of the game.' : 'Addresses have to begin without a /, because the game may lie in a folder below another.'); answer.writeHead(404); answer.end(); return; }
@@ -55,12 +56,13 @@ export async function visit(folder, keys = [], later = [], alone = null) {
       await wait(300);
       // no longer than a quick page needs, for one that never asks has nothing wrong in it
       for (let i = 0; i < 100 && !later.every((f) => asked.has(f) || problems.some((p) => p.where === f)); i++) await wait(100);
+      first = await page.evaluate(() => window.orcFirst ?? null);
       const why = await stopped();
       if (why) wrong('the page', `the game stops while somebody plays: ${why.replaceAll('\n', ' ')}`, 'Play the same with: orc play');
       return seconds;
     };
     const seconds = await Promise.race([play(), new Promise((done) => { late = setTimeout(() => { desk.hangs = true; wrong('the page', `nothing was to be seen after ${PATIENCE} seconds`, 'Look at it with: orc see. A step that never ends holds the page, too.'); done(null); }, PATIENCE * 1000); })]);
-    return { problems, seconds, asked: [...asked].sort(), bytes };
+    return { problems, seconds, asked: [...asked].sort(), bytes, first };
   } finally {
     clearTimeout(late);
     await desk.close();

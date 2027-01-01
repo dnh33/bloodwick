@@ -8,7 +8,7 @@ export const STEPS = 60;      // steps in a second of game time
 /** Where an action may lie on a phone (touch.js). */
 const PLACES = ['main', 'side', 'menu', 'left', 'right', 'ahead', 'back', 'nowhere'];
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_many', 'orc_seat', 'orc_tell', 'orc_whole', 'orc_from', 'orc_set', 'orc_hands', 'orc_lean', 'orc_asks', 'orc_calm', 'orc_turned', 'orc_save', 'orc_load'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_sharp', 'orc_took', 'orc_words', 'orc_drawn', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_read_model', 'orc_late', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_two', 'orc_other', 'orc_keep', 'orc_back', 'orc_mark', 'orc_drop', 'orc_many', 'orc_seat', 'orc_tell', 'orc_whole', 'orc_from', 'orc_set', 'orc_hands', 'orc_lean', 'orc_asks', 'orc_calm', 'orc_turned', 'orc_save', 'orc_load'];
 const PAIRS = [['orc_two', 'orc_other'], ['orc_other', 'orc_keep'], ['orc_keep', 'orc_back'], ['orc_back', 'orc_mark'], ['orc_mark', 'orc_drop'], ['orc_drop', 'orc_two'], ['orc_many', 'orc_seat'], ['orc_seat', 'orc_tell'], ['orc_tell', 'orc_many'], ['orc_many', 'orc_keep'], ['orc_whole', 'orc_from'], ['orc_from', 'orc_whole'], ['orc_whole', 'orc_many'], ['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
 /** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
 export const MOST_SAVE = 204800;
@@ -202,15 +202,23 @@ export function readAbout(instance) {
   if (a.saves !== undefined && !(typeof a.saves === 'string' && /^[a-z0-9-]{1,64}$/.test(a.saves))) throw new GameError(`the game's save is called ${JSON.stringify(a.saves)}`, 'Its name has 1 to 64 small letters, digits and -, and its version is 1 or more: .saves("three-moons", 1).');
   if (a.seats !== undefined && !(Number.isInteger(a.seats) && a.seats >= 2 && a.seats <= MOST_SEATS)) throw new GameError(`the game is for ${JSON.stringify(a.seats)} players at once`, `From 2 to ${MOST_SEATS} can play one game: .seats(4). A game for one leaves it out.`);
   if (a.seats && !instance.has('orc_many')) throw new GameError('the game is for many, and does not export orc_many', 'Add orc_many and orc_seat to game/web.blood. A new game has that file complete: compare with `orc new`.');
+  if (a.later !== undefined && !(Array.isArray(a.later) && a.later.every((p) => typeof p?.part === 'string' && Array.isArray(p.files) && p.files.every((f) => typeof f === 'string' && inside(f))))) throw new GameError('the `later` in orc_about doesn\'t have the form of the contract', 'It is a list of parts, each with a name and the files of its models and sounds: .later("cellar", ["stairs.glb", "drip.wav"]).');
+  if (a.later && !(instance.has('orc_read_model') && instance.has('orc_late'))) throw new GameError('the game names parts that come later, and does not export orc_read_model and orc_late', 'Add both to game/web.blood. A new game has that file complete: compare with `orc new`.');
   if (a.link && !a.saves) throw new GameError('the game\'s progress is to go into a link, and it keeps none', 'Put .saves("three-moons", 1) into about, with `save` and `load` in the game, or take .save_link() out.');
   if (a.saves && !instance.has('orc_save')) throw new GameError('the game says that it saves, and does not export orc_save', 'Add orc_save and orc_load to game/web.blood. A new game has that file complete: compare with `orc new`.');
   return a;
 }
+/** The files of all parts that may come while one plays, each once. */
+export const laterFiles = (about) => [...new Set((about.later ?? []).flatMap((p) => p.files))];
+/** Whether the page keeps this file by itself, as it does with sounds, and the game only hears that it came. */
+export const isSound = (path) => /\.(wav|mp3)$/i.test(path);
 /** Where the arrow or a finger is, as orc_step takes it: right and up, -1 to 1. `even`: both in halves of the height. */
 export const pointed = (x, y, width, height, even) => [even ? (x * 2 - width) / height : x / width * 2 - 1, 1 - y / height * 2];
 /** A running game. */
 export class Game {
-  constructor(module, { seed = 1n, level = 1 } = {}) {
+  /** `forgives`: somebody plays, and a later model that never comes is no reason to stop. */
+  constructor(module, { seed = 1n, level = 1, forgives = false } = {}) {
+    this.forgives = forgives;
     const wrong = lacks(module);
     if (wrong.length) throw new GameError(wrong[0].what, wrong[0].fix);
     this.module = module;
@@ -218,13 +226,18 @@ export class Game {
     const abi = this.i.call('orc_abi') >>> 0;
     if (abi !== ABI) throw new GameError(`the game was made for version ${abi} of the contract, and this orc knows ${ABI}`, 'Use the engine copy and the orc of the same version.');
     this.about = this.readAbout();
+    this.laters = new Set(laterFiles(this.about));
     this.h = this.i.call('orc_new', BigInt.asUintN(64, BigInt(seed)), level);
     this.steps = 0;
+    /** For the tools: how many steps long the picture stood still so far because a part was still on the way (`slow`). */
+    this.stood = 0;
     this.wanted = 0;
     this.files = [];
     this.sounds = readSounds(this.i);
     /** What the last step asked to be heard, and how often each sound was begun since the start. */
     this.heard = '';
+    /** The files of its sounds that are in a part and not here yet. */
+    this.silent = new Set(this.sounds.map((s) => s.file).filter((f) => this.laters.has(f) && !this.sounds.some((s) => s.file === f && s.preload)));
     this.begun = Object.fromEntries(this.sounds.map((s) => [s.name, 0]));
     /** What was asked for and can't be heard: the first step of each name, and why. */
     this.unheard = new Map();
@@ -320,9 +333,9 @@ export class Game {
       const w = line.split(' '), [what, name] = w, sound = this.sounds.find((s) => s.name === name);
       if (what === 'room' && w.length === 4 && sound?.echo && w.slice(2).every((x) => /^\d+(\.\d+)?$/.test(x))) continue;
       if (what === 'mix' && w.length === 3 && CHANNELS.includes(name) && /^\d+(\.\d+)?$/.test(w[2])) continue;
-      const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold'].includes(what) || ![4, 8, 9].includes(w.length) ? 'form' : !sound ? 'unknown' : sound.echo ? 'echo'
+      const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold', 'follow'].includes(what) || ![4, 8, 9].includes(w.length) ? 'form' : !sound ? 'unknown' : sound.echo ? 'echo'
         : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
-      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else holding.set(name, (holding.get(name) ?? 0) + 1);
+      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else if (what === 'hold') holding.set(name, (holding.get(name) ?? 0) + 1);
     }
     // As the page plays it: the same twice in a step is heard once, and a loop is begun when there are more of it than before.
     for (const name of once) this.begun[name] += 1;
@@ -345,7 +358,14 @@ export class Game {
     if (taken) throw new GameError(`the game has a number called ${taken}`, 'Names that begin with `sound.` are for how often each sound was begun. Give it another name.');
     return { ...own, ...Object.fromEntries(Object.entries(this.begun).map(([k, n]) => [`sound.${k}`, n])) };
   }
-  problem() { return this.i.text('orc_problem', this.h); }
+  /** Why the game can't go on. A file marked as later that never comes stops nobody who plays (`forgives`), but the tools say it. */
+  problem() { return this.i.text('orc_problem', this.h) || (this.forgives ? '' : this.late().gone[0] ?? ''); }
+  /** Of what may come later: which models the picture of now shows and hasn't, [{ file, things }], the names of the parts that the player stands in
+   *  and that aren't whole, and why others never will be there. */
+  late() {
+    if (!this.about.later) return { lacks: [], waits: [], gone: [] };
+    return { waits: [], ...JSON.parse(this.i.text('orc_late', this.h)) };
+  }
   /** What the last picture says of itself, for the tools: { lights: { all, used, room, casting, cast, and reach in newer games } }, or nothing. */
   drawn() {
     if (!this.i.has('orc_drawn')) return {};
@@ -406,7 +426,7 @@ export class Game {
     if (!this.i.has('orc_want')) return out;
     for (let path; (path = this.i.text('orc_want', this.h, this.wanted)); this.wanted++) {
       if (!inside(path)) throw new GameError(`the game asks for the file ${path}`, 'Files are named from the folder assets/, with / between folders and without `..`.');
-      out.push({ i: this.wanted, path });
+      out.push({ i: this.wanted, path, later: this.laters.has(path) });
       this.files.push(path);
       if (this.wanted > 10000) throw new GameError('the game asks for files without end', 'orc_want has to give nothing once `i` is past the last file.');
     }
@@ -450,7 +470,14 @@ export class Game {
   async settle(read) {
     for (let round = 0; ; round++) {
       let busy = false;
-      for (const { i, path } of this.wants()) { this.give(i, await read(path)); busy = true; }
+      for (const { i, path, later } of this.wants()) {
+        const bytes = await read(path);
+        // `slow` keeps it back for as long as a visitor's line would take (Line, below)
+        if (later && bytes && this.slow && this.steps) this.slow.sends(i, bytes, this.steps + this.stood, path);
+        else this.reads(i, bytes, later, path);
+        busy = true;
+      }
+      for (const { i, bytes, path } of this.slow?.here(this.steps + this.stood) ?? []) { this.reads(i, bytes, true, path); busy = true; }
       for (let job; (job = this.job()); busy = true) {
         // With `forgets`, a new instance does each job: a job must not count on what another one left behind.
         if (!this.helper || this.forgets) this.helper = new Instance(this.module);
@@ -460,6 +487,13 @@ export class Game {
       if (round > 1000) throw new GameError('the game hands out work without end', 'A finished job must not lead to the same job again.');
     }
   }
+  /** Gives it a file. A later model is made ready first, as a thread beside the page does it for a player. */
+  reads(i, bytes, later, path) {
+    if (later && bytes && isSound(path)) { this.silent.delete(path); return this.give(i, new Uint8Array(0)); }
+    if (!later || !bytes) return this.give(i, bytes);
+    if (!this.helper || this.forgets) this.helper = new Instance(this.module);
+    this.jobDone(readModel(this.helper, i, bytes));
+  }
   /** Milliseconds between two pictures, and of the card's work on one. Only for how the picture is made. */
   /** How many dots the light was worked out for: wide, high. */
   sharp() { return this.i.has('orc_sharp') ? this.i.floats('orc_sharp', 2, this.h) : []; }
@@ -468,6 +502,32 @@ export class Game {
   free() { this.i.call('orc_free', this.h); }
 }
 
+/** A visitor's line for the tools, in steps of the game: so a play finds the same holes each time. One file comes after the other. */
+export class Line {
+  constructor(megabits) { this.each = megabits * 1e6 / 8 / STEPS; this.files = []; this.step = 0; }
+  sends(i, bytes, step, path) { if (!this.files.length) this.step = step; this.files.push({ i, bytes, path, left: bytes.length }); }
+  here(steps) {
+    let room = Math.max(0, steps - this.step) * this.each;
+    this.step = steps;
+    const out = [];
+    while (this.files.length && room > 0) {
+      const [f] = this.files, n = Math.min(room, f.left);
+      room -= n;
+      f.left -= n;
+      if (f.left > 0) break;
+      out.push(this.files.shift());
+    }
+    return out;
+  }
+}
+/** The bytes of a later model made into what `orc_job_done` takes, in an instance that knows nothing of the game. */
+export function readModel(instance, i, bytes) {
+  const size = Math.max(1, bytes.length), at = instance.alloc(size);
+  instance.bytes(at, bytes.length).set(bytes);
+  const r = instance.receive('orc_read_model', i, at, bytes.length).slice();
+  instance.call('blood_free', at, size);
+  return r;
+}
 /** One job in an instance that knows nothing of the game. */
 export function runJob(instance, job) {
   const size = Math.max(1, job.length), at = instance.alloc(size);
