@@ -1,6 +1,7 @@
 // A game that fell begins again by itself and goes on from its save, and never for ever.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
@@ -103,8 +104,9 @@ const mark = (page) => page.evaluate(() => (document.querySelector('#loading') |
 const text = (page, id) => page.locator(id).innerText().catch(() => '');
 const walks = async (page, to) => { await page.keyboard.down('ArrowRight'); assert.ok(await until(async () => await mark(page) >= to), 'it goes on'); await page.keyboard.up('ArrowRight'); const at = await mark(page); assert.ok(await until(async () => await page.evaluate(() => Object.entries(localStorage).some(([k, v]) => /[ab]$/.test(k) && v.endsWith(`\n${/mark (\d+)/.exec(document.querySelector('#words').innerText)[1]}`)))), 'it is kept'); return Math.max(at, await mark(page)); };
 /** As `orc publish` makes the page: without the word that somebody is making the game. */
+const released = (page, url) => page.route((u) => u.href.split('?')[0] === url, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace(/<meta name="orc-making"[^>]*>/, '') }); });
 const played = async (page, url, link = url) => {
-  await page.route((u) => u.href.split('?')[0] === url, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace(/<meta name="orc-making"[^>]*>/, '') }); });
+  await released(page, url);
   await page.goto(link);
   assert.ok(await until(async () => await mark(page) >= 0), await text(page, 'body'));
 };
@@ -157,6 +159,35 @@ test('a real page: a game without saves begins anew and says so, and whoever mak
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+test('a real page: what fails in the very first step stays down at once, and a save that does it is put aside', async () => {
+  const broken = faller(false), g = faller(true), browser = await launch();
+  const first = (one, when) => { const at = one.file('game/game.blood'); fs.writeFileSync(at, fs.readFileSync(at, 'utf8').replace('    if held & RIGHT != 0 { g.mark += 1 }', `    if ${when} { g.over = g.wants[7].len().to_u32() }\n$&`)); };
+  first(broken, 'g.mark == 0');
+  first(g, 'g.mark == 77');
+  const [o, p] = await Promise.all([serve(broken), serve(g)]);
+  try {
+    const page = await browser.newPage({ viewport: { width: 420, height: 240 } }), down = () => until(() => page.locator('#stop').isVisible().catch(() => false));
+    let loads = 0;
+    page.on('domcontentloaded', () => { loads += 1; });
+    await released(page, o.url);
+    await page.goto(o.url);
+    assert.ok(await down());
+    assert.match(await text(page, '#stop'), /may not help/);
+    assert.equal(loads, 1);
+    await released(page, p.url);
+    await page.route(`${p.url}empty`, (r) => r.fulfill({ contentType: 'text/html', body: '' }));
+    await page.goto(`${p.url}empty`);
+    await page.evaluate(() => { localStorage.setItem('orc save square', '77'); });
+    loads = 0;
+    await page.goto(p.url);
+    assert.ok(await down());
+    assert.match(await text(page, '#stop'), /twice in a row soon after your save/);
+    assert.equal(loads, 2);
+    await page.getByRole('button', { name: 'Start again' }).click();
+    assert.ok(await until(async () => await mark(page) === 0), await text(page, 'body'));
+  } finally { await browser.close(); await Promise.all([o.end(), p.end()]); broken.end(); g.end(); }
+});
+
 test('a real page: the browser\'s graphics process dies, and the game goes on from its save', async () => {
   const g = faller(true), browser = await launch(), o = await serve(g);
   try {
@@ -189,7 +220,7 @@ test('a real page: a scene in a page begins again in its frame, and the page aro
     const page = await browser.newPage({ viewport: { width: 420, height: 400 } }), events = [];
     await page.exposeFunction('tells', (x) => { events.push(x); });
     await page.route(`${o.url}blog`, (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><script>for (const what of ["ready", "failed"]) addEventListener(what, () => tells(what), true);</script><script type="module" src="embed.js"></script><orc-scene src="./"><b>cover</b></orc-scene>' }));
-    await page.route(o.url, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace(/<meta name="orc-making"[^>]*>/, '') }); });
+    await released(page, o.url);
     await page.goto(`${o.url}blog`);
     const ready = (n) => until(async () => events.filter((e) => e === 'ready').length === n, 60000);
     assert.ok(await ready(1));

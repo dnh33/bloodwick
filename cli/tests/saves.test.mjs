@@ -873,7 +873,7 @@ test('the example with the kit: it goes on at the next visit, and a game for two
     await page.reload();
     assert.ok(await until(async () => await lit() === more, 60000));
     await page.evaluate(() => { window.two.begin({ seed: 7, seat: 0, send() {}, say() {} }); window.lose(); });
-    assert.ok(await until(async () => /Others play with you[\s\S]*Start again/.test(await page.locator('#stop').innerText())));
+    assert.ok(await until(async () => /game with others[\s\S]*Start again/.test(await page.locator('#stop').innerText())));
     await page.getByRole('button', { name: 'Start again' }).click();
     assert.ok(await until(async () => await lit() === more, 60000), 'and alone it goes on where it was');
   } finally { await browser?.close(); await o?.end(); throwAway(at); }
