@@ -79,7 +79,7 @@ let beside = false;
 let keepNow = () => {};
 /** Why a game that is only looked at doesn't begin again: its progress came out of a link, and that isn't in the address any more. */
 const LOOKED = 'You were looking at somebody’s progress: open their link again to go on with it.';
-/** Whether two play, and a link has to wait until they have ended. */
+/** Whether others play along or are about to, and a link has to wait until they have ended. */
 let busy = () => false;
 /** A link that is opened while the page is there already. */
 const follow = () => { if (isLink(location.hash) && !busy()) { keepNow(); location.reload(); } };
@@ -114,7 +114,7 @@ function stop(title, text, again) {
 /** The game fell. It begins again by itself, from its save if it has one. `stays`: why it is better that whoever plays decides, or ''. */
 async function fall(title, text, stays) {
   if (!running) return;
-  const why = busy() ? 'Others play with you, so it doesn’t start again by itself: if you host, that ends the game for them.' : stays;
+  const why = busy() ? 'This is a game with others, so it doesn’t start again by itself: you would leave it.' : stays;
   if (making || why || !again.fell(drawnBy)) { stop(title, `${text} ${why}`.trim(), 'Start again'); return; }
   ends();
   await seen();
@@ -503,9 +503,10 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   louder();
   if (touch) Object.assign(touch, { sound, settings: () => settings.shows(true) });
   const wrong = (e) => { if (running) keeper?.stopped(beside || !solo ? Infinity : game.steps); console.error(e); note({ kind: 'game', text: e.message });
-    // what fails before the first step would fail again
-    fall('The game stopped', e.message, guest !== null ? LOOKED : keeper?.blames() ? 'That was twice in a row soon after your save, so the next start is without it.' : !game.steps ? 'Starting again may not help.' : ''); };
-  busy = () => !solo;
+    // What fails before the first step would fail again. With a save it may be the save, and that is put aside the second time.
+    fall('The game stopped', e.message, guest !== null ? LOOKED : keeper?.blames() ? 'That was twice in a row soon after your save, so the next start is without it.' : !game.steps && !keeper?.loaded ? 'Starting again may not help.' : ''); };
+  // who has sent an answer to a host waits to be let in, and it is good only for as long as this page is there
+  busy = () => !solo || !!panel?.answer;
   // A game for two is another game. The player's own waits meanwhile, and is there again after it.
   keepNow = () => { if (running && solo) try { keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } };
   addEventListener('pagehide', keepNow);
