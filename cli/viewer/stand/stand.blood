@@ -38,4 +38,16 @@ impl kit.Game for OrcStand {
     fn numbers(g: OrcStand, mut n: kit.Numbers) { g.own.numbers(mut n) }
     fn auto(g: OrcStand) -> Option<kit.Moves> { g.own.auto() }
     fn set_from(mut g: OrcStand, v: kit.Values) { g.own.set_from(v) }
+    // All the rest is handed on as well, also what no tool asks for today: what is left out here the kit answers for the game, and wrongly.
+    // cli/tests/stand.test.mjs fails when `kit.Game` has something that isn't here.
+    fn draw_place(g: OrcStand, name: str, mut p: kit.Picture) { g.own.draw_place(name, mut p) }
+    fn seen_by(g: OrcStand, seat: u32) -> Option<OrcStand> { if g.own.seen_by(seat) is .Some(own) { .Some(OrcStand { own, on: g.on, at: g.at, turn: g.turn, shown: g.shown }) } else { .None } }
+    fn pairs(mut g: OrcStand) { g.own.pairs() }
+    fn seats(mut g: OrcStand, many: u32) { g.own.seats(many) }
+    fn step_all(mut g: OrcStand, all: kit.Seats, mut s: kit.Sound) { g.own.step_all(all, mut s) }
+    fn whole(g: OrcStand) -> Vec<u8> { g.own.whole() }
+    fn from_whole(bytes: [u8]) -> Option<OrcStand> { if Play.from_whole(bytes) is .Some(own) { .Some(OrcStand { own, at: kit.vec3(0.0, 0.0, 0.0) }) } else { .None } }
+    fn opens_settings(g: OrcStand) -> bool { g.own.opens_settings() }
+    fn save(g: OrcStand, mut s: kit.Save) { g.own.save(mut s) }
+    fn load(mut g: OrcStand, s: kit.Saved) -> bool { g.own.load(s) }
 }
