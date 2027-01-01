@@ -29,7 +29,8 @@ fn seen_from(at: vec3f) -> vec3f {
 
 // The way from the eye through a place in the picture, as long as it is to one metre ahead.
 fn ray_of(uv: vec2f) -> vec3f {
-  let q = (uv * 2.0 - 1.0) * vec2f(1.0, -1.0);
+  // the picture is shaken by less than a pixel, to smooth it: of a thin sheet at a flat angle even that counts
+  let q = (uv * 2.0 - 1.0) * vec2f(1.0, -1.0) - frame.shake.xy;
   return frame.ahead.xyz + frame.right.xyz * q.x + frame.up.xyz * q.y;
 }
 
@@ -118,7 +119,7 @@ fn behind(o: Own, normal: vec3f, bends: f32) -> Behind {
       let goes = max(-dot(ray_of(here) * end - at, o.even), 0.0) / sinks - thick;
       // how much of the first correction was still missing; of a small one that can't be told, so it counts for less the smaller it was
       let missing = clamp(goes * went / (went * went + 0.01 * thick * thick + 1e-8), 0.0, 0.75);
-      thick += goes / (1.0 - missing);
+      thick = max(thick + goes / (1.0 - missing), 0.0);
       went = goes;
     }
   }
