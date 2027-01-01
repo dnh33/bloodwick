@@ -2,7 +2,7 @@
 // photo and beside the best model there is, in the game's own light, has named the three weakest things, and they are mended.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ask, reach } from './bench.mjs';
+import { ask, reach } from './claude.mjs';
 import { finish, reasonIn } from './finish.mjs';
 import { flatten, readGlb } from './glb.mjs';
 import { inLine } from './line.mjs';
@@ -117,9 +117,8 @@ export async function judgeModel(argv, { claude, model: which } = {}) {
     const can = await reach(claude);
     if (!can.claude) return { verdict: 'void', file: where, sheet, lines, hints, problems: [{ where: '--ask', what: can.why, fix: `Or give ${sheet} and ${asked} to a fresh agent, and its answer to --answer FILE.json` }] };
     tell('a second Claude looks at it');
-    let answer = '';
-    const end = await ask({ messages: [{ content: text }], pictures: [{ type: 'image/png', data: drawn.png.toString('base64') }], effort: 'medium' }, { ...(claude && { claude }), model: which, system: SYSTEM }, (t) => { answer += t; });
-    if (end.code) return { verdict: 'void', file: where, sheet, lines, hints, problems: [{ where: '--ask', what: `the second Claude didn't answer: ${end.message}`, fix: 'Try it again a little later.' }] };
+    const { answer, why } = await ask({ text, picture: drawn.png, system: SYSTEM, model: which, ...(claude && { claude }) });
+    if (why) return { verdict: 'void', file: where, sheet, lines, hints, problems: [{ where: '--ask', what: `the second Claude didn't answer: ${why}`, fix: 'Try it again a little later.' }] };
     const r = conclude(answer, 'a second Claude');
     return { ...r, lines: [...lines, ...r.lines.slice(1)], hints };
   }

@@ -148,14 +148,14 @@ test('who sits in a skirt has the hands on it, its lining stays inside also when
   assert.ok(many > 50 && apart / many < .18, `${many} corners of the sleeves go ${(apart / many).toFixed(2)} otherwise than the arm`);
 });
 
-test('a gown bows with the back, hold() beats what a skirt brings, and the bench hands on what orc make does', async () => {
+test('a gown bows with the back, hold() beats what a skirt brings, and orc make hands on all of a part', async () => {
   const gown = `from kit import *\nTRIS = 12000\ndef build():\n    human(woman=1, brows=0)\n    o = skirt('gown', material('cloth gown', '#3B3A38', 'plain', .9), top=1.2, bottom=.3)\n`, fig = figureOf(readGlb(Buffer.from((await of(gown)).bytes))), cloth = fig.parts.indexOf('model');
   // the whole trunk of a gown went with the lowest joint of the back, and sank four centimetres into a chest that bowed
   let high = 0, bows = 0; fig.part.forEach((p, i) => { if (p !== cloth || fig.P[i * 3 + 1] < 1.14) return; high++; for (let q = 0; q < 4; q++) if (/^(spine\.[12]|chest)$/.test(fig.joints[fig.ids[i * 4 + q]].name)) bows += fig.much[i * 4 + q]; });
   assert.ok(high > 40 && bows / high > .6, `${high} corners at the chest go ${(bows / high).toFixed(2)} with the upper back`);
   const held = figureOf(readGlb(Buffer.from((await of(`${gown}    hold(o, 'hips')\n`)).bytes))), k = held.parts.indexOf('model'); held.part.forEach((p, i) => { if (p === k) assert.equal(held.joints[held.ids[i * 4]].name, 'hips'); });
   const p = { name: 'a', mat: 'b', joint: 'c', strand: true, light: { idx: 1 }, hang: { ids: 1 }, near: [1, 2, 3, 4, 5], idx: [0, 1, 2] }; assert.deepEqual(partOf(p), { name: 'a', mat: 'b', joint: 'c', strand: true, light: { idx: 1 }, hang: { ids: 1 }, near: [-1, 3, 2, 4, 5], tris: 1 });
-  for (const f of ['maker/one.js', 'bench/stage.js']) assert.match(fs.readFileSync(path.join(import.meta.dirname, '..', f), 'utf8'), /\.\.\.partOf\(p\)/);
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, '../maker/one.js'), 'utf8'), /\.\.\.partOf\(p\)/);
 });
 
 /** What one sees of a figure that sits, from ahead and above, down the middle of its lap: the part met first, from the chest down. */

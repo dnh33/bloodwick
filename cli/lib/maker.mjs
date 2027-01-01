@@ -40,7 +40,7 @@ const FILES = {
 };
 /** What the page and its workers may do, told to the browser with every file, for a worker goes by what came with its own. A model's script is somebody's program:
  *  it gets this server and nothing else, no other address on this computer either, and no way to run JavaScript that it brings along. */
-export const rulesOf = (page) => { const map = /<script type="importmap">([^]*?)<\/script>/.exec(fs.readFileSync(page, 'utf8'))[1]; return `default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-${crypto.createHash('sha256').update(map).digest('base64')}'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'; frame-src 'none'`; };
+const rulesOf = (page) => { const map = /<script type="importmap">([^]*?)<\/script>/.exec(fs.readFileSync(page, 'utf8'))[1]; return `default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-${crypto.createHash('sha256').update(map).digest('base64')}'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'; frame-src 'none'`; };
 const LARGEST = 200e6;
 const KIND = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm' };
 /** Which file of this computer an address of the page means, or null. */
