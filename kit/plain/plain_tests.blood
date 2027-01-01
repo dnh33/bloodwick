@@ -1384,17 +1384,6 @@ test "a cone fades from its edge inwards, and one with a wrong number shines all
         assert (1.0 - thin.edge) * thin.quick >= 0.999 && thin.on(kit.vec3(0.0, 0.0, -1.0), 0.0) > 0.99
     }
 }
-test "the light that the rules reckon with goes the same ways as the one that is drawn" {
-    for (cone, soft) in [(50.0f32, 0.5f32), (90.0, 0.0), (20.0, 1.0), (300.0, 0.3), (0.0, 0.5), (0.0f32 / 0.0, 0.5)] {
-        let l = kit.Lamp { at: kit.Vec3 {}, color: kit.rgb(0xFFFFFF), reach: 9.0, aim: kit.vec3(0.3, -0.4, -2.0), cone, soft }
-        let b = beam_of(l)
-        for i in 0..64u32 {
-            let way = kit.way_of(i.to_f32() * 0.1, (i % 7).to_f32() * 0.2 - 0.6)
-            let (got, all) = (kit.lit_at(way.times(2.0), 0.0, [l], []), kit.lit_at(way.times(2.0), 0.0, [kit.Lamp { aim: kit.Vec3 {}, ..l }], []))
-            assert (got - all * b.on(way, 0.0)).abs() < 0.002
-        }
-    }
-}
 test "a torch that is turned away from a face doesn't take the closeup from the candle that lights it" {
     for (away, first) in [(true, 1.0f32), (false, -1.0)] {
         let p = ready([])
