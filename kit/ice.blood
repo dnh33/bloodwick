@@ -1,0 +1,331 @@
+/// Ice that light goes into: a glacier's wall, a loose block, an icicle. Thin edges are pale and thick ice is deep blue; a lamp behind it or frozen
+/// into it glows through; bubbles, cracks and cloudy layers lie at different depths and shift as one walks past.
+///
+///     fn surface() -> str { "${kit.ICE}$SURFACE" }             // before the game's own text
+///
+///     fn surface(o: Own) -> Own {                              // in that text: for a wall that is a solid thing
+///       var i = glacier_ice();
+///       i.thick = 2.5;
+///       return ice(o, i);
+///     }
+///
+/// A block, an icicle or a sheet is the same with `clear: true, casts: false` on its Thing: then the painter knows how thick it is at each place,
+/// and what stands behind or in it is seen through it. Call `ice` in one place only, after all
+/// kinds of ice have said what they are: a card's compiler copies it to each place that calls it, and it is long. A wall stays solid: `thick` says how much ice there is behind its surface.
+namespace kit
+
+pub const ICE: str = r#"
+struct Ice {
+  // Metres of ice behind the surface, where the painter can't know it: on a wall, and in mirrors.
+  thick: f32,
+  // 0 to 1: how near this place is to a thin edge, where light comes in from the other side. A mesh can bring it in its corners (`o.uv.x`).
+  thin: f32,
+  // How much of red, green and blue is lost in a metre: what makes it blue.
+  swallow: vec3f,
+  // How much light clear ice throws aside in a metre. Old glacier ice 0.5, a frozen pond 0.1.
+  haze: f32,
+  // Each 0 none to 1 many: milky layers, bubbles, cracks, and grains of dirt.
+  clouds: f32,
+  bubbles: f32,
+  cracks: f32,
+  dirt: f32,
+  // How wide the hollows are that air and water have melted into it, metres, and how deep, 0 to 1. A mesh has its large ones itself.
+  hollow: f32,
+  hollows: f32,
+  // How wet it is, 0 dry and dull to 1 running with water, and how much white rime lies on it.
+  wet: f32,
+  rime: f32,
+}
+fn glacier_ice() -> Ice { return Ice(2.5, 0.0, vec3f(2.3, 0.56, 0.21), 0.5, 0.5, 0.5, 0.5, 0.12, 0.13, 0.5, 0.7, 0.15); }
+
+fn ice_dots(c: vec3i) -> f32 {
+  var h = (u32(c.x + 40000) * 1597334677u) ^ (u32(c.y + 40000) * 3812015801u) ^ (u32(c.z + 40000) * 2798796415u);
+  h = (h ^ (h >> 15u)) * 2246822519u;
+  return f32((h ^ (h >> 13u)) >> 8u) / 16777216.0;
+}
+// Three at once.
+fn ice_dots3(c: vec3i) -> vec3f {
+  var h = vec3u(c + 40000) * vec3u(1597334677u, 3812015801u, 2798796415u);
+  let k = (h.x ^ h.y ^ h.z) * vec3u(1597334677u, 3812015801u, 2798796415u);
+  return vec3f((k ^ (k >> vec3u(15u))) >> vec3u(8u)) / 16777216.0;
+}
+// Soft chance in space, 0 to 1. All eight corners at once: it is asked so often that one by one they would be most of the program.
+fn ice_soft(at: vec3f) -> f32 {
+  let c = vec3u(vec3i(floor(at)) + 40000);
+  let f = fract(at);
+  let w = f * f * (3.0 - 2.0 * f);
+  let x = vec2u(c.x, c.x + 1u) * 1597334677u;
+  let y = vec2u(c.y, c.y + 1u) * 3812015801u;
+  let z = vec2u(c.z, c.z + 1u) * 2798796415u;
+  let flat_ = x.xyxy ^ y.xxyy;
+  var low = flat_ ^ z.xxxx;
+  var high = flat_ ^ z.yyyy;
+  low = (low ^ (low >> vec4u(15u))) * 2246822519u;
+  high = (high ^ (high >> vec4u(15u))) * 2246822519u;
+  let all = mix(vec4f((low ^ (low >> vec4u(13u))) >> vec4u(8u)), vec4f((high ^ (high >> vec4u(13u))) >> vec4u(8u)), w.z) / 16777216.0;
+  let row = mix(all.xy, all.zw, w.y);
+  return mix(row.x, row.y, w.x);
+}
+// 1 while something this many metres large can still be seen, 0 where it would only flicker.
+fn ice_seen(large: f32, pixel: f32) -> f32 { return smoothstep(1.0, 4.0, large / max(pixel, 1e-6)); }
+
+// Hollows that lie over each other like shingles, as moving air leaves them: each rises slowly along the way that the air went and ends there in a lip,
+// under which the next one begins. Which way it goes up, and how near its lip it is, 0 to 1.
+const ICE_WENT = vec3f(0.42, -0.74, 0.53);
+fn ice_hollows(at: vec3f) -> vec4f {
+  let c = vec3i(floor(at));
+  var near = 1e-16;
+  var up = vec3f(0.0);
+  var lip = 0.0;
+  for (var i = 0; i < 27; i++) {
+    let k = c + vec3i(i % 3, (i / 3) % 3, i / 9) - 1;
+    let to = at - vec3f(k) - ice_dots3(k);
+    let much = exp(10.0 - 42.0 * dot(to, to));
+    near += much;
+    up += (to * 1.5 + ICE_WENT * 0.30) * much;
+    lip += much * smoothstep(-0.05, 0.62, dot(to, ICE_WENT));
+  }
+  return vec4f(up, lip) / near;
+}
+// How milky it is at a place in it: layers of old snow, laid down and pressed and bent since, and clouds that belong to none.
+fn ice_milk(q: vec3f) -> f32 {
+  let bent = q + 0.35 * vec3f(0.0, ice_soft(q * 1.1), 0.0);
+  let lies = dot(bent, vec3f(0.22, 0.95, 0.20));
+  let layer = smoothstep(0.55, 0.85, ice_soft(vec3f(lies * 9.0, bent.x * 0.35, bent.z * 0.35)));
+  let puff = smoothstep(0.52, 0.85, ice_soft(q * 3.1 + 7.0) * 0.65 + ice_soft(q * 11.0) * 0.35);
+  return layer * (0.35 + 0.65 * ice_soft(q * 4.0 + 31.0)) + puff * 0.8;
+}
+// One thing in the ice: how much it covers, how bright it is in the light there, and how far in it lies.
+struct IceSeen { cover: f32, shine: f32 }
+// Bubbles and grains along a way, from one small cell to the next. `large`: metres of a cell. What is behind is hidden by what is before.
+fn ice_bubbles(o: Own, i: Ice, p: vec3f, way: vec3f, deep: f32, large: f32, many: i32, l: Lit, around_: vec3f, milk: f32) -> vec4f {
+  let at = p / large;
+  var c = vec3i(floor(at));
+  let on = vec3i(sign(way));
+  let each_ = 1.0 / max(abs(way), vec3f(1e-5));
+  var next = (select(fract(at), 1.0 - fract(at), way > vec3f(0.0))) * each_;
+  var got = vec3f(0.0);
+  var left = 1.0;
+  for (var k = 0; k < many; k++) {
+    let dice = ice_dots3(c);
+    // they come in crowds
+    let crowd = ice_dots(c + 917);
+    // and the crowds lie in strings and layers, as the ice has flowed
+    let strings = smoothstep(0.42, 0.72, ice_soft((vec3f(c) * large + 11.0) * vec3f(2.2, 9.0, 3.0)));
+    let grain = crowd > 1.0 - i.dirt * strings;
+    if (grain || crowd < 1.1 * i.bubbles * strings) {
+      let size = mix(0.025, 0.13, pow(ice_dots(c + 311), 8.0)) * select(1.0, 1.3, grain);
+      let to = (vec3f(c) + 0.15 + 0.7 * dice) - at;
+      let far = dot(to, way);
+      // a little drawn out, as all things in ice that has moved
+      let off = to - way * far;
+      let spot = o.pixel * (1.0 + far * large / max(o.far, 0.05)) / large;
+      let wide = max(size, spot * 0.75);
+      let r = length(off * vec3f(1.0, 0.72, 1.0)) / wide;
+      if (r < 1.0 && far > 0.0 && far * large < deep) {
+        let edge = clamp((1.0 - r) * wide / spot, 0.0, 1.0) * (size * size) / (wide * wide);
+        let light = (lit_at(l, far * large) * 0.32 + around_ * exp(-i.swallow * (far * large * 1.6))) * exp(-milk * far * large) * left;
+        if (grain) {
+          got += light * vec3f(0.10, 0.08, 0.06) * edge;
+          left *= 1.0 - edge * 0.92;
+        } else {
+          // light goes round in a bubble and leaves at its rim: a pale ring, a spark, and hardly anything in between
+          let ring = smoothstep(0.45, 0.95, r);
+          let spark = 1.0 - smoothstep(0.0, 0.28, length(off / wide - vec3f(-0.25, 0.42, 0.1)));
+          got += light * edge * (0.30 + 1.3 * ring * (0.35 + 0.65 * smoothstep(-0.6, 0.8, off.y / wide)) + 5.0 * spark);
+          left *= 1.0 - edge * (0.08 + 0.5 * ring);
+        }
+      }
+    }
+    let first = min(next.x, min(next.y, next.z));
+    if (first * large > deep || left < 0.05) { break; }
+    if (next.x == first) { c.x += on.x; next.x += each_.x; } else if (next.y == first) { c.y += on.y; next.y += each_.y; } else { c.z += on.z; next.z += each_.z; }
+  }
+  return vec4f(got, left);
+}
+// Cracks: pieces of planes that aren't quite even, each where the way through the ice meets it, so they are sharp and lie at their own depth.
+fn ice_cracks(o: Own, i: Ice, p: vec3f, way: vec3f, deep: f32, l: Lit, around_: vec3f, milk: f32) -> vec4f {
+  var got = vec3f(0.0);
+  var left = 1.0;
+  let sets = select(2, 3, o.level > 1u);
+  for (var k = 0; k < sets; k++) {
+    var lies = normalize(vec3f(0.82, 0.30, 0.48));
+    if (k == 1) { lies = normalize(vec3f(-0.45, 0.25, 0.86)); }
+    if (k == 2) { lies = normalize(vec3f(0.35, 0.90, -0.26)); }
+    let apart = 0.23 + 0.11 * f32(k);
+    let slant = dot(lies, way);
+    // one that the way runs along is nothing but an edge, and where it is met would jump about
+    let edge_on = smoothstep(0.06, 0.22, abs(slant));
+    if (edge_on <= 0.0) { continue; }
+    let steep = slant;
+    let here = dot(lies, p) / apart;
+    for (var n = 0; n < 3; n++) {
+      let which = select(floor(here) - f32(n) + 1.0, ceil(here) + f32(n) - 1.0, steep > 0.0);
+      let dice = ice_dots3(vec3i(i32(which), k, 77));
+      if (dice.x > i.cracks * 0.95) { continue; }
+      let mid = (which + 0.5 * dice.y) * apart;
+      var far = (mid - dot(lies, p)) / steep;
+      if (far > deep || far < -0.3) { continue; }
+      // bent, so it is met a little earlier or later
+      far += 0.075 * (ice_soft((p + way * far) * 2.7 + dice * 9.0) - 0.5) / (sign(steep) * max(abs(steep), 0.35));
+      if (far <= 0.0 || far > deep) { continue; }
+      let q = p + way * far;
+      // where in its plane it has gone, with a torn edge
+      let torn = ice_soft(q * 2.4 + dice * 31.0) * 0.78 + ice_soft(q * 9.0 + 5.0) * 0.22;
+      let goes = torn - 0.46;
+      if (goes < 0.0) { continue; }
+      // the lines that a break leaves, all one way
+      let side = normalize(cross(lies, vec3f(0.31, 0.2, 0.93)));
+      let lines = ice_soft(vec3f(dot(q, side) * 55.0, dot(q, cross(lies, side)) * 4.0, dice.x * 50.0)) * ice_seen(0.018, o.pixel);
+      let patches = ice_soft(q * 14.0 + dice * 7.0);
+      // seen flat on it is nearly nothing, at a slant it mirrors
+      let flat_ = pow(1.0 - min(abs(slant), 1.0), 2.0);
+      let cover = clamp((0.02 + 0.22 * flat_ * smoothstep(0.0, 0.16, goes) * (0.4 + patches) + 0.40 * pow(lines, 3.0) + 0.34 * smoothstep(0.45, 0.85, patches * 0.7 + 0.3 * ice_soft(q * 60.0))) * smoothstep(0.0, 0.07, goes) * (smoothstep(0.0, 0.06, far) * edge_on), 0.0, 0.85);
+      let light = (lit_at(l, far) * 0.32 + around_ * exp(-i.swallow * (far * 1.6))) * exp(-milk * far);
+      got += light * cover * left;
+      left *= 1.0 - cover * 0.8;
+    }
+  }
+  return vec4f(got, left);
+}
+// The whole of it. What `o` had from its stuff stays only where rime lies.
+fn ice(o: Own, i: Ice) -> Own {
+  var out = o;
+  // its stuff's own relief is worked out from dot to dot, which shows as a grid in anything as smooth as this
+  out.normal = o.even;
+  let p = o.within;
+  let low = o.level == 0u;
+  // the surface
+  var ridge = 0.0;
+  var bowl = 0.0;
+  if (i.hollows > 0.0 && i.hollow > 0.0 && ice_seen(i.hollow * 0.5, o.pixel) > 0.0) {
+    let sway = ice_soft(p * 2.6 / i.hollow + 3.0) - 0.5;
+    let bent = p + i.hollow * 0.35 * vec3f(sway, -sway, sway * 0.5) + i.hollow * 0.9 * vec3f(ice_soft(p * 0.7 / i.hollow), ice_soft(p * 0.7 / i.hollow + 7.0), ice_soft(p * 0.7 / i.hollow + 19.0));
+    let h = ice_hollows(bent * vec3f(1.0, 1.35, 1.0) / i.hollow);
+    let up = o.sides * h.xyz;
+    let much = i.hollows * ice_seen(i.hollow * 0.5, o.pixel);
+    out.normal = normalize(o.even - 0.75 * much * (up - o.even * dot(up, o.even)));
+    // some of them have been melted round again
+    ridge = h.w * much * smoothstep(0.25, 0.75, ice_soft(p * 0.9 / i.hollow + 50.0));
+    bowl = (1.0 - h.w) * much;
+  }
+  // water runs down it in streaks, and between them it is dull
+  let run = ice_soft(o.place * vec3f(7.0, 0.8, 7.0) + 3.0) * 0.6 + ice_soft(o.place * vec3f(23.0, 2.1, 23.0)) * 0.4;
+  let wet = smoothstep(1.0 - i.wet - 0.22, 1.0 - i.wet + 0.22, run);
+  let grain = ice_soft(p * 420.0) * ice_seen(0.0024, o.pixel);
+  let crust = ice_soft(p * 5.0 + 40.0) * 0.45 + ice_soft(p * 31.0) * 0.25 + ice_soft(p * 130.0) * 0.12 + 0.18 * (o.even.y * 0.5 + 0.5);
+  let rime = smoothstep(1.02 - i.rime * 0.62, 1.22 - i.rime * 0.62, crust + 0.25 * ridge) * step(0.001, i.rime);
+  // what the air has done to the outermost millimetre: grains, each its own way, with fine white lines between, whitest where it stands out
+  let fine = select(ice_seen(0.011, o.pixel), 0.0, low);
+  var g = vec4f(0.0);
+  if (fine > 0.0) { g = ice_hollows(p * (44.0 + vec3f(0.0, 14.0, 0.0)) + 2.2 * vec3f(ice_soft(p * 17.0), ice_soft(p * 17.0 + 9.0), ice_soft(p * 17.0 + 23.0))); }
+  let lines = g.w * g.w * fine;
+  let patch_ = smoothstep(0.35, 0.75, ice_soft(p * 3.3 + 60.0) * 0.6 + ice_soft(p * 13.0) * 0.4);
+  let skin = (0.035 + 0.07 * patch_ + 0.26 * lines * (0.35 + 0.65 * patch_) + 0.26 * ridge + 0.07 * grain * patch_) * mix(1.0, 0.6, wet);
+  // through grains as fine as these nothing would be seen whole: what stands behind is bent by the hollows alone
+  let hollowed = normalize(mix(o.even, out.normal, 0.5));
+  let tilt = o.sides * g.xyz;
+  let grained = (fine * (0.25 + 0.75 * patch_)) * (tilt - o.even * dot(tilt, o.even));
+  // the light in it shows each grain; a film of water lies smooth over them, or they would only glitter
+  let inner = normalize(out.normal - 0.45 * grained);
+  out.normal = normalize(out.normal - mix(0.20, 0.05, wet) * grained);
+  out.rough = mix(mix(0.36, 0.15, wet), 0.85, rime);
+  out.high = rime * (0.0010 + 0.0007 * grain);
+
+  // what is seen through it, by a few ways beside each other where it isn't quite even
+  let bends = normalize(mix(hollowed, out.normal, 0.2));
+  let way = way_inside(o, bends, 1.31);
+  let thin = clamp(max(i.thin, 0.45 * ridge), 0.0, 1.0);
+  var deep = i.thick;
+  // at a thin edge light has come a short way only, from the other side
+  let swallow = i.swallow * (1.0 - 0.8 * thin);
+  var seen = vec3f(0.0);
+  if (o.clear > 0.0) {
+    let looks = select(select(4, 2, o.level == 1u), 1, low);
+    var ends = 0.0;
+    for (var k = 0; k < looks; k++) {
+      let aside = (ice_dots3(vec3i(k, 5, 9)) - 0.5) * select(0.0, mix(0.10, 0.03, wet), looks > 1);
+      let b = behind(o, normalize(hollowed + aside), 1.31);
+      seen += b.color / f32(looks);
+      ends += min(min(b.thick, b.deep), i.thick) / f32(looks);
+    }
+    deep = ends;
+  }
+  deep = max(deep, 0.001);
+
+  // the light in it
+  let go = along_own(o, way);
+  let l = lit_within(o, way, deep, swallow);
+  let around_ = from_around(o, out.normal) * o.open;
+  // With the light behind them, things in the ice are darker than it, and brighter where the light comes from the eye's side
+  let from_behind = smoothstep(-0.3, 0.8, -dot(l.flows, way));
+  let shine = mix(0.6, 0.28, from_behind);
+  // Light that wanders in ice leaves it most where the surface stands across its way, whichever side it came from: that shows every hollow
+  let shows = (0.16 + mix(1.9, 1.25, from_behind) * pow(abs(dot(l.flows, inner)), mix(5.0, 1.0, from_behind)) + 0.35 * (1.0 - length(l.flows))) * (1.0 + 0.9 * thin) * (1.0 - mix(0.50, 0.22, from_behind) * bowl) * (1.0 + mix(0.7, 0.35, from_behind) * ridge);
+  let reach = min(deep, 2.6);
+  let steps = 
+select(select(9, 6, o.level == 1u), 2, low);
+  var light = l.haze * (0.32 * i.haze * shows);
+  var left = 1.0;
+  var before = 0.0;
+  for (var k = 1; k <= steps; k++) {
+    let to = reach * pow(f32(k) / f32(steps), 1.7);
+    let far = (before + to) * 0.5;
+    let thrown = 1.0 - exp(-(i.clouds * 5.0 * ice_milk(p + go * far)) * smoothstep(0.0, 0.3, far) * (to - before));
+    let even_ = 1.0 - exp(-i.haze * (to - before));
+    light += left * (lit_at(l, far) * (0.32 * thrown * shows * shine) + around_ * exp(-swallow * (far * 1.6)) * (thrown + even_));
+    left *= (1.0 - thrown) * mix(1.0, 1.0 - even_, 0.6);
+    before = to;
+  }
+  light -= l.haze * (0.32 * i.haze * shows * 0.6 * (1.0 - left));
+  if (!low) {
+    let milk = -log(max(left, 0.001)) / reach;
+    if (i.cracks > 0.0) {
+      let c = ice_cracks(o, i, p, go, deep, l, around_, milk);
+      light = light * mix(1.0, c.w, 0.6) + c.rgb * shine;
+      left *= c.w;
+    }
+    if (i.bubbles > 0.0 || i.dirt > 0.0) {
+      // small ones and large ones; in a loop, for a card's compiler copies a function to each place that calls it
+      for (var k = 0; k < 2; k++) {
+        let b = ice_bubbles(o, i, p + 0.37 * f32(k), go, deep, select(0.021, 0.085, k == 1), select(select(10, 16, o.level > 1u), select(5, 9, o.level > 1u), k == 1), l, around_, milk);
+        light = light * mix(1.0, b.w, 0.8) + b.rgb * shine;
+        left *= b.w;
+      }
+    }
+  }
+  // close to a lamp an eye gets used to it, as with all other things
+  // and light that has wandered in ice at all has lost some of its red
+  light *= vec3f(0.62, 0.92, 1.0);
+  light /= 1.0 + max(light.r, max(light.g, light.b)) / 1.6;
+  out.glow = o.glow + light * (0.96 * (1.0 - rime));
+  out.through = seen * exp(-deep * i.swallow);
+  out.clear = o.clear * left * (1.0 - rime);
+  // rime and that skin are paint; all else has no colour of its own, only what light brings out of it
+  out.color = mix(vec3f(0.55, 0.88, 1.0) * skin, vec3f(0.74, 0.80, 0.84), rime);
+  out.soft = 1.0;
+  out.metal = 0.0;
+  return out;
+}
+"#
+
+/// Hollows as moving air melts them into a cave of ice, for a mesh of the game's own: round bowls that meet in sharp ridges. `x` and `y` are where
+/// it is on the wall, in hollows. Gives how high the wall stands there, 0 in the deepest place to about 1, and how near a ridge it is, 0 to 1: that is
+/// what `thin` in the ice's surface wants to know.
+pub fn hollow_at(x: f32, y: f32, seed: u32) -> (f32, f32) {
+    let (cx, cy) = (x.floor(), y.floor())
+    let (first, second) = (9.0f32, 9.0f32)
+    for i in 0..25u32 {
+        let (kx, ky) = (cx + (i % 5).to_f32() - 2.0, cy + (i / 5).to_f32() - 2.0)
+        let (dx, dy) = (kx + 0.15 + 0.7 * hollow_dice(kx, ky, seed) - x, ky + 0.15 + 0.7 * hollow_dice(kx, ky, seed + 57) - y)
+        // some are deeper than others, so their ridges bend
+        let far = dx * dx + dy * dy + 0.35 * hollow_dice(kx, ky, seed + 91)
+        if far < first { second = first ; first = far } else if far < second { second = far }
+    }
+    ((first * 0.9).min(1.0), 1.0 - ((second - first) * 3.2).clamp(0.0, 1.0))
+}
+priv fn hollow_dice(x: f32, y: f32, seed: u32) -> f32 {
+    let h = ((x + 4000.0).max(0.0).to_u64() * 1103 + (y + 4000.0).max(0.0).to_u64() * 7853 + seed.to_u64() * 3571 + 17) % 65521
+    for _ in 0..3 { h = (h * h + h * 31 + 7) % 65521 }
+    h.to_f32() / 65521.0
+}

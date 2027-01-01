@@ -7,6 +7,11 @@ const CLEAR_SEA: u32 = 684
 const CLEAR_SEA_SHADER: u32 = 685
 const CLEAR_COPY: u32 = 686
 const CLEAR_LIGHT: u32 = 687
+/// Where they end: their other side, as metres ahead of the eye.
+const CLEAR_ENDS: u32 = 698
+const CLEAR_ENDS_SHADER: u32 = 699
+/// What stands in the surface of a game that asks for it. No other pays for it: there `thick` is 1000.
+priv const ENDS_ASKED: str = ".thick"
 /// Their shaders have numbers two higher.
 priv const CLEAR_SHADERS: u32 = 2
 /// The light and the depth of all that is solid.
@@ -23,13 +28,24 @@ fn Painter.is_clear(p: Painter, t: kit.Thing) -> bool {
     let parts = p.meshes_of(t.shape)
     parts.is_empty() || parts.find_index({ m => !p.glassy[m.to_u64()] && !p.thin[m.to_u64()] }) is .Some(_)
 }
+/// The shader of depth and movement, that says how far ahead instead of both.
+fn ends_text() -> str {
+    let form = FORM_WGSL.replace("@fragment fn fs(p: Point) -> @location(0) vec4f {", "@fragment fn fs(p: Point) -> @location(0) vec4f {\n  if (true) { return vec4f(0.0, 0.0, 0.0, min(1.0 / max(p.at.w, 1e-6), 60000.0)); }")
+    "$FRAME_WGSL$BEND_WGSL$THIN_WGSL${lens.NORMAL_WGSL}$form"
+}
 fn clear_text() -> str { thing_text().replace("const CLEAR = false;", "const CLEAR = true;") }
+fn Painter.prepare_ends(mut p: Painter) {
+    p.clear_ends = true
+    p.out.shader(CLEAR_ENDS_SHADER, ends_text())
+    p.out.pipeline(CLEAR_ENDS, render.Pipeline { shader: CLEAR_ENDS_SHADER, layouts: [FRAME_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), clockwise: true })
+}
 fn Painter.prepare_clear(mut p: Painter) {
     if p.clear_ready { return }
     p.clear_ready = true
     p.out.shader(CLEAR_COPY + CLEAR_SHADERS, COPIED_WGSL)
     p.out.shader(CLEAR_LIGHT + CLEAR_SHADERS, p.lamps_in(for_level(p.told_screens(with_own(clear_text(), p.skin, p.level)), p.level)))
-    p.out.pipeline(CLEAR_COPY, render.Pipeline { shader: CLEAR_COPY + CLEAR_SHADERS, layouts: [DUSTY_LAYOUT], targets: [.Rgba16Float], depth: .Some(.Always), cull: 0 })
+    p.out.pipeline(CLEAR_COPY, render.Pipeline { shader: CLEAR_COPY + CLEAR_SHADERS, layouts: [DUSTY_LAYOUT], targets: [.Rgba16Float], depth: .Some(.Always), cull: 0, blend: if p.skin.contains(ENDS_ASKED) { 2 } else { 0 } })
+    if p.skin.contains(ENDS_ASKED) { p.prepare_ends() }
     p.out.pipeline(CLEAR_LIGHT, render.Pipeline { shader: CLEAR_LIGHT + CLEAR_SHADERS, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.GreaterEqual), depth_write: false })
 }
 /// The sea's own shader, but only where a clear thing has come before what stood there: everywhere else it lies already.
@@ -60,7 +76,14 @@ fn Painter.clear_groups(mut p: Painter, floor: u32) {
 /// the movement are theirs, so that air, smoke and glass know them. It ends the pass of the light and leaves one like it open.
 fn Painter.paint_clear(mut p: Painter, draws: [Draw], balls: [Ball], eye: Look, turn: u32) {
     p.out.end_pass()
-    p.out.pass(1, [render.ColorTarget { texture: CLEAR_BEHIND, clear: .Some([0.0, 0.0, 0.0, 1.0]) }], .Some(render.DepthTarget { texture: CLEAR_DEPTH, clear: .Some(0.0) }))
+    p.out.pass(1, [render.ColorTarget { texture: CLEAR_BEHIND, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .Some(render.DepthTarget { texture: CLEAR_DEPTH, clear: .Some(0.0) }))
+    if p.clear_ends {
+        // first the nearest other side of them, for how thick they are; the depth that this needs is written over right after
+        p.out.use_pipeline(CLEAR_ENDS)
+        p.out.use_group(0, FRAME_GROUP)
+        p.out.vertices(1, THINGS, 0)
+        for d in draws { if d.clear { p.draw_seen(d, d.count, balls, eye, false) } }
+    }
     p.out.use_pipeline(CLEAR_COPY)
     p.out.use_group(0, CLEAR_COPY_GROUP)
     p.out.draw(3, 1, 0, 0)
