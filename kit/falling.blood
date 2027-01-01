@@ -1,0 +1,63 @@
+/// What a blow shakes off an edge: dust, frost, rust, plaster. Looks only, out of an age and a named seed, as all in effects.blood.
+///
+///     p.falls_off(g.seed, "lintel", left, right, p.time - g.struck_when, kit.Falling { floor: 0.0, color: kit.rgb(0xDCE8F0) })
+///
+/// Begin with `struck_when: -100.0`, or it falls as the game starts.
+namespace kit
+
+@derive(Copy, Eq, Show, bind.Pack)
+pub struct Falling {
+    /// How many crumbs; and as many little clouds as `clouds` says.
+    pub count: u32 = 90
+    pub clouds: u32 = 14
+    /// How high the floor is, metres: there they lie for a moment and are gone.
+    pub floor: f32 = 0.0
+    /// Metres across, the largest crumb.
+    pub size: f32 = 0.012
+    /// How fast they fall once the air holds them, metres a second: flakes of frost 1, dust 0.5, rust 3.
+    pub falls: f32 = 1.6
+    /// How far the blow throws them out from the edge, and to which side, metres a second.
+    pub way: Vec3 = Vec3 {}
+    pub color: Color = Color { r: 220, g: 232, b: 240 }
+    /// As in `Sprite`: in a dark room far below 1.
+    pub bright: f32 = 0.3
+}
+
+/// Seconds until the last crumb has let go, and that one lies on the floor.
+priv const LOOSENS: f32 = 0.7
+priv const LIES: f32 = 0.8
+
+/// Loosened all along the edge from `a` to `b`, `age` seconds ago: most at once, some late.
+pub fn Picture.falls_off(mut p: Picture, seed: u64, name: str, a: Vec3, b: Vec3, age: f32, f: Falling) {
+    if !(age >= 0.0 && age < 30.0) || !(f.falls > 0.0) { return }
+    let r = dice(seed, name)
+    // they come out of the dark of the edge one after the other, or the edge itself would seem to drop
+    for k in 0..std.num.min(f.count, 1000) + std.num.min(f.clouds, 100) {
+        // all numbers are drawn before anything is left out, so the others don't change
+        let (along, late, small, kind) = (r.unit_f32(), r.unit_f32(), r.unit_f32(), r.unit_f32())
+        let side = vec3(r.range_f32(-0.25, 0.25), 0.0, r.range_f32(-0.25, 0.25))
+        let t = age - late * late * late * LOOSENS
+        if t < 0.0 { continue }
+        let from = a.mix(b, along)
+        let go = side.times(1.0 + small).plus(f.way.times(0.4 + 0.6 * kind))
+        if k < f.count {
+            let fall = f.falls * (0.5 + 0.5 * small)
+            // the air takes what the blow gave within a third of a second, and lets it fall ever at the same speed
+            let slow = 1.0 - (-t * 3.0).exp()
+            let drop = fall * (t - slow / 3.0)
+            let high = from.y - f.floor
+            let lies = if drop > high { (drop - high) / fall } else { 0.0 }
+            if lies >= LIES { continue }
+            let at = vec3(from.x + go.x * slow / 3.0, (from.y - drop).max(f.floor + 0.002), from.z + go.z * slow / 3.0)
+            // drawn out by its fall, or it jumps from picture to picture
+            let tail = if lies > 0.0 { at } else { at.plus(UP.times((fall * slow * 0.012).min(0.03))) }
+            p.sprites.push(Sprite { look: .Dust, at, tail, size: f.size * (0.25 + 0.75 * small * small), color: f.color, bright: f.bright, fade: (t * 7.0).min(1.0) * (1.0 - lies / LIES), kind })
+        } else {
+            let life = 1.2 + 1.2 * small
+            if t >= life { continue }
+            let m = t / life
+            let at = from.plus(go.times(0.5 * (1.0 - (-t * 2.0).exp()))).minus(UP.times(f.falls * 0.18 * t))
+            p.sprites.push(Sprite { look: .Smoke, at, tail: at, size: 0.08 + 0.35 * m, color: f.color, bright: f.bright * 0.6, fade: 0.45 * (m * 10.0).min(1.0) * (1.0 - m), kind })
+        }
+    }
+}

@@ -22,6 +22,9 @@ pub struct Doorway {
     /// How much it takes away when shut, 0 nothing to 1 a wall: a curtain 0.3, a door of a room 0.7, heavy steel 0.85. Up to 0.4 one
     /// can walk through it.
     pub dull: f32 = 0.7
+    /// An ear or a flat hand on the leaf, 0 off to 1: what is behind it is heard through the steel, clearer and louder. Let it grow over half
+    /// a second. Only for the one whose ears they are.
+    pub ear: f32 = 0.0
 }
 /// Nothing hangs in it.
 pub fn doorway(opening: Solid) -> Doorway { Doorway { opening } }
@@ -35,8 +38,12 @@ pub fn HingeDoor.doorway(d: HingeDoor, dull: f32) -> Doorway { Doorway { opening
 /// first centimetre is heard.
 pub fn Doorway.behind(w: Doorway) -> f32 {
     if !w.open.is_finite() || !w.dull.is_finite() { return 0.0 }
-    w.dull.clamp(0.0, 1.0) * (1.0 - w.open.clamp(0.0, 1.0).sqrt())
+    let ear = if w.ear.is_finite() { w.ear.clamp(0.0, 1.0) * EAR } else { 0.0 }
+    (w.dull.clamp(0.0, 1.0) - ear).max(0.0) * (1.0 - w.open.clamp(0.0, 1.0).sqrt())
 }
+
+/// So much less an ear on it lets a shut door take away.
+priv const EAR: f32 = 0.35
 
 @derive(Eq, Show, bind.Pack)
 pub struct Rooms {

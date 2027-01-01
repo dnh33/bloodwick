@@ -1,0 +1,134 @@
+namespace kit
+
+fn steel_gate() -> Gate { gate(vec3(-1.35, 0.0, 0.0), 2.7, 2.52, 0.14, 0.0, -1.62, [bar(0.9), bolt(0.5)]) }
+
+/// Saved as one and read by the other.
+fn taken_over(mut by: Gate, from: Gate, name: str) -> bool {
+    let out = Save.new(1)
+    from.save(mut out, "gate")
+    let .Some(r) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return false }
+    by.load(r, name)
+}
+
+test "a bar that is let go too early falls back, a bolt stays, and each says it once" {
+    let (b, k) = (bar(0.9), bolt(0.5))
+    for _ in 0..27u32 { b.work(1.0) ; b.step() ; k.work(1.0) ; k.step() }
+    assert (b.shut - 0.5).abs() < 0.01 && b.holds()
+    let (caught, steps) = (0u32, 0u32)
+    for _ in 0..60u32 { b.step() ; k.step() ; if b.did is .In(hard) { caught += 1 ; assert hard > 1.0 } ; if b.shut < 1.0 { steps += 1 } }
+    assert b.shut == 1.0 && caught == 1 && steps < 30 && (k.shut - 0.1).abs() < 0.01
+    let gave = 0u32
+    for n in 1..=60u32 { b.work(1.0) ; b.step() ; if b.did is .Off(_) { gave += 1 ; assert n == 54 } }
+    assert b.shut == 0.0 && gave == 1
+    for _ in 0..60u32 { b.step() }
+    assert b.shut == 0.0
+}
+
+test "a fastening follows a quick hand, and no hand that can't be" {
+    let b = bar(0.9)
+    b.work(std.f32.NAN)
+    b.step()
+    assert b.shut == 1.0
+    let n = 0u32
+    while b.holds() { b.work(99.0) ; b.step() ; n += 1 ; assert n < 60 }
+    assert n == 14
+    // and a very slow one, too
+    let slow = bar(0.9)
+    for _ in 0..600u32 { slow.work(0.005) ; slow.step() }
+    assert slow.shut < 0.96
+}
+
+test "a gate opens only when all is off, both leaves the same way, in about three seconds" {
+    let g = steel_gate()
+    for _ in 0..30u32 { g.haul(1.0) ; g.step_among([]) }
+    assert g.is_shut() && g.is_fast()
+    for k in 0..2u64 { for _ in 0..60u32 { g.work(k, 1.0) ; g.step_among([]) } }
+    assert !g.is_fast()
+    let steps = 0u32
+    while g.left.angle > -1.62 { g.haul(1.0) ; g.step_among([]) ; steps += 1 ; assert steps < 400 }
+    assert steps > 160 && steps < 220
+    assert g.right.angle == 1.62
+    let (a, b) = (g.left.latch_at(), g.right.latch_at())
+    // both to the same side, and a mirror of each other
+    assert a.z > 1.0 && (a.z - b.z).abs() < 0.001 && (a.x + b.x).abs() < 0.001
+    g.work(0, -1.0)
+    g.step_among([])
+    assert !g.is_fast()
+}
+
+test "a shut gate has air between its leaves and rattles once" {
+    let g = steel_gate()
+    let (a, b) = (g.left.solid().bounds(), g.right.solid().bounds())
+    assert (b.0.x - a.1.x - 0.008).abs() < 0.0001 && (a.0.x + 1.35).abs() < 0.0001 && (b.1.x - 1.35).abs() < 0.0001
+    let rattles = 0u32
+    for _ in 0..30u32 { g.haul(1.0) ; g.step_among([]) ; if g.left.rattled { rattles += 1 } }
+    assert rattles == 1
+}
+
+test "a blow makes the leaf shiver a few millimetres, the other less, and both are still again" {
+    let g = steel_gate()
+    let (still, solid) = (g.left.seen_at(1.0), g.left.solid())
+    g.struck(vec3(-0.3, 1.3, -0.4), 1.0)
+    assert g.shakes() == 1.0
+    let (most, other, first) = (0.0f32, 0.0f32, 0.0f32)
+    for n in 0..40u32 {
+        g.step_among([])
+        let off = g.left.seen_at(1.0).middle.z - still.middle.z
+        if n == 0 { first = off }
+        most = most.max(off.abs())
+        other = other.max(g.right.seen_at(1.0).middle.z.abs())
+        assert g.left.solid() == solid && g.is_shut()
+    }
+    // away from who struck it, first
+    assert first > 0.0 && most > 0.002 && most < 0.009 && other > 0.0005 && other < most * 0.6
+    assert g.shakes() == 0.0 && g.left.seen_at(1.0) == still
+    g.struck(vec3(-0.3, 1.3, -0.4), 50.0)
+    assert g.left.shakes() == 1.5 && g.right.shakes() < 0.6
+    for _ in 0..40u32 { g.step_among([]) }
+    g.struck(vec3(std.f32.NAN, 0.0, 0.0), 1.0)
+    g.struck(vec3(0.0, 1.0, 1.0), std.f32.NAN)
+    assert g.shakes() == 0.0
+}
+
+fn with_ear(way: Doorway, ear: f32) -> Doorway { Doorway { ear, ..way } }
+test "an ear on the steel hears more" {
+    let way = steel_gate().left.doorway(0.85)
+    assert with_ear(way, 1.0).behind() < with_ear(way, 0.5).behind() && with_ear(way, 0.5).behind() < way.behind()
+    assert with_ear(way, std.f32.NAN).behind() == way.behind() && with_ear(Doorway { dull: 0.2, ..way }, 1.0).behind() == 0.0
+}
+
+test "a door of a room stays shut for a knock on it, also with an ear on it" {
+    let all = rooms([block(vec3(0.0, 1.3, 2.0), vec3(4.0, 2.6, 4.0)), block(vec3(0.0, 1.3, -2.0), vec3(4.0, 2.6, 4.0))])
+    let way = doorway(block(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 0.05)))
+    let knock = How { at: .Some(vec3(0.0, 1.0, -0.05)) }
+    for k in 0..=10u32 {
+        let heard = all.hears(vec3(0.0, 1.6, 2.0), knock, [Doorway { open: 0.0, dull: 0.7, ear: k.to_f32() * 0.1, ..way }])
+        assert (heard.behind - (0.7 - 0.035 * k.to_f32())).abs() < 0.01
+    }
+}
+
+test "a gate goes into a save half open or half barred, and refuses what can't be" {
+    let g = steel_gate()
+    for _ in 0..20u32 { g.work(1, 1.0) ; g.step_among([]) }
+    let other = steel_gate()
+    assert taken_over(mut other, g, "gate") && other.held[1].shut == g.held[1].shut && other.is_fast()
+    for _ in 0..70u32 { g.work(0, 1.0) ; g.work(1, 1.0) ; g.haul(1.0) ; g.step_among([]) }
+    assert g.left.angle < 0.0
+    assert taken_over(mut other, g, "gate") && other.left.angle == g.left.angle && !other.is_fast()
+    g.held[0].shut = 0.5
+    let before = other.clone()
+    assert !taken_over(mut other, g, "gate") && other == before && !taken_over(mut other, steel_gate(), "")
+}
+
+test "what a blow shakes loose falls to the floor and is gone, the same each time" {
+    let (soon, later) = (loosened(0.3), loosened(1.2))
+    assert soon.len() > 50 && later.len() > 50 && soon == loosened(0.3)
+    let low = 9.0f32
+    for s in later { low = low.min(s.at.y) ; assert s.at.y > 0.0 && s.at.x.abs() < 1.3 }
+    assert low < 1.5 && loosened(-0.1).is_empty() && loosened(9.0).is_empty() && loosened(std.f32.NAN).is_empty()
+}
+fn loosened(age: f32) -> Vec<Sprite> {
+    let p = Picture.new()
+    p.falls_off(7, "lintel", vec3(-1.0, 2.5, 0.0), vec3(1.0, 2.5, 0.0), age, Falling {})
+    p.sprites
+}
