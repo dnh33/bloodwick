@@ -805,9 +805,11 @@ fn lit(s: Surface, m: Into, even: vec4f, view: vec3f, place: vec3f, shaded: f32)
   var c = vec3f(0.0);
   var mirror = vec3f(0.0);
   var painted_so = s;
-  for (var i = 0; i < select(1, 2, pane && !ink); i++) {
+  // How often is said by the way out at its end. As a number of turns that hangs on `ink` it took a compiler far longer to make the whole shader.
+  for (var i = 0; i < 2; i++) {
     let got = lit(painted_so, into, even, view, p.place, sunny);
     if (i == 0) { c = got; } else { mirror = got; }
+    if (!pane || ink) { break; }
     painted_so.albedo = vec3f(0.0);
   }
   if (pane) {
