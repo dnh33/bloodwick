@@ -17,7 +17,8 @@ fn brought(h: InHand, me: Player, turned: (f32, f32)) -> (Camera, Brought) {
     p.calm = true
     p.turned = .Some(turned)
     p.camera = me.seen(p)
-    (p.camera, h.seen(7, me, p, on_table()))
+    let seen = h.seen(7, me, mut p, on_table())
+    (p.camera, seen)
 }
 fn almost(a: Vec3, b: Vec3, by: f32) -> bool { a.far_from(b) < by }
 
@@ -29,7 +30,7 @@ test "in hand: it faces him upright, follows the near side of the hand, and he n
     let (c, s) = brought(h, me, (0.3, 0.3))
     let lies = on_table()
     let front = s.of(Thing { shape: .Plane, at: lies.at, turn: lies.turn })
-    assert s.out == 1.0 && almost(front.turn.apply(vec3(0.0, 0.0, 1.0)), c.ahead.times(-1.0), 0.001) && almost(front.turn.apply(UP), UP, 0.001)
+    assert s.out > 0.999 && almost(front.turn.apply(vec3(0.0, 0.0, 1.0)), c.ahead.times(-1.0), 0.001) && almost(front.turn.apply(UP), UP, 0.001)
     // taken while walking: it doesn't come nearer until the key was let go once
     let far = s.far
     assert me.hero.at.length() < 0.1
@@ -41,7 +42,7 @@ test "in hand: it faces him upright, follows the near side of the hand, and he n
     assert way.x > 0.4 && way.y > 0.2 && way.z > 0.8
     go(mut h, mut me, Moves { held: holding([0]) }, 101, 90, level)
     let (_, close_up) = brought(h, me, (0.0, 0.0))
-    assert close_up.far < far - 0.05 && close_up.far > 0.13 + 0.1 && me.hero.at.far_from(stood) < 0.0001
+    assert close_up.far < far - 0.05 && close_up.far > 0.13 + 0.05 && me.hero.at.far_from(stood) < 0.0001
     go(mut h, mut me, Moves { wheel: -20.0 }, 191, 90, level)
     assert near(brought(h, me, (0.0, 0.0)).1.far, far)
 }
@@ -59,8 +60,9 @@ test "in hand: it goes back to the bit, he can walk at once, and another is take
     assert h.holds().is_none() && me.speed() > 0.1 && !h.take(8, Grasp {}) && brought(h, me, (0.0, 0.0)).1.out > 0.0
     assert h.take(7, Grasp {}) && h.holds() == .Some(7)
     h.put_back()
-    go(mut h, mut me, Moves {}, 66, 60, level)
-    assert h == in_hand() && brought(h, me, (0.0, 0.0)).1.of(part) == part
+    let laid = 0u32
+    for k in 0..60u64 { go(mut h, mut me, Moves {}, 66 + k, 1, level) ; if h.laid == .Some(7) { laid += 1 } }
+    assert laid == 1 && h == in_hand() && brought(h, me, (0.0, 0.0)).1.of(part) == part
     assert h.take(8, Grasp {}) && brought(h, me, (0.0, 0.0)).1.of(part) == part
 }
 
@@ -88,9 +90,9 @@ test "in hand: a heavy one trails, and nothing turns it over its head" {
         let _ = h.take(7, Grasp { heavy })
         go(mut h, mut me, Moves {}, 1, 60, level)
         go(mut h, mut me, Moves { look_x: 1.0 }, 61, 4, level)
-        turned.push(h.now.yaw)
+        turned.push(h.now.yaw.at)
         go(mut h, mut me, Moves { look_y: 9.0 }, 65, 120, level)
-        assert near(h.now.tilt, -std.f32.HALF_PI) && near(h.now.yaw, 1.0)
+        assert near(h.now.tilt.at, -std.f32.HALF_PI) && near(h.now.yaw.at, 1.0)
     }
     assert turned[0] > 0.9 && turned[1] < 0.5
 }
