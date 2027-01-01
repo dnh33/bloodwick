@@ -175,8 +175,9 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
         this.#free = null;
         this.#tell('progress', 1);
         this.#tell('ready');
-        this.#rest();
       }
+      // what the game says counts, for a word to it may come late or never
+      if (is.is === 'playing') { this.#rests = is.rests === true; this.#rest(); }
     } else if (this.#state === 'loading' && performance.now() - this.#from > SILENT) {
       // A game that doesn't listen to this site, or an older one. It is shown as it is, with its own page for the wait.
       this.setAttribute('bare', '');
@@ -208,7 +209,7 @@ export class Scene extends (globalThis.HTMLElement ?? class {}) {
     const rest = this.#paused || !this.#seen;
     if (this.#state !== 'playing' || rest === this.#rests) return;
     this.#rests = rest;
-    this.#ask({ rest }).then((a) => { if (!a) this.#rests = !rest; });
+    this.#ask({ rest });      // #look sees whether it does
   }
   pause() { this.#paused = true; this.#rest(); }
   play() { this.#paused = false; this.#rest(); }

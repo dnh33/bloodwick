@@ -177,8 +177,8 @@ expect room = 120
 test('a scene whose game stopped with a button to go on shows it, and sets the next game as the first one was; and a game may copy', async () => {
   // no game but a page that answers like one: what it is, how often it began, and what it was set to
   const game = `<!doctype html><button onclick="is = { is: 'failed', why: 'gone on elsewhere', asks: true }">stop</button><a href="" onclick="location.reload(); return false">go on</a><script>
-    let is = { is: 'loading', part: 0.5 }; window.given = {}; const slow = location.search === '?slow', began = performance.now(); setTimeout(() => { is = { is: 'playing', part: 1 }; }, slow ? 12000 : 2500);
-    onmessage = ({ data: { id, set }, source, origin }) => { const now = performance.now() - began; if (slow && now > 9000 && now < 11500) return; if (set && (!slow || now > 12000)) Object.assign(given, set); source.postMessage({ orc: 1, id, state: { ...is, since: performance.timeOrigin }, ...(set && (!slow || now > 12000) && { refused: [] }) }, origin); };</script>`;
+    let is = { is: 'loading', part: 0.5 }; window.given = {}; window.rests = false; window.deaf = 0; const slow = location.search === '?slow', began = performance.now(); setTimeout(() => { is = { is: 'playing', part: 1 }; }, slow ? 12000 : 2500);
+    onmessage = ({ data: { id, set, rest }, source, origin }) => { if (rest !== undefined) { if (deaf-- > 0) return; rests = rest; } const now = performance.now() - began; if (slow && now > 9000 && now < 11500) return; if (set && (!slow || now > 12000)) Object.assign(given, set); source.postMessage({ orc: 1, id, state: { ...is, rests, since: performance.timeOrigin }, ...(set && (!slow || now > 12000) && { refused: [] }) }, origin); };</script>`;
   const kinds = { '/': ['<!doctype html><script type="module" src="embed.js"></script><orc-scene><b>cover</b></orc-scene><p></p>', 'text/html'], '/mute': ['nothing here hears', 'text/html'], '/game': [game, 'text/html'], '/embed.js': [fs.readFileSync(path.join(REPO, 'cli/web/embed.js')), 'text/javascript'] };
   const s = http.createServer((ask, a) => { const f = kinds[new URL(ask.url, 'http://x').pathname]; a.writeHead(f ? 200 : 404, { 'content-type': f?.[1] ?? 'text/plain' }); a.end(f?.[0]); });
   await new Promise((done) => { s.listen(0, '127.0.0.1', done); });
@@ -202,6 +202,12 @@ test('a scene whose game stopped with a button to go on shows it, and sets the n
     await is('playing');
     await inside().waitForFunction(() => given.floor === 'tile', null, { timeout: 5000 });
     assert.equal(await page.evaluate(() => document.querySelector('orc-scene').hasAttribute('asks')), false);
+    // one that misses the word to rest is told again
+    await inside().evaluate(() => { deaf = 1; });
+    await page.evaluate(() => { document.querySelector('orc-scene').pause(); });
+    await inside().waitForFunction(() => rests, null, { timeout: 12000 });
+    await page.evaluate(() => { document.querySelector('orc-scene').play(); });
+    await inside().waitForFunction(() => !rests, null, { timeout: 5000 });
     // one that loads itself anew while it plays, as to go back to earlier progress
     await inside().getByText('go on').click();
     await is('loading');
@@ -324,18 +330,17 @@ test('made to measure: a play sets values, and a page of another site does it th
     assert.equal((await scene('dinner', 's.numbers()')).room, 36, 'and its first picture has it');
     // the one that nobody sees stands still, and goes on when it is seen again
     const steps = (k) => text.frames()[k].evaluate(() => new Promise((done) => { let n = 0; const was = GPUQueue.prototype.submit; GPUQueue.prototype.submit = function (...a) { n += 1; return was.apply(this, a); }; setTimeout(() => { GPUQueue.prototype.submit = was; done(n); }, 3000); }));
-    await rest(1000);
-    assert.equal(await steps(1), 0, 'out of sight it draws nothing');
+    // whether it comes to draw, or to stand still: a slow computer takes its time
+    const comes = async (k, draws) => { for (let i = 0; i < 20; i++) if (await steps(k) > 0 === draws) return true; return false; };
+    assert.ok(await comes(1, false), 'out of sight it draws nothing');
     const sounds = (k) => text.frames()[k].evaluate(() => window.heardBy?.state);
     assert.equal(await sounds(1), 'suspended', 'and its sound stops, though a browser asks it for no picture any more');
-    assert.ok(await steps(2) > 0);
+    assert.ok(await comes(2, true));
     await scene('dinner', 's.pause()');
-    await rest(1000);
-    assert.equal(await steps(2), 0);
+    assert.ok(await comes(2, false));
     await scene('dinner', 's.play()');
     await scene('party', 's.scrollIntoView()');
-    await rest(1000);
-    assert.ok(await steps(1) > 0, 'seen again it draws');
+    assert.ok(await comes(1, true), 'seen again it draws');
     if (process.env.ORC_KEEP) fs.writeFileSync(`${process.env.ORC_KEEP}-page.png`, await text.screenshot({ timeout: 120000 }));
     // taken out and put back it is as it was set
     await text.evaluate(() => { const s = document.querySelector('#party'); document.querySelector('h1').after(s); });
