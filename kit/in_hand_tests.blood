@@ -1,0 +1,96 @@
+/// A thing that is picked up, turned and put back: he stands still meanwhile, it goes the way of the hand, stays out of walls and eyes, and comes back.
+namespace kit
+
+fn floor_and(more: [Solid]) -> Vec<Solid> { let all: Vec<Solid> = [block(vec3(0.0, -0.5, 0.0), vec3(100.0, 1.0, 100.0))] ; for s in more { all.push(s) } ; all }
+fn on_table() -> Lies { Lies { at: vec3(0.3, 0.8, -0.7), turn: turn_about(RIGHT, -std.f32.HALF_PI).then(turn_about(UP, 0.4)) } }
+/// As a game does it: the hand, then the player.
+fn go(mut h: InHand, mut me: Player, now: Moves, n: u64, steps: u32, solids: [Solid]) {
+    for k in 0..steps.to_u64() {
+        let i = Input { now: if k == 0 { now } else { Moves { look_x: 0.0, look_y: 0.0, wheel: 0.0, ..now } }, step: n + k }
+        h.step(i, me, solids)
+        me.waits = h.holds().is_some()
+        me.step(i, solids)
+    }
+}
+fn brought(h: InHand, me: Player, turned: (f32, f32)) -> (Camera, Brought) {
+    let p = Picture.new()
+    p.calm = true
+    p.turned = .Some(turned)
+    p.camera = me.seen(p)
+    (p.camera, h.seen(7, me, p, on_table()))
+}
+fn almost(a: Vec3, b: Vec3, by: f32) -> bool { a.far_from(b) < by }
+
+test "in hand: it faces him upright, follows the near side of the hand, and he neither walks nor looks" {
+    let level = floor_and([])
+    let (h, me) = (in_hand(), player(Vec3 {}, 0.0, level))
+    assert h.take(7, Grasp { round: 0.13 }) && !h.take(8, Grasp {}) && h.holds() == .Some(7)
+    go(mut h, mut me, Moves { held: holding([0]) }, 1, 40, level)
+    let (c, s) = brought(h, me, (0.3, 0.3))
+    let lies = on_table()
+    let front = s.of(Thing { shape: .Plane, at: lies.at, turn: lies.turn })
+    assert s.out == 1.0 && almost(front.turn.apply(vec3(0.0, 0.0, 1.0)), c.ahead.times(-1.0), 0.001) && almost(front.turn.apply(UP), UP, 0.001)
+    // taken while walking: it doesn't come nearer until the key was let go once
+    let far = s.far
+    assert me.hero.at.length() < 0.1
+    let (stood, looked) = (me.hero.at, c)
+    go(mut h, mut me, Moves { look_x: 0.5, look_y: 0.25 }, 41, 60, level)
+    let (d, t) = brought(h, me, (0.3, 0.3))
+    assert near(t.far, far) && d.ahead == looked.ahead && d.at == looked.at && me.hero.at.far_from(stood) < 0.0001
+    let way = t.turn.apply(lies.turn.apply(vec3(0.0, 0.0, 1.0)))
+    assert way.x > 0.4 && way.y > 0.2 && way.z > 0.8
+    go(mut h, mut me, Moves { held: holding([0]) }, 101, 90, level)
+    let (_, close_up) = brought(h, me, (0.0, 0.0))
+    assert close_up.far < far - 0.05 && close_up.far > 0.13 + 0.1 && me.hero.at.far_from(stood) < 0.0001
+    go(mut h, mut me, Moves { wheel: -20.0 }, 191, 90, level)
+    assert near(brought(h, me, (0.0, 0.0)).1.far, far)
+}
+
+test "in hand: it goes back to the bit, he can walk at once, and another is taken only then" {
+    let level = floor_and([])
+    let (h, me) = (in_hand(), player(Vec3 {}, 0.0, level))
+    let (_, lay) = brought(h, me, (0.0, 0.0))
+    let part = Thing { shape: .Box, at: vec3(0.35, 0.82, -0.7), turn: on_table().turn }
+    assert lay.of(part) == part && lay.out == 0.0
+    let _ = h.take(7, Grasp { heavy: 1.0 })
+    go(mut h, mut me, Moves { look_x: 2.0, look_y: -1.0 }, 1, 60, level)
+    h.put_back()
+    go(mut h, mut me, Moves { held: holding([0]) }, 61, 5, level)
+    assert h.holds().is_none() && me.speed() > 0.1 && !h.take(8, Grasp {}) && brought(h, me, (0.0, 0.0)).1.out > 0.0
+    assert h.take(7, Grasp {}) && h.holds() == .Some(7)
+    h.put_back()
+    go(mut h, mut me, Moves {}, 66, 60, level)
+    assert h == in_hand() && brought(h, me, (0.0, 0.0)).1.of(part) == part
+    assert h.take(8, Grasp {}) && brought(h, me, (0.0, 0.0)).1.of(part) == part
+}
+
+test "in hand: before a wall no corner is in it, none in the eyes, and it looks as large as before" {
+    let grasp = Grasp { round: 0.13 }
+    for gap in [0.4f32, 0.34, 0.3] {
+        let level = floor_and([block(vec3(0.0, 1.5, -gap - 0.5), vec3(4.0, 3.0, 1.0))])
+        let (free, h) = (in_hand(), in_hand())
+        let (there, me) = (player(Vec3 {}, 0.0, floor_and([])), player(Vec3 {}, 0.0, floor_and([])))
+        assert free.take(7, grasp) && h.take(7, grasp)
+        for k in 0..60u64 { free.step(Input { step: k + 1 }, there, floor_and([])) ; h.step(Input { step: k + 1 }, me, level) }
+        let ((_, a), (c, b)) = (brought(free, there, (0.0, 0.0)), brought(h, me, (0.0, 0.0)))
+        for corner in [vec3(0.13, 0.0, 0.0), vec3(0.0, -0.13, 0.0), vec3(0.0, 0.0, 0.13), vec3(0.0, 0.0, -0.13)] {
+            let (x, y) = (a.point(on_table().at.plus(corner)).minus(c.at), b.point(on_table().at.plus(corner)).minus(c.at))
+            assert almost(x.unit(), y.unit(), 0.001) && -y.z < gap && -y.z > c.near
+        }
+    }
+}
+
+test "in hand: a heavy one trails, and nothing turns it over its head" {
+    let level = floor_and([])
+    let turned: Vec<f32> = []
+    for heavy in [0.0f32, 1.0] {
+        let (h, me) = (in_hand(), player(Vec3 {}, 0.0, level))
+        let _ = h.take(7, Grasp { heavy })
+        go(mut h, mut me, Moves {}, 1, 60, level)
+        go(mut h, mut me, Moves { look_x: 1.0 }, 61, 4, level)
+        turned.push(h.now.yaw)
+        go(mut h, mut me, Moves { look_y: 9.0 }, 65, 120, level)
+        assert near(h.now.tilt, -std.f32.HALF_PI) && near(h.now.yaw, 1.0)
+    }
+    assert turned[0] > 0.9 && turned[1] < 0.5
+}
