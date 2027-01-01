@@ -1,0 +1,300 @@
+/// Running water: a stream along a line, which parts round stones, gets faster where it falls and foams there. Its top is a shape of the game's
+/// own, made once in `meshes`, and `kit.WATER` is the text that lets it run, for `fn surface` (README.md, "Running water").
+///
+///     fn brook() -> kit.Stream { kit.stream([kit.Bend { at: kit.vec3(0.0, 1.0, 0.0), wide: 1.2 }, kit.Bend { at: kit.vec3(0.4, 0.0, -4.0) }], [(kit.vec3(0.2, 0.5, -2.0), 0.2)], 0.1) }
+///     fn meshes(_level: u32) -> Vec<kit.Mesh> { [brook().mesh()] }
+///     fn surface() -> str { "${kit.WATER} fn surface(o: Own) -> Own { return stream_water(o); }" }
+///     p.add(brook().thing(0, 0))
+namespace kit
+
+/// One place of the line: the middle of the water's top there.
+@derive(Copy, Eq, Show)
+pub struct Bend {
+    pub at: Vec3
+    /// Metres across, and how deep it is in the middle.
+    pub wide: f32 = 1.0
+    pub deep: f32 = 0.2
+    /// Metres a second where it runs evenly: 0.3 a still brook, 0.8 a lively one, 2 a torrent. What it gains by falling comes on top by itself.
+    pub fast: f32 = 0.8
+}
+@derive(Copy, Eq, Show)
+priv struct Row {
+    at: Vec3
+    /// Downstream, and to the right of that, level.
+    way: Vec3 = AHEAD
+    side: Vec3 = RIGHT
+    half: f32
+    deep: f32
+    fast: f32
+    /// Seconds that the water took from the spring, and how much foam it carries.
+    took: f32 = 0.0
+    foam: f32 = 0.0
+}
+@derive(Eq, Show)
+pub struct Stream {
+    priv rows: Vec<Row>
+    priv stones: Vec<(Vec3, f32)>
+    priv gap: f32
+}
+/// What the water is like at a place: how high its top is, how deep it is there, and which way and how fast it runs, metres a second.
+@derive(Copy, Eq, Show)
+pub struct Wet { pub high: f32, pub deep: f32, pub flow: Vec3 }
+
+/// `bends` from the spring down, two at least. `stones`: middle and radius of what stands in the water, for it to part there; draw them yourself.
+/// `gap`: metres between the corners of its top, 0.1 for what one stands before. A long stream gets them further apart: 400 rows, and one more for each bend, are the most.
+pub fn stream(bends: [Bend], stones: [(Vec3, f32)], gap: f32) -> Stream {
+    let s = Stream { rows: [], stones: [], gap: if gap.is_finite() { gap.clamp(0.03, 2.0) } else { 0.1 } }
+    let line = [b for b in bends if b.at.is_finite() && b.wide.is_finite() && b.deep.is_finite() && b.fast.is_finite()]
+    if line.len() < 2 { return s }
+    for (at, r) in stones { if at.is_finite() && r.is_finite() && r > 0.0 { s.stones.push((at, r)) } }
+    let long = 0.0f32
+    for i in 1..line.len() { long += line[i].at.far_from(line[i - 1].at) }
+    s.gap = s.gap.max(long / 380.0)
+    for i in 1..line.len() {
+        let (a, b, c, d) = (line[i.saturating_sub(2)], line[i - 1], line[i], line[std.num.min(i + 1, line.len() - 1)])
+        let steps = std.num.max((c.at.far_from(b.at) / s.gap).ceil().to_u64(), 1)
+        for k in 0..steps { s.rows.push(row_at(a, b, c, d, k.to_f32() / steps.to_f32())) }
+    }
+    let last = line[line.len() - 1]
+    s.rows.push(row_at(last, last, last, last, 1.0))
+    // water never runs uphill, also where the line swings a little
+    for i in 1..s.rows.len() { s.rows[i].at.y = s.rows[i].at.y.min(s.rows[i - 1].at.y) }
+    let side = RIGHT
+    for i in 0..s.rows.len() {
+        let way = s.rows[std.num.min(i + 1, s.rows.len() - 1)].at.minus(s.rows[i.saturating_sub(1)].at).unit_or(AHEAD)
+        // straight down there is no level way: the one before goes on
+        if way.level().length() > 0.02 { side = way.level().unit().cross(UP) }
+        s.rows[i].way = way
+        s.rows[i].side = side
+    }
+    // what it gains by falling, and loses again in the pool below; foam comes where it falls and is carried on
+    let gain = 0.0f32
+    for i in 1..s.rows.len() {
+        let (before, now) = (s.rows[i - 1], s.rows[i])
+        let gone = now.at.far_from(before.at)
+        let even = now.fast
+        gain = ((gain * gain + 12.0 * (before.at.y - now.at.y)).sqrt() * (0.0 - gone / 0.7).exp()).min(9.0)
+        now.fast = even + gain
+        now.took = before.took + gone / now.fast
+        let steep = 0.0 - now.way.y / now.way.level().length().max(0.05)
+        let made = ((steep - 0.25) / 0.6).clamp(0.0, 1.0) * (0.8 * gain).min(1.6)
+        now.foam = made.max(before.foam * (0.0 - gone / (0.25 + 0.35 * even)).exp())
+        s.rows[i] = now
+    }
+    s
+}
+/// Which way the line goes at b, for a piece `long` metres long. The nearer neighbour counts for more, or a short steep piece between two long level
+/// ones would fold back into the rock.
+priv fn slope(a: Vec3, b: Vec3, c: Vec3, long: f32) -> Vec3 {
+    let (before, after) = (a.far_from(b), b.far_from(c))
+    if before < 0.0001 { return if after < 0.0001 { Vec3 {} } else { c.minus(b).times(long / after) } }
+    if after < 0.0001 { return b.minus(a).times(long / before) }
+    b.minus(a).times(after / before).plus(c.minus(b).times(before / after)).times(long / (before + after))
+}
+priv fn blend(from: f32, to: f32, k: f32) -> f32 { from + (to - from) * k }
+/// A smooth line through b and c, k of the way.
+priv fn row_at(a: Bend, b: Bend, c: Bend, d: Bend, k: f32) -> Row {
+    let long = b.at.far_from(c.at)
+    let e = k * k * (3.0 - 2.0 * k)
+    let at = b.at.mix(c.at, e).plus(slope(a.at, b.at, c.at, long).times(k * (1.0 - k) * (1.0 - k))).minus(slope(b.at, c.at, d.at, long).times(k * k * (1.0 - k)))
+    at.y = at.y.clamp(b.at.y.min(c.at.y), b.at.y.max(c.at.y))
+    Row { at, half: blend(b.wide, c.wide, e).max(0.02) * 0.5, deep: blend(b.deep, c.deep, e).max(0.0), fast: blend(b.fast, c.fast, e).clamp(0.05, 20.0) }
+}
+/// How it runs round the stones at a place of a row, `across` metres to the right of the middle: along and across in shares of the row's speed,
+/// how far its lines are pushed along and across, foam, and how much higher it stands.
+@derive(Copy)
+struct Parted { along: f32 = 1.0, across: f32 = 0.0, ahead: f32 = 0.0, aside: f32 = 0.0, foam: f32 = 0.0, high: f32 = 0.0 }
+fn Stream.parted(s: Stream, r: Row, across: f32) -> Parted {
+    let p = Parted {}
+    let here = r.at.plus(r.side.times(across))
+    let level = UP.cross(r.side)
+    let lively = ((r.fast - 0.2) / 0.9).clamp(0.0, 1.0)
+    let lee = 0.0f32
+    for (stone, whole) in s.stones {
+        let to = here.minus(stone)
+        // as wide as it is where the water meets it
+        let cut = whole * whole - to.y * to.y
+        if cut <= 0.0 || to.level().length() > whole * 9.0 { continue }
+        let wide = cut.sqrt()
+        let (a, b) = (to.dot(level), to.dot(r.side))
+        let d2 = (a * a + b * b).max(cut)
+        let k = cut / d2
+        // the way round a pillar: before and behind it still, at its sides twice as fast
+        p.along -= k * (a * a - b * b) / d2
+        p.across -= 2.0 * k * a * b / d2
+        p.ahead += k * a
+        p.aside -= k * b
+        // the wave that it throws up before it runs off to both sides like that of a bow
+        let after = a + wide * 0.9
+        if after > 0.0 {
+            let beside = (b.abs() - wide * 0.55 - after * 0.62) / 0.045
+            p.high += lively * 0.024 * (0.0 - beside * beside - after / (wide * 2.5 + 0.1)).exp()
+        }
+        lee = lee.max(soft(0.0, wide * 0.7, a) * (k * 2.0).min(1.0))
+        if a < 0.0 { p.foam = p.foam.max(lively * soft(1.45, 1.0, d2.sqrt() / wide) * 0.8) } else {
+            let wake = soft(wide * 1.1 + 0.25 * a, 0.0, b.abs())
+            // it is lower there, where the water has to fill in again
+            p.high -= 0.012 * lively * wake * (0.0 - a / (wide * 1.2)).exp()
+            p.foam = p.foam.max(lively * wake * (0.0 - a / (wide * 2.1 + 0.55 * r.fast)).exp() * 0.75)
+        }
+    }
+    // it stands higher where a stone holds it up, not in the still water behind it, and lower where it hurries
+    p.high += (r.fast * r.fast / 24.0 * (1.0 - p.along * p.along - p.across * p.across)).clamp(-0.02, 0.03 * (1.0 - lee))
+    p
+}
+/// The water's top as a shape for `meshes`. Its corners carry what `stream_water` in `kit.WATER` reads, so its thing has no colour and is `smooth`,
+/// without the grain of paint: `Stream.thing` does it right.
+pub fn Stream.mesh(s: Stream) -> Mesh {
+    if s.rows.is_empty() { return Mesh.new() }
+    let widest = 0.0f32
+    for r in s.rows { widest = widest.max(r.half) }
+    let columns = (widest * 2.0 / s.gap).ceil().clamp(4.0, 64.0).to_u64() + 1
+    let feet = [s.rows[to].at for (_, to) in s.falls()]
+    let (places, paints, uvs): (Vec<Vec3>, Vec<Vec3>, Vec<[f32; 2]>) = ([], [], [])
+    for r in s.rows {
+        let level = UP.cross(r.side)
+        // a fall hangs in folds, free of the rock
+        let falls = soft(0.5, 0.9, -r.way.y)
+        for j in 0..columns {
+            let share = j.to_f32() / (columns - 1).to_f32() * 2.0 - 1.0
+            let across = share * r.half
+            let p = s.parted(r, across)
+            // where a fall lands the water boils up
+            for foot in feet {
+                let on = (r.at.minus(foot).dot(level) - 0.10) / 0.11
+                p.high += 0.06 * (0.0 - on * on).exp() * (1.0 - share.abs().pow(3.0)) * (0.7 + 0.3 * (across * 31.0).sin())
+            }
+            let free = falls * (0.03 + 0.02 * (across * 27.0).sin() + 0.012 * (across * 61.0 + 1.0).sin())
+            places.push(r.at.plus(r.side.times(across)).plus(UP.times(p.high)).plus(r.side.cross(r.way).times(free)))
+            // what comes from a fall is fast also where a stone holds it up, or it would be clear there and not white
+            let parts = level.times(p.along.max(0.0)).plus(r.side.times(p.across))
+            let flow = parts.unit_or(level).times((r.fast * parts.length().max(soft(1.0, 2.0, r.fast))).min(8.0) / 16.0)
+            // at its sides it thins out
+            let foam = r.foam.max(p.foam).max(soft(0.6, 0.85, -r.way.y)).min(1.0) * (1.0 - 0.9 * share.pow(4.0))
+            paints.push(vec3(flow.x + 0.5, flow.z + 0.5, foam))
+            // nowhere below 0
+            uvs.push([(r.took + p.ahead / r.fast.max(0.05) + 60.0).max(0.0), (across + p.aside + widest * 2.0 + 4.0).max(0.0)])
+        }
+    }
+    let m = sheet(places, columns)
+    m.paints = paints
+    m.uvs = uvs
+    m
+}
+/// The thing to draw: `shape` is its place in `meshes`, `own` the number that the game's `fn surface` gives to `stream_water`.
+pub fn Stream.thing(_s: Stream, shape: u32, own: u32) -> Thing { Thing { shape: .Own(shape), at: Vec3 {}, own: .Some(own), clear: true, casts: false, smooth: true } }
+/// The place of its line that is nearest as seen from above, how far to the right of it x and z lie, and how far away that is.
+priv fn Stream.above(s: Stream, x: f32, z: f32) -> Option<(Row, f32, f32)> {
+    let (best, much) = (0u64, std.f32.INFINITY)
+    for i in 0..s.rows.len() {
+        let d = vec3(s.rows[i].at.x - x, 0.0, s.rows[i].at.z - z).length()
+        if d < much { best = i ; much = d }
+    }
+    if s.rows.is_empty() || !much.is_finite() { return .None }
+    // evenly on to the next row on that side
+    let r = s.rows[best]
+    let on = vec3(x - r.at.x, 0.0, z - r.at.z)
+    let o = s.rows[if on.dot(r.way) > 0.0 { std.num.min(best + 1, s.rows.len() - 1) } else { best.saturating_sub(1) }]
+    let to = o.at.minus(r.at).level()
+    let k = (on.dot(to) / to.dot(to).max(0.000001)).clamp(0.0, 1.0)
+    let mid = Row { at: r.at.mix(o.at, k), half: blend(r.half, o.half, k), deep: blend(r.deep, o.deep, k), fast: blend(r.fast, o.fast, k), ..r }
+    .Some((mid, vec3(x - mid.at.x, 0.0, z - mid.at.z).dot(r.side), much))
+}
+/// The water under or over a place, for the rules: what wades in it, what it carries off, how loud it is. Nothing beside it.
+pub fn Stream.at(s: Stream, x: f32, z: f32) -> Option<Wet> {
+    if s.above(x, z) is .Some((r, across, much)) {
+        if across.abs() > r.half || (much * much - across * across).max(0.0).sqrt() > s.gap * 1.5 { return .None }
+        let p = s.parted(r, across)
+        return .Some(Wet { high: r.at.y + p.high, deep: r.deep * bowl(across / r.half), flow: r.way.times(r.fast * p.along).plus(r.side.times(r.fast * p.across)) })
+    }
+    .None
+}
+priv fn bowl(k: f32) -> f32 { 1.0 - k.abs().min(1.0).pow(3.0) }
+/// How high its top stands at the nearest place of its line, seen from above, also beside it: where the rock is wet, or where a stone has to lie.
+pub fn Stream.level(s: Stream, x: f32, z: f32) -> f32 { if s.above(x, z) is .Some((r, _, _)) { r.at.y } else { 0.0 } }
+/// Its bed cut into ground that would lie at `ground` there without it: deepest in the middle, up to the water's top at its edge, and a bank beyond.
+pub fn Stream.bed(s: Stream, x: f32, z: f32, ground: f32) -> f32 {
+    if s.above(x, z) is .Some((r, across, much)) {
+        let k = across.abs().max(much - s.gap) / r.half
+        // where it falls its depth lies across the way down, not below it
+        let lean = r.way.level().length().max(0.2)
+        let floor = r.at.y - (r.deep + 0.03 * (1.0 - lean)) * bowl(k) / lean + (k - 0.92).clamp(0.0, 1.0) * r.half * 0.35
+        return floor + (ground - floor) * soft(1.0, 2.2, k)
+    }
+    ground
+}
+
+/// Where it falls by more than a hand: the row where that begins and the one at its foot.
+fn Stream.falls(s: Stream) -> Vec<(u64, u64)> {
+    let all: Vec<(u64, u64)> = []
+    let from = 0u64
+    for i in 0..s.rows.len() {
+        if s.rows[i].way.y < -0.6 && i + 1 < s.rows.len() { continue }
+        if s.rows[from].at.y - s.rows[i].at.y > 0.15 && i > from + 1 { all.push((from + 1, i)) }
+        from = i
+    }
+    all
+}
+/// The drops that fly round a stream's falls and the mist at their feet, for `draw`. `color`: of the light there; `bright`: 0.5 in a dim cave, 2 in the sun.
+pub fn Picture.spray(mut p: Picture, s: Stream, color: Color, bright: f32) {
+    if !(bright > 0.0 && p.time.is_finite()) { return }
+    let falls = s.falls()
+    // a cascade shares what three falls may have
+    let most = (2700.0 / falls.len().to_f32().max(1.0)).clamp(20.0, 900.0)
+    for (from, to) in falls {
+        let (lip, foot) = (s.rows[from], s.rows[to])
+        let high = lip.at.y - foot.at.y
+        let on = UP.cross(foot.side)
+        let count = (foot.half * high.sqrt() * 700.0).clamp(20.0, most).to_u32()
+        for i in 0..count {
+            let (r, age, life) = again(p.time, i, to, 0.34)
+            let aside = foot.side.times((r.unit_f32() + r.unit_f32() - 1.0) * foot.half * 0.95)
+            let (down, up, big) = (r.unit_f32(), r.unit_f32(), r.unit_f32())
+            // one in three leaves the water on its way down, the others jump up where it lands
+            let (at, go) = if i % 3 == 0 {
+                (lip.at.mix(foot.at, down.sqrt()).plus(on.times(0.10 * (1.0 - down))), on.times(r.range_f32(0.1, 0.5)).plus(foot.side.times(r.range_f32(-0.25, 0.25))).minus(UP.times((9.6 * high * down).sqrt())))
+            } else {
+                (foot.at.plus(on.times(r.range_f32(-0.06, 0.16))), on.times(r.range_f32(-0.15, 0.9)).plus(foot.side.times(r.range_f32(-0.6, 0.6))).plus(UP.times((0.35 + 1.5 * up * up) * high.sqrt().min(1.5))))
+            }
+            let d = drop(at.plus(aside), go, age, 0.0010 + 0.0100 * big.pow(5.0), color, bright * r.range_f32(0.3, 3.0))
+            // it ends where it falls back into the water
+            if d.at.y > foot.at.y - 0.005 { p.sprite(Sprite { fade: (age * 30.0).min(1.0) * ((life - age) * 12.0).min(1.0), ..d }) }
+        }
+        for i in 0..std.num.max(count / 14, 4) {
+            let (r, age, life) = again(p.time, i, to + 1000, 1.8)
+            let k = age / life
+            let at = foot.at.plus(foot.side.times(r.range_f32(-1.0, 1.0) * foot.half)).plus(on.times(0.05 + 0.35 * k)).plus(UP.times(0.03 + 0.22 * k * high.sqrt()))
+            p.sprite(Sprite { look: .Dust, at, tail: at, size: 0.16 + 0.28 * k, color, bright: bright * 0.15, fade: (k * 5.0).min(1.0) * (1.0 - k) })
+        }
+    }
+}
+/// Water that drips from `from` and lands `high` metres lower, in strings of drops that come and go: `many` of them in the air at most.
+pub fn Picture.drips(mut p: Picture, from: Vec3, high: f32, many: u32, color: Color, bright: f32) {
+    if !(high > 0.0 && bright > 0.0 && p.time.is_finite()) || !from.is_finite() { return }
+    let long = (high / 4.9).sqrt()
+    for i in 0..std.num.min(many, 400) {
+        let (r, age, _) = again(p.time, i, (from.x.abs() * 97.0 + from.z.abs() * 31.0).min(1.0e6).to_u64(), long + 0.16)
+        let at = from.plus(vec3(r.range_f32(-0.012, 0.012), 0.0, r.range_f32(-0.012, 0.012)))
+        let (size, bright) = (r.range_f32(0.004, 0.008), bright * r.range_f32(0.5, 1.6))
+        if age < long { p.sprite(drop(at, Vec3 {}, age, size, color, bright)) ; continue }
+        // the crown that it throws up where it lands
+        let foot = at.minus(UP.times(high))
+        for k in 0..5u32 {
+            let d = drop(foot, vec3(0.35, r.range_f32(0.5, 1.0), 0.0).turned((k.to_f32() + r.unit_f32()) * 1.2566), age - long, size * 0.5, color, bright * 0.7)
+            if d.at.y >= foot.y { p.sprite(d) }
+        }
+    }
+}
+/// Drop number `i` of its kind: its chance, which is another each time it begins again, its age, and how long it lives.
+priv fn again(time: f32, i: u32, kind: u64, long: f32) -> (std.rand.Rng, f32, f32) {
+    let own = dice(i.to_u64() + 1, "water life")
+    let life = long * (0.7 + 0.6 * own.unit_f32())
+    let t = time / life + i.to_f32() * 0.618
+    let round = t.floor().clamp(0.0, 1.0e12).to_u64()
+    (dice(std.rand.splitmix_mix(round * 4096 + i.to_u64()) ^ kind, "water"), (t - t.floor()) * life, life)
+}
+/// A drop that left `at` with the speed `go`, `age` seconds ago, drawn as long as it flies in one step of the game.
+priv fn drop(at: Vec3, go: Vec3, age: f32, size: f32, color: Color, bright: f32) -> Sprite {
+    Sprite { look: .Spark, at: flown(at, go, age), tail: flown(at, go, (age - STEP).max(0.0)), size, color, bright }
+}
+priv fn flown(at: Vec3, go: Vec3, age: f32) -> Vec3 { at.plus(go.times(age)).minus(UP.times(4.9 * age * age)) }

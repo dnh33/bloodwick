@@ -68,3 +68,12 @@ test "a corner has the two numbers it was given, and those before it 0" {
     m.uv(b, 1.5, 0.25)
     assert m.uvs == [[0.0f32, 0.0], [1.5, 0.25]]
 }
+test "a sheet over rows of places looks up, joins neighbours, and is nothing without two in a row" {
+    let m = sheet([vec3((i % 4).to_f32(), 0.0, 0.0 - (i / 4).to_f32()) for i in 0..12u32], 4)
+    assert m.corners.len() == 12 && m.triangles() == 12
+    for c in m.corners { assert c[4] > 0.999 }
+    // its first triangle turns so that its front is above
+    let (a, b, c) = (m.corners[m.indices[0].to_u64()], m.corners[m.indices[1].to_u64()], m.corners[m.indices[2].to_u64()])
+    assert vec3(b[0] - a[0], 0.0, b[2] - a[2]).cross(vec3(c[0] - a[0], 0.0, c[2] - a[2])).y > 0.0
+    assert sheet([Vec3 {}, UP], 1).triangles() == 0 && sheet([], 5).triangles() == 0
+}

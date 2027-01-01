@@ -1,0 +1,273 @@
+/// Running Water: a stream in a cave under a glacier. It comes over blue ice, falls from its edge, parts round stones and foams, with `kit.stream` and
+/// `kit.WATER`; a film of it runs down the wall, and it drips from the ceiling. All of it is worked out, there are no files. An example, not a game.
+///
+/// To see it: `orc new stream --from space`, put this file in place of all files in `stream/game/` but `package.blood` and `web.blood`, delete the
+/// plays in `stream/plays/`, then `orc open stream`. W and S go up and down beside the water.
+namespace game
+
+const ON: u32 = 0
+const BACK: u32 = 1
+/// The numbers of its surfaces, the same as in the text below.
+const WATER: u32 = 0
+const GROUND: u32 = 1
+const WALL: u32 = 2
+const STONE: u32 = 3
+
+/// Stones in and beside the water: x, z and radius.
+const STONES: [(f32, f32, f32); 24] = [
+    (-0.42, -3.45, 0.2), (0.28, -3.15, 0.15), (-0.62, -2.72, 0.22), (0.42, -2.62, 0.2), (0.74, -1.95, 0.16), (0.5, -1.75, 0.13), (-0.12, -1.35, 0.15), (-0.5, -1.0, 0.24),
+    (0.62, -0.85, 0.27), (0.12, -0.55, 0.08), (-0.2, 0.05, 0.16), (0.4, 0.25, 0.12), (-0.78, 0.35, 0.26), (0.1, 0.85, 0.1), (-0.45, 1.25, 0.14), (0.55, 1.3, 0.25), (-0.95, 1.75, 0.2),
+    (0.75, -4.2, 0.26), (-0.85, -4.35, 0.28), (0.34, -4.62, 0.12), (-0.3, -4.5, 0.1), (0.3, 1.9, 0.15), (0.78, -2.95, 0.24), (0.95, -2.62, 0.17),
+]
+
+const SURFACE: str = r#"
+// Round stones of many sizes that lie over each other: how high the topmost stands, 0 to about 1, which one it is, and how steep it is there.
+fn my_gravel(at: vec2f) -> vec4f {
+  let c = vec2i(floor(at));
+  var top = vec4f(0.0);
+  for (var i = 0; i < 25; i++) {
+    let k = vec3i(c + vec2i(i % 5, i / 5) - 2, 5);
+    let turn = ice_dots(k + 33) * 6.28;
+    let across = vec2f(cos(turn), sin(turn));
+    let down = vec2f(-across.y, across.x);
+    let to = vec2f(k.xy) + vec2f(ice_dots(k), ice_dots(k + 71)) - at;
+    let thin = 1.2 + 0.7 * ice_dots(k + 57);
+    let large = 0.35 + 0.75 * ice_dots(k + 91) * ice_dots(k + 13);
+    let on = vec2f(dot(to, across), dot(to, down) * thin) / large;
+    let d = dot(on, on);
+    if (d >= 1.0) { continue; }
+    let full = (0.35 + 0.65 * large) * (0.6 + 0.4 * ice_dots(k + 171));
+    let round_ = pow(1.0 - d, 0.4);
+    if (full * round_ > top.x) {
+      let steep = min(0.8 * full * round_ / (1.0 - d), 3.0) / large;
+      top = vec4f(full * round_, ice_dots(k + 139), (across * on.x + down * on.y * thin) * steep);
+    }
+  }
+  return top;
+}
+// Stone and ground in and beside the water, whose top stands at `high` here: dark and smooth where it is wet.
+fn my_wet(o: Own, color: vec3f, high: f32, rough: f32) -> Own {
+  var out = o;
+  let up = o.place.y - high;
+  let splashed = 0.04 + 0.16 * ice_soft(o.place * vec3f(5.0, 0.0, 5.0));
+  let wet = max(1.0 - smoothstep(splashed - 0.02, splashed + 0.03, up), 0.6 * smoothstep(0.35, 0.6, ice_soft(o.place * 2.3)));
+  let under = 1.0 - smoothstep(-0.02, 0.0, up);
+  out.color = color * mix(1.0, 0.6, wet);
+  out.rough = mix(mix(0.9, rough, wet), 0.9, under);
+  out.glow = o.glow + out.color * o.sunlight * 0.6 * water_net(o, high);
+  return out;
+}
+fn my_rock(o: Own) -> Own {
+  let p = o.within + f32(o.seed) * 3.7;
+  // how high its grain stands here and a little beside: a slope from dot to dot would show as squares up close
+  let near = vec2f(max(0.0015, o.pixel), 0.0);
+  var h = vec4f(0.0);
+  for (var k = 0; k < 4; k++) {
+    let q = p + select(vec3f(0.0), select(select(near.yyx, near.yxy, k == 2), near.xyy, k == 1), k > 0);
+    h[k] = 0.020 * ice_soft(q * 11.0) + 0.009 * ice_soft(q * 41.0) * ice_seen(0.02, o.pixel) + 0.0028 * ice_soft(q * 170.0) * ice_seen(0.006, o.pixel);
+  }
+  let cloud = h.x / 0.030;
+  let spots = smoothstep(0.62, 0.72, ice_soft(p * 74.0)) * ice_seen(0.012, o.pixel);
+  var out = my_wet(o, o.color * (0.35 + 0.9 * cloud) * (1.0 + 0.5 * spots), o.place.y - o.within.y + 0.02, 0.5);
+  let steep = o.sides * (h.yzw - h.x) / near.x;
+  out.normal = normalize(o.even - 0.8 * (steep - o.even * dot(steep, o.even)));
+  return out;
+}
+// Gravel with silt between. `o.uv.x` is how high the water stands here.
+fn my_ground(o: Own) -> Own {
+  let p = o.place;
+  let bent = p.xz + 0.012 * vec2f(ice_soft(p * 28.0), ice_soft(p * 28.0 + 9.0));
+  let seen = ice_seen(0.05, o.pixel);
+  let grit = mix(0.5, ice_soft(p * 210.0) * 0.6 + ice_soft(p * 95.0) * 0.4, ice_seen(0.006, o.pixel));
+  var one = vec4f(0.45, 0.5, 0.0, 0.0);
+  if (seen > 0.0) {
+    one = my_gravel(bent * 13.0);
+    let small = my_gravel(bent * 43.0 + 7.0) * vec4f(0.35, 1.0, 0.8, 0.8);
+    if (small.x > one.x) { one = small; }
+  }
+  let high = mix(0.45, one.x, seen);
+  let which = mix(0.5, one.y, seen);
+  let deep = smoothstep(0.05, 0.4, high);
+  let spots = ice_soft(vec3f(bent * 70.0, which * 40.0)) * 0.6 + ice_soft(vec3f(bent * 190.0, which * 90.0)) * 0.4;
+  let stones = o.color * mix(vec3f(0.55, 0.60, 0.68), vec3f(1.7, 1.45, 1.2), which) * (0.45 + 1.1 * spots) * mix(0.6, 1.0, smoothstep(0.1, 0.6, high));
+  let silt = smoothstep(0.42, 0.66, ice_soft(p * 1.4 + 9.0) * 0.7 + ice_soft(p * 6.0) * 0.3);
+  let bare = deep * (1.0 - 0.75 * silt * (1.0 - smoothstep(0.5, 0.8, high)));
+  var out = my_wet(o, mix(o.color * (0.22 + 0.35 * grit), stones, bare), o.uv.x - 100.0, 0.36);
+  let steep = one.zw * 0.55 * seen * bare;
+  out.normal = normalize(o.normal - vec3f(steep.x, 0.0, steep.y));
+  return out;
+}
+fn surface(o: Own) -> Own {
+  // nothing else here is clear, so the shader of clear things needs none of the rest
+  if (CLEAR || o.which == 0u) { return stream_water(o); }
+  if (o.which == 3u) { return my_rock(o); }
+  // the ground is ice where the water comes from, and gravel below; where they meet it is torn
+  let torn = o.uv.y + 0.5 * (ice_soft(o.place * 6.0) - 0.5) + 0.25 * (ice_soft(o.place * 29.0) - 0.5);
+  if (o.which == 1u && torn < 0.5) { return my_ground(o); }
+  var i = glacier_ice();
+  i.clouds = 0.3;
+  i.hollows = 0.7;
+  i.hollow = 0.24;
+  i.rime = 0.12;
+  var film = 0.0;
+  if (o.which == 2u) {
+    // the mesh has the large hollows and says how near a ridge each corner is
+    i.thin = 0.8 * o.uv.x * o.uv.x * smoothstep(0.35, 0.7, ice_soft(o.place * 1.4));
+    i.dirt = 0.12 + 0.6 * (1.0 - smoothstep(0.0, 0.7, o.place.y));
+    // water comes out of the wall in some places and runs down from there
+    film = smoothstep(0.45, 0.7, ice_soft(o.place * vec3f(1.3, 0.25, 1.3) + 5.0)) * 0.9;
+  } else {
+    i.hollow = 0.16;
+    i.dirt = 0.3;
+    i.rime = 0.0;
+    i.wet = 1.0;
+    film = 0.6 * smoothstep(0.0, 0.1, 1.0 - o.even.y);
+  }
+  return water_film(ice(o, i), film);
+}
+"#
+
+pub struct Play { z: f32, steps: u64, water: kit.Stream }
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("Running Water").action("on", ["KeyW"]).action("back", ["KeyS"]) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { let water = brook() ; [water.mesh(), ground(water), cave(), stone(3), stone(11)] }
+    fn surface() -> str { "${kit.ICE}${kit.WATER}$SURFACE" }
+    fn start(_seed: u64, _detail: u32) -> Self { Play { z: 1.2, steps: 0, water: brook() } }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        g.steps += 1
+        if i.holds(ON) { g.z = (g.z - 0.02).max(-3.4) }
+        if i.holds(BACK) { g.z = (g.z + 0.02).min(1.8) }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.time = g.steps.to_f32() * kit.STEP
+        let eye = kit.vec3(middle(g.z) + 0.75, g.water.level(0.0, g.z) + 1.45, g.z)
+        p.camera = kit.camera(eye, kit.vec3(0.0, 0.35, -4.9), 60.0)
+        p.sun_color = kit.rgb(0x000000)
+        p.sky = kit.rgb(0x12283A)
+        p.horizon = kit.rgb(0x12283A)
+        p.shade = 0.10
+        p.room = .Some(kit.Room { low: kit.vec3(-2.2, -0.5, -9.0), high: kit.vec3(2.2, 2.7, 2.6), middle: kit.vec3(0.0, 1.2, -2.0) })
+        // daylight that comes down through the glacier: it stands in the ice, behind the wall
+        p.lamps.push(kit.Lamp { at: kit.vec3(-3.4, 2.6, -3.4), color: kit.rgb(0xE6F2FF), reach: 10.0, bright: 1.9 })
+        p.lamps.push(kit.Lamp { at: kit.vec3(0.9, 4.2, -6.4), color: kit.rgb(0xE6F2FF), reach: 12.0, bright: 3.4 })
+        // and through a thin place in the ceiling, onto the water
+        p.lamps.push(kit.Lamp { at: kit.vec3(-0.2, 1.4, -3.3), color: kit.rgb(0xCFE8FF), reach: 7.0, bright: 2.2, casts: true, clear: 0.3 })
+        // a lantern on the bank, and what somebody carries
+        p.lamps.push(kit.Lamp { at: kit.vec3(1.05, 0.34, -2.1), color: kit.rgb(0xFFDDB8), reach: 6.0, bright: 0.5, casts: true, clear: 0.05 })
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(1.05, 0.30, -2.1), size: kit.vec3(0.05, 0.07, 0.05), color: kit.rgb(0xFFDDB8), glow: 3.0, casts: false })
+        p.lamps.push(kit.Lamp { at: p.camera.at.plus(kit.vec3(0.35, -0.25, 0.1)), color: kit.rgb(0xFFE9CC), reach: 9.0, bright: 1.6, casts: true, clear: 0.2 })
+
+        p.add(kit.Thing { shape: .Own(1), at: kit.Vec3 {}, color: kit.rgb(0x8C8880), own: .Some(GROUND) })
+        p.add(kit.Thing { shape: .Own(2), at: kit.Vec3 {}, own: .Some(WALL) })
+        for k in 0..STONES.len() {
+            let (x, z, r) = STONES[k]
+            p.add(kit.Thing { shape: .Own(3 + (k % 2).to_u32()), at: kit.vec3(x, g.water.level(x, z) - 0.02, z), size: kit.vec3(r * 2.3, r * 1.9, r * 2.2), turn: kit.turn_about(kit.UP, k.to_f32() * 1.9), color: if k % 4 == 0 { kit.rgb(0x8E8478) } else { kit.rgb(0x6A6C70) }, own: .Some(STONE), seed: k.to_u32() })
+        }
+        p.add(g.water.thing(0, WATER))
+        p.spray(g.water, kit.rgb(0xCFE6F2), 0.5)
+        // from the ceiling it falls in drops
+        p.drips(kit.vec3(-0.35, 1.75, -2.0), 1.95, 14, kit.rgb(0xFFE2BE), 0.6)
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        // the rules can ask the water: how deep it is where somebody would stand, and how fast it pulls
+        let wet = g.water.at(0.0, 0.0)
+        n.flag("wet", wet.is_some())
+        n.number("z", g.z)
+    }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+/// Its line, from the ice down over the fall and a small step. The stones have to be known before, for it to part round them, so it is laid twice.
+priv fn brook() -> kit.Stream {
+    let line = [
+        kit.Bend { at: kit.vec3(0.35, 1.12, -8.8), wide: 0.7, deep: 0.1, fast: 0.8 },
+        kit.Bend { at: kit.vec3(0.1, 1.03, -6.5), wide: 0.8, deep: 0.1, fast: 0.8 },
+        kit.Bend { at: kit.vec3(0.0, 0.96, -5.3), wide: 0.66, deep: 0.07, fast: 1.0 },
+        kit.Bend { at: kit.vec3(0.0, 0.08, -4.98), wide: 1.0, deep: 0.12, fast: 0.8 },
+        kit.Bend { at: kit.vec3(-0.08, 0.04, -4.2), wide: 1.35, deep: 0.28, fast: 0.45 },
+        kit.Bend { at: kit.vec3(-0.15, 0.0, -3.1), wide: 1.0, deep: 0.12, fast: 0.8 },
+        kit.Bend { at: kit.vec3(-0.1, -0.2, -2.86), wide: 1.05, deep: 0.14, fast: 0.8 },
+        kit.Bend { at: kit.vec3(0.15, -0.27, -1.6), wide: 1.15, deep: 0.2, fast: 0.55 },
+        kit.Bend { at: kit.vec3(0.02, -0.37, -0.2), wide: 1.0, deep: 0.13, fast: 0.8 },
+        kit.Bend { at: kit.vec3(-0.15, -0.5, 1.2), wide: 1.1, deep: 0.16, fast: 0.7 },
+        kit.Bend { at: kit.vec3(0.0, -0.58, 3.2), wide: 1.1, deep: 0.2, fast: 0.6 },
+    ]
+    let flat = kit.stream(line, [], 0.06)
+    kit.stream(line, [(kit.vec3(x, flat.level(x, z) - 0.02, z), r) for (x, z, r) in STONES], 0.04)
+}
+/// Chance that is the same every time.
+priv fn dice(k: u64, n: u64) -> f32 {
+    let h = (k * 1103 + n * 7853 + 17) % 65521
+    for _ in 0..4 { h = (h * h + h * 31 + k + 7) % 65521 }
+    h.to_f32() / 65521.0
+}
+/// Where the middle of the cave is.
+priv fn middle(z: f32) -> f32 { 0.25 * (z * 0.45 + 0.3).sin() }
+/// The wall without its hollows: `a` goes round from the right foot (0) over the ceiling to the left foot (pi).
+priv fn wall_at(a: f32, z: f32) -> kit.Vec3 {
+    // it closes at both ends
+    let along = ((z + 3.2) / 5.9) * ((z + 3.2) / 5.9)
+    let ends = (1.0 - along * along * along * along).max(0.0).sqrt()
+    let wide = (1.72 + 0.16 * (z * 0.9).sin() + 0.12 * (a * 2.0 + z * 0.6).sin()) * ends
+    let high = (2.45 + 0.22 * (z * 0.7 + 1.0).sin()) * ends
+    // it lies higher where the stream comes from
+    let up = ((0.0 - 3.6 - z) / 2.4).clamp(0.0, 1.0)
+    kit.vec3(middle(z) + wide * a.cos(), high * a.sin() - 0.6 + 1.3 * up * up * (3.0 - 2.0 * up), z)
+}
+priv fn cave() -> kit.Mesh {
+    let (round, long) = (170u32, 260u32)
+    let (places, rims): (Vec<kit.Vec3>, Vec<[f32; 2]>) = ([], [])
+    for i in 0..long + 1 {
+        // closer at the ends, where it turns in
+        let t = i.to_f32() / long.to_f32() * 2.0 - 1.0
+        let z = 0.0 - 3.2 - 5.899 * (t * 1.5 - 0.5 * t * t * t)
+        for j in 0..round + 1 {
+            let a = -0.12 + j.to_f32() / round.to_f32() * 3.3816
+            let at = wall_at(a, z)
+            let (high, rim) = kit.hollow_at(a * 3.1 + 0.25 * (z * 1.7).sin(), z * 1.55 + 0.3 * (a * 2.3).sin(), 5)
+            let (fine, _) = kit.hollow_at(a * 7.3, z * 3.9, 9)
+            // ridges stand out into the cave
+            let into = kit.vec3(middle(z), 1.0, z).minus(at).unit()
+            places.push(at.plus(into.times(0.26 * high + 0.035 * fine)))
+            rims.push([rim * (0.45 + 0.9 * high).min(1.0), 0.0])
+        }
+    }
+    let m = kit.sheet(places, round.to_u64() + 1)
+    m.uvs = rims
+    m
+}
+/// The ground with the bed cut into it. Its corners carry how high the water stands there, 100 metres added, and whether the ground is ice.
+priv fn ground(water: kit.Stream) -> kit.Mesh {
+    let (wide, long) = (116u32, 380u32)
+    let (places, told): (Vec<kit.Vec3>, Vec<[f32; 2]>) = ([], [])
+    // over the small step the banks go down evenly, and only the ice ends in an edge
+    let middles = [water.level(0.0, 3.0 - i.to_f32() * 0.03) for i in 0..long + 1]
+    for i in 0..long + 1 { for j in 0..wide + 1 {
+        let (x, z) = (j.to_f32() * 0.04 - 2.32, 3.0 - i.to_f32() * 0.03)
+        let level = water.level(x, z)
+        let even = 0.0f32
+        for k in 0..7u32 { even += middles[std.num.min((i + k * 7).saturating_sub(21), long).to_u64()] / 7.0 }
+        let bank = (if z < -3.9 { level } else { even.max(level - 0.06) }) + 0.13 + 0.10 * ((x - middle(z)).abs() - 0.8).max(0.0) + 0.03 * (x * 3.0 + z).sin() * (z * 2.3 - x).cos()
+        let y = water.bed(x, z, bank)
+        places.push(kit.vec3(x, y, z))
+        told.push([level + 100.0, ((0.0 - 4.93 - z) * 4.0 + 0.5 + ((y - 0.24) * 6.0).max(0.0)).clamp(0.0, 1.0)])
+    } }
+    let m = kit.sheet(places, wide.to_u64() + 1)
+    m.uvs = told
+    m
+}
+/// A ball that lost pieces on flat sides and was worn round again.
+priv fn stone(seed: u64) -> kit.Mesh {
+    let cuts: Vec<(kit.Vec3, f32)> = []
+    for k in 0..11u64 { cuts.push((kit.way_of(dice(k, seed + 50) * 6.2832, (dice(k, seed) * 2.0 - 1.0).asin()), 0.27 + 0.22 * dice(k, seed + 90))) }
+    let places: Vec<kit.Vec3> = []
+    for i in 0..21u32 { for j in 0..41u32 {
+        let way = kit.way_of(j.to_f32() * 0.15707963, i.to_f32() * 0.15707963 - 1.5707963)
+        // the more sixteens, the sharper its edges
+        let much = 65536.0f32
+        for (n, d) in cuts { much += (way.dot(n) / d).max(0.0).pow(16.0) }
+        places.push(way.times(much.pow(-0.0625)))
+    } }
+    kit.sheet(places, 41)
+}

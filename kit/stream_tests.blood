@@ -1,0 +1,104 @@
+/// Running water: where it is, how it goes round a stone and over an edge, and what flies round its falls.
+namespace kit
+
+/// Level from z 0 to -4, a fall of a metre, and level again to -8.
+priv fn brook_with(stones: [(Vec3, f32)]) -> Stream {
+    stream([Bend { at: vec3(0.0, 1.0, 0.0) }, Bend { at: vec3(0.0, 1.0, -4.0) }, Bend { at: vec3(0.0, 0.0, -4.3) }, Bend { at: vec3(0.0, -0.05, -8.0) }], stones, 0.1)
+}
+/// A depth below 0 says that there is none.
+priv fn there(s: Stream, at: Vec3) -> Wet { if s.at(at.x, at.z) is .Some(w) { w } else { Wet { high: 0.0, deep: -1.0, flow: Vec3 {} } } }
+test "the rules can ask the water: it runs down its line, is deepest in the middle, and is nowhere beside it" {
+    let s = brook_with([])
+    let mid = there(s, vec3(0.0, 1.0, -2.0))
+    assert (mid.high - 1.0).abs() < 0.02 && (mid.deep - 0.2).abs() < 0.01 && mid.flow.z < -0.7 && mid.flow.x.abs() < 0.01
+    let side = there(s, vec3(0.4, 1.0, -2.0))
+    assert side.deep < mid.deep * 0.6
+    assert s.at(0.8, -2.0).is_none() && s.at(0.0, 3.0).is_none()
+    assert (s.level(3.0, -2.0) - 1.0).abs() < 0.02 && s.level(0.0, -7.0) < 0.0
+}
+test "it is fast at the foot of a fall, white there, and calm again further on" {
+    let s = brook_with([])
+    let (fast, foam, most) = (0.0f32, 0.0f32, 0u64)
+    for i in 1..s.rows.len() {
+        if s.rows[i].fast > fast { fast = s.rows[i].fast ; most = i }
+        foam = foam.max(s.rows[i].foam)
+        assert s.rows[i].at.y <= s.rows[i - 1].at.y + 0.0001
+        assert s.rows[i].took > s.rows[i - 1].took
+        // never back into the rock
+        assert s.rows[i].at.z <= s.rows[i - 1].at.z + 0.0001
+    }
+    assert s.rows.len() > 60
+    assert fast > 2.0
+    assert foam > 0.9 && s.rows[most].at.z < -3.9 && s.rows[most].at.z > -4.8
+    let last = s.rows[s.rows.len() - 1]
+    assert last.fast < 1.0 && last.foam < 0.1
+    let falls = s.falls()
+    assert falls.len() == 1 && s.rows[falls[0].0].at.y > 0.6 && s.rows[falls[0].1].at.y < 0.3
+}
+test "it parts round a stone: still before it, faster beside it, foam behind it" {
+    let s = brook_with([(vec3(0.0, 1.0, -2.0), 0.15)])
+    let before = there(s, vec3(0.0, 1.0, -1.8))
+    let beside = there(s, vec3(0.2, 1.0, -2.0))
+    assert before.flow.length() < 0.5 && beside.flow.length() > 1.0
+    let round = there(s, vec3(0.12, 1.0, -1.85))
+    assert round.flow.x > 0.05
+    let r = s.rows[20]
+    assert s.parted(s.rows[24], 0.0).foam > 0.15 && s.parted(r, 0.45).foam == 0.0
+}
+test "its top is a whole mesh whose corners say what the surface reads, and its bed lies under it" {
+    let s = brook_with([(vec3(0.0, 1.0, -2.0), 0.15)])
+    let m = s.mesh()
+    assert m.corners.len() == m.paints.len() && m.corners.len() == m.uvs.len() && m.triangles() > 500
+    for i in 0..m.corners.len() {
+        for c in m.corners[i] { assert c.is_finite() }
+        let p = m.paints[i]
+        assert p.x >= 0.0 && p.x <= 1.0 && p.z >= 0.0 && p.z <= 1.0 && m.uvs[i][0] >= 0.0 && m.uvs[i][1] >= 0.0
+        assert m.corners[i][4] > 0.0
+        // under the water, also on the fall
+        let (x, y, z) = (m.corners[i][0], m.corners[i][1], m.corners[i][2])
+        if x.abs() < 0.4 && z > -7.9 { assert s.bed(x, z, 3.0) < y }
+    }
+    assert (s.bed(3.0, -2.0, 1.7) - 1.7).abs() < 0.0001
+}
+test "no line, or one that is no number, is no water and breaks nothing" {
+    let none: Vec<Bend> = []
+    for bends in [none, [Bend { at: vec3(0.0, 1.0, 0.0) }], [Bend { at: vec3(std.f32.NAN, 1.0, 0.0) }, Bend { at: vec3(0.0, 1.0, 0.0) }]] {
+        let s = stream(bends, [], 0.1)
+        assert s.mesh().triangles() == 0 && s.at(0.0, 0.0).is_none() && s.level(0.0, 0.0) == 0.0 && s.bed(0.0, 0.0, 0.7) == 0.7
+        let p = Picture.new()
+        p.spray(s, rgb(0xFFFFFF), 1.0)
+        assert p.sprites.is_empty()
+    }
+}
+test "drops fly round its fall, the same at the same time, and it drips from where it is told to where it lands" {
+    let s = brook_with([])
+    let (a, b, d) = (Picture.new(), Picture.new(), Picture.new())
+    a.time = 3.21
+    b.time = 3.21
+    a.spray(s, rgb(0xFFFFFF), 1.0)
+    b.spray(s, rgb(0xFFFFFF), 1.0)
+    assert a.sprites.len() > 30 && a.sprites == b.sprites
+    for q in a.sprites { assert q.at.is_finite() && q.at.z < -3.5 && q.at.z > -6.0 && q.at.y < 1.3 && q.fade >= 0.0 && q.fade <= 1.0 }
+    d.time = 7.7
+    d.drips(vec3(1.0, 2.0, 0.0), 1.5, 20, rgb(0xFFFFFF), 1.0)
+    assert d.sprites.len() >= 15
+    for q in d.sprites { assert q.at.y <= 2.0001 && q.at.y >= 0.499 && (q.at.x - 1.0).abs() < 0.2 }
+    d.drips(vec3(1.0, std.f32.NAN, 0.0), 1.5, 20, rgb(0xFFFFFF), 1.0)
+}
+test "a speed below nothing doesn't send it uphill, and a cascade shares its drops" {
+    let back = stream([Bend { at: vec3(0.0, 1.0, 0.0), fast: -1.0 }, Bend { at: vec3(0.0, 0.9, -3.0) }], [], 0.1)
+    if back.at(0.0, 0.0) is .Some(w) { assert w.flow.z < 0.0 } else { assert false }
+    let stairs: Vec<Bend> = []
+    for i in 0..30u32 {
+        let (y, z) = (30.0 - i.to_f32(), 0.0 - i.to_f32() * 2.0)
+        stairs.push(Bend { at: vec3(0.0, y, z), wide: 2.0 })
+        stairs.push(Bend { at: vec3(0.0, y, z - 1.8), wide: 2.0 })
+    }
+    let p = Picture.new()
+    p.spray(stream(stairs, [], 0.1), rgb(0xFFFFFF), 1.0)
+    assert p.sprites.len() > 500 && p.sprites.len() < 3300
+}
+test "the text of the water brings what its examples ask for, and no name of a game's own helpers" {
+    for name in ["fn stream_water(o: Own) -> Own", "fn water_film(o: Own, much: f32) -> Own", "fn water_net(o: Own, high: f32) -> f32"] { assert WATER.split(name).len() == 2 }
+    assert !WATER.contains("fn my_") && !WATER.contains("fn surface(") && !WATER.contains("dpdx") && !WATER.contains("discard")
+}

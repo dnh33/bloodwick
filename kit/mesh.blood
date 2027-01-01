@@ -43,6 +43,25 @@ pub fn Mesh.uv(mut m: Mesh, corner: u32, u: f32, v: f32) {
 /// Three corners by their numbers.
 pub fn Mesh.join(mut m: Mesh, a: u32, b: u32, c: u32) { m.indices.push(a) ; m.indices.push(b) ; m.indices.push(c) }
 
+/// A bent sheet over places that lie in rows of `wide`: a cave's wall, ground, a stream. Every place is a corner, with its number, and the light falls on it
+/// smoothly. Row after row going ahead and each from left to right it shows its upper side; the other way round its lower.
+pub fn sheet(places: [Vec3], wide: u64) -> Mesh {
+    let m = Mesh.new()
+    if wide < 2 { return m }
+    let rows = places.len() / wide
+    for i in 0..rows { for j in 0..wide {
+        let along = places[std.num.min(i + 1, rows - 1) * wide + j].minus(places[i.saturating_sub(1) * wide + j])
+        let right = places[i * wide + std.num.min(j + 1, wide - 1)].minus(places[i * wide + j.saturating_sub(1)])
+        let a = m.corner(places[i * wide + j], right.cross(along).unit_or(UP))
+        if i + 1 < rows && j + 1 < wide {
+            let next = a + wide.to_u32()
+            m.join(a, a + 1, next + 1)
+            m.join(a, next + 1, next)
+        }
+    } }
+    m
+}
+
 /// A flat one. One without any area is left out.
 pub fn Mesh.triangle(mut m: Mesh, a: Vec3, b: Vec3, c: Vec3) {
     let normal = b.minus(a).cross(c.minus(a)).unit()
