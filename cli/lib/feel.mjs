@@ -8,14 +8,14 @@ import { STEPS } from '../web/game.js';
 import { Player } from '../web/play.js';
 import { layout } from '../web/touch.js';
 import { filesIn, isGameError, newGame, reader } from './project.mjs';
+import { cross, dot, sub } from '../maker/vec.js';
 
 const REST = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 const TURNS = 10, TURN = 0.02;      // steps, and radians in each: 11 degrees in all
 const WALKS = 40, EVERY = 20, APART = 100, ENOUGH = 3, MOST = 40, SECONDS = 25;
 const JUMPS = 0.5;      // metres in one step: nobody walks so fast, so somebody was put elsewhere
 const LONGEST = 5 * 60 * STEPS;
-const less = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a.reduce((n, x, i) => n + x * b[i], 0), flat = ([x, , z]) => [x, 0, z];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const flat = ([x, , z]) => [x, 0, z];
 
 /** What the game does here with the mouse and with the ways to go, put into `out`: { up, right, ahead, back, left, slides, inside }. Each is 1 as it should be,
  *  -1 the other way round, 0 when nothing came of it, as in a menu. The game goes on afterwards as if nothing had been. */
@@ -26,7 +26,7 @@ function probe(game, ways, out) {
     for (let k = 0; k < (input.turns ?? 0); k++) game.step({ ...REST, look: [input.turned, 0] });
     let one = game.camera(), odd = false;
     const from = one.eye;
-    for (let k = 0; k < n; k++) { const was = one.eye; game.step({ ...REST, held: input.held ?? 0, look: input.look ?? REST.look }); one = game.camera(); odd ||= Math.hypot(...less(one.eye, was)) > JUMPS; }
+    for (let k = 0; k < n; k++) { const was = one.eye; game.step({ ...REST, held: input.held ?? 0, look: input.look ?? REST.look }); one = game.camera(); odd ||= Math.hypot(...sub(one.eye, was)) > JUMPS; }
     for (let k = 0; k < then; k++) game.step(REST);
     return { ...one, from, odd, later: then ? game.camera().eye : null };
   };
@@ -35,16 +35,16 @@ function probe(game, ways, out) {
     const rest = after(TURNS, {}), up = after(TURNS, { look: [0, TURN] }), down = after(TURNS, { look: [0, -TURN] }), right = after(TURNS, { look: [TURN, 0] });
     const side = cross(rest.ahead, rest.up), own = Math.hypot(...side);
     // by the view's own up and right, for a craft may hang upside down
-    out.up = sign(dot(less(up.ahead, down.ahead), rest.up), 0.05);
-    out.right = sign(dot(less(right.ahead, rest.ahead), side) / own, 0.05);
+    out.up = sign(dot(sub(up.ahead, down.ahead), rest.up), 0.05);
+    out.right = sign(dot(sub(right.ahead, rest.ahead), side) / own, 0.05);
     // The eyes of whoever turns stay where they are. A camera behind somebody goes round him.
-    out.inside = out.right !== 0 && Math.hypot(...less(right.eye, rest.eye)) < 0.05;
+    out.inside = out.right !== 0 && Math.hypot(...sub(right.eye, rest.eye)) < 0.05;
     if (!out.inside) return out;
     // Keys are judged only where they follow the view: a tank's steer its hull, wherever its driver looks.
     const stood = after(WALKS, {}, EVERY + WALKS), way = flat(rest.ahead), sideways = flat(side), much = { turns: 50, turned: TURN };
     const turned = ways.ahead ? { stood: after(WALKS, much), went: after(WALKS, { ...much, held: game.held([ways.ahead]) }), straight: after(WALKS, { held: game.held([ways.ahead]) }) } : null;
     if (!turned || [stood, ...Object.values(turned)].some((o) => o.odd)) return out;
-    const a = flat(less(turned.straight.eye, stood.eye)), b = flat(less(turned.went.eye, turned.stood.eye)), about = (v) => Math.atan2(v[0], -v[2]);
+    const a = flat(sub(turned.straight.eye, stood.eye)), b = flat(sub(turned.went.eye, turned.stood.eye)), about = (v) => Math.atan2(v[0], -v[2]);
     if (Math.hypot(...a) < 0.15 || Math.hypot(...b) < 0.15) return out;
     const by = about(b) - about(a), view = about(turned.stood.ahead) - about(stood.ahead), off = by - view;
     if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > 0.5 || Math.abs(Math.sin(view)) < 0.3) return out;
@@ -52,12 +52,12 @@ function probe(game, ways, out) {
       if (!ways[name]) continue;
       const went = after(WALKS, { held: game.held([ways[name]]) });
       if (went.odd) continue;
-      const by = flat(less(went.eye, stood.eye)), far = Math.hypot(...by);
+      const by = flat(sub(went.eye, stood.eye)), far = Math.hypot(...by);
       // a wall turns the way, but never round
       out[`goes ${name}`] = far < 0.15 ? 0 : sign(dot(by, to) / Math.hypot(...to) / far, 0.5);
       if (name === 'ahead' && out['goes ahead'] === 1) {
         const a = after(WALKS, { held: game.held([ways.ahead]) }, WALKS).later, b = after(WALKS, { held: game.held([ways.ahead]) }, WALKS + EVERY).later, c = after(WALKS, {}, WALKS).later;
-        out.slides = Math.hypot(...flat(less(less(b, a), less(stood.later, c))));
+        out.slides = Math.hypot(...flat(sub(sub(b, a), sub(stood.later, c))));
       }
     }
     return out;

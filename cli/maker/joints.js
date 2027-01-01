@@ -1,14 +1,14 @@
 // A model with joints: which joint moves which corner, and the skeleton and its clips in the file.
 // A figure's file looks to +z, as files of figures do, so everything of it is turned round once: [x, y, z] to [-x, y, -z].
+import { cross, sub } from './vec.js';
 
 /** The point of a stick from a to b that is nearest to p. */
 const onto = (p, a, b) => { const d = [0, 1, 2].map((k) => b[k] - a[k]), l = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / l)) : 0; return [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t]; };
 
-const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 /** Which way every corner looks. */
 function outward(P, F) {
   const N = new Float32Array(P.length), at = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
-  for (let t = 0; t < F.length; t += 3) { const a = at(F[t]), c = cross(minus(at(F[t + 1]), a), minus(at(F[t + 2]), a)); for (let q = 0; q < 3; q++) for (let k = 0; k < 3; k++) N[F[t + q] * 3 + k] += c[k]; }
+  for (let t = 0; t < F.length; t += 3) { const a = at(F[t]), c = cross(sub(at(F[t + 1]), a), sub(at(F[t + 2]), a)); for (let q = 0; q < 3; q++) for (let k = 0; k < 3; k++) N[F[t + q] * 3 + k] += c[k]; }
   for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
   return N;
 }
@@ -82,7 +82,7 @@ export function weights(P, F, joints, held, skin = null) {
   const N = outward(P, F);
   for (let i = 0; i < n; i++) {
     // the inner side of one leg lies nearer to the other leg's bone than its own outer side does. But it looks towards that bone, and skin looks away from its own
-    const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], far = joints.map((b) => { const [a, e] = b.c ?? [b.a, b.b], v = minus(p, onto(p, a, e)), l = Math.hypot(...v) || 1, away = (v[0] * N[i * 3] + v[1] * N[i * 3 + 1] + v[2] * N[i * 3 + 2]) / l; return Math.max(l - b.r, -b.r * .5) + Math.max(0, -.15 - away) * b.r * 1.5; }), least = Math.min(...far); let sum = 0;
+    const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], far = joints.map((b) => { const [a, e] = b.c ?? [b.a, b.b], v = sub(p, onto(p, a, e)), l = Math.hypot(...v) || 1, away = (v[0] * N[i * 3] + v[1] * N[i * 3 + 1] + v[2] * N[i * 3 + 2]) / l; return Math.max(l - b.r, -b.r * .5) + Math.max(0, -.15 - away) * b.r * 1.5; }), least = Math.min(...far); let sum = 0;
     joints.forEach((b, k) => { const x = Math.exp((least - far[k]) / (b.r * .34 + 1e-5)); w[i * j + k] = x < .01 ? 0 : x; sum += w[i * j + k]; }); for (let k = 0; k < j; k++) w[i * j + k] /= sum;
   }
   // over about as much skin as the limbs are thick, however fine it is laid

@@ -1,11 +1,9 @@
 // Makes the mesh for the game: fewer triangles, its own flat charts and a tight atlas. Every chart is a straight look at
 // a patch of the surface from its front, so the fine model can be photographed into it exactly (see bake.js).
 import { MeshoptSimplifier } from '../lib/meshopt_simplifier.js';
+import { cross, dot, unit } from './vec.js';
 
 const sub = (a, i, j, o) => { o[0] = a[i * 3] - a[j * 3]; o[1] = a[i * 3 + 1] - a[j * 3 + 1]; o[2] = a[i * 3 + 2] - a[j * 3 + 2]; return o; };
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const unit = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
 /** Corners at the same place become one: { at: first corner of each, to: new number of every old corner }. */
 function weld(P) {

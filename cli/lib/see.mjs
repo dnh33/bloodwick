@@ -2,10 +2,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { STEPS, isSound } from '../web/game.js';
-import { LEVELS, longest, steps as readSteps } from '../web/play.js';
+import { longest, steps as readSteps } from '../web/play.js';
 import { inLine } from './line.mjs';
 import { move } from './move.mjs';
-import { badLines, loadPlay } from './play.mjs';
+import { badLines, begins } from './play.mjs';
 import { build, findGame, short } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { Stage } from './stage.mjs';
@@ -82,23 +82,16 @@ export async function see(argv) {
   if (named.strip !== undefined && !(Number.isInteger(count) && count >= 2 && count <= 60)) throw stopped('--strip needs a number from 2 to 60', 'For example: --strip 12');
   if (!many && named.for !== undefined) throw stopped('--for is for a strip or a film', 'Use --at TIME to say when the picture is taken.');
   if (time('for', named.for) === 0) throw stopped('--for has to be longer than nothing', 'For example: --for 1s');
-  const size = /^(\d+)x(\d+)$/.exec(named.size ?? (named.phone ? '667x331' : named.film ? '640x360' : many ? '480x270' : '1280x720'))?.slice(1).map(Number);
-  if (!size || size.some((n) => n < 64 || n > 4096)) throw stopped('--size is written as 1280x720, from 64 to 4096', 'For example: --size 640x360');
   const eyes = cameras(named), moments = [...new Set((named.at ?? []).map((w) => time('at', w)))].sort((a, b) => a - b);
   if (many && (eyes.length > 1 || moments.length > 1)) throw stopped(`a ${named.film ? 'film' : 'strip'} has one beginning and one camera`, 'Several --at or --from are for single pictures: leave --strip or --film away.');
   const pictures = eyes.length * Math.max(1, moments.length);
   if (pictures > 60) throw stopped(`that is ${pictures} pictures`, 'At most 60 in one run.');
-  const play = plain.length ? loadPlay(game, plain[0]) : null;
-  if (play && named.seed !== undefined) throw stopped('a play says its own seed', 'Write it into its first lines: seed 7');
-  if (named.level !== undefined && !(named.level in LEVELS)) throw stopped('a level is low, medium or high', 'For example: --level low');
-  if (named.seed !== undefined && !/^\d+$/.test(named.seed)) throw stopped('a seed is a whole number', 'For example: --seed 7');
-  if (play && named.level !== undefined) play.level = LEVELS[named.level];
+  const { play, width, height, seed, level } = begins(game, plain[0], named, named.phone ? '667x331' : named.film ? '640x360' : many ? '480x270' : '1280x720');
   if (play?.wrong.length) return { verdict: 'fail', problems: badLines(play), lines: [] };
 
   return inLine(game, 'orc see', async (ended) => {
     const { bytes, module, problems } = await build(game);
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
-    const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
     const stage = await Stage.open(game, bytes, { width, height, seed, level, ownEnd: named.film, phone: named.phone });
     try { return await look(stage, { game, play, eyes, width, height, count, late: named.late && line, film: named.film, sound: named.sound, plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
   });

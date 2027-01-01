@@ -6,6 +6,7 @@ import { numbers, placeOf, readGlb, times } from './glb.mjs';
 import { colored } from './png.mjs';
 import { findGame, short } from './project.mjs';
 import { options, stopped } from './say.mjs';
+import { dot, sub, unit } from '../maker/vec.js';
 
 export const help = `orc bend FILE.glb [--out SHEET.png] [--json]
   Turns every joint of a figure as far as it goes, one after the other, and measures its skin each time:
@@ -17,7 +18,6 @@ export const help = `orc bend FILE.glb [--out SHEET.png] [--json]
   It says nothing about looks: a bend without a tear can still be the bend of a hose. Look at the sheet.`;
 
 const RAD = Math.PI / 180, FREE = [[-35, 35], [-35, 35], [-35, 35]], WORDS = ['bends', 'turns', 'tips'];
-const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
 /** Turns are nine numbers, row by row. */
 const about = (v) => { const w = Math.hypot(...v); if (w < 1e-9) return [1, 0, 0, 0, 1, 0, 0, 0, 1]; const [x, y, z] = v.map((q) => q / w), c = Math.cos(w * RAD), s = Math.sin(w * RAD), t = 1 - c; return [t * x * x + c, t * x * y - s * z, t * x * z + s * y, t * x * y + s * z, t * y * y + c, t * y * z - s * x, t * x * z - s * y, t * y * z + s * x, t * z * z + c]; };
 const mul = (a, b) => [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => a[r * 3] * b[c] + a[r * 3 + 1] * b[c + 3] + a[r * 3 + 2] * b[c + 6]));
@@ -58,13 +58,13 @@ export function turned(fig, j, v) {
   const { joints, P, ids, much } = fig, name = (i) => joints[i].name, at = (n) => joints.findIndex((b) => b.name === n), R = joints.map(() => null), own = joints[j], side = /\.[LR]$/.exec(own.name)?.[0] ?? '', base = own.name.replace(/\.[LR]$/, '');
   const free = !own.axes, [b, t, s] = own.axes ?? [[1, 0, 0], [0, 1, 0], [0, 0, 1]], full = (V, more) => mul(mul(about(plus(scaled(b, V[0]), scaled(s, V[2]))), own.straight ?? about([0, 0, 0])), about(scaled(t, more)));
   // a forearm turns between elbow and hand, and the skin of a shoulder or hip only half goes with a turn of the limb: joints whose name says twist do that
-  const far = { shoulder: 'elbow', hip: 'knee', elbow: 'hand' }[base], bone = far && at(far + side) >= 0 ? unit(minus(joints[at(far + side)].at, own.at)) : null, forearm = base === 'elbow' && !free && at(`hand${side}`) >= 0, V = [...v];
+  const far = { shoulder: 'elbow', hip: 'knee', elbow: 'hand' }[base], bone = far && at(far + side) >= 0 ? unit(sub(joints[at(far + side)].at, own.at)) : null, forearm = base === 'elbow' && !free && at(`hand${side}`) >= 0, V = [...v];
   if (base === 'shoulder' && !free && at(`collar${side}`) >= 0) { const c = at(`collar${side}`), swing = Math.hypot(V[0], V[2]), lift = .3 * Math.max(0, swing - 35); if (lift && joints[c].axes) { const a = joints[c].axes; R[c] = about(plus(scaled(a[0], lift * (V[2] >= 0 ? 1 : .5)), scaled(a[1], V[0] > V[2] ? lift * .3 : 0))); V[0] *= 1 - lift / swing; V[2] *= 1 - lift / swing; } }
   R[j] = full(V, forearm ? 0 : V[1]);
   const twist = (m, axis) => { const w = Math.sqrt(Math.max(0, 1 + m[0] + m[4] + m[8])) / 2, q = [m[7] - m[5], m[2] - m[6], m[3] - m[1]].map((x) => x / (4 * (w || 1e-9))); return ((2 * Math.atan2(dot(q, axis), w) / RAD + 180) % 360 + 360) % 360 - 180; };
   if (forearm) R[at(`hand${side}`)] = about(scaled(t, V[1]));
   if (bone) for (const [n, k] of forearm ? [['elbow.twist', .45], ['elbow.twist1', .85]] : [[`${base}.twist`, -.85], [`${base}.twist1`, -.45]]) { const i = at(n + side); if (i >= 0) R[i] = about(scaled(bone, k * twist(forearm ? R[at(`hand${side}`)] : R[j], bone))); }
-  const M = [], place = (i) => { if (M[i]) return M[i]; const u = joints[i].up < 0 ? { r: [1, 0, 0, 0, 1, 0, 0, 0, 1], p: [0, 0, 0] } : place(joints[i].up), a = joints[i].at, here = plus(to(u.r, a), u.p), r = R[i] ? mul(u.r, R[i]) : u.r; return (M[i] = { r, p: minus(here, to(r, a)) }); };
+  const M = [], place = (i) => { if (M[i]) return M[i]; const u = joints[i].up < 0 ? { r: [1, 0, 0, 0, 1, 0, 0, 0, 1], p: [0, 0, 0] } : place(joints[i].up), a = joints[i].at, here = plus(to(u.r, a), u.p), r = R[i] ? mul(u.r, R[i]) : u.r; return (M[i] = { r, p: sub(here, to(r, a)) }); };
   joints.forEach((_, i) => place(i)); const out = new Float64Array(P.length);
   for (let i = 0; i < P.length / 3; i++) for (let q = 0; q < 4; q++) { const g = much[i * 4 + q]; if (!g) continue; const { r, p } = M[ids[i * 4 + q]], x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; for (let k = 0; k < 3; k++) out[i * 3 + k] += g * (r[k * 3] * x + r[k * 3 + 1] * y + r[k * 3 + 2] * z + p[k]); }
   return out;
@@ -108,7 +108,7 @@ function picture(fig, { Q, hot, j }, size, middle, high) {
   const see = (i) => { const p = [Q[i * 3] - middle[0], Q[i * 3 + 1] - middle[1], Q[i * 3 + 2] - middle[2]]; return [dot(p, x_) * k + size / 2, size / 2 - p[1] * k, dot(p, z_)]; };
   for (let t = 0; t < F.length; t += 3) {
     const a = see(F[t]), b = see(F[t + 1]), c = see(F[t + 2]), area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]); if (Math.abs(area) < 1e-9) continue;
-    const u = minus([b[0], -b[1], b[2] * k], [a[0], -a[1], a[2] * k]), v = minus([c[0], -c[1], c[2] * k], [a[0], -a[1], a[2] * k]), n = unit([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]), light = 45 + 165 * Math.max(0, n[0] * -.4 + n[1] * .55 + Math.abs(n[2]) * .7);
+    const u = sub([b[0], -b[1], b[2] * k], [a[0], -a[1], a[2] * k]), v = sub([c[0], -c[1], c[2] * k], [a[0], -a[1], a[2] * k]), n = unit([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]), light = 45 + 165 * Math.max(0, n[0] * -.4 + n[1] * .55 + Math.abs(n[2]) * .7);
     for (let y = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))); y <= Math.min(size - 1, Math.max(a[1], b[1], c[1])); y++) for (let x = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))); x <= Math.min(size - 1, Math.max(a[0], b[0], c[0])); x++) {
       const p = ((b[0] - x - .5) * (c[1] - y - .5) - (c[0] - x - .5) * (b[1] - y - .5)) / area, q = ((c[0] - x - .5) * (a[1] - y - .5) - (a[0] - x - .5) * (c[1] - y - .5)) / area, r = 1 - p - q; if (p < -1e-6 || q < -1e-6 || r < -1e-6) continue;
       const z = p * a[2] + q * b[2] + r * c[2], i = y * size + x; if (z <= deep[i]) continue; deep[i] = z; const h = p * hot[F[t]] + q * hot[F[t + 1]] + r * hot[F[t + 2]]; rgb[i * 3] = light * (1 - h) + 230 * h; rgb[i * 3 + 1] = light * .95 * (1 - h) + 30 * h; rgb[i * 3 + 2] = light * .9 * (1 - h) + 25 * h;

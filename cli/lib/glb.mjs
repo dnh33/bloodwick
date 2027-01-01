@@ -1,6 +1,7 @@
 // Reads a .glb and measures it: sizes, triangles, what is open, thin or the wrong way round. It draws nothing and needs
 // neither Blood nor a browser. Whether the engine takes the file, only the engine itself says (model.mjs asks it).
 import { stopped } from './say.mjs';
+import { cross, dot, len, sub, unit } from '../maker/vec.js';
 
 const KINDS = { 5120: [Int8Array, 127], 5121: [Uint8Array, 255], 5122: [Int16Array, 32767], 5123: [Uint16Array, 65535], 5125: [Uint32Array, 1], 5126: [Float32Array, 1] };
 const WIDTH = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
@@ -58,8 +59,6 @@ export const placeOf = ({ matrix, translation: t = [0, 0, 0], rotation: [x, y, z
   (1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y + z * w) * s[0], 2 * (x * z - y * w) * s[0], 0,
   2 * (x * y - z * w) * s[1], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z + x * w) * s[1], 0,
   2 * (x * z + y * w) * s[2], 2 * (y * z - x * w) * s[2], (1 - 2 * (x * x + y * y)) * s[2], 0, t[0], t[1], t[2], 1];
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = (a) => Math.hypot(...a);
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const box = () => ({ lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] });
 const grow = (b, p) => { for (let k = 0; k < 3; k++) { b.lo[k] = Math.min(b.lo[k], p[k]); b.hi[k] = Math.max(b.hi[k], p[k]); } };
 
@@ -134,7 +133,6 @@ export function flatten(glb) {
   return { points, normals, triangles, parts, pieces, box: all, bad, noNormals, oddNormals };
 }
 
-const unit = (v) => v.map((x) => x / len(v));
 const frame = ({ box: b }, way) => { const up = Math.abs(way[1]) / len(way) > 0.99 ? [0, 0, way[1] > 0 ? 1 : -1] : [0, 1, 0], w = unit(way), r = unit(cross(w, up)); return { w, r, u: cross(r, w), mid: b.lo.map((x, k) => (x + b.hi[k]) / 2) }; };
 /** How far it reaches from its middle, to the side and up, seen along `way`. */
 export function reach(f, way) {
