@@ -38,13 +38,13 @@ fn open<G: kit.Game + std.Storable>(seed: u64, level: u32) -> Stage<G> {
     let first = run.picture(1.0)
     painter.wants_pictured(first.pictured)
     let needs: Vec<(str, Vec<u64>)> = []
-    expect(mut painter, mut cast, first)
+    expect<G>(mut painter, mut cast, first)
     // and what the places it names will need, so that it is asked of the card from the start. A place that is a part that comes later has time until then
     let ahead: Vec<str> = []
     for name in about.places() {
         let p = run.place(name)
         needs.push((name.clone(), models_in(p)))
-        if about.laters().find_index({ l => l.0 == name }) is .Some(_) { ahead.push(name.clone()) } else { expect(mut painter, mut cast, p) }
+        if about.laters().find_index({ l => l.0 == name }) is .Some(_) { ahead.push(name.clone()) } else { expect<G>(mut painter, mut cast, p) }
     }
     // models, figures, the game's surface pictures, and the sounds that come later: so the files are counted
     let (files, sounds, parts, later): (Vec<str>, Vec<str>, Vec<(str, Vec<u64>)>, Vec<u64>) = (about.models(), about.sounds_later(), [], [])
@@ -68,12 +68,14 @@ fn open<G: kit.Game + std.Storable>(seed: u64, level: u32) -> Stage<G> {
     s.opens_with(first)
     s
 }
-/// What this picture will need is asked of the card before it is drawn.
-priv fn expect(mut painter: Painter, mut cast: Vec<Cast>, p: kit.Picture) {
+/// What this picture will need is asked of the card before it is drawn. It asks `G` for figures, so that a game without any holds nothing of them.
+priv fn expect<G: kit.Game>(mut painter: Painter, mut cast: Vec<Cast>, p: kit.Picture) {
     painter.expects(p)
-    if !cast.is_empty() && wounded(p) { cast[0].expects_wounds(mut painter) }
-    if !cast.is_empty() && cut_open(p) { cast[0].expects_cuts(mut painter) }
-    if !cast.is_empty() && p.polish.is_some() && !(p.actors.is_empty() && p.pieces.is_empty()) { cast[0].expects_polish(mut painter) }
+    if !kit.Game.figures<G>().is_empty() {
+        if wounded(p) { cast[0].expects_wounds(mut painter) }
+        if cut_open(p) { cast[0].expects_cuts(mut painter) }
+        if p.polish.is_some() && !(p.actors.is_empty() && p.pieces.is_empty()) { cast[0].expects_polish(mut painter) }
+    }
     if p.pictured { for t in p.things { if look_of(t) == t.stuff.code() { painter.needs(t.stuff) } } }
 }
 /// The drawing programs of one more part that comes later, the one that the player is near first. The page makes them beside the game, one after the other.
@@ -82,7 +84,7 @@ priv fn Stage.goes_ahead<G: kit.Game>(mut s: Stage<G>, now: kit.Picture) {
     let next = match s.ahead.view_of().find_index({ n => now.inside.contains(n) || now.near.contains(n) }) { .Some(k) => k, .None => 0 }
     let p = s.run.place(s.ahead[next])
     s.ahead = [s.ahead[k].clone() for k in 0..s.ahead.len() if k != next]
-    expect(mut s.painter, mut s.cast, p)
+    expect<G>(mut s.painter, mut s.cast, p)
 }
 /// Whether a sound of the game comes from this file.
 priv fn is_sound(a: kit.About, file: str) -> bool {
@@ -331,7 +333,7 @@ pub fn save<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 pub fn load<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) -> u32 {
     let s = std.hot.box_take<Stage<G>>(h)
     let taken = s.run.load(bytes)
-    if taken { let p = s.run.picture(1.0) ; expect(mut s.painter, mut s.cast, p) ; s.opens_with(p) ; s.looked = false }
+    if taken { let p = s.run.picture(1.0) ; expect<G>(mut s.painter, mut s.cast, p) ; s.opens_with(p) ; s.looked = false }
     std.hot.box_put(h, move s)
     if taken { 1 } else { 0 }
 }

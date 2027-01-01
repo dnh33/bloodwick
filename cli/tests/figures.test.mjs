@@ -19,6 +19,7 @@ fn cast_of(_files: [str], mut _p: Painter) -> Cast { Cast {} }
 fn Cast.comes(mut _c: Cast, _n: u64, _ok: bool, _bytes: [u8], _asker: u64, mut _p: Painter) {}
 fn Cast.names(_c: Cast, _picture: kit.Picture, mut _p: Painter) {}
 fn Cast.pose(mut _c: Cast, mut _picture: kit.Picture, mut _p: Painter) {}
+fn Cast.expects_polish(mut _c: Cast, mut _p: Painter) {}
 impl Others for Cast {
     fn lights(_o: Self) -> Vec<Light> { [] }
     fn stand(_o: Self) -> Vec<(kit.Vec3, f32)> { [] }
