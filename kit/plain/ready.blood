@@ -1,0 +1,218 @@
+/// Models that come while one plays. A thread beside the game reads the file and lays everything out (`made_ready`), and the painter only copies it
+/// to the card (`Painter.takes`). It shows a model once all of its pictures are here, too: from one picture to the next it is there whole.
+namespace plain
+
+/// The first number of such a result; a decoded picture begins with another (packages/texture).
+priv const READY: u32 = 1801
+/// What the painter has to know of a mesh beside its bytes.
+struct Shaped { glass: bool, thin: bool, count: u32, middle: kit.Vec3, far: f32, poses: u32 }
+
+fn Piece.part(p: Piece) -> Shaped {
+    let far = p.high.minus(p.low).length() * 0.5
+    Shaped { glass: p.glass, thin: p.thin, count: p.count, poses: p.poses.len().to_u32(), middle: if p.count > 0 { p.low.mix(p.high, 0.5) } else { kit.Vec3 {} }
+        far: if !p.skin.is_empty() { far * 1.5 + 0.2 } else if p.poses.is_empty() { far } else { far * 1.15 + 0.05 } }
+}
+/// Its indices in the order in which the card has least to do, four bytes each, and their patches. Glass keeps the order it has.
+fn Piece.laid_out(p: Piece) -> (std.bytes.Bytes, Vec<Patch>) {
+    if p.corners.view_of().is_empty() || p.indices.is_empty() { return (std.bytes.Bytes.new(), []) }
+    let (order, patches) = if p.glass { as_it_is(p.corners.view_of(), p.indices, p.skin, p.poses) } else { arranged(p.corners.view_of(), p.indices, p.skin, p.poses) }
+    let b = std.bytes.Bytes.with_capacity(order.len() * 4)
+    for i in order { b.push_u32_le(i) }
+    (b, patches)
+}
+/// Its poses and then its joints, as the shaders read them.
+fn Piece.bends(p: Piece) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(p.poses.len() * p.count.to_u64() * 32 + p.skin.len() * 4)
+    for pose in p.poses { for v in pose { b.push_u32_le(v.to_bits()) } }
+    for v in p.skin { b.push_u32_le(v.to_bits()) }
+    b
+}
+/// Its pictures: colour, normal, surface, glow. Each is three times its number in the file, and 0 for a colour, 1 for normals, 2 for a surface.
+fn slots_of(m: model.Model, material: u64) -> [Option<u64>; 4] {
+    let out = pictures_of(m, material)
+    for place in 0..4u64 {
+        let way = if place == 1 { 1u64 } else if place == 2 || (place == 3 && has_creases(m, material)) { 2 } else { 0 }
+        out[place] = if out[place] is .Some(i) { .Some(i * 3 + way) } else { .None }
+    }
+    out
+}
+/// A colour without relief is something painted or written, and is there to be read.
+fn is_flat(slots: [Option<u64>; 4], place: u64) -> bool { place == 0 && slots[1].is_none() && slots[2].is_none() }
+
+/// A .glb made into what `Painter.takes` copies, or why it can't be used. `turn`: the number under which its file was asked for.
+fn made_ready(turn: u32, file: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(file.len() * 2 + 1024)
+    b.push_u32_le(READY)
+    b.push_u32_le(turn)
+    match try model.load(file, model.LoadOptions {}) {
+        .Ok(m) => put_model(mut b, m)
+        .Err(e) => { b.push_u32_le(0) ; put_text(mut b, e.message()) }
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+priv fn put_model(mut b: std.bytes.Bytes, m: model.Model) {
+    if too_large(m, "it") is .Some(why) { b.push_u32_le(0) ; put_text(mut b, why) ; return }
+    b.push_u32_le(1)
+    let creased = false
+    for i in 0..m.materials.len() { if has_creases(m, i) { creased = true } }
+    b.push_u32_le(if creased { 1 } else { 0 })
+    let shines = shines_of(m)
+    b.push_u32_le(shines.len().to_u32())
+    for s in shines { put_vec(mut b, s.at) ; put_vec(mut b, s.light) ; b.push_u32_le(s.size.to_bits()) }
+    let stuffs: Vec<str> = []
+    for i in 0..m.materials.len() { if !has_pictures(m, i) { stuffs.push(m.materials[i].name.clone()) } }
+    b.push_u32_le(stuffs.len().to_u32())
+    for name in stuffs { put_text(mut b, name) }
+    // each picture once for each way in which it is read
+    let all = pieces(m)
+    let wanted: Vec<(u64, bool)> = []
+    for piece in all {
+        let .Some(material) = piece.material else { continue }
+        let slots = slots_of(m, material)
+        for place in 0..4u64 {
+            let .Some(k) = slots[place] else { continue }
+            if wanted.view_of().find_index({ w => w.0 == k }) is .None { wanted.push((k, is_flat(slots, place))) }
+        }
+    }
+    b.push_u32_le((m.images.len() * 3).to_u32())
+    b.push_u32_le(wanted.len().to_u32())
+    for (k, flat) in wanted {
+        let bytes = m.images[k / 3].bytes
+        b.push_u32_le(k.to_u32())
+        b.push_u32_le(if flat { 1 } else { 0 })
+        b.push_u64_le(mark_of(bytes))
+        put_bytes(mut b, bytes)
+    }
+    b.push_u32_le(all.len().to_u32())
+    for piece in all {
+        let t = piece.part()
+        for v in [if t.glass { 1u32 } else { 0 }, if t.thin { 1 } else { 0 }, t.count, t.far.to_bits(), t.poses] { b.push_u32_le(v) }
+        put_vec(mut b, t.middle)
+        let slots: [Option<u64>; 4] = if piece.material is .Some(i) { slots_of(m, i) } else { [.None, .None, .None, .None] }
+        for s in slots { b.push_u32_le(if s is .Some(k) { k.to_u32() + 1 } else { 0 }) }
+        let (order, patches) = piece.laid_out()
+        put_bytes(mut b, piece.corners.view_of())
+        put_bytes(mut b, order.view_of())
+        put_bytes(mut b, piece.bends().view_of())
+        b.push_u32_le(patches.len().to_u32())
+        for q in patches {
+            for v in [q.first, q.count, if q.adrift { 1u32 } else { 0 }, q.loose.to_bits()] { b.push_u32_le(v) }
+            put_vec(mut b, q.low)
+            put_vec(mut b, q.high)
+            for v in q.morph { b.push_u32_le(v.to_bits()) }
+            b.push_u32_le(q.joints.len().to_u32())
+            for j in q.joints { b.push_u32_le(j) }
+        }
+    }
+}
+priv fn put_vec(mut b: std.bytes.Bytes, v: kit.Vec3) { b.push_u32_le(v.x.to_bits()) ; b.push_u32_le(v.y.to_bits()) ; b.push_u32_le(v.z.to_bits()) }
+priv fn put_bytes(mut b: std.bytes.Bytes, v: [u8]) { b.push_u32_le(v.len().to_u32()) ; b.push_bytes(v) }
+priv fn put_text(mut b: std.bytes.Bytes, s: str) { put_bytes(mut b, std.bytes.of_str(s)) }
+
+priv fn read_f(mut r: std.bytes.Reader) -> Option<f32> { .Some(std.f32.from_bits(r.u32_le()?)) }
+priv fn read_vec(mut r: std.bytes.Reader) -> Option<kit.Vec3> { .Some(kit.vec3(read_f(mut r)?, read_f(mut r)?, read_f(mut r)?)) }
+priv fn read_text(mut r: std.bytes.Reader) -> Option<str> {
+    let n = r.u32_le()?.to_u64()
+    let bytes = r.take(n)?
+    if (try std.text.from_utf8_slice(bytes)) is .Ok(s) { .Some(s.clone()) } else { .None }
+}
+
+/// Where the bytes lie that come next in `result`, whose rest `r` reads.
+priv fn read_span(mut r: std.bytes.Reader, result: [u8]) -> Option<(u64, u64)> {
+    let n = r.u32_le()?.to_u64()
+    let at = result.len() - r.remaining()
+    let _ = r.take(n)?
+    .Some((at, at + n))
+}
+
+/// Under which turn this model was asked for. Nothing: it is the result of another kind of job.
+fn turn_of(result: [u8]) -> Option<u32> {
+    let r = std.bytes.Reader.new(result)
+    if r.u32_le()? != READY { return .None }
+    r.u32_le()
+}
+/// Whose picture a job of packages/texture decodes.
+fn ticket_of(job: [u8]) -> u64 { job[4].to_u64() | (job[5].to_u64() << 8) | (job[6].to_u64() << 16) | (job[7].to_u64() << 24) }
+
+/// A model whose meshes are on the card, and that waits for its pictures.
+struct Coming {
+    model: u64
+    meshes: Vec<u32> = []
+    tickets: Vec<u64> = []
+    shines: Vec<Shine> = []
+    creased: bool = false
+    stuffs: Vec<kit.Stuff> = []
+}
+const BAD_PICTURE: str = "a picture inside it is no PNG or JPEG of at most 8192 by 8192."
+/// What `made_ready` made has come. Gives the reason if it can't be used.
+fn Painter.takes(mut p: Painter, n: u64, result: [u8]) -> Option<str> {
+    let r = std.bytes.Reader.new(result)
+    let _ = r.u64_le()
+    if (r.u32_le() ?? 0) != 1 { return .Some(read_text(mut r) ?? "it could not be read") }
+    if p.copies(n, mut r, result) is .Some(c) {
+        // another model had the same picture, and nobody will unpack it again
+        if c.tickets.view_of().find_index({ t => p.failed.contains(t) }) is .Some(_) { return .Some(BAD_PICTURE) }
+        p.coming.push(c)
+        .None
+    } else { .Some("it came back broken from the thread that read it") }
+}
+priv fn Painter.copies(mut p: Painter, n: u64, mut r: std.bytes.Reader, result: [u8]) -> Option<Coming> {
+    let c = Coming { model: n }
+    c.creased = r.u32_le()? != 0
+    for _ in 0..r.u32_le()? { c.shines.push(Shine { at: read_vec(mut r)?, light: read_vec(mut r)?, size: read_f(mut r)? }) }
+    for _ in 0..r.u32_le()? { let stuff = kit.Stuff.from_name(read_text(mut r)?) ; p.brings(stuff) ; c.stuffs.push(stuff) }
+    let tickets: Vec<Option<u64>> = Vec.filled(r.u32_le()?.to_u64(), Option<u64>.None)
+    for _ in 0..r.u32_le()? {
+        let (k, flat, mark) = (r.u32_le()?.to_u64(), r.u32_le()? != 0, r.u64_le()?)
+        let bytes = read_span(mut r, result)?
+        if k >= tickets.len() { return .None }
+        let t = p.ticket_marked(result[bytes.0..bytes.1], mark, k % 3, n, flat)
+        tickets[k] = .Some(t)
+        c.tickets.push(t)
+    }
+    for _ in 0..r.u32_le()? {
+        let (glass, thin, count, far, poses, middle) = (r.u32_le()? != 0, r.u32_le()? != 0, r.u32_le()?, read_f(mut r)?, r.u32_le()?, read_vec(mut r)?)
+        let slots: [Option<u64>; 4] = [.None, .None, .None, .None]
+        for place in 0..4u64 { let k = r.u32_le()?.to_u64() ; if k > tickets.len() { return .None } ; if k > 0 { slots[place] = .Some(k - 1) } }
+        let (corners, order, bends) = (read_span(mut r, result)?, read_span(mut r, result)?, read_span(mut r, result)?)
+        let patches: Vec<Patch> = []
+        for _ in 0..r.u32_le()? {
+            let (first, many, adrift, loose) = (r.u32_le()?, r.u32_le()?, r.u32_le()? != 0, read_f(mut r)?)
+            let (low, high) = (read_vec(mut r)?, read_vec(mut r)?)
+            let morph: [f32; 24] = [0.0; 24]
+            for i in 0..24u64 { morph[i] = read_f(mut r)? }
+            let joints: Vec<u32> = []
+            for _ in 0..r.u32_le()? { joints.push(r.u32_le()?) }
+            patches.push(Patch { first, count: many, low, high, morph, loose, joints, adrift })
+        }
+        let mesh = p.part(n, Shaped { glass, thin, count, middle, far, poses }, result[corners.0..corners.1], result[order.0..order.1], patches, result[bends.0..bends.1])
+        if slots[0].is_some() || slots[1].is_some() || slots[2].is_some() || slots[3].is_some() { p.sets_of[mesh.to_u64()] = .Some(p.set_with(slots, tickets)) }
+        c.meshes.push(mesh)
+    }
+    .Some(c)
+}
+/// The models that wait for this picture.
+fn Painter.waiting_for(p: Painter, ticket: u64) -> Vec<u64> { [c.model for c in p.coming if c.tickets.contains(ticket)] }
+/// This model will never be drawn.
+fn Painter.lets_go(mut p: Painter, n: u64, why: str) {
+    let left: Vec<Coming> = []
+    for c in std.mem.replace(mut p.coming, []) { if c.model != n { left.push(c.clone()) } }
+    p.coming = left
+    if !p.gone.contains(why) { p.gone.push(why.clone()) }
+}
+/// Those whose last picture has come: from now on they are drawn. Gives their numbers.
+fn Painter.whole(mut p: Painter) -> Vec<u64> {
+    if p.coming.is_empty() { return [] }
+    let (left, done): (Vec<Coming>, Vec<u64>) = ([], [])
+    for c in std.mem.replace(mut p.coming, []) {
+        let waits = c.tickets.view_of().find_index({ t => p.made[t] == 0 }) is .Some(_) || c.stuffs.view_of().find_index({ s => p.is_laying(s) }) is .Some(_)
+        if waits { left.push(c.clone()) ; continue }
+        while p.models.len() <= c.model { p.models.push([]) ; p.shines.push([]) ; p.creased.push(false) }
+        p.models[c.model] = c.meshes.clone()
+        p.shines[c.model] = c.shines.clone()
+        p.creased[c.model] = c.creased
+        done.push(c.model)
+    }
+    p.coming = left
+    done
+}

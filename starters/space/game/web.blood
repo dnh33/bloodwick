@@ -48,6 +48,10 @@ pub fn orc_job(h: u64, mut out: [u8]) -> u32 { plain.job<Play>(h, mut out) }
 pub fn orc_run_job(job: [u8], mut out: [u8]) -> u32 { plain.run_job(job, mut out) }
 @export("orc_job_done")
 pub fn orc_job_done(h: u64, result: [u8]) { plain.job_done<Play>(h, result) }
+@export("orc_read_model")
+pub fn orc_read_model(i: u32, bytes: [u8], mut out: [u8]) -> u32 { plain.read_model(i, bytes, mut out) }
+@export("orc_late")
+pub fn orc_late(h: u64, mut out: [u8]) -> u32 { plain.late<Play>(h, mut out) }
 @export("orc_sharp")
 pub fn orc_sharp(h: u64, mut out: [f32]) -> u32 { plain.sharp<Play>(h, mut out) }
 @export("orc_took")

@@ -1,6 +1,6 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { CHANNELS, Game, STEPS, pointed } from './game.js';
+import { CHANNELS, Game, Line, STEPS, isSound, pointed } from './game.js';
 import { Host } from './host.js';
 import { Bench } from './bench.js';
 import { Comfort } from './comfort.js';
@@ -120,7 +120,7 @@ async function open() {
   const level = LEVELS[params.get('level')] ?? (phone ? 0 : 2), seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed'))
     // a visitor gets a game of its own each time; `orc see` and written plays say theirs, or get the first
     : params.has('tool') ? 1n : BigInt(crypto.getRandomValues(new Uint32Array(1))[0]);
-  const anew = () => new Game(module, { seed, level });
+  const anew = () => new Game(module, { seed, level, forgives: !tool });
   // `guest`: somebody's progress out of a link, which is only looked at.
   let game = anew(), keeper = null, guest = null;
   // Whoever names a seed wants that game from its beginning, and the tools want it every time.
@@ -159,7 +159,7 @@ const FILES = 6000, PROGRAMS = 8000, PICTURE = 1000;
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
 const coming = {
   sizes: JSON.parse(document.querySelector('#orc-files')?.textContent || 'null'),
-  got: new Map(), done: new Set(), wanted: null, news: performance.now(), most: 0, from: performance.now(), at: performance.now(),
+  got: new Map(), far: new Map(), done: new Set(), wanted: null, news: performance.now(), most: 0, from: performance.now(), at: performance.now(),
   // what is made of the files, asked for and there: pictures unpacked by the workers, drawing programs by the card
   asked: 0, made: 0, host: null,
   heard(name, bytes = 0) { this.news = performance.now(); this.got.set(name, (this.got.get(name) ?? 0) + bytes); },
@@ -194,18 +194,25 @@ async function pieces(name, answer) {
   try {
     if (!answer.body) return new Uint8Array(await answer.arrayBuffer());
     const parts = [], from = answer.body.getReader();
-    for (let r; !(r = await from.read()).done;) { parts.push(r.value); coming.heard(name, r.value.length); }
+    let there = 0;
+    for (let r; !(r = await from.read()).done;) {
+      parts.push(r.value);
+      coming.heard(name, r.value.length);
+      there += r.value.length;
+      // a file that breaks off at the same place each time is no news for whoever waits
+      if (there > (coming.far.get(name) ?? 0)) { coming.far.set(name, there); coming.came = performance.now(); }
+    }
     return new Uint8Array(await new Blob(parts).arrayBuffer());
   } catch { return null; }
 }
 const address = (path) => `assets/${path.split('/').map(encodeURIComponent).join('/')}`;
 /** On a phone the lighter copy of a file, if the game has one in assets/light/. */
 const lighter = (path) => (phone && coming.sizes?.[`assets/light/${path}`] ? `light/${path}` : path);
-async function file(asked, needed = true) {
+async function file(asked, needed = true, told = {}) {
   const path = lighter(asked), name = `assets/${path}`;
   // one that isn't in the folder at all won't come later either
   let missing = false;
-  const bytes = await patiently(async () => { const answer = await get(address(path)); missing = !answer.ok && !coming.sizes?.[name]; return answer.ok ? pieces(name, answer) : null; }, () => missing);
+  const bytes = await patiently(async () => { told.refused = false; const answer = await get(address(path)); told.refused = answer.status >= 400 && answer.status < 500; missing = !answer.ok && !coming.sizes?.[name]; return answer.ok ? pieces(name, answer) : null; }, () => missing);
   coming.done.add(name);
   coming.heard(name);
   if (bytes) return bytes;
@@ -258,7 +265,9 @@ function sounds({ game, module }) {
   // Files come once the game stands, so that it doesn't wait for them, and are there when the first sound is asked for. The waiting page hears nothing
   // of them. Only what is preloaded comes behind it like the pictures, and one that doesn't come stops no game.
   const later = (f) => patiently(() => get(address(lighter(f))).then((a) => (a.ok ? a.arrayBuffer() : null))).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; });
-  const fetched = (f) => bytes.get(f) ?? bytes.set(f, before.has(f) ? file(f, false).then((b) => b?.slice().buffer) : later(f)).get(f);
+  // One of a part comes when the game wants the part (orc_want), and `gives` brings it.
+  const apart = new Map([...game.laters].filter((f) => isSound(f) && !before.has(f)).map((f) => { let gives; const it = new Promise((done) => { gives = done; }); return [f, { it, gives }]; }));
+  const fetched = (f) => apart.get(f)?.it ?? bytes.get(f) ?? bytes.set(f, before.has(f) ? file(f, false).then((b) => b?.slice().buffer) : later(f)).get(f);
   // Many cuts of one file are one buffer: it is unpacked once.
   const whole = new Map(), read = (s) => { if (!s.long) return unpacked(s); if (whole.has(s.file)) unread.splice(unread.indexOf(s.file), 1); else whole.set(s.file, unpacked({ file: s.file, loops: true })); return whole.get(s.file); };
   const unpacked = async ({ file: f, loops }) => {
@@ -296,7 +305,8 @@ function sounds({ game, module }) {
   // If it was turned off another day, nobody should look for the reason.
   const s = new Sounds(game.sounds, make, { keep: !own, used: () => { if (s.off) show(); } });
   s.before = [...before];
-  s.fetch = () => files.forEach((f) => before.has(f) || fetched(f));
+  s.fetch = () => files.forEach((f) => before.has(f) || apart.has(f) || fetched(f));
+  s.gives = (f, b) => apart.get(f)?.gives(b && b.slice().buffer);
   for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) addEventListener(e, () => s.wake(), { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => s.sleep(document.hidden));
   if (!own) addEventListener('keydown', (e) => { if (s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
@@ -472,11 +482,15 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   /** Round what a save could make endless: the first pictures, and the first step with its own. */
   const watched = (work) => { keeper?.enter(); work(); keeper?.leave(); };
   // Each keeps the memory that its largest picture took, and a phone has little: there they are few.
+  // While one plays the page takes in one result for each picture, a decoded picture or a model that is ready: several at once would hold it up.
+  const results = [], reading = [];
+  let playing = false;
+  const takes = (result) => { try { game.jobDone(result); } catch (e) { wrong(e); } };
   const hire = (most) => Array.from({ length: Math.min(most, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
     const w = worker('worker');
     w.postMessage({ module });
     w.busy = 0;
-    w.onmessage = ({ data }) => { w.busy -= 1; coming.made += 1; coming.news = performance.now(); if (data.error) wrong(Error(data.error)); else if (running) try { game.jobDone(data.result); } catch (e) { wrong(e); } };
+    w.onmessage = ({ data }) => { w.busy -= 1; coming.made += 1; coming.news = coming.came = performance.now(); if (!running) return; if (data.error && data.i !== undefined) { note({ kind: 'file', text: `a model could not be read beside the game: ${data.error}` }); game.give(data.i, null); } else if (data.error) wrong(Error(data.error)); else if (playing) results.push(data.result); else takes(data.result); };
     w.onerror = (e) => (e.message || begun ? wrong(Error(e.message || 'a background worker failed')) : lost('worker.js didn\'t come'));
     return w;
   });
@@ -489,19 +503,59 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     for (const f of sound.before) coming.wanted.push(`assets/${lighter(f)}`);
     for (const p of sound.preload()) { asked += 1; p.then(() => { coming.news = performance.now(); answered += 1; }); }
   }
+  /** A file of a part, while one plays: the game goes on without it, so there is time to ask again when the line was away for a while, and at once
+   *  when the picture waits for it: that isn't counted, for it ends by itself. One that the site doesn't have won't come later either. */
+  const comes = async (path) => {
+    for (let tries = 0; ;) {
+      const told = {}, bytes = await file(path, false, told);
+      if (bytes || !running || told.refused || tries >= 5) return bytes;
+      const seconds = [5, 20][tries] ?? 60;
+      // in a hidden page nothing is drawn, so nobody waits
+      const waited = () => standing && performance.now() - standing.last < PAUSE;
+      for (const from = performance.now(); performance.now() - from < (waited() ? 1 : seconds) * 1000;) await new Promise((done) => { setTimeout(done, 250); });
+      if (!waited()) tries += 1;
+    }
+  };
+  // ---- the player stands in a part that isn't here yet (`p.here`): the picture stands still until it is, and no step is made
+  const moment = document.querySelector('#moment'), given = new Set(), stood = window.orcStood = {};
+  /** Since when the picture stands still, and for which parts. */
+  let standing = null;
+  const waiting = () => (solo && game.about.later ? game.late().waits : []);
+  /** Whether the picture has to stand still now. Where nothing came for too long the game goes on without, and doesn't wait for that part again. */
+  const stands = (now) => {
+    const waits = waiting().filter((p) => !given.has(p));
+    if (waits.length) {
+      // What is here and only has to be read counts as coming, and a page that was hidden or slept heard of nothing.
+      if (!standing || now - standing.last > PAUSE || results.length || reading.length || workers.some((w) => w.busy)) coming.came = now;
+      standing ??= { from: now };
+      Object.assign(standing, { parts: waits, last: now });
+      if (now - coming.came < PATIENCE) { if (now - standing.from > 1000) moment.hidden = false; return true; }
+      for (const p of waits) { given.add(p); note({ kind: 'file', text: `the part ${p} didn't come, and the game goes on without it` }); }
+    }
+    if (standing) { for (const p of standing.parts) stood[p] = (stood[p] ?? 0) + now - standing.from; console.warn(`orc: the picture stood still for ${Math.round(now - standing.from)} ms, because ${standing.parts.join(', ')} was still on the way. \`p.near_place\` fetches it before one comes in.`); }
+    standing = null;
+    moment.hidden = true;
+    return false;
+  };
   /** Sees to files and jobs. True when there was something new. */
   const background = () => {
     const before = asked;
     let jobs = 0;
     // One that doesn't come is an answer, too.
-    for (const { i, path } of game.wants()) { asked += 1; coming.wanted.push(`assets/${lighter(path)}`); file(path).then((b) => { if (running) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
+    for (const { i, path, later } of game.wants()) {
+      asked += 1;
+      coming.wanted.push(`assets/${lighter(path)}`);
+      const heard = later && isSound(path);
+      (later && playing ? comes(path) : file(path, !heard)).then((b) => { if (heard) sound?.gives(path, b); if (!running) return; if (heard) game.give(i, b && new Uint8Array(0)); else if (later && b) reading.push({ i, bytes: b }); else game.give(i, b); }).catch(wrong).then(() => { answered += 1; });
+    }
+    if (playing && results.length) takes(results.shift());
     for (;;) {
-      const free = workers.filter((w) => w.busy < 2).sort((a, b) => a.busy - b.busy)[0], job = free && game.job();
-      if (!job) return jobs > 0 || asked > before;
+      const free = workers.filter((w) => w.busy < 2).sort((a, b) => a.busy - b.busy)[0], model = free && reading.shift(), job = free && !model && game.job();
+      if (!job && !model) return jobs > 0 || asked > before;
       jobs += 1;
       free.busy += 1;
       coming.asked += 1;
-      free.postMessage({ job }, [job.buffer]);
+      if (model) free.postMessage(model, [model.bytes.buffer]); else free.postMessage({ job }, [job.buffer]);
     }
   };
   let last = null, owed = 0;
@@ -702,7 +756,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   };
   /** Whether the page around this one lets it rest. One of two doesn't. */
   const resting = () => shown.rests && !pair;
-  const hush = () => sound?.rest(!!(resting() || own?.still || touch?.paused || (settings.open && !pair)));
+  const hush = () => sound?.rest(!!(resting() || own?.still || touch?.paused || (standing && performance.now() - standing.from > 250) || (settings.open && !pair)));
   // At once and not with the next picture: a browser asks for none from a frame that is out of sight, and there the sound would go on.
   shown.hush = () => { if (running) hush(); };
   const frame = (now) => {
@@ -717,6 +771,14 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
       // A page that covers the whole picture spares a phone the drawing. What was asked for meanwhile still comes.
       if (pair) goes();
       if (resting() || own?.dark || touch?.stands) { last = null; none(); look.fill(0); wheel = 0; pauses += 1; work = 0; paused = true; background(); requestAnimationFrame(frame); return; }
+      if (standing) {
+        background();
+        // nothing moves that it could hold up
+        while (results.length) takes(results.shift());
+        const why = game.problem();
+        if (why) throw Error(why);
+        if (stands(performance.now())) { last = null; owed = 0; taps.clear(); look.fill(0); wheel = 0; touch?.held(); touch?.turned(); own?.held?.(); own?.turned?.(); pauses += 1; work = 0; paused = true; requestAnimationFrame(frame); return; }
+      }
       // After a pause the game goes on where it was, it doesn't run after the clock.
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;
@@ -740,11 +802,14 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
         const asks = solo && game.asks;
         if (asks && !wanted) { owed = 0; settings.shows(true); }
         wanted = asks;
+        // what is asked for now is on its way in the next picture's time
+        if (stands(performance.now())) { keeper?.leave(); background(); requestAnimationFrame(frame); return; }
       }
       background();
       const why = game.problem();
       if (why) throw Error(why);
       paint(owed);
+      misses();
       keeper?.leave();
       if (solo) keeper?.keep(game, now);
       bench.picture(between, performance.now() - from, drawn);
@@ -756,6 +821,19 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     requestAnimationFrame(frame);
   };
 
+  // What the pictures had to leave out because its model was still on the way: the most things at once, for each model. A test can ask: window.orcLacks.
+  // and window.orcLacking how many files the last picture lacked.
+  const lacked = window.orcLacks = {}, without = new Set();
+  const misses = () => {
+    if (!game.about.later) return;
+    const { lacks, gone } = game.late();
+    window.orcLacking = lacks.length;
+    for (const { file: f, things } of lacks) {
+      if (!lacked[f]) console.warn(`orc: ${f} is wanted and not here yet, and ${things} thing${things > 1 ? 's' : ''} of it ${things > 1 ? 'are' : 'is'} not drawn until then. \`p.near_place\` fetches what a place needs before one comes in.`);
+      lacked[f] = Math.max(lacked[f] ?? 0, things);
+    }
+    for (const why of gone) if (!without.has(why)) { without.add(why); note({ kind: 'file', text: why }); }
+  };
   // Nothing is stepped or drawn before the files are there that the game wants at once, and what is made of them.
   // Otherwise the scene comes piece by piece, and somebody walks before there is a floor. What it wants later holds
   // nothing up. No picture is asked for here, so it goes on in a hidden page as well.
@@ -766,7 +844,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
       background();
       const why = game.problem();
       if (why) throw Error(why);
-      if (answered === asked && workers.every((w) => !w.busy)) return true;
+      if (answered === asked && !reading.length && workers.every((w) => !w.busy)) return true;
     }
     return false;
   };
@@ -831,6 +909,10 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     none();
     look.fill(0);
     wheel = 0;
+    playing = true;
+    // whoever has waited in vain behind the loading page doesn't wait for the same a second time
+    for (const p of waiting()) { given.add(p); note({ kind: 'file', text: `the part ${p} didn't come, and the game goes on without it` }); }
+    window.orcFirst = [...coming.wanted];      // the files that this visit waited for
     if (params.has('bench')) bench.start();
     requestAnimationFrame(frame);
   })().catch(wrong);
@@ -841,6 +923,19 @@ function driven({ game, host, words, module, letters, card }) {
   keys = new Keys(game.about);
   keys.opens = !own;
   const settle = async () => { await letters; return game.settle(file); };
+  // For `orc see --late`: what a picture had to leave out because its model was still on the way, by file: the most things at once, and since when.
+  let missed = null, stood = null;
+  // Sounds asked for before they were here count as well, each time.
+  const unheard = () => { const names = new Set(game.silent.size ? readHeard(game.heard).map((a) => a.name) : []); return game.sounds.filter((s) => names.has(s.name) && game.silent.has(s.file)).map((s) => ({ file: s.file, things: 1 })); };
+  const counts = () => { if (missed) for (const { file: f, things } of [...game.late().lacks, ...unheard()]) { const m = missed[f] ??= { file: f, things: 0, from: game.steps, steps: 0 }; m.things = Math.max(m.things, things); m.steps += 1; } };
+  /** As on the page: while the player stands in a part that is on its way no step is made, and the line goes on. */
+  const stands = async () => {
+    for (let waits; game.slow?.files.length && (waits = game.late().waits).length;) {
+      for (const p of waits) { const s = stood[p] ??= { part: p, from: game.steps, steps: 0 }; s.steps += 1; }
+      game.stood += 1;
+      await settle();
+    }
+  };
   touch = thumbs(game);      // `orc see --phone` shows them; nobody touches them
   if (touch) game.hands(1);
   return {
@@ -865,6 +960,10 @@ function driven({ game, host, words, module, letters, card }) {
     look(...a) { game.look(...a); },
     /** The programs made since `loaded`. */
     late: () => { if (!host.late) throw Error('the programs made after loading were not counted'); return host.late; },
+    /** The things left out since `loaded`: [{ file, things, from, steps }]. */
+    lacks: () => Object.values(missed ?? {}),
+    /** The parts that the picture stood still for since `loaded`: [{ part, from, steps }]. */
+    stood: () => Object.values(stood ?? {}),
     /** The texts of all shaders that the game has made so far. */
     shaders() { return host.shaders(); },
     card: () => card,
@@ -905,9 +1004,12 @@ function driven({ game, host, words, module, letters, card }) {
     },
     async go(n) {
       let gone = 0, over = false;
-      for (await settle(); gone < n; gone++, await settle()) {
+      for (await settle(), await stands(); gone < n; gone++) {
         if (!this.player?.next()) { if (this.player) { over = true; break; } game.step(); }
         this.log?.record(game.heard, game.steps, () => game.camera());
+        await settle();
+        await stands();
+        counts();
       }
       return { gone, over, judged: this.player?.judged ?? [] };
     },
@@ -924,7 +1026,7 @@ function driven({ game, host, words, module, letters, card }) {
       return { began, silent, head: head && text(head), packets: packets.map((p) => ({ at: p.at, data: text(p.data) })) };
     },
     /** As the loading page does it: the places the game names and the first picture are drawn, and from then on each program made is noted. */
-    async loaded() {
+    async loaded(megabits) {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
       for (let i = 0; i < 8; i++) {
         const more = await settle();
@@ -937,6 +1039,9 @@ function driven({ game, host, words, module, letters, card }) {
       await host.done();
       host.late = [];
       host.seconds = () => game.steps / STEPS;
+      // from now on later models take as long as on a line of so many megabits a second
+      if (megabits) game.slow = new Line(megabits);
+      missed ??= {}; stood ??= {};
     },
     async draw() {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
@@ -961,7 +1066,7 @@ const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : '
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
-  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), listen: safe(async () => o.listen()), mix: safe((...a) => o.mix(...a)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), shaders: safe(() => o.shaders()), loaded: safe(() => o.loaded()), late: safe(async () => o.late()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
+  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), listen: safe(async () => o.listen()), mix: safe((...a) => o.mix(...a)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), shaders: safe(() => o.shaders()), loaded: safe((n) => o.loaded(n)), lacks: safe(async () => o.lacks()), stood: safe(async () => o.stood()), late: safe(async () => o.late()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else if (!globalThis.orcGone) {      // unpack.js runs before this one: without it the page is about to load anew, and nothing may begin beneath
   // The name stands in the page's title before the game itself is there.
   const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) { cover.show(coming.part()); own?.comes?.(Math.min(0.99, coming.part())); } else clearInterval(moves); }, 50);

@@ -67,13 +67,22 @@ fn Painter.needs(mut p: Painter, stuff: kit.Stuff) {
 /// The file of the `k`-th one that was asked for, below the folder of files.
 fn Painter.surface_file(p: Painter, k: u64) -> str { if k < p.laid.asked.len() { "engine/surfaces/${tilings()[p.laid.asked[k]].name}.glb" } else { "" } }
 
+/// Nobody waits for this one any more: without a file, or with one that can't be used, the pattern stays.
+fn Painter.surface_gone(mut p: Painter, k: u64) { if k < p.laid.parts.len() { p.laid.parts[k] = [] } }
+/// Whether the engine's picture of this stuff is on its way.
+fn Painter.is_laying(p: Painter, stuff: kit.Stuff) -> bool {
+    let all = tilings()
+    for k in 0..p.laid.asked.len() { if all[p.laid.asked[k]].stuff == stuff && !p.laid.parts[k].is_empty() { return true } }
+    false
+}
+
 /// Its file has come. `asker`: its number among all files. These files are the engine's, not the game's: with one that can't be used
 /// the pattern stays, and the game goes on.
 fn Painter.surface_came(mut p: Painter, k: u64, m: model.Model, asker: u64) {
     if k >= p.laid.asked.len() { return }
-    if m.materials.is_empty() { return }
+    if m.materials.is_empty() { p.surface_gone(k) ; return }
     let wanted = pictures_of(m, 0)
-    if wanted[0].is_none() || wanted[1].is_none() || wanted[2].is_none() { return }
+    if wanted[0].is_none() || wanted[1].is_none() || wanted[2].is_none() { p.surface_gone(k) ; return }
     for part in 0..3u64 {
         let .Some(i) = wanted[part] else { continue }
         let ticket = p.tickets.len()

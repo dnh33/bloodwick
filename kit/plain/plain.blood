@@ -260,6 +260,14 @@ struct Painter {
     mirror_ready: bool = false
     /// The models that the first picture and the places show.
     soon: Vec<u32> = []
+    /// Models that came while the game goes on, until all of their pictures are here (ready.blood).
+    coming: Vec<Coming> = []
+    /// Whether the game marks models that come later: some of them may have glass or hair.
+    awaits: bool = false
+    /// The tickets of pictures that can't be used.
+    failed: Vec<u64> = []
+    /// Why one of those will never be drawn. The game goes on without it.
+    gone: Vec<str> = []
     /// Whether a picture of the game itself was drawn already, and not only a place that it names.
     begun: bool = false
     frost_ready: bool = false
@@ -759,10 +767,11 @@ fn Painter.prepare_mirror(mut p: Painter) {
     p.mirror_ready = true
     p.out.pipeline(MORE + 100 + IN_MIRROR, render.Pipeline { shader: p.any_shader(), layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: p.slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater) })
 }
-/// Those of the two that nothing has needed so far, from the second picture on: nothing waits any more, and the page makes what a picture doesn't use itself
+/// Those of the two that nothing has needed so far, and those for hair where models come later, from the second picture on: nothing waits any more, and the page makes what a picture doesn't use itself
 /// one after the other while the game goes on (host.js). So glass and rooms that come later find them there. A game whose models have no glass never gets that one.
 fn Painter.prepare_rest(mut p: Painter) {
-    if !p.glass_ready && p.glassy.contains(true) { p.prepare_glass() }
+    if p.awaits { p.prepare_thin() }
+    if !p.glass_ready && (p.awaits || p.glassy.contains(true)) { p.prepare_glass() }
     p.prepare_mirror()
 }
 /// A room and glass in the first picture. A game that goes on from a save asks for this once more, for what the save shows.
@@ -901,16 +910,20 @@ priv fn Painter.new_mesh(mut p: Painter) -> u32 {
     n
 }
 priv fn Painter.fill(mut p: Painter, n: u32, corners: [u8], indices: [u32], skin: [f32], poses: [Vec<f32>], glass: bool) {
-    let id = MESHES + n * 2
-    p.counts[n.to_u64()] = indices.len().to_u32()
     let (order, patches) = if glass { as_it_is(corners, indices, skin, poses) } else { arranged(corners, indices, skin, poses) }
-    p.patches[n.to_u64()] = move patches
     let b = std.bytes.Bytes.with_capacity(order.len() * 4)
     for i in order { b.push_u32_le(i) }
+    p.filled(n, corners, b.view_of(), patches)
+}
+/// `order`: its indices in the order in which they are drawn, four bytes each.
+priv fn Painter.filled(mut p: Painter, n: u32, corners: [u8], order: [u8], patches: Vec<Patch>) {
+    let id = MESHES + n * 2
+    p.counts[n.to_u64()] = (order.len() / 4).to_u32()
+    p.patches[n.to_u64()] = [t.clone() for t in patches]
     p.out.buffer(id, corners.len(), render.VERTEX)
     p.out.write_buffer(id, 0, corners)
-    p.out.buffer(id + 1, b.len(), render.INDEX)
-    p.out.write_buffer(id + 1, 0, b.view_of())
+    p.out.buffer(id + 1, order.len(), render.INDEX)
+    p.out.write_buffer(id + 1, 0, order)
 }
 
 /// How much is spent on a picture. The game says it with `Picture.effort`, or else the level does.
@@ -1229,50 +1242,54 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
     // a picture that several materials show in the same way is decoded once: colours, normals, and all the others
     let tickets: Vec<Option<u64>> = Vec.filled(m.images.len() * 3, Option<u64>.None)
     for piece in pieces(m) {
-        let mesh = p.mesh(piece.corners.view_of(), piece.indices, piece.skin, piece.poses, piece.glass)
+        let (order, patches) = piece.laid_out()
+        let mesh = p.part(n, piece.part(), piece.corners.view_of(), order.view_of(), patches, piece.bends().view_of())
         p.models[n].push(mesh)
-        p.glassy[mesh.to_u64()] = piece.glass
-        p.thin[mesh.to_u64()] = piece.thin
-        if piece.thin { p.prepare_thin() }
-        // glass that the first picture or a place shows is made with the rest of the opening, all other glass later
-        if piece.glass && p.soon.contains(n.to_u32()) { p.prepare_glass() }
-        if piece.count > 0 {
-            let far = piece.high.minus(piece.low).length() * 0.5
-            p.balls[mesh.to_u64()] = (piece.low.mix(piece.high, 0.5), if !piece.skin.is_empty() { far * 1.5 + 0.2 } else if piece.poses.is_empty() { far } else { far * 1.15 + 0.05 })
-        }
-        if !piece.poses.is_empty() || !piece.skin.is_empty() {
-            let bytes = std.bytes.Bytes.with_capacity(piece.poses.len() * piece.count.to_u64() * 32 + piece.skin.len() * 4)
-            for pose in piece.poses { for v in pose { bytes.push_u32_le(v.to_bits()) } }
-            for v in piece.skin { bytes.push_u32_le(v.to_bits()) }
-            if p.pose_bytes < POSE_BYTES {
-                // the joints and the liquids come anew with each picture, so nothing in the small one is missed
-                p.free_poses()
-                p.room_for_poses(POSE_BYTES)
-            }
-            if p.pose_next + bytes.len() > POSE_BYTES - POSE_END { p.says("The poses of all models together are too large: ${POSE_BYTES / 1048576} MiB is the most.") } else {
-                p.out.write_buffer(POSES, p.pose_next.to_u32(), bytes.view_of())
-                p.poses[mesh.to_u64()] = ((p.pose_next / 16).to_u32(), piece.count, piece.poses.len().to_u32())
-                p.pose_next += bytes.len()
-            }
-        }
-        let .Some(material) = piece.material else { continue }
-        p.sets_of[mesh.to_u64()] = .Some(p.set_for(m, material, n, mut tickets))
+        if piece.material is .Some(material) { p.sets_of[mesh.to_u64()] = .Some(p.set_for(m, material, n, mut tickets)) }
     }
+}
+/// A mesh of the model with this number, which nothing shows yet.
+fn Painter.part(mut p: Painter, n: u64, t: Shaped, corners: [u8], order: [u8], patches: Vec<Patch>, bends: [u8]) -> u32 {
+    let mesh = p.new_mesh()
+    if !corners.is_empty() && !order.is_empty() { p.filled(mesh, corners, order, patches) }
+    p.glassy[mesh.to_u64()] = t.glass
+    p.thin[mesh.to_u64()] = t.thin
+    if t.thin { p.prepare_thin() }
+    // glass that the first picture or a place shows is made with the rest of the opening, all other glass later
+    if t.glass && p.soon.contains(n.to_u32()) { p.prepare_glass() }
+    if t.count > 0 { p.balls[mesh.to_u64()] = (t.middle, t.far) }
+    if !bends.is_empty() {
+        if p.pose_bytes < POSE_BYTES {
+            // the joints and the liquids come anew with each picture, so nothing in the small one is missed
+            p.free_poses()
+            p.room_for_poses(POSE_BYTES)
+        }
+        if p.pose_next + bends.len() > POSE_BYTES - POSE_END { p.says("The poses of all models together are too large: ${POSE_BYTES / 1048576} MiB is the most.") } else {
+            p.out.write_buffer(POSES, p.pose_next.to_u32(), bends)
+            p.poses[mesh.to_u64()] = ((p.pose_next / 16).to_u32(), t.count, t.poses)
+            p.pose_next += bends.len()
+        }
+    }
+    mesh
 }
 /// The set for a material with pictures, which become jobs. `asker`: whose they are. `tickets` has three places for each picture of the model.
 fn Painter.set_for(mut p: Painter, m: model.Model, material: u64, asker: u64, mut tickets: Vec<Option<u64>>) -> u64 {
+    let slots = slots_of(m, material)
+    for place in 0..4u64 {
+        let .Some(k) = slots[place] else { continue }
+        if tickets[k] is .None { tickets[k] = .Some(p.ticket_for(m.images[k / 3].bytes, k % 3, asker, is_flat(slots, place))) }
+    }
+    p.set_with(slots, tickets)
+}
+/// The set that shows the pictures of these tickets.
+fn Painter.set_with(mut p: Painter, slots: [Option<u64>; 4], tickets: [Option<u64>]) -> u64 {
     let id = p.next
     p.next += 1
     let set = p.sets.len()
     let shown: [u32; 4] = [WHITE, STRAIGHT, WHITE, WHITE]
-    let wanted = pictures_of(m, material)
     for place in 0..4u64 {
-        let .Some(i) = wanted[place] else { continue }
-        // a colour without relief is something painted or written, and is there to be read
-        let flat = place == 0 && wanted[1].is_none() && wanted[2].is_none()
-        let way = if place == 1 { 1u64 } else if place == 2 || (place == 3 && has_creases(m, material)) { 2 } else { 0 }
-        if tickets[i * 3 + way] is .None { tickets[i * 3 + way] = .Some(p.ticket_for(m.images[i].bytes, way, asker, flat)) }
-        let .Some(t) = tickets[i * 3 + way] else { continue }
+        let .Some(k) = slots[place] else { continue }
+        let .Some(t) = tickets[k] else { continue }
         // one that another model brought may be on the card already
         if p.made[t] != 0 { shown[place] = p.made[t] } else { p.tickets[t].push((set, place)) }
     }
@@ -1282,9 +1299,11 @@ fn Painter.set_for(mut p: Painter, m: model.Model, material: u64, asker: u64, mu
 }
 /// The ticket of a picture with these bytes, read in this way (0 colour, 1 normals, 2 surface). A picture that is new becomes a job.
 fn Painter.ticket_for(mut p: Painter, bytes: [u8], way: u64, asker: u64, flat: bool) -> u64 {
-    let sum = std.hash.Xxh64.new(0)
-    sum.update(bytes)
-    let (mark, size) = (sum.finish(), bytes.len() * 3 + way)
+    p.ticket_marked(bytes, mark_of(bytes), way, asker, flat)
+}
+/// The same where the sum over its bytes is known.
+fn Painter.ticket_marked(mut p: Painter, bytes: [u8], mark: u64, way: u64, asker: u64, flat: bool) -> u64 {
+    let size = bytes.len() * 3 + way
     if p.known.view_of().find_index({ k => k.0 == mark && k.1 == size }) is .Some(k) { return p.known[k].2 }
     let ticket = p.tickets.len()
     p.tickets.push([])
@@ -1295,6 +1314,7 @@ fn Painter.ticket_for(mut p: Painter, bytes: [u8], way: u64, asker: u64, flat: b
     p.jobs.push(texture.job(ticket.to_u32(), bytes, use_as, if p.level == 0 && flat { 1280 } else if p.level == 0 { 512 } else if p.level == 1 { 1024 } else { 2048 }))
     ticket
 }
+fn mark_of(bytes: [u8]) -> u64 { let sum = std.hash.Xxh64.new(0) ; sum.update(bytes) ; sum.finish() }
 /// Whether a result is what it says: every size of the picture is there, and none is empty.
 priv fn is_whole(head: texture.Info, result: [u8]) -> bool {
     if head.error != texture.FINE || head.levels.is_empty() || head.width == 0 || head.height == 0 || head.width > texture.MAX_SIDE || head.height > texture.MAX_SIDE { return false }
