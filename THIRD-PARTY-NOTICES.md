@@ -4,10 +4,10 @@ Parts of ORC BLOOD are taken over from works by others and written anew in Blood
 
 | Taken over from | Where | Licence |
 |---|---|---|
-| libm 0.2.16 (from musl and FreeBSD msun) | `packages/basis/trig.blood`, `packages/basis/trig_consts.blood` | MIT, with the Sun Microsystems notices below |
-| FreeBSD msun, 64-bit sine and arccosine (Sun Microsystems) | `packages/basis/trig.blood` (`sin_f64`), `packages/model/math.blood` | Sun's permissive notice |
+| libm 0.2.16 (from musl and FreeBSD msun) | only in the git history of `packages/basis/trig.blood`, `packages/basis/trig_consts.blood` | MIT, with the Sun Microsystems notices below |
+| FreeBSD msun, 64-bit sine and arccosine (Sun Microsystems) | `packages/model/math.blood`, and the git history of `packages/basis/trig.blood` (`sin_f64`) | Sun's permissive notice |
 | Godot 4.7.2: clip import, sampling, mixing, cross-fades and key thinning | `packages/model/clips.blood`, `packages/model/pose.blood`, `packages/model/player.blood`, `packages/model/math.blood` | MIT |
-| xxhash-rust 0.8.21 (XXH3 by Yann Collet) | `packages/basis/xxh3.blood`, `packages/basis/xxh3_secret.blood` | BSL-1.0 |
+| xxhash-rust 0.8.21 (XXH3 by Yann Collet) | only in the git history of `packages/basis/xxh3.blood`, `packages/basis/xxh3_secret.blood` | BSL-1.0 |
 | PBR Neutral tone mapper (Khronos Group, ToneMapping), rewritten with other names | `kit/plain/tone.wgsl` | Apache-2.0, its text is in `LICENSE-APACHE` |
 | ORC BLOOD 0.10.0 at commit `200274c`: the order in which files are asked for, and its tests | `kit/plain/order.blood`, `kit/plain/order_tests.blood`, the made-up model in `kit/plain/ready_tests.blood` | MIT or Apache-2.0, as all of this |
 | Barlow Semi Condensed SemiBold, a font | `cli/web/letters.ttf` | SIL Open Font License 1.1 |

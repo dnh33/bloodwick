@@ -44,6 +44,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc check` said nothing about controls. Now it measures them in the running game when `about` has `.mouse(.Look)`, and fails when mouse up looks down, right looks left, or, where the keys go by the view, one goes against its name. In `game/`, take `kit.Player` instead of the code that turns the view (kit/README.md, "Through somebody's own eyes"), or write `tilt + i.now.look_y` and `yaw - i.now.look_x`. A play that was made with the wrong way round has to be made anew.
 - `orc check` said nothing about a key that no browser sends, such as `"MouseLeft"` or `"W"`, and plays passed with it. Now it fails and names the one that was meant. In `about`, write that one: `"Mouse0"`, `"KeyW"`.
 - Every game had the programs for glass and for a room's mirror behind the loading page. Now it has them there only if its first picture or a `.place` shows glass or has a `room`; otherwise they are made beside the game after that. If a player can come to the first glass or the first `room` within some 20 seconds, add `.place("name")` to `about` and draw it in `draw_place` (`kit/README.md`, "Places got ready ahead"), or the picture may stand still there. `orc see --late --at 5s` finds it and fails. Nothing else to change in `game/`.
+- **The package `packages/basis` is gone.** Nothing in the engine used it. Only a game that imports `basis` has to do something, before `orc upgrade`: move `engine/basis` to a folder outside `engine/` and name that one in `workspace.blood`.
 
 ### New
 
