@@ -16,7 +16,7 @@ import { invited } from './invited.js';
 import { isLink, linkable, makeLink } from './link.js';
 import { Keeper } from './saves.js';
 import { Settings } from './settings.js';
-import { Sounds, decoded, SoundLog, mixed, opus, readHeard } from './sound.js';
+import { Retold, Sounds, decoded, SoundLog, mixed, opus, readHeard } from './sound.js';
 import { Touch, layout, playable } from './touch.js';
 import { Values, listen } from './values.js';
 import { Words, readWords } from './words.js';
@@ -159,7 +159,7 @@ const FILES = 6000, PROGRAMS = 8000, PICTURE = 1000;
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
 const coming = {
   sizes: JSON.parse(document.querySelector('#orc-files')?.textContent || 'null'),
-  got: new Map(), far: new Map(), done: new Set(), wanted: null, news: performance.now(), most: 0, from: performance.now(), at: performance.now(),
+  got: new Map(), far: new Map(), tries: new Map(), done: new Set(), wanted: null, news: performance.now(), most: 0, from: performance.now(), at: performance.now(),
   // what is made of the files, asked for and there: pictures unpacked by the workers, drawing programs by the card
   asked: 0, made: 0, host: null,
   heard(name, bytes = 0) { this.news = performance.now(); this.got.set(name, (this.got.get(name) ?? 0) + bytes); },
@@ -195,12 +195,15 @@ async function pieces(name, answer) {
     if (!answer.body) return new Uint8Array(await answer.arrayBuffer());
     const parts = [], from = answer.body.getReader();
     let there = 0;
+    coming.tries.set(name, (coming.tries.get(name) ?? 0) + 1);      // since it last got further
     for (let r; !(r = await from.read()).done;) {
       parts.push(r.value);
       coming.heard(name, r.value.length);
       there += r.value.length;
-      // a file that breaks off at the same place each time is no news for whoever waits
-      if (there > (coming.far.get(name) ?? 0)) { coming.far.set(name, there); coming.came = performance.now(); }
+      // A file that breaks off at the same place each time is no news for whoever waits. The next try after one that got further is: on a slow line
+      // it takes long to get as far again. So is an empty piece, which says that a part that other files have, too, is on its way (unpack.js).
+      if (there > (coming.far.get(name) ?? 0)) { coming.far.set(name, there); coming.tries.set(name, 1); } else if (coming.tries.get(name) > 2) continue;
+      coming.came = performance.now();
     }
     return new Uint8Array(await new Blob(parts).arrayBuffer());
   } catch { return null; }
@@ -269,11 +272,11 @@ function sounds({ game, module }) {
   const apart = new Map([...game.laters].filter((f) => isSound(f) && !before.has(f)).map((f) => { let gives; const it = new Promise((done) => { gives = done; }); return [f, { it, gives }]; }));
   const fetched = (f) => apart.get(f)?.it ?? bytes.get(f) ?? bytes.set(f, before.has(f) ? file(f, false).then((b) => b?.slice().buffer) : later(f)).get(f);
   // Many cuts of one file are one buffer: it is unpacked once.
-  const whole = new Map(), read = (s) => { if (!s.long) return unpacked(s); if (whole.has(s.file)) unread.splice(unread.indexOf(s.file), 1); else whole.set(s.file, unpacked({ file: s.file, loops: true })); return whole.get(s.file); };
-  const unpacked = async ({ file: f, loops }) => {
+  const whole = new Map(), read = (s) => { if (!s.long || s.packed) return unpacked(s); if (whole.has(s.file)) unread.splice(unread.indexOf(s.file), 1); else whole.set(s.file, unpacked({ file: s.file, loops: true })); return whole.get(s.file); };
+  const unpacked = async ({ file: f, loops, packed }) => {
     const b = await fetched(f);
-    // as it came it isn't needed any more once every sound of that file has it
-    unread.splice(unread.indexOf(f), 1);
+    // as it came it isn't needed any more once every sound of that file has it, but one that is let go is unpacked from it again
+    if (!packed) unread.splice(unread.indexOf(f), 1);
     if (!unread.includes(f)) bytes.delete(f);
     if (!b || !globalThis.OfflineAudioContext) return null;
     // a copy, for a file may be two sounds, and decoding takes the bytes away
@@ -650,18 +653,10 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     return now;
   };
   // ---- a game for two, when the game's page asks for one: it has the connection, and here is the game
-  const GONE = 2 ** 30, ECHO = 12, begun_at = new Map();
-  let pair = null, seat = 0, solo = true, crowd = 0, went = 0, plays = [];
+  const GONE = 2 ** 30, retold = new Retold();
+  let pair = null, seat = 0, solo = true, crowd = 0, went = 0;
   const moves = ([held, x, y]) => ({ held, look: [x, y], point: [0, 0], wheel: 0 });
-  /** A step that is played again is heard only in what is new in it: the rest was heard already, maybe a moment earlier or later. */
-  const hears = (k, fresh) => {
-    for (const line of game.heard.split('\n')) {
-      if (!line.startsWith('play ')) continue;
-      const name = line.split(' ', 2)[1], at = (begun_at.get(name) ?? []).filter((x) => x > k - 60);
-      if (fresh || !at.some((x) => Math.abs(x - k) <= ECHO)) { plays.push(line); at.push(k); }
-      begun_at.set(name, at);
-    }
-  };
+  const hears = (k, fresh) => retold.step(k, game.heard, fresh);
   /** Plays on for as long as it was since the last time. Messages do it too, so that a hidden page doesn't keep the friend waiting. */
   const goes = (now = performance.now()) => {
     const was = game.steps, first = !went;
@@ -669,8 +664,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     went = now;
     if (game.steps === was && !first) return;
     once.after(state);
-    sound?.hear([...plays, ...game.heard.split('\n').filter((l) => l && !l.startsWith('play '))].join('\n'), game.steps, () => game.camera());
-    plays = [];
+    sound?.hear(retold.take(game.heard), game.steps, () => game.camera());
   };
   // What a page sets. Two machines play one game only as long as nothing but presses goes into it, so then nobody sets anything.
   const values = new Values(game, () => !solo);
@@ -683,7 +677,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
       two.end();
       keepNow();
       crowd = 0;
-      seat = mine; solo = false; went = 0; begun_at.clear(); once.ends();
+      seat = mine; solo = false; went = 0; retold.clear(); once.ends();
       game.two(seed, seat);
       pair = new Pair({ seat, send, say, read: () => { const { held, look: [x, y] } = presses(); return [held, x, y]; },
         game: { keep: () => game.keep(), back: (n) => game.back(n), mark: (n) => game.mark(n), drop: (n) => game.drop(n), step(a, b, k, fresh) { game.other(...b); game.step(moves(a)); hears(k, fresh); } } });
@@ -704,7 +698,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     begin({ send, who, say = () => {} }) {
       two.end();
       keepNow();
-      solo = false; crowd = 1; seat = 0; went = 0; begun_at.clear(); once.ends();
+      solo = false; crowd = 1; seat = 0; went = 0; retold.clear(); once.ends();
       const p = pair = new Many({ send, who, build, read: () => { const { held, look: [x, y] } = presses(); return [held, x, y]; },
         say: (what, more) => { if (what === 'no' && p === pair) { if (p.seat === null) two.end(); else two.left(); } say(what, more); },
         game: { begin(how) { ({ many: crowd, seat } = how); game.many(how.seed, crowd, seat); }, keep: () => game.keep(), back: (n) => game.back(n), mark: (n) => game.mark(n), drop: (n) => game.drop(n), whole: () => game.whole(), from: (bytes, k) => game.from(bytes, k),

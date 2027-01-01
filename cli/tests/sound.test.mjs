@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { judged, measure, picture, wav } from '../lib/sound.mjs';
 import { Game, makeSound, readSounds } from '../web/game.js';
-import { MOST, RATE, Sounds, counted, leads, placed, readHeard, varied } from '../web/sound.js';
+import { MOST, RATE, Sounds, counted, leads, placed, readHeard, Retold, varied } from '../web/sound.js';
 
 const tone = (hz, seconds, loud = 0.5, ends = 0.01) => Float32Array.from({ length: RATE * seconds }, (_, i) => Math.sin(2 * Math.PI * hz * i / RATE) * loud * Math.min(1, i / RATE / ends, (seconds - (i + 1) / RATE) / ends));
 const faults = (x, loops) => judged('it', measure(x, loops), loops);
@@ -395,4 +395,72 @@ test('a one-time throw in a late strike does not silence later calls, and a lock
   assert.deepEqual(gone.report().byName.music, { requested: 1, started: 0, droppedLate: 0, unavailable: 0 });
   gone.hear('', 2, () => cam);
   assert.deepEqual(gone.report().byName.music, { requested: 1, started: 0, droppedLate: 0, unavailable: 1 });
+});
+
+test('a packed sound is unpacked when it is wanted, stays while it is, and is let go some seconds after it was heard', async () => {
+  const line = { length: 144000, numberOfChannels: 1, duration: 3 }, asked = [], waits = [], nap = () => new Promise((d) => setTimeout(d));
+  const list = [{ name: 'step', file: 'step.wav' }, { name: 'one', file: 'one.mp3', packed: true }, { name: 'two', file: 'two.mp3', packed: true }, { name: 'gone', file: 'gone.mp3', packed: true }, { name: 'theme', loops: true, file: 'theme.mp3', packed: true }];
+  const s = new Sounds(list, (i) => { asked.push(list[i].name); return i === 3 ? null : i === 2 ? new Promise((d) => { waits.push(() => d({ buffer: { ...line } })); }) : { buffer: { ...line } }; }, { Context: Fake, page: { hidden: false }, store: null });
+  let n = 0;
+  const steps = (many, text = '') => { for (let k = 0; k < many; k++) s.hear(text, ++n, () => cam); }, here = (name) => s.buffers.has(name) || s.ready.has(name), made = () => s.ctx.made.length;
+  s.wake();
+  steps(1, 'play step 1 1\n'); await nap();
+  assert.deepEqual([asked, s.report().unpacked.now], [['step'], 144000 * 4], 'the others stay packed, and the step is there as ever');
+  // said a second ahead, it begins in its step
+  steps(1, 'soon one\n'); await nap();
+  steps(59);
+  steps(1, 'play one 1 1\n');
+  assert.deepEqual([made(), s.report().byName.one.started, s.report().byName.one.waitedMs], [2, 1, undefined]);
+  // as long as it sounds it stays, then ten seconds more
+  steps(1000); assert.ok(here('one'));
+  for (const node of s.ctx.made) node.onended();
+  steps(599); assert.ok(here('one'));
+  steps(1); assert.ok(!here('one') && here('step')); assert.ok(!s.youngest.has('one'), 'nor does anything else hold on to it');
+  assert.deepEqual(s.report().unpacked, { now: 144000 * 4, most: 2 * 144000 * 4 });
+  // wanted again, it is unpacked again
+  steps(1, 'soon one\n'); await nap(); steps(1, 'play one 1 1\n');
+  assert.deepEqual([made(), asked.filter((x) => x === 'one').length], [3, 2]);
+  // nobody said it: words come as late as unpacking takes, up to a second, and it is told how late. Nothing is unpacked twice meanwhile
+  steps(1, 'play two 1 1\n'); steps(20); await nap(); assert.equal(waits.length, 1);
+  s.ctx.currentTime += 0.6; waits[0](); await nap();
+  assert.deepEqual([made(), s.report().byName.two.waitedMs], [4, 600]);
+  for (const node of s.ctx.made) node.onended?.();
+  steps(601); steps(1, 'play two 1 1\n'); await nap(); s.ctx.currentTime += 1; waits[1](); await nap();
+  assert.deepEqual([made(), s.report().byName.two.droppedLate], [4, 1], 'later than that it isn\'t played any more');
+  // one that isn't there is silent, and asked for once
+  steps(3, 'play gone 1 1\n'); await nap(); steps(3, 'soon gone\nplay gone 1 1\n'); await nap();
+  assert.deepEqual([asked.filter((x) => x === 'gone').length, s.report().byName.gone.started], [1, 0]);
+  // a loop is unpacked for as long as it is held
+  steps(1, 'hold theme 1 1\n'); await nap(); steps(2000, 'hold theme 1 1\n'); assert.ok(here('theme')); assert.equal(made(), 5);
+  steps(601); assert.ok(!here('theme'));
+});
+test('in a game for several all that began since the last picture is heard once, and what was announced in any of its steps', () => {
+  const r = new Retold();
+  r.step(5, 'soon one\nplay hit 1 1\nhold engine 1 1\nmix music 0.5\n', true); r.step(6, 'hold engine 1 2\n', true);
+  assert.equal(r.take('hold engine 1 2\n'), 'soon one\nplay hit 1 1\nhold engine 1 2');
+  r.step(8, 'play hit 1 1\n', false); assert.equal(r.take(''), '', 'played again, a moment later');
+  r.step(30, 'play hit 1 1\n', false); assert.equal(r.take('play hit 1 1\n'), 'play hit 1 1');
+});
+test('a packed sound that is preloaded waits for its first time, and one said before any sound is unpacked', async () => {
+  const buffer = { length: 9, duration: 1 }, asked = [], list = [{ name: 'radio', preload: true, packed: true }, { name: 'next', packed: true }, { name: 'hit' }];
+  const s = new Sounds(list, async (i) => { asked.push(list[i].name); return { buffer }; }, { Context: Fake, page: { hidden: false }, store: null });
+  await Promise.all(s.preload());
+  s.wake();
+  for (let k = 0; k < 2000; k++) s.hear(k ? '' : 'soon next\n', k, () => cam);
+  await new Promise((d) => setTimeout(d));
+  assert.deepEqual([asked, s.used], [['radio', 'next'], false]);
+  s.hear('play radio 1 1\n', 2001, () => cam);
+  assert.equal(s.ctx.made.length, 1);
+  // asked for before the first click, when nothing may be heard yet: it is let go all the same. Steps count, also when several come at once
+  const o = new Sounds(list, async () => ({ buffer }), { Context: Fake, page: { hidden: false }, store: null }), nap = () => new Promise((d) => setTimeout(d));
+  o.hear('play next 1 1\n', 1, () => cam); await nap();
+  assert.ok(o.ready.has('next'));
+  for (let k = 3; k < 600; k += 2) o.hear('', k, () => cam);
+  assert.ok(o.ready.has('next'));
+  o.hear('', 602, () => cam);
+  assert.ok(!o.ready.has('next'));
+  // many cuts of one file are one buffer, and count once
+  const c = new Sounds([{ name: 'a' }, { name: 'b' }], async () => ({ buffer }), { Context: Fake, page: { hidden: false }, store: null });
+  c.begins(new Set()); await nap();
+  assert.equal(c.report().unpacked.now, 36);
 });

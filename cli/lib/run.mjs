@@ -105,7 +105,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       mix: { what: `s.mix was given a loudness for ${name} in step ${step} that is infinite or no number`, fix: 'Something was divided by 0 there. The page leaves the channel as loud as it was made.' },
       many: { what: `with it, step ${step} asks for more than 64 sounds, and the rest is left out`, fix: 'Look for a sound inside a loop, or one that has no condition.' },
       unknown: { what: `it was asked for in step ${step}, and orc_sounds doesn't name it`, fix: 'Give it the name that stands there, or add it.' },
-      form: { what: `it wrote in step ${step}: ${JSON.stringify(name)}`, fix: 'A line is `play NAME LOUD PITCH` or `hold NAME LOUD PITCH`, with X Y Z REACH after it for a place. See "Sound" in CONTRACT.md.' },
+      form: { what: `it wrote in step ${step}: ${JSON.stringify(name)}`, fix: 'A line is `play NAME LOUD PITCH` or `hold NAME LOUD PITCH`, with X Y Z REACH after it for a place, or `soon NAME`. See "Sound" in CONTRACT.md.' },
     }[why] ?? { what: `the game says that something is wrong with it in step ${step}: ${why}`, fix: 'Look for that word in the code that writes orc_heard.' }) });
     if (checking && !problems.length) {
       const text = written(two);

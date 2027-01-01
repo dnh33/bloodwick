@@ -177,6 +177,12 @@ test('a preloaded sound file is read once before begins, and unknown preload nam
   assert.deepEqual(seen, ['radio', 'rain'], 'preloaded file is not fetched or decoded a second time');
 });
 
+test('only a sound with a file of its own stays packed', () => {
+  const read = (s) => readSounds({ has: () => true, text: () => JSON.stringify([{ name: 'radio', loops: false, ...s }]) });
+  assert.equal(read({ file: 'radio.mp3', packed: true })[0].packed, true);
+  assert.equal(read({ file: 'radio.mp3', loops: true, from: 0.1, long: 5, packed: true })[0].packed, true);
+  for (const s of [{ packed: true }, { file: 'a.wav', from: 0, long: 1, packed: true }, { file: 'a.wav', packed: 1 }]) assert.throws(() => read(s), /can't stay packed/);
+});
 test('a film that begins late plays along from where whatever is still heard began', () => {
   const list = ['music', 'speech', 'step'].map((name) => ({ name })), made = new Map([['music', 60], ['speech', 20], ['step', 0.4]].map(([name, s]) => [name, { samples: { length: s * RATE * 2 }, channels: 2 }]));
   const log = (at) => ({ steps: Array.from({ length: 3000 }, (_, step) => ({ step, text: at(step).join('\n') })) }), from = (at) => leads(log(at), { list, made, begin: 2400 });

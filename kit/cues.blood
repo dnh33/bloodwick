@@ -157,6 +157,13 @@ pub fn Cues.advance(mut s: Cues, steps: u32) -> Vec<Cue> {
     out
 }
 
+/// Those that fire within the next `steps` steps and haven't yet, for what has to be got ready before, such as a spoken line that stays packed:
+/// `for c in seq.ahead(90) { s.soon(line_of(c.name)) }`. In a loop also those of the next round.
+pub fn Cues.ahead(s: Cues, steps: u32) -> Vec<Cue> {
+    let copy = Cues { long: s.long, loops: s.loops, items: s.items.clone(), emitted: s.emitted.clone(), at: s.at, before: s.before, finished: s.finished }
+    if steps == 0 { [] } else { copy.advance(steps) }
+}
+
 priv fn Cues.interp_step(s: Cues, between: f32) -> f32 {
     if s.finished { return s.at.to_f32() }
     let k = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }

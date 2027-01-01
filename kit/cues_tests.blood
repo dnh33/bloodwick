@@ -129,3 +129,21 @@ test "cues: looping sequences wrap identically across chunk sizes and zero-lengt
     past.restore(CuesState { at: 999, emitted: [0, 999], finished: false })
     assert past.now() == 30
 }
+test "cues: what fires soon is known ahead, once it has fired no more, and in a loop the next round's too" {
+    let s = cues(300, [Cue { name: "a", at: 10 }, Cue { name: "b", at: 99 }, Cue { name: "c", at: 100 }])
+    assert [c.name.clone() for c in s.ahead(100)] == ["a", "b"] && s.ahead(0).is_empty()
+    let _ = s.advance(20)
+    assert [c.name.clone() for c in s.ahead(100)] == ["b", "c"]
+    let _ = s.advance(280)
+    assert s.ahead(1000).is_empty()
+    let l = cues_loop(100, [Cue { name: "a", at: 10 }, Cue { name: "b", at: 90 }])
+    let _ = l.advance(95)
+    assert [c.name.clone() for c in l.ahead(20)] == ["a"]
+    // exactly what `advance` gives then, at the end and past it, too; and asking changes nothing
+    for loops in [false, true] { for now in 0..6u32 { for n in 1..12u32 {
+        let c = cue_build(5, loops, [Cue { name: "first", at: 0 }, Cue { name: "last", at: 5 }, Cue { name: "never", at: 7 }])
+        let _ = c.advance(now)
+        let named = c.ahead(n)
+        assert named == c.advance(n)
+    } } }
+}

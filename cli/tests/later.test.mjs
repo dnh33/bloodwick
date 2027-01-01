@@ -160,6 +160,26 @@ async function opened(way, work, { params = '' } = {}) {
         return new Response(new ReadableStream({ pull(c) { if (sent) c.error(new TypeError('the line broke off')); else { sent = true; c.enqueue(some); } } }));
       };
     });
+    // 'again': it breaks off twice, further on the second time, and the third try takes longer than the page's patience to get as far. 'shared': so long nothing comes of it but the
+    // signs that a piece that other files have, too, is on its way (unpack.js)
+    const slow = way('gate.glb');
+    if (slow === 'again' || slow === 'shared') await page.addInitScript((how) => {
+      const real = window.fetch;
+      let tries = 0;
+      window.fetch = async (what, ...more) => {
+        const answer = await real(what, ...more);
+        if (!String(what).endsWith('gate.glb')) return answer;
+        const all = new Uint8Array(await answer.arrayBuffer()), part = how === 'again' ? [3000, 6000][tries] : 0;
+        tries += 1;
+        let at = 0, n = 0;
+        return new Response(new ReadableStream({ async pull(c) {
+          if (part) { if (n++) c.error(new TypeError('the line broke off')); else c.enqueue(all.slice(0, part)); return; }
+          if (n++ === 32) { c.enqueue(all.slice(at)); c.close(); return; }
+          await new Promise((done) => { setTimeout(done, 1000); });
+          c.enqueue(how === 'again' ? all.slice(at, at += 100) : new Uint8Array(0));
+        } }));
+      };
+    }, slow);
     await page.goto(url + params);
     await page.waitForFunction(() => window.orcFirst, null, { timeout: 120000, polling: 50 });
     await work({ page, asked, held, until: (f, arg) => page.waitForFunction(f, arg, { timeout: 120000, polling: 50 }) });
@@ -221,7 +241,32 @@ test('a part that the site does not have, or that never comes, does not hold the
     opened((name) => (name === 'gate.glb' && down ? 'never' : null), async (o) => { await o.until(() => window.orcStood.yard > 19000); await o.until(() => window.orcLacking === 1); down = false; await o.until(() => window.orcLacking === 0); }),
     opened((name) => (name === 'gate.glb' ? 'absent' : null), async (o) => { await goes(o); assert.ok((await o.page.evaluate(() => window.orcStood.yard ?? 0)) < 15000); }),
     opened(() => 'breaks', async (o) => { await o.until(() => window.orcStood.yard > 19000); await o.until(() => /second/.test(document.querySelector('#words').innerText)); }),
+    // slow, but something comes all the time: it is waited for until it is whole
+    ...['again', 'shared'].map((how) => opened((name) => (name === 'gate.glb' ? how : null), async (o) => { await o.until(() => window.orcStood.yard > 0); assert.ok((await o.page.evaluate(() => window.orcStood.yard)) > 21000, how); await o.until(() => /second/.test(document.querySelector('#words').innerText)); assert.deepEqual(await o.page.evaluate(() => window.orcLacks), {}, how); })),
     // the line hangs: nothing comes, and nothing says so
     opened((name) => (name === 'gate.glb' ? 'holds' : null), async (o) => { await o.until(() => window.orcStood.yard > 19000); await o.until(() => /second/.test(document.querySelector('#words').innerText)); }),
   ]);
+});
+
+test('a packed sound is unpacked ahead when the game says so, and let go after it was heard', async () => {
+  const wait = '.sound_file("walk", "step.wav").sound_file("one", "drip.wav").sound_file("two", "drip.wav").packed("one").packed("two").action("fire", ["KeyF"])';
+  // one is announced half a second ahead and comes once, two comes every second, and nobody announces it
+  plays(wait, '', 'if g.steps % 20 == 0 { s.play(.Own(0), kit.How {}) } ; if g.steps == 300 { s.soon(.Own(1)) } ; if g.steps == 330 { s.play(.Own(1), kit.How {}) } ; if g.steps >= 400 && g.steps % 60 == 0 { s.play(.Own(2), kit.How {}) }');
+  await opened(() => null, async ({ page, asked, until }) => {
+    await page.keyboard.press('KeyX');
+    const told = () => page.evaluate(() => window.orcSound.stats());
+    await until(() => window.orcSound.stats().byName.two?.started > 0);
+    const both = await told();
+    assert.deepEqual([both.byName.one, both.byName.two.droppedLate], [{ requested: 1, started: 1, droppedLate: 0, unavailable: 0 }, 0], JSON.stringify(both));
+    assert.ok(both.byName.two.waitedMs >= 0, 'how late it came');
+    // a tenth of a second of it, 48,000 numbers a second: nothing else was let go
+    await until((n) => window.orcSound.stats().unpacked.now === n - 4800 * 4, both.unpacked.now);
+    assert.deepEqual(asked.filter((n) => n === 'drip.wav').length, 1, 'unpacked from what is here, not fetched again');
+  });
+});
+test('what can\'t stay packed is told', () => {
+  plays('.sound_file("one", "drip.wav").packed("one").packed("hit")');
+  const all = JSON.stringify(orc('sound'));
+  assert.match(all, /`\.packed` names it, and only a sound with a file of its own/);
+  assert.doesNotMatch(all, /"where":"one"[^}]*packed/);
 });

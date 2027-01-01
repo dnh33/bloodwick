@@ -19,6 +19,12 @@ const share = (x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 1);
 const HUSHED = 0.012, STAYS = 0.09;
 /** Seconds a sound may come too late. */
 const LATE = 0.25;
+/** The same for one that stays packed until it is wanted: words a moment late are better than none. */
+const UNPACKS = 1;
+/** Steps that a sound may lie apart when its step is played again, and still be the same one. */
+const ECHO = 12;
+/** Steps for which a packed sound stays unpacked after it was last wanted or heard: ten seconds. */
+const KEEPS = 600;
 
 /** Three thousandths of a second at an end that isn't silent: cut off in the middle of a wave, a recording ticks. */
 export function softened(x) {
@@ -48,21 +54,44 @@ const MADE_UP = 1.55;
  *  Curve for a WaveShaper that hears a third of it. */
 const CEILING = Float32Array.from({ length: 6001 }, (_, i) => { const x = (i - 3000) / 1000, a = Math.abs(x); return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2)); });
 /** The lines of orc_heard: [{ hold, name, loud, pitch, at, reach, behind }], and for a loop its `key`; `room` beside them, { name, wet, open }, or null, and `mix`,
- *  how loud whole channels are: a Map; and `follow`, what sounds already and is told anew. */
+ *  how loud whole channels are: a Map; `follow`, what sounds already and is told anew; and `soon`, the names of those that will be wanted. */
 export function readHeard(text) {
-  const out = [], count = new Map(), mix = new Map(), follow = [];
+  const out = [], count = new Map(), mix = new Map(), follow = [], soon = [];
   let room = null;
   for (const line of text.split('\n')) {
     const w = line.split(' ');
     if (w[0] === 'room' && w.length === 4) { room = { name: w[1], wet: Number(w[2]), open: Number(w[3]) }; continue; }
     if (w[0] === 'mix' && w.length === 3) { mix.set(w[1], Number(w[2])); continue; }
+    if (w[0] === 'soon' && w.length === 2) { soon.push(w[1]); continue; }
     if (!['play', 'hold', 'follow'].includes(w[0]) || (w.length !== 4 && w.length !== 8 && w.length !== 9)) continue;
     const [loud, pitch, x, y, z, reach, behind = 0] = w.slice(2).map(Number), one = { hold: w[0] === 'hold', name: w[1], loud, pitch, at: x === undefined ? null : [x, y, z], reach, behind };
     if (w[0] === 'follow') { follow.push(one); continue; }
     if (one.hold) { const n = count.get(one.name) ?? 0; count.set(one.name, n + 1); one.key = `${one.name} ${n}`; }
     out.push(one);
   }
-  return Object.assign(out, { room, mix, follow });
+  return Object.assign(out, { room, mix, follow, soon });
+}
+/** In a game for several steps are played again, and a picture may make more than one. A step that is played again is heard only in what is new in it: the
+ *  rest was heard already, maybe a moment earlier or later. */
+export class Retold {
+  constructor() { this.once = []; this.begun = new Map(); }
+  clear() { this.begun.clear(); }
+  /** After each step `k`: `text` is what orc_heard gave, `fresh` whether the step is played for the first time. */
+  step(k, text, fresh) {
+    for (const line of text.split('\n')) {
+      if (line.startsWith('soon ')) this.once.push(line);      // maybe said in this step alone
+      if (!line.startsWith('play ')) continue;
+      const name = line.split(' ', 2)[1], at = (this.begun.get(name) ?? []).filter((x) => x > k - 60);
+      if (fresh || !at.some((x) => Math.abs(x - k) <= ECHO)) { this.once.push(line); at.push(k); }
+      this.begun.set(name, at);
+    }
+  }
+  /** What is to be heard now: all that began since the last time, and what the last step says of all else. */
+  take(text) {
+    const all = [...this.once, ...text.split('\n').filter((l) => l && !/^(play|soon) /.test(l))].join('\n');
+    this.once = [];
+    return all;
+  }
 }
 /** How a sound at a place comes to the camera's ears. Within a tenth of `reach` it is as loud as it was asked for, there a
  *  tenth, and at twice as far gone: { loud, side: -1 left to 1 right, open: Hz that still get through, room }. `behind` is how much stands between, 0 to 1:
@@ -88,11 +117,11 @@ export function placed({ eye, ahead, up }, at, reach = 25, behind = 0) {
 export const varied = (step, vary = 0.03) => { const x = Math.sin(step * 12.9898) * 43758.5453; return 1 + ((x - Math.floor(x)) * 2 - 1) * vary; };
 
 export class Sounds {
-  /** `list`: what orc_sounds names. `make(i)`: a promise of its samples, { samples, channels }, or of a whole { buffer }, or null. It is asked for all of
+  /** `list`: what orc_sounds names. One with `packed: true` is asked for when it is wanted, and again whenever it was let go. `make(i)`: a promise of its samples, { samples, channels }, or of a whole { buffer }, or null. It is asked for all of
    *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. Sounds with `preload: true` may be loaded earlier via `preload()`. */
   constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, session = globalThis.navigator?.audioSession, keep = true, used = () => {}, store, clock = () => performance.now() / 1000 } = {}) {
     const stats = { requested: 0, started: 0, droppedLate: 0, unavailable: 0, byName: Object.create(null), recentDrops: [] }, known = new Set(list.map((s) => s.name));
-    Object.assign(this, { list, make, known, stats, clock, opening: new Map(), told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), Context, page, user, session, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), youngest: new Map(), ctx: null, camera: null, places: false, rooms: new Map(), room: null, buses: new Map(), wishes: new Map(), mixes: new Map(), of: new Map(list.map((s) => [s.name, s])) });
+    Object.assign(this, { list, make, known, stats, clock, opening: new Map(), told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), packed: new Map(list.flatMap((s, i) => (s.packed ? [[s.name, i]] : []))), stays: new Map(), turn: 0, most: 0, wanting: new Set(), waitingHeld: new Map(), Context, page, user, session, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), youngest: new Map(), ctx: null, camera: null, places: false, rooms: new Map(), room: null, buses: new Map(), wishes: new Map(), mixes: new Map(), of: new Map(list.map((s) => [s.name, s])) });
     // A game that uses M itself can't be unmuted, so it doesn't ask what another game on this address was told.
     this.store = !keep ? null : store ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
     try { this.off = this.store?.getItem('orc sound') === 'off'; } catch { this.off = false; }
@@ -123,9 +152,41 @@ export class Sounds {
       droppedLate: this.stats.droppedLate,
       unavailable: this.stats.unavailable,
       preloaded: this.list.filter((s) => s.preload).map((s) => s.name),
+      // bytes of samples that are held now, and the most there ever were at once
+      unpacked: { now: this.weight(), most: Math.max(this.most, this.weight()) },
       byName,
       recentDrops: this.stats.recentDrops.map((d) => ({ ...d })),
     };
+  }
+  /** How many bytes the samples take that are held now. */
+  weight() {
+    // many cuts of one file are one buffer
+    const all = new Set([...this.buffers.values(), ...[...this.ready.values()].map((r) => r.buffer ?? r.samples)]);
+    let n = 0;
+    for (const x of all) n += (x.length ?? 0) * (x.numberOfChannels ?? 1) * 4;
+    return n;
+  }
+  /** One that stays packed is wanted now or soon: it is unpacked, or stays so for a while longer. All others are there anyway. */
+  want(name) {
+    const i = this.packed.get(name);
+    if (i === undefined || this.failed.has(name)) return;
+    this.stays.set(name, this.turn + KEEPS);
+    this.load(i);
+  }
+  /** In every step: lets go of the packed ones that nobody has wanted or heard for a while. What still sounds holds its samples itself. */
+  tidy(step) {
+    // games for several tell it only after every second or third step
+    this.turn += Math.max(1, step - this.lately || 0);
+    this.lately = step;
+    for (const [name, until] of this.stays) {
+      if (!this.buffers.has(name) && !this.ready.has(name)) continue;      // still being unpacked
+      if ([...this.voices, ...this.held.values()].some((v) => v.one.name === name)) { this.stays.set(name, this.turn + KEEPS); continue; }
+      if (this.turn < until) continue;
+      this.most = Math.max(this.most, this.weight());
+      // the voice that `follow` would mean has the samples, too
+      for (const held of [this.buffers, this.ready, this.stays, this.youngest]) held.delete(name);
+      this.loading.delete(this.packed.get(name));
+    }
   }
   load(i) {
     if (this.loading.has(i)) return this.loading.get(i);
@@ -137,7 +198,9 @@ export class Sounds {
       const l = this.late.get(s.name);
       this.late.delete(s.name);
       if (l) {
-        if (this.runs && this.ctx.currentTime - l.since < LATE) {
+        const waited = this.runs ? this.ctx.currentTime - l.since : 0;
+        if (this.runs && waited < (s.packed ? UNPACKS : LATE)) {
+          if (s.packed) { const its = this.ofName(s.name); its.waitedMs = Math.max(its.waitedMs ?? 0, Math.round(waited * 1000)); }
           if (this.safe(() => this.strike(l.a, l.chance, l.step)) === undefined) this.drop(s.name, 'failed', l.step, l.since);
         } else this.drop(s.name, this.runs ? 'late' : 'locked', l.step, l.since);
       }
@@ -155,7 +218,7 @@ export class Sounds {
   begins(first) {
     this.used = true;
     const all = this.list.map((s, i) => ({ s, i })), is = ({ s }) => first.has(s.name);
-    for (const { i } of [...all.filter(is), ...all.filter((x) => !is(x))]) if (!this.loading.has(i)) this.load(i);
+    for (const { i } of [...all.filter(is), ...all.filter((x) => !is(x) && !x.s.packed)]) if (!this.loading.has(i)) { if (this.packed.has(this.list[i].name)) this.want(this.list[i].name); else this.load(i); }
     this.safe(() => this.told());
   }
   /** Whether time goes on for the sounds. In a mix without a device (`mixed`) it always does. */
@@ -378,8 +441,10 @@ export class Sounds {
   look(camera) { if (this.places) this.safe(() => { this.camera = camera(); }); }
   /** After every step of the game: `text` is what orc_heard gave. What goes wrong with one sound leaves the others alone. */
   hear(text, step = 0, camera) {
+    this.tidy(step);
     if (!this.used && !text) return;
     const asked = readHeard(text);
+    for (const name of asked.soon) this.want(name);
     if (!this.used && asked.length) this.begins(new Set([...asked.map((a) => a.name), asked.room?.name]));
     // before anything is played, also what waited for the sound to come on: where one hears from, and in which room
     this.entered = asked.room;
@@ -435,11 +500,13 @@ export class Sounds {
   go(a) {
     const had = this.held.get(a.key);
     if (had) return this.set(had, a);
+    this.want(a.name);
     const v = this.begin(a.name, a, true);
     if (v) { this.held.set(a.key, v); this.waitingHeld.delete(a.key); this.count(a.name, 'started'); }
   }
   /** `waited`: seconds that it has waited already. */
   strike(a, chance, step = 0, waited = 0) {
+    this.want(a.name);
     const other = varied(chance, this.list.find((s) => s.name === a.name)?.vary ?? 0.03), v = this.begin(a.name, { ...a, pitch: a.pitch * other }, false);
     if (!v) {
       if (this.failed.has(a.name)) { this.drop(a.name, 'failed', step); return true; }
@@ -505,7 +572,7 @@ async function twoEars() {
 export async function mixed(log, { list, made, begin, seconds, rate = 60 }) {
   const heads = list.some((s) => s.ears) ? await twoEars() : [];
   const first = leads(log, { list, made, begin, rate }), lead = (begin - first) / rate, frames = Math.max(1, Math.round(seconds * RATE)), skip = Math.round(lead * RATE);
-  const ctx = new OfflineAudioContext(2, skip + frames, RATE), s = new Sounds(list, () => null, { Context: function Mix() { return ctx; }, page: null, user: null, session: null, keep: false });
+  const ctx = new OfflineAudioContext(2, skip + frames, RATE), s = new Sounds(list.map((one) => ({ ...one, packed: false })), () => null, { Context: function Mix() { return ctx; }, page: null, user: null, session: null, keep: false });
   Object.assign(s, { steady: true, used: true, places: true });
   for (const one of list) if (made.get(one.name)) s.ready.set(one.name, { ...made.get(one.name), ...one }); else s.failed.add(one.name);
   s.wake();
