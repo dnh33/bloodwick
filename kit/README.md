@@ -49,7 +49,6 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `player.blood` | **Somebody one plays through their own eyes: mouse, walking, running, jumping, crouching and the camera in one piece** | `.first_person()` in `about`, `g.me.step(i, g.level)`, `p.camera = g.me.seen(p)` |
 | `first_person.blood` | Looking out of the hero's eyes: steps, landing, crouching, low ceilings | `g.eyes.step(g.hero, i.now.look_x, i.now.look_y, g.level)`, `p.camera = g.eyes.seen(p.between, p.calm)`, `g.eyes.ray()` |
 | `voices.blood` | A gun that is heard in all its parts, fear with a heartbeat, creatures that are never quite silent | `kit.gun_voice().fires(of.several("crack"), 1.0)`, `g.voice.says(did, g.gun, g.seed, mut s)`, `g.fear.step(0.4, false)`, `kit.restless(38, 85)` |
-| `sense.blood` | Seeing, hearing, and the last place it knew of | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `door.blood` | Doors on a hinge, moved by a hand, a push or a kick, held shut, locked | `kit.hinge_door(jamb, 0.95, 2.05, 0.05, 0.0)`, `g.door.drag(way)`, `g.door.push(at, 1.5)`, `g.door.hold(1.0)`, `g.door.toggle(feet)`, `g.door.force_open(feet, 6.0, 5.0)`, `g.door.step_among(bodies)`, `g.door.solid()`: see "Doors and drawers" |
 | `rooms.blood` | Sound from room to room, duller with each shut door between | `kit.rooms([hall, yard])`, `g.door.doorway(0.85)`, `g.rooms.hears(eye, how, ways)` |
 | `drawer.blood` | Drawers, and what else slides | `kit.pull_drawer(front, way, 5.0)`, `g.desk.drag(way)`, `g.desk.pull(1.0)`, `g.desk.step(bodies)`, `g.desk.solid()` |
@@ -333,19 +332,6 @@ Every game can be played by touch, on a phone held sideways, without a line for 
 - **Room.** Corners move inwards past the thumbs by themselves. A wide box at the lower edge doesn't: keep it below 110 wide, or higher up.
 
 Look at it with `orc see --phone`. How the page guesses in full stands in `cli/CONTRACT.md` of the engine, "Touch"; there is also how a game with a page of its own keeps, replaces or refuses the controls.
-
-## Seeing and hearing
-
-`kit.Eyes` looks for somebody within a view and not through walls, a `kit.Noise` is heard half as far behind a wall, and a `kit.Memory`, begun with `kit.memory()`, grows surer while it sees and forgets with time. For sight in the dark ask in `step` how much light there is, with the lamps that still burn. Only lamps with `casts: true` are stopped by walls, and one with an `aim` lights only its cone. Give the night a little `ambient` if somebody should still be seen from near.
-
-```blood
-let light = kit.lit_at(hero.at.plus(kit.UP), 0.15, lamps, level)
-let seen = eyes.sees(at, yaw, kit.Prey { at: hero.at, seen_scale: light }, level)
-g.memory.step(if seen { .Some(hero.at) } else { .None })
-if (kit.Noise { at: stone, loud: 8.0 }).reaches(at, level) { g.memory.told(stone, .Sound) }
-```
-
-`seen_scale` is taken times both distances of the eyes. It is 1 by itself, 2 at most, and 0 hides completely.
 
 ## Doors and drawers
 A door that a hand moves can be opened by a finger's breadth to look through, slammed in somebody's face, and held shut against him:
