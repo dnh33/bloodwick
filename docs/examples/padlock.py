@@ -26,7 +26,7 @@ def stroke(x, z, text, at, tall):
     return d
 
 def build():
-    iron = material('iron', '#34312E', 'metal', .46, base2='#4B2C1B', edge='#B5AEA4', var=.6, scale=34, dirt=.9, dust=.12, mask={'rubbed': '#57524A', 'black': '#0B0908'}, fine=[('hammered', 190, .00005), ('pits', 620, .00009, .35), ('cracks', 60, .00012, .2)])
+    iron = material('iron', '#2F2D2B', 'metal', .36, base2='#2C1A11', edge='#8E8880', var=.45, scale=26, dirt=.55, dust=.05, mask={'rubbed': '#57524A', 'black': '#0B0908'}, fine=[('hammered', 150, .00003), ('pits', 620, .00005, .2)])
     steel = material('iron bow', '#46423E', 'metal', .36, base2='#4B2E1D', edge='#CFC8BC', var=.5, scale=30, dirt=.7, fine=[('pits', 700, .00016, .5), ('hammered', 260, .00012)])
     brass = material('brass', '#86693A', 'metal', .4, base2='#4A3D24', edge='#E6C878', var=.5, scale=38, dirt=.95, fine=[('pits', 900, .00005, .25), ('hammered', 260, .00003)])
     rng, line = np.random.default_rng(seed_of('padlock')), outline()
@@ -42,7 +42,7 @@ def build():
         for s, at, tall in NUMBER: struck = np.minimum(struck, stroke(-x, z, s, at, tall))
         return smax(full, -np.maximum(struck-.00112, .0107-y), .0004)
     o = from_sdf('case', case, (-.034, -.0135, -.003), (.034, .0135, .077), .00062, iron)
-    sculpt(o, lambda P, N: .00009*noise(P, 90, 3, 2)+.00002*noise(P, 480, 2, 3), .0008, .7, .5, wide=.0016)
+    sculpt(o, lambda P, N: .00005*noise(P, 70, 2, 2), .0008, .7, .5, wide=.0016)
 
     # fingers have rubbed the plate bright round the numbers, and what collects in them stays black
     P = points(o); d = np.full(len(P), 9., 'f')

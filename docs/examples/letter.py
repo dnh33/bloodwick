@@ -1,7 +1,7 @@
 # To make it: put it into your game as models/letter.py, then `orc make letter --size 2048`.
 # A letter on old laid paper, 148 by 196 mm, written by hand on both sides. It was folded twice and no longer lies flat.
 from kit import *
-TRIS = 7000
+TRIS = 15000
 W, H = .148, .196
 # Each letter as the pen goes: strokes of points, x and y from 0 to 1, a stroke from the next by a space.
 PEN = {
@@ -15,9 +15,9 @@ WIDE = {'I': .52, "'": .26, '.': .34, ',': .34, 'M': 1.12, 'W': 1.16, ' ': .62}
 
 def write(c, text, at, tall, rng, ink='#1B2230', lean=.16):
     """one line of it: no letter like the one before, darker where the pen was dipped and where it stops"""
-    x, y, wet = at[0], at[1], 1.
+    x, y, wet, slow = at[0], at[1], 1., rng.uniform(0, 6)
     for n, sign in enumerate(text):
-        size, up, tip = tall*rng.normal(1, .045), rng.normal(0, tall*.035)+n*tall*.006, rng.normal(0, .035)
+        size, up, tip = tall*rng.normal(1 if n and text[n-1] != ' ' else 1.12, .07), rng.normal(0, tall*.045)+tall*.10*math.sin(n*.42+slow), rng.normal(.06*math.sin(n*.9+slow), .05)
         for stroke in PEN.get(sign, '').split():
             p = np.array([[float(v) for v in q.split(',')] for q in stroke.split(';')])+rng.normal(0, .022, (stroke.count(';')+1, 2))
             p = np.stack([x+(p[:, 0]*.74+p[:, 1]*(lean+tip))*size, y+up+(p[:, 1]+p[:, 0]*tip)*size], -1)
@@ -25,7 +25,7 @@ def write(c, text, at, tall, rng, ink='#1B2230', lean=.16):
             c.line(p, [w*2.1 for w in ends], ink, alpha=.10, soft=.0026)                # it ran into the paper a little
             c.line(p, ends, ink, alpha=.8+.2*wet, soft=.0011, lift=-.00003, rough=.62)
         wet = 1. if rng.random() < .045 else max(wet-.02, .25)
-        x += (WIDE.get(sign, .86)*.84)*size*rng.normal(1, .04)
+        x += (WIDE.get(sign, .86)*.80)*size*rng.normal(1, .09)
 
 def sheet_of(side):
     """the paper of one side: laid lines, stains, a ring from a cup that came through, grey folds"""
@@ -35,7 +35,7 @@ def sheet_of(side):
     c.stamp(np.abs((Y*92) % 1-.5)*-1+.44, '#B9A57C', soft=.05, alpha=.20)
     for k in range(6): c.stamp(np.abs(X-.07-k*.172)-.0008, '#B39E74', soft=.002, alpha=.22)
     edge = np.minimum(np.minimum(X, 1-X), np.minimum(Y, c.top-Y)); worn = edge-.03-.022*noise(np.stack([X, Y, Y*0], -1), 7, 4, 8)
-    c.stamp(worn, '#8A6B3E', soft=.045, alpha=.55)
+    c.stamp(worn, '#8A6B3E', soft=.05, alpha=.34)
     ring = np.hypot(X-.77, Y-.30); wob = .006*noise(np.stack([X, Y, Y*0], -1), 14, 3, 9)
     gone = step(noise(np.stack([X, Y, Y*0], -1), 6, 3, 12), -.45, .35)
     c.stamp(np.abs(ring-.155+wob)-.0005-.004*gone, '#6E4A22', soft=.007, alpha=gone*(.5 if side == 'front' else .24)); c.stamp(ring-.152+wob, '#8E6A38', soft=.012, alpha=.13)
@@ -43,7 +43,7 @@ def sheet_of(side):
         a, r = (rng.uniform(.04, .96), rng.uniform(.04, c.top-.04)), rng.uniform(.0012, .0052)
         c.ellipse((flip(a[0]), a[1]), (r, r*rng.uniform(.7, 1.2)), '#7B5A30', soft=r*.9, alpha=rng.uniform(.15, .5))
     for y in (c.top/3, c.top*2/3+.006):
-        rub = .5+.5*noise(np.stack([X*3, Y*0+y, Y*0], -1), 9, 3, 11); c.stamp(np.abs(Y-y)-.006, '#8B7449', soft=.014, alpha=.34); c.stamp(np.abs(Y-y)-.0012, '#E4D6B2', soft=.002, alpha=rub*.8)
+        rub = .5+.5*noise(np.stack([X*3, Y*0+y, Y*0], -1), 9, 3, 11); c.stamp(np.abs(Y-y)-.002, '#7B6540', soft=.007, alpha=.42); c.stamp(np.abs(Y-y)-.0012, '#E4D6B2', soft=.002, alpha=rub*.8)
     return c, rng
 
 def build():
@@ -62,10 +62,12 @@ def build():
     q([(.84, .60), (.77, .50), (.60, .405)], .0045); q([(.655, .45), (.60, .405), (.668, .40)], .0045)
 
     # the folds, a curl, one corner that stands up, and edges that aren't cut straight
-    rows, cols = 54, 32; v, u = np.meshgrid(np.linspace(0, 1, rows), np.linspace(0, 1, cols), indexing='ij')
+    rows, cols = 84, 44; v, u = np.meshgrid(np.linspace(0, 1, rows), np.linspace(0, 1, cols), indexing='ij')
     fold = lambda at, k: k*np.maximum(0, .16-np.abs(v-at))*H
     lift = fold(1/3, .30)-fold(2/3+.005, .26)+.0045*(u-.5)**2*4+.0012*np.sin(u*5+v*3)+.016*np.maximum(0, (u-.72)/.28+(v-.80)/.20-1)**2
-    flat = np.stack([(u-.5)*W, v*H, v*0], -1); rag = .0009*noise(flat*1., 190, 3, 5); x, z = (u-.5)*W, v*H
+    flat = np.stack([(u-.5)*W, v*H, v*0], -1); rag = .0003*noise(flat*1., 190, 3, 5); x, z = (u-.5)*W, v*H
     x = x+rag*(np.abs(u-.5)*2)**24*np.sign(u-.5); z = z+np.roll(rag, 7, 1)*(np.abs(v-.5)*2)**24*np.sign(v-.5)
+    # three small tears
+    for at, deep in ((.655, .0050), (.30, .0026), (.345, -.0036)): x = x-deep*np.maximum(0, 1-np.abs(v-at)/.018)*np.clip((np.sign(deep)*(u-.5)*2-.9)/.1, 0, 1)
     for name, c, side in (('front', front, -1), ('back', back, 1)):
         P = np.stack([x, -lift+side*.0003, z], -1); o = grid(name, P if side < 0 else P[:, ::-1], paper); project(o, c, (0, 0, H/2), W*1.025, (0, side, 0))

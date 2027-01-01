@@ -133,7 +133,11 @@ fn Play.paint(g: Play, mut p: kit.Picture) {
 
     let (white, touch) = (kit.rgb(0xF0E8DA), p.words.hands == .Touch)
     if g.hand.holds().is_some() {
-        p.words.text(.Bottom, 0.0, 5.0, 3.8, white.faded(0.8), if touch { "Use: lay it down" } else { "{key use} lay it down    {key ahead} {key back} nearer, away" })
+        p.words.text(.Bottom, 0.0, 5.0, 3.8, white.faded(0.8), match p.words.hands {
+            .Keys => "Mouse turn it    {key ahead} {key back} nearer, away    {key use} lay it down"
+            .Pad => "Right stick turn it    Left stick nearer, away    {key use} lay it down"
+            .Touch => "Drag turn it    Use lay it down"
+        })
     } else if g.sees() is .Some(n) { p.words.text(.Bottom, 0.0, 14.0, 4.6, white, if touch { "Take the ${all[n.to_u64()].name}" } else { "{key use} take the ${all[n.to_u64()].name}" }) }
     else { p.words.box(.Middle, 0.0, 0.0, 0.6, 0.6, 0.3, white.faded(0.6)) }
 }
