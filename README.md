@@ -30,7 +30,8 @@ As of 1 January 2027, all of it in `main`:
   <a href="docs/readme/stream.webp"><img src="docs/readme/stream.webp" width="400" alt="A cave in blue ice. A small fall comes over its edge and runs as a foaming stream between dark round stones"></a>
 </p>
 <p align="center">
-  Two examples, as the engine draws them: <a href="docs/examples/steel-door.blood">a steel door</a> and <a href="docs/examples/stream.blood">a stream under a glacier</a>.
+  Two examples, as the engine draws them: <a href="docs/examples/steel-door.blood">a steel door</a> and <a href="docs/examples/stream.blood">a stream under a glacier</a>.<br>
+  The stones and the water are not there yet: the stones are too smooth and shine like plastic, and the foam looks painted from close by.
 </p>
 
 - **[Doors](kit/README.md#doors-and-drawers) that a hand moves:** opened by a finger's breadth to look through, slammed, held shut against whoever pushes, locked, kicked in. **[A heavy one of steel](kit/README.md#a-heavy-door)** has a bar, bolts and a key, and shivers under a blow from outside.
@@ -39,23 +40,39 @@ As of 1 January 2027, all of it in `main`:
 - **People and creatures out of a script:** `orc make` gives them skin, a face, clothes, hair, a skeleton and poses. With three calls in the game their feet stay where they came down, on stairs too.
 - **Less waiting:** models and sounds can load [while one plays](kit/README.md#parts-that-come-while-one-plays), in Chrome and Edge a sudden wound or frost no longer stops the picture, and long voice lines can stay packed until they are wanted.
 - **[Playing together](docs/many-players.md):** up to eight friends without a server, or up to 16 with a small one of your own.
+- **[Three games to play now](#the-tech-demos)** that are made with this engine: a possessed woman in one room, a pink building at the end of a night train, and a cold store for seeds deep under the snow.
 - **A game in any web page,** like a picture: `<orc-scene src="game/">`, and one script for the page.
 
 These are days old. They are tested without a graphics card, so **we don't know yet how fast most of them run on a real one, and nobody has listened to the new door sounds.** [What doesn't, yet](#what-doesnt-yet) says more.
 
 ## The tech demos
+Three games that push the engine, each from another end. You can play all of them now, in a current Chrome or Edge.
+
 <p align="center">
-  <a href="docs/readme/demo-shadow.webp"><img src="docs/readme/demo-shadow.webp" width="400" alt="A dim timbered room by candlelight. A woman sits up in bed, and the shadow behind her on the wall has the wings and beak of a huge crow. The player holds a candle and a cross"></a>
-  <a href="docs/readme/demo-lobby.webp"><img src="docs/readme/demo-lobby.webp" width="400" alt="The lobby, where everything is pink. Two open doors lead to a red stair with five steps up"></a><br>
-  <a href="docs/readme/demo-cross.webp"><img src="docs/readme/demo-cross.webp" width="400" alt="The player holds a small cross out towards the woman in the bed. Sparks fly from it, and its light falls on her face, the linen and the striped blanket"></a>
-  <a href="docs/readme/demo-egg.webp"><img src="docs/readme/demo-egg.webp" width="400" alt="Seen from inside the egg-shaped chair: its dark pink rim frames the sloping floor of the empty pool"></a>
-</p>
-<p align="center">
-  Left: <a href="https://vade-retro.pages.dev"><b>Play Vade Retro: Exorcismus</b></a> in a current Chrome or Edge, on a computer.<br>
-  Right: <a href="https://p618-prototype.pages.dev"><b>Play the P-618 prototype</b></a> in the same browsers, on a computer or a phone.
+  <a href="docs/readme/demo-shadow.webp"><img src="docs/readme/demo-shadow.webp" width="400" alt="The title of a game. In a dim timbered room by candlelight a woman sits up in bed with open hands, and the wall behind her carries the huge shadow of something with curled horns and spread claws"></a>
+  <a href="docs/readme/demo-prayer.webp"><img src="docs/readme/demo-prayer.webp" width="400" alt="The same room through the player's eyes: a burning candle in one hand, a cross in the other, the woman in her bed ahead, and the words of a Latin prayer under their notes"></a><br>
+  <a href="https://vade-retro.pages.dev"><b>Play Vade Retro: Exorcismus</b></a>, on a computer
 </p>
 
-They are where we push the engine, from two ends. **The first** is one woman who moves, struggles and speaks, in one room that answers to what you do. Much of what stands under [What this fork adds](#what-this-fork-adds) was first needed there. **P-618** is two empty rooms in one single pink, where some walls turn liquid when you walk into them. It brings its own painter and touch controls. Both run on copies of this engine, and the first one's is sometimes ahead of this repo. The games themselves are not in here, and their pictures are only shown.
+**One woman, one room,** and something in her that has to be named and driven out. She moves, struggles and speaks, and the room answers to what you do. You can play it alone or with a friend. Much of what stands under [What this fork adds](#what-this-fork-adds) was first needed here.
+
+<p align="center">
+  <a href="docs/readme/demo-street.webp"><img src="docs/readme/demo-street.webp" width="400" alt="A narrow street at night in heavy rain. Neon signs shine red and yellow on the wet asphalt, and somebody with an umbrella walks away"></a>
+  <a href="docs/readme/demo-pool.webp"><img src="docs/readme/demo-pool.webp" width="400" alt="An empty swimming pool where everything is pink, with an egg-shaped chair at its deep end and a clock on the wall"></a><br>
+  <a href="https://p618-prototype.pages.dev"><b>Play the P-618 prototype</b></a>, on a computer or a phone
+</p>
+
+**P-618** begins in a flat, high over a city in the rain. You go out into the street and take the train to a building where everything is one single pink and some walls turn liquid when you walk into them. You can jump, climb, lean, crouch and crawl. It brings its own painter and touch controls.
+
+<p align="center">
+  <a href="docs/readme/demo-hill.webp"><img src="docs/readme/demo-hill.webp" width="400" alt="Wide hills of snow under a blue sky. Wheel tracks lead past orange poles to a tall, narrow building in the slope with a window that glows green"></a>
+  <a href="docs/readme/demo-desk.webp"><img src="docs/readme/demo-desk.webp" width="400" alt="A control room underground: a desk with a radio, a lamp and a red coat over the chair, a wall of dark monitors with a round green radar, and an electric heater that glows"></a><br>
+  <a href="https://seed-vault.pages.dev"><b>Play Trodden</b></a>, on a computer; it has controls for a phone too
+</p>
+
+**Trodden** is work in a store for seeds, deep under the snow: carry cases, watch cameras and radar, find the cable that gave out, order food and open a tin. Everything is done by hand.
+
+All three run on copies of this engine, sometimes ahead of this repo. The games themselves are not in here, and their pictures are only shown.
 
 ## One line to give your agent
 In an empty folder, start your coding agent and say:
@@ -201,7 +218,7 @@ The cross and the lantern are two scripts of about 40 and 25 lines, drawn by thi
 | `orc check` | Also reads the shaders for maths that an iPhone may work out differently, and says where code is hard to follow |
 
 ## Where it is going
-Everything here is a plan, without dates. Some of it already runs in the first tech demo, such as [the shadow with wings](docs/readme/demo-shadow.webp), but no other game can use it yet.
+Everything here is a plan, without dates. Some of it already runs in the first tech demo, such as [the shadow with horns](docs/readme/demo-shadow.webp), but no other game can use it yet.
 
 | | |
 |---|---|
@@ -244,12 +261,12 @@ Games have models, figures that move by the clips in their file, light and shado
 - **Running water is made for 1.5 m and further.** Closer, its foam looks painted. It doesn't rise, and doesn't answer whoever wades in it.
 - **People are not finished.** Those of `orc make` blink, look and open their mouth, but show no feeling yet, and have no teeth or tongue. Their clothes have few folds and don't swing by themselves, and their hair is coarse close up. There are no children and no animals on four legs.
 - **Playing together was tried on one computer only,** with a made-up bad network, not yet between two homes. Without a server, some mobile, school and company networks won't let players reach each other.
-- **The controls for two thumbs and the gamepad were tried in simulation only,** not yet on a real phone or with a real pad. Safari on an iPhone and Firefox are untried.
+- **The engine's own controls for two thumbs and the gamepad were tried in simulation only,** not yet on a real phone or with a real pad. Safari on an iPhone and Firefox are untried.
 - **We test this fork on Linux only.** The original has been tried on one Mac with an M4 and on one Windows computer.
 - **At most four flames throw soft shadows at once.** Up to twelve lamps more can throw simpler ones, with an edge that is the same everywhere.
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **No starter is a horror game.** Cellar Lights comes nearest: a dark cellar in the first person, and a lantern that burns down. Your agent has to bring the horror itself.
-- There is no open landscape, and nothing that falls and stacks.
+- The kit has no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on
@@ -262,6 +279,6 @@ Games have models, figures that move by the clips in their file, light and shado
 - [AGENTS.md](AGENTS.md): for those who want to change the engine
 
 ## Licence
-As the original: [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The four pictures of the two tech demos on this page are under neither licence. Who made the pictures: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
+As the original: [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The six pictures of the three tech demos on this page are under neither licence. Who made the pictures: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
 
 What you contribute is under both licences too, unless you say otherwise.

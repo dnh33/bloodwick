@@ -19,7 +19,8 @@
   /* A thin one, such as a bar: round ends, a little roundness of its own. */
   #words > .strip { background-image: linear-gradient(#ffffff4d, #ffffff00 45%, #00000033); }
   #sound { position: fixed; left: 50%; bottom: 6%; transform: translateX(-50%); padding: 8px 16px; border-radius: 8px; background: #000a; font: 600 18px Letters, system-ui, sans-serif; pointer-events: none; }
-  #sound[hidden], #moment[hidden] { display: none; }
+  #again { z-index: 1; position: fixed; left: 50%; top: 6%; transform: translateX(-50%); width: max-content; max-width: min(80vw, 50ch); box-sizing: border-box; padding: 8px 16px; border-radius: 8px; background: #000a; text-align: center; font: 600 18px/1.35 Letters, system-ui, sans-serif; pointer-events: none; }
+  #sound[hidden], #again[hidden], #moment[hidden] { display: none; }
   #moment { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 10px 22px; border-radius: 8px; background: #000a; color: #f4ead4; font: 600 22px Letters, system-ui, sans-serif; pointer-events: none; }
   #stop, noscript div { position: fixed; inset: 0; display: grid; place-content: safe center; overflow: auto; padding: 16px; text-align: center; background: #000d; }
   #stop[hidden] { display: none; }
@@ -64,6 +65,7 @@
 <div id="words" aria-live="off"></div>
 <div id="pace" hidden></div>
 <div id="sound" role="status" hidden></div>
+<div id="again" role="status" hidden></div>
 <div id="moment" role="status" aria-live="polite" hidden>One moment</div>
 <div id="stop" role="alert" hidden><h1></h1><p></p></div>
 <noscript><div><h1>This game can’t start here</h1><p>It needs JavaScript, and in this browser that is switched off. Allow it for this page and load the page again. It also needs a current Chrome or Edge, or on a Mac Safari 26 or newer.</p></div></noscript>

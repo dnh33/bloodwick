@@ -85,7 +85,7 @@ function serve(game, now, port) {
     if (!file) return send(404, 'text/plain', 'there is no such file');
     let body;
     try { body = fs.readFileSync(file); } catch { return send(404, 'text/plain', 'the file is just gone'); }
-    if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm), '', now.pages).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
+    if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm), '<meta name="orc-making" content="">\n', now.pages).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
     return send(200, TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', body);
   });
   const say = (event, data = '') => { for (const l of listeners) l.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };

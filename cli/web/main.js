@@ -1,6 +1,7 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
 import { CHANNELS, Game, Line, STEPS, isSound, pointed } from './game.js';
+import { Again, PAUSES, findCard, seen } from './again.js';
 import { Host } from './host.js';
 import { Bench } from './bench.js';
 import { Comfort } from './comfort.js';
@@ -25,6 +26,10 @@ document.querySelector('#late')?.remove();
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
 const params = new URLSearchParams(location.search), tool = params.has('tool');
 const problems = [];
+/** `orc open` says so in its page: whoever makes a game has to read why it fell, and whoever plays wants to go on. */
+const making = !!document.querySelector('meta[name="orc-making"]'), again = new Again();
+/** What the game is drawn with. */
+let drawnBy = 'card';
 /** A phone or a tablet: its first pointer is a finger. ?touch=1 and ?touch=0 say it by hand. */
 const phone = !tool && (params.has('touch') ? params.get('touch') !== '0' : matchMedia('(pointer: coarse)').matches);
 let running = true, workers = [], sound = null, maker = null, own = null, touch = null, keys = null, comfort = new Comfort();
@@ -63,10 +68,7 @@ function lost(text) {
   if (!running || begun) return;
   shown.why = 'The game didn’t load completely.';
   if (!globalThis.orcLost) return stop('The game didn’t load completely', 'A part of it got lost on the way. Check that you are online, then load the page again.');
-  running = false;
-  for (const w of workers) w.terminate();
-  maker?.terminate();
-  sound?.close();
+  ends();
   shown.asks = true;      // its button to try again
   globalThis.orcLost();
 }
@@ -75,22 +77,29 @@ let begun = false;
 let beside = false;
 /** Keeps the player's progress at once, before the page stops or goes. */
 let keepNow = () => {};
-/** Whether two play, and a link has to wait until they have ended. */
+/** Why a game that is only looked at doesn't begin again: its progress came out of a link, and that isn't in the address any more. */
+const LOOKED = 'You were looking at somebody’s progress: open their link again to go on with it.';
+/** Whether others play along or are about to, and a link has to wait until they have ended. */
 let busy = () => false;
 /** A link that is opened while the page is there already. */
 const follow = () => { if (isLink(location.hash) && !busy()) { keepNow(); location.reload(); } };
 
 function note(p) { if (p.kind === 'file' || p.kind === 'card') beside = true; if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
-/** Ends the game with a sentence for whoever plays. `again`: what a button says that loads the page anew. */
-function stop(title, text, again) {
-  if (!running) return;
+/** Nothing runs or sounds any more. */
+function ends() {
   running = false;
-  shown.why = `${title}. ${text}`;
-  document.querySelector('#loading')?.remove();
   for (const w of workers) w.terminate();
   maker?.terminate();
   sound?.close();
   if (document.pointerLockElement) document.exitPointerLock();
+}
+/** Ends the game with a sentence for whoever plays. `again`: what a button says that loads the page anew. */
+function stop(title, text, again) {
+  if (!running) return;
+  ends();
+  shown.why = `${title}. ${text}`;
+  document.querySelector('#loading')?.remove();
+  document.querySelector('#again').hidden = true;      // it would still say that the game goes on
   stopped.hidden = false;
   stopped.querySelector('h1').textContent = title;
   stopped.querySelector('p').textContent = text;
@@ -103,14 +112,31 @@ function stop(title, text, again) {
   if (parent === globalThis || document.hasFocus()) button.focus();
 }
 
+/** The game fell. It begins again by itself, from its save if it has one. `stays`: why it is better that whoever plays decides, or ''. */
+async function fall(title, text, stays) {
+  if (!running) return;
+  const why = busy() ? 'This is a game with others, so it doesn’t start again by itself: you would leave it.' : stays;
+  if (making || why || !again.fell(drawnBy)) { stop(title, `${text} ${why}`.trim(), 'Start again'); return; }
+  ends();
+  await seen();
+  location.reload();
+}
+/** One sentence over the game, for a few seconds. */
+function remark(text) {
+  const e = document.querySelector('#again');
+  e.textContent = text;
+  e.hidden = false;
+  setTimeout(() => { e.hidden = true; }, 8000);
+}
+
 async function open() {
   const no = (text) => Object.assign(new Error(text), { kind: 'card' });
   if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
   if (!navigator.gpu) throw no(`This browser can’t draw the game: it has no WebGPU. ${phone ? 'An iPhone or iPad needs iOS 26 or newer, an Android phone a current Chrome and Android 12 or newer.' : 'Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.'}`);
-  const adapter = await navigator.gpu.requestAdapter(tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
-  if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
-  // timing the passes is for the speed readout (F9 or ?bench); a card without it is as good as any other
-  const device = await adapter.requestDevice(adapter.features?.has('timestamp-query') ? { requiredFeatures: ['timestamp-query'] } : {});
+  const card = await findCard(navigator.gpu, tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' }, tool ? [] : PAUSES);
+  if (!card) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
+  const { adapter, device } = card, fallback = !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter);
+  if (fallback) drawnBy = 'software';
   const code = await patiently(async () => { const answer = await get('game.wasm'); return answer.ok ? pieces('game.wasm', answer) : null; });
   coming.done.add('game.wasm');
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file', lost: true });
@@ -149,8 +175,8 @@ async function open() {
   game.flush = (stream) => host.run(stream);
   // The card begins with the drawing programs while the files are still on their way.
   if (!tool) { host.sideBySide(true); game.sendAhead(); }
-  device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); keepNow(); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, keeper, guest, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
+  device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); keepNow(); fall('The graphics card stopped responding', 'If it keeps happening, close other windows and programs that draw a lot.', guest === null ? '' : LOOKED); } });
+  return { game, host, module, keeper, guest, card: { fallback, name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, build: await build, letters: ownLetters(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 // What the parts of loading take until this visit has measured them, in milliseconds. A cold browser on a middling card took 8 seconds for the
 // programs of a large game.
@@ -477,8 +503,11 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
   sound = sounds({ game, module });
   louder();
   if (touch) Object.assign(touch, { sound, settings: () => settings.shows(true) });
-  const wrong = (e) => { if (running) keeper?.stopped(beside || !solo ? Infinity : game.steps); console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
-  busy = () => !solo;
+  const wrong = (e) => { if (running) keeper?.stopped(beside || !solo ? Infinity : game.steps); console.error(e); note({ kind: 'game', text: e.message });
+    // What fails before the first step would fail again. With a save it may be the save, and that is put aside the second time.
+    fall('The game stopped', e.message, guest !== null ? LOOKED : keeper?.blames() ? 'That was twice in a row soon after your save, so the next start is without it.' : !game.steps && !keeper?.loaded ? 'Starting again may not help.' : ''); };
+  // who has sent an answer to a host waits to be let in, and it is good only for as long as this page is there
+  busy = () => !solo || !!panel?.answer;
   // A game for two is another game. The player's own waits meanwhile, and is there again after it.
   keepNow = () => { if (running && solo) try { keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } };
   addEventListener('pagehide', keepNow);
@@ -808,6 +837,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
       misses();
       keeper?.leave();
       if (solo) keeper?.keep(game, now);
+      again.played(game.steps);
       bench.picture(between, performance.now() - from, drawn);
       sound?.look(() => game.camera());
       measure(between);
@@ -892,6 +922,7 @@ function live({ game, host, module, keeper, guest, build, letters, words }, cove
     await cover.full();
     if (!running) return;
     cover.end();
+    if (again.came !== 'visit') remark(`The game had stopped ${keeper?.loaded ? 'and goes on from your last save' : 'and has begun again'}.${again.came === 'card' && drawnBy === 'software' ? ' It is drawn without the graphics card now, so it is slow: close the browser completely and open it again.' : ''}`);
     if (params.has('together') && many.can) joins();
     else panel?.begins(params.has('friends'));
     // From here on a program that is made stops the picture while the card works on it. A test can ask for none: window.orcLate.

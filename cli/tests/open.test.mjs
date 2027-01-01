@@ -703,7 +703,8 @@ test('without WebGPU the page says in plain words what to do', async () => {
       const page = await browser.newPage();
       await page.addInitScript(how);
       await page.goto(o.url);
-      assert.ok(await until(() => page.locator('#stop').isVisible(), 5000), String(what));
+      // a browser without a card is asked for five seconds, for after a crash it has one again by then
+      assert.ok(await until(() => page.locator('#stop').isVisible(), 10000), String(what));
       assert.match((await page.locator('#stop').innerText()).replaceAll('\n', ' '), what);
       await page.close();
     }

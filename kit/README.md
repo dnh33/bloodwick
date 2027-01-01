@@ -48,6 +48,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ease.blood` | Curves for a movement, and the short way from one turn to another | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `crouch.blood` | Crouching, low ceilings, and eyes that go down with the head | `g.crouch.step(mut g.hero, i.pressed(CROUCH), i.holds(CROUCH), g.level)`, `g.crouch.pace(g.hero)`, `g.crouch.eyes(p.between)` |
 | `player.blood` | **Somebody one plays through their own eyes: mouse, walking, running, jumping, crouching and the camera in one piece** | `.first_person()` in `about`, `g.me.step(i, g.level)`, `p.camera = g.me.seen(p)` |
+| `in_hand.blood` | **A thing one picks up, turns before the eyes and lays down again: a letter, a key, a tool** | `g.hand.take(LETTER, kit.Grasp { round: 0.13 })`, `g.hand.step(i, g.me, g.level)`, `g.hand.seen(LETTER, g.me, mut p, lies).of(thing)`, `g.hand.put_back()`: see "Things one turns in the hand" |
 | `first_person.blood` | Looking out of the hero's eyes: steps, landing, crouching, low ceilings | `g.eyes.step(g.hero, i.now.look_x, i.now.look_y, g.level)`, `p.camera = g.eyes.seen(p.between, p.calm)`, `g.eyes.ray()` |
 | `voices.blood` | A gun that is heard in all its parts, fear with a heartbeat, creatures that are never quite silent | `kit.gun_voice().fires(of.several("crack"), 1.0)`, `g.voice.says(did, g.gun, g.seed, mut s)`, `g.fear.step(0.4, false)`, `kit.restless(38, 85)` |
 | `door.blood` | Doors on a hinge, moved by a hand, a push or a kick, held shut, locked | `kit.hinge_door(jamb, 0.95, 2.05, 0.05, 0.0)`, `g.door.drag(way)`, `g.door.push(at, 1.5)`, `g.door.hold(1.0)`, `g.door.toggle(feet)`, `g.door.force_open(feet, 6.0, 5.0)`, `g.door.step_among(bodies)`, `g.door.solid()`: see "Doors and drawers" |
@@ -246,6 +247,13 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 - A save that stops the game in its first ten seconds, twice in a row, is put aside. It comes back when the game fails without it too. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
 - A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
 
+### After a crash
+A published game that stops by a fault, or loses the graphics card, loads its page anew by itself and goes on from its last save. Without `.saves(..)` it begins from its start. A line at the top says which it was. So a long game should save, and `load` should put the player where they can go on.
+- It does so twice in a row at most. After a minute of play the count begins anew. Then the page says what is wrong and has a button, "Start again".
+- It also stays down when the fault comes before the first step of a game without a save, when the save has stopped the game twice, when others play along (the player would leave the game without a word), and when somebody only looks at progress out of a link.
+- `orc open` never does it: there you read what went wrong. To try it, `orc publish` the game and serve that folder.
+- The page is a fresh one: sound and a held mouse come back with the next key or click, as at every visit.
+
 ## Keys, gamepads and settings
 `.action("jump", ["Space"])` is all a game needs. A gamepad works by itself: W A S D are the left stick and the D-pad, Space is A, E is X, the left mouse button is the right trigger, and the right stick looks around. A game that wants it another way names the buttons beside the keys, and then for every action that is to have one: `.action("jump", ["Space", "PadB"])`. The names stand in `cli/CONTRACT.md` of the engine, "Actions".
 
@@ -304,6 +312,34 @@ g.me.numbers(mut n)                                                     // in `n
 - **`orc check` measures the controls** in the running game, whoever wrote them: whether mouse up looks up and right looks right, whether each key goes where one looks, and whether whoever lets go stands. It needs a kept play in which the state is `Playing`. Keys that don't go by the view, as a tank's, are left alone, and what couldn't be told stands under "Not checked".
 
 A small whole game to begin from: `orc new my-game --from walk`.
+
+## Things one turns in the hand
+A letter with something on its back, a key with a number, a tool: `kit.InHand` brings it from where it lies before the eyes of a `kit.Player`, lets the player turn it and look closely, and takes it back. The view and the feet stand still meanwhile.
+
+```blood
+hand: kit.InHand                                                        // in the struct; `hand: kit.in_hand()` in `start`
+
+if i.pressed(USE) {                                                     // in `step`, before the player's
+    if g.hand.holds().is_some() { g.hand.put_back() }
+    else if g.looks_at_letter() { let _ = g.hand.take(LETTER, kit.Grasp { round: 0.13 }) }      // LETTER: a number of your own
+}
+g.hand.step(i, g.me, g.level)
+g.me.waits = g.hand.holds().is_some()
+g.me.step(i, g.level)
+
+let lies = kit.Lies { at: middle, turn }                                // in `draw`, after `p.camera`, for each thing that can be taken, held or not
+let letter = g.hand.seen(LETTER, g.me, mut p, lies)
+p.add(letter.of(kit.Thing { shape: .Model(0), at: foot, turn }))        // every part of it goes through `of`, as it lies there
+```
+
+- **Turning:** the mouse, the right stick and a finger move its near side along with them. W and S, the left stick or the wheel bring it nearer and away. Nothing to set for a gamepad or a phone. The player's settings for the look hold here, too.
+- **`kit.Grasp`:** `round` is from its middle to its farthest corner, metres, and decides how near it is held. `heavy` 0 is a letter, 1 a lump of iron that comes slowly and trails. `yaw` and `tilt` are how it is held at first. Without them the side that looks to +z when `turn` is undone faces the player: **a model of `orc make` looks to -z, so give it `yaw: kit.degrees(180.0)`.**
+- **Light:** it is lit by the lamps of the place, where the hands are. A lamp behind the table leaves the near side dark, so hang it beside or behind whoever stands there. For its own fine shadows `p.closeup` at `letter.point(middle)`, and for a soft room behind it `p.film` with `focus: letter.far` and `open: 0.5 * letter.out`. Take `p.touch` back by as much as `letter.out`, or the folds of a sheet so near get blots.
+- **Walls:** before a wall it is held nearer and made smaller by as much, which looks the same, so it is never in the wall. Right at a wall a large thing stays a little farther from the eyes instead. Only a `covering`, which has its own true size, shows larger there. Leave the thing itself out of the solids you give to `step`.
+- **Put back:** it goes to what `lies` says then, and is there to the bit. `g.hand.laid` names it in the step it comes to lie, for its sound. `put_back` lets the player walk at once; `take` is false while the hand still has another thing. One hand holds one thing.
+- While it is out, the picture shows what is nearer than 10 cm, too (`p.camera.near`).
+
+A whole one, with a letter and a padlock to take along: [In the Hand](https://github.com/dnh33/bloodwick/blob/main/docs/examples/in-hand.blood).
 
 ## Jumping and crouching
 The parts by themselves, for a hero seen from outside, or one that walks in a way of its own. `kit.Player` above does all of this.
