@@ -27,7 +27,7 @@ import { stopped, tell } from './say.mjs';
 import { bloodEnv } from './tools.mjs';
 
 const GB = 1e9, MINUTE = 60e3;
-export const LIMIT = 5;                        // GB: some thirty games, and little enough for a laptop
+const LIMIT = 5;                        // GB: some thirty games, and little enough for a laptop
 const RESTS = 10 * MINUTE;                     // a store that changed so lately stays: an older orc leaves no mark
 const HOURS = 6 * 60 * MINUTE;                 // a mark older than that is nobody's: its number may belong to another program by now
 const PATIENCE = 3000;                         // a build doesn't wait longer than this for tidying; the next one goes on with it

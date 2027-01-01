@@ -276,7 +276,7 @@ const shuts = (ws, code) => { try { ws.close(code); } catch { /* it is shut alre
 const refuses = (ws, why) => { ws.send(new Writer(NO).text(why).done()); shuts(ws, 1000); };
 
 /** Who asks: an address, and of a long one only the part that a provider gives to a customer, for whoever has one has all behind it. */
-export function whoAsks(address) {
+function whoAsks(address) {
   if (!address?.includes(':')) return address || 'nobody';
   if (address.includes('.')) return address.slice(address.lastIndexOf(':') + 1);      // an old, short one in the form of a long one
   const [front, back] = address.toLowerCase().split('::').map((p) => (p ? p.split(':') : [])), all = back ? [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back] : front;

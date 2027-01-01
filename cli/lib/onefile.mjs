@@ -78,7 +78,7 @@ globalThis.orcInside = {
 `;
 
 /** The scripts of a page of the game's own, each under a name that the others find it by: { name: address }. `named` is the one that the page begins with. */
-export function ownScripts(named, there, read) {
+function ownScripts(named, there, read) {
   const out = {}, IMPORT = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)(['"])(\.[^'"]+)\2/g;
   const take = (name) => {
     if (`orc:${name}` in out) return;
@@ -101,7 +101,7 @@ export function ownScripts(named, there, read) {
 }
 
 /** The files outside the page's folder that its scripts and styles name, and that a style among these names in turn. */
-export function namedOutside(named, scripts, all, read) {
+function namedOutside(named, scripts, all, read) {
   const folder = named.slice(0, named.lastIndexOf('/') + 1), out = new Set(), text = (f) => /\.(?:m?js|css)$/i.test(f), left = all.filter((f) => text(f) && (f.startsWith(folder) || `orc:${f}` in scripts));
   const others = all.filter((f) => f.startsWith('assets/') && !f.startsWith(folder) && !(`orc:${f}` in scripts));
   while (left.length) {

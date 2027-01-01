@@ -3,7 +3,7 @@
 
 /** A standard gamepad's buttons, in the order in which a browser counts them. */
 export const BUTTONS = ['PadA', 'PadB', 'PadX', 'PadY', 'PadL1', 'PadR1', 'PadL2', 'PadR2', 'PadBack', 'PadStart', 'PadL3', 'PadR3', 'PadUp', 'PadDown', 'PadLeft', 'PadRight'];
-export const STICK = ['PadStickLeft', 'PadStickRight', 'PadStickUp', 'PadStickDown'];
+const STICK = ['PadStickLeft', 'PadStickRight', 'PadStickUp', 'PadStickDown'];
 const ways = (way, ...keys) => keys.map((k) => [k, [`PadStick${way}`, `Pad${way}`]]);
 /** What a key usually is on a gamepad. */
 const USUAL = new Map([...ways('Up', 'KeyW', 'ArrowUp'), ...ways('Down', 'KeyS', 'ArrowDown'), ...ways('Left', 'KeyA', 'ArrowLeft'), ...ways('Right', 'KeyD', 'ArrowRight'),

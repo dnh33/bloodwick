@@ -28,7 +28,7 @@ const db = (power) => 10 * Math.log10(power + 1e-14);
 const round = (x, n) => Number(x.toFixed(n));
 
 /** The power at each of N / 2 pitches in the N samples from `at` on. */
-export function spectrum(x, at) {
+function spectrum(x, at) {
   const re = new Float64Array(N), im = new Float64Array(N);
   for (let i = 0, j = 0; i < N; i++) {
     re[j] = (x[at + i] ?? 0) * HANN[i];

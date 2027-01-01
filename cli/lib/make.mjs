@@ -47,7 +47,7 @@ const PICTURES = { color: '', relief: '_relief', surface: '_surface' }, HEAD = 2
 const signed = (jpg) => Buffer.concat([jpg.subarray(0, HEAD), NOTE, jpg.subarray(HEAD)]), isSigned = (file) => fs.readFileSync(file).subarray(HEAD, HEAD + NOTE.length).equals(NOTE);
 
 /** Stops if the model of this name isn't one that orc make may write: a link that leads elsewhere, or somebody else's file. */
-export function mayMake(game, name, files = [`${name}.glb`], ours = isOurs) {
+function mayMake(game, name, files = [`${name}.glb`], ours = isOurs) {
   for (const f of ['.orc', '.orc/see', `.orc/see/model-${name}.png`, 'assets', ...files.map((n) => `assets/${n}`)]) if (kindOf(path.join(game, f))?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'orc make writes only inside the game. Put a real folder or file there.', f);
   for (const n of files) { const target = path.join(game, 'assets', n); if (kindOf(target) && !(kindOf(target).isFile() && ours(target))) throw stopped(`assets/${n} is there already, and orc make didn't make it`, 'It writes only over its own files. Give the script another name, or move that file elsewhere.', `assets/${n}`); }
 }

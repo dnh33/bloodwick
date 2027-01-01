@@ -38,7 +38,7 @@ const putPrint = (w, p) => w.bytes(Uint8Array.from(p.match(/../g), (x) => parseI
 const readPrint = (r) => [...r.bytes(32)].map((x) => x.toString(16).padStart(2, '0')).join('');
 
 /** What a guest keeps of the timekeeper's list, so that it could be the timekeeper itself: the last whole game, and every turn since. */
-export class Follower {
+class Follower {
   constructor() { this.last = null; }
   hears(bytes) {
     const r = new Reader(bytes), what = r.u8();
