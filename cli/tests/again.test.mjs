@@ -134,6 +134,7 @@ test('a real page: a crash goes on from the last save, and one that comes again 
     assert.ok(await until(async () => await mark(page) === at), 'and once more');
     await crash(page);
     assert.match(await text(page, '#stop'), /The game stopped[\s\S]*twice in a row soon after your save[\s\S]*Start again/);
+    assert.equal(await page.locator('#again').isVisible(), false, 'nothing says any more that it goes on');
     await page.getByRole('button', { name: 'Start again' }).click();
     assert.ok(await until(async () => await mark(page) === 0), 'without that save');
   } finally { await browser.close(); await o.end(); g.end(); }

@@ -99,6 +99,7 @@ function stop(title, text, again) {
   ends();
   shown.why = `${title}. ${text}`;
   document.querySelector('#loading')?.remove();
+  document.querySelector('#again').hidden = true;      // it would still say that the game goes on
   stopped.hidden = false;
   stopped.querySelector('h1').textContent = title;
   stopped.querySelector('p').textContent = text;
